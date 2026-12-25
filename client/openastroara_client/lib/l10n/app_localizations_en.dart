@@ -2083,6 +2083,66 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planUseAll => 'Use all';
 
   @override
+  String subNoteFor(String filters, String note) {
+    return '$filters: $note';
+  }
+
+  @override
+  String subNoteShortest(String sub) {
+    return '$sub is Ara\'s shortest sub, and your sky needs less.';
+  }
+
+  @override
+  String subNoteLongest(String sub) {
+    return '$sub is Ara\'s longest sub, and a longer one would have less noise.';
+  }
+
+  @override
+  String subNoteBrightSky(String sub) {
+    return '$sub, because longer subs overexpose under your bright sky.';
+  }
+
+  @override
+  String subNoteDefaultOptics(String sub) {
+    return '$sub is your default exposure. Set your telescope and camera in Settings to get a recommended length.';
+  }
+
+  @override
+  String subNoteDefaultNotLoaded(String sub) {
+    return '$sub is your default exposure: the settings are not loaded from the rig.';
+  }
+
+  @override
+  String subNoteDefaultFilter(int count, String sub) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'these filters are',
+      one: 'this filter is',
+    );
+    return '$sub is your default exposure: $_temp0 not in your filter set.';
+  }
+
+  @override
+  String subNoteShort(String sub) {
+    return '$sub is short for this sky and adds noise.';
+  }
+
+  @override
+  String subNoteLong(String sub) {
+    return '$sub is long for this sky and can overexpose.';
+  }
+
+  @override
+  String get subFootShort => 'Subs too short';
+
+  @override
+  String get subFootLong => 'Subs too long';
+
+  @override
+  String get subNoteShow => 'Show';
+
+  @override
   String planFrameCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

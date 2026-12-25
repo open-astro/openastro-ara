@@ -4,24 +4,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/sequence/instruction_catalog.dart'
     show filterInfoName, slewScopeToRaDecType, switchFilterType;
 import '../../models/sequence/nina_dom.dart';
-import '../../services/optimal_sub_api.dart' show OptimalSubResult;
-import '../../state/settings/camera_electronics_state.dart';
-import '../../state/settings/filter_set_state.dart';
-import '../../state/settings/optics_settings_state.dart';
-import '../../state/settings/site_settings_state.dart';
-import '../../state/planning/planning_prefs_state.dart';
+import '../../l10n/l10n.dart';
 import '../../state/planning/sky_model_calibration_state.dart';
+import '../../state/planning/suggested_sub.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/sequencer/rig_capabilities_state.dart';
 import '../../state/settings/phd2_settings_state.dart';
 import '../../state/tracking/tracking_calibration_state.dart';
+import '../../util/optimal_sub.dart' show PlannedSubLimit;
 import '../../util/unguided_advice.dart';
-import '../../util/optimal_sub_local.dart';
 import '../../state/sequencer/sequence_editor_state.dart';
 import '../../state/settings/settings_nav.dart';
 import '../../theme/ara_colors.dart';
 import '../../util/input_coordinates.dart';
 import '../adaptive_controls.dart';
+import 'sub_length_notes.dart' show subLengthText;
 
 // TakeExposure (the node the advisor attaches to) and SwitchFilter (the
 // sibling it scans for) come from the instruction catalog's named constants;
@@ -119,6 +116,9 @@ String? filterNameForExposure(Map<String, dynamic> body, NodePath path) {
 /// `ExposureTime` field via [SequenceEditorController.setNodeField] — no new
 /// instruction types, no `$type` churn — so the sequence stays NINA-valid.
 ///
+/// The length is the one every plan starts at ([suggestedSubInputsProvider],
+/// #1532): the floor, inside Ara's own limits.
+///
 /// Shows a quiet one-line message when the inputs can't compute (e.g.
 /// aperture not set up), with a jump to the Settings panel that fixes it.
 class OptimalSubAdvisor extends ConsumerStatefulWidget {
@@ -133,7 +133,7 @@ class OptimalSubAdvisor extends ConsumerStatefulWidget {
   final NodePath path;
 
   /// The filter in effect for this exposure (see [filterNameForExposure]);
-  /// null → the daemon's broadband default (flagged as assumed).
+  /// null → the filter set's first, as in a run made without a filter change.
   final String? filterName;
 
   /// The target position in effect for this exposure, J2000 decimal DEGREES
@@ -146,7 +146,7 @@ class OptimalSubAdvisor extends ConsumerStatefulWidget {
 }
 
 class _OptimalSubAdvisorState extends ConsumerState<OptimalSubAdvisor> {
-  OptimalSubResult? _result;
+  SuggestedSub? _sub;
   String? _unavailable; // the daemon's 400 detail (e.g. "set up optics")
   bool _loading = false;
   bool _hidden = false; // 404 — older daemon without the endpoint
@@ -171,15 +171,6 @@ class _OptimalSubAdvisorState extends ConsumerState<OptimalSubAdvisor> {
     }
   }
 
-  Future<Map<String, double>> _skyCalibrationK() async {
-    try {
-      return (await ref.read(skyModelCalibrationProvider.future))?.appliedK ??
-          const {};
-    } catch (_) {
-      return const {};
-    }
-  }
-
   /// Computes locally (PORT_DECISIONS 2026-07-15 — planning math lives in the
   /// client; no daemon round-trip). Kept async-shaped and sequence-guarded so
   /// didUpdateWidget's re-fetch semantics are unchanged.
@@ -194,30 +185,23 @@ class _OptimalSubAdvisorState extends ConsumerState<OptimalSubAdvisor> {
     try {
       // #1140 P2 — the rig's fitted sky-model k, awaited (the store may still
       // be loading on a fresh launch); an unreachable rig reads as unfitted.
-      final skyCalibrationK = await _skyCalibrationK();
+      try {
+        await ref.read(skyModelCalibrationProvider.future);
+      } catch (_) {
+        // the spec-sheet model
+      }
       if (!mounted || seq != _fetchSeq) return; // superseded
-      final outcome = resolveOptimalSubLocal(
-        optics: ref.read(opticsSettingsProvider).value,
-        electronics: ref.read(cameraElectronicsProvider).value,
-        site: ref.read(siteSettingsProvider).value,
-        filterSet:
-            ref.read(filterSetProvider).value ?? const FilterSetSettings(),
-        filterName: widget.filterName,
-        noiseTolerancePct: ref.read(planningPrefsProvider).noiseTolerancePct,
-        skyCalibrationK: skyCalibrationK,
-        // Already DEGREES (targetPositionForExposure converts NINA's RA hours).
-        raDeg: widget.targetPosition?.raDeg,
-        decDeg: widget.targetPosition?.decDeg,
-      );
-      if (!mounted || seq != _fetchSeq) return; // superseded
+      final sub = ref
+          .read(suggestedSubInputsProvider)
+          .of(
+            filterName: widget.filterName ?? '',
+            // Already DEGREES (targetPositionForExposure converts NINA's RA hours).
+            raDeg: widget.targetPosition?.raDeg,
+            decDeg: widget.targetPosition?.decDeg,
+          );
       setState(() {
-        switch (outcome) {
-          case LocalOptimalSubSuccess(:final result):
-            _result = result;
-          case LocalOptimalSubUnavailable(:final message):
-            _unavailable = message;
-            _result = null;
-        }
+        _unavailable = sub.missing?.message;
+        _sub = sub.recommended ? sub : null;
         _loading = false;
       });
     } catch (e) {
@@ -230,17 +214,13 @@ class _OptimalSubAdvisorState extends ConsumerState<OptimalSubAdvisor> {
   }
 
   void _apply() {
-    final r = _result;
-    if (r == null) return;
+    final sub = _sub;
+    if (sub == null) return;
     // Whole seconds, a plain double into the standard NINA field — the entire
     // NINA-fidelity contract of this advisor.
     ref
         .read(sequenceEditorProvider.notifier)
-        .setNodeField(
-          widget.path,
-          'ExposureTime',
-          r.recommendedSec.roundToDouble(),
-        );
+        .setNodeField(widget.path, 'ExposureTime', sub.seconds);
   }
 
   @override
@@ -249,10 +229,7 @@ class _OptimalSubAdvisorState extends ConsumerState<OptimalSubAdvisor> {
     // edit in Settings must refresh the advice without a manual Retry). listen
     // + _fetch rather than computing in build: _fetch owns the guarded state
     // machine (loading/unavailable/error) the render below consumes.
-    ref.listen(opticsSettingsProvider, (_, _) => _fetch());
-    ref.listen(cameraElectronicsProvider, (_, _) => _fetch());
-    ref.listen(filterSetProvider, (_, _) => _fetch());
-    ref.listen(siteSettingsProvider, (_, _) => _fetch());
+    ref.listen(suggestedSubInputsProvider, (_, _) => _fetch());
     if (_hidden) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final dim = theme.textTheme.bodySmall?.copyWith(
@@ -311,17 +288,20 @@ class _OptimalSubAdvisorState extends ConsumerState<OptimalSubAdvisor> {
           ),
         ],
       );
-    } else if (_result case final r?) {
-      final saturationLimited = !r.viable;
+    } else if (_sub case SuggestedSub(result: final r?) && final sub) {
+      final saturationLimited =
+          !r.viable || sub.limit == PlannedSubLimit.saturation;
       final starLimited = r.limitingBound == 'starfloor';
       // Lead with the ACTION ("use N s per sub"), not the maths. The window
       // bounds read as jargon ("8 s – 24 min") — demote them to a plain-
       // language explanation line below the headline.
       final headline =
-          'Suggested exposure: ${_fmt(r.recommendedSec)} per sub';
+          'Suggested exposure: ${_fmt(sub.seconds)} per sub';
       final explain = saturationLimited
           ? 'Your sky is bright enough here that longer subs just saturate — '
-                'keep them at ${_fmt(r.recommendedSec)} or shorter.'
+                'keep them at ${_fmt(sub.seconds)} or shorter.'
+          : sub.limit == PlannedSubLimit.longest
+          ? context.l10n.subNoteLongest(subLengthText(sub.seconds))
           : starLimited
           ? 'Long enough to register plenty of stars per frame; going much '
                 'longer only risks losing more to a ruined frame.'
@@ -356,6 +336,11 @@ class _OptimalSubAdvisorState extends ConsumerState<OptimalSubAdvisor> {
             ],
           ),
           Text(explain, style: dim),
+          if (sub.limit == PlannedSubLimit.shortest)
+            Text(
+              context.l10n.subNoteShortest(subLengthText(sub.seconds)),
+              style: dim,
+            ),
           if (widget.filterName != null)
             Text('For filter "${widget.filterName}"', style: dim),
           // §3.1 — the daemon's ready-made star-detectability line (predicted
@@ -370,7 +355,7 @@ class _OptimalSubAdvisorState extends ConsumerState<OptimalSubAdvisor> {
                 ),
                 calibration:
                     ref.watch(trackingCalibrationProvider).asData?.value,
-                skyLimitedSeconds: r.recommendedSec,
+                skyLimitedSeconds: sub.seconds,
                 priorSeconds: prior?.seconds,
                 priorSource: prior?.source,
               )

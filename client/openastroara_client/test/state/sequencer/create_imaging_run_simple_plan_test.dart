@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/instruction_catalog.dart';
@@ -22,6 +23,7 @@ import '../../support/fake_section_rig.dart' show rigDefaults;
 import '../../support/section_load.dart';
 import '../../support/imaging_sections.dart';
 import '../../support/settings_values.dart';
+import '../../support/sub_length_rig.dart';
 
 /// Simple Mode's Run hands createImagingRun a finished plan: no plan chooser,
 /// its own sub length and frame count, and a run of its own even with a
@@ -71,6 +73,17 @@ class _RigPhd2 extends Phd2SettingsNotifier {
   @override
   LoadedSection<Phd2Settings> build() =>
       LoadedSection(value: const TestPhd2Settings(), source: SectionSource.rig);
+}
+
+// A one-shot-colour rig: no filter to choose, so nobody is asked.
+class _Osc extends FilterSetNotifier {
+  @override
+  LoadedSection<FilterSetSettings> build() => LoadedSection(
+    value: const FilterSetSettings(
+      filters: [PlanningFilter(name: 'L-eXtreme', kind: FilterKind.duo, bandwidthNm: 7)],
+    ),
+    source: SectionSource.rig,
+  );
 }
 
 // An LRGB filter set: the plan chooser has a real choice to offer.
@@ -175,6 +188,122 @@ void main() {
     final json = jsonEncode(seq.bodies.single);
     expect(json, contains('"ExposureTime":120.0'));
     expect(json, contains('"Iterations":30'));
+  });
+
+  group('#1532 the sub of a run that nobody was asked about', () {
+    Future<Map<String, dynamic>> loop(
+      WidgetTester tester,
+      List<Override> rig, {
+      double? exposureSeconds,
+    }) async {
+      container.dispose();
+      container = ProviderContainer(
+        overrides: [
+          ...rig,
+          ...imagingSectionsFromRig(
+            defaults: const TestImagingDefaults(
+              defaultExposure: Duration(seconds: 300),
+            ),
+          ),
+          filterSetProvider.overrideWith(_Osc.new),
+          sequenceApiProvider.overrideWith((ref) => seq),
+        ],
+      );
+      await _run(tester, container, exposureSeconds: exposureSeconds);
+      Map<String, dynamic>? found;
+      void walk(Object? node) {
+        if (node is Map<String, dynamic>) {
+          if (node[r'$type'] == takeExposureType) found = node;
+          node.values.forEach(walk);
+        } else if (node is List) {
+          node.forEach(walk);
+        }
+      }
+
+      walk(seq.bodies.last);
+      return found!;
+    }
+
+    testWidgets('a one-shot-colour rig with optics set gets the recommended sub', (tester) async {
+      final frame = await loop(tester, subLengthRig());
+      expect(frame['ExposureTime'], 130.0);
+    });
+
+    testWidgets('a rig without its optics gets the default exposure', (tester) async {
+      final frame = await loop(
+        tester,
+        subLengthRig(optics: const TestOpticsSettings()),
+      );
+      expect(frame['ExposureTime'], 300.0);
+    });
+
+    testWidgets('a length that was given stays', (tester) async {
+      final frame = await loop(tester, subLengthRig(), exposureSeconds: 45);
+      expect(frame['ExposureTime'], 45.0);
+    });
+
+    testWidgets('the log has the length used beside the recommended one, and the sky', (tester) async {
+      final log = <String>[];
+      final print = debugPrint;
+      debugPrint = (line, {wrapWidth}) => log.add('$line');
+      try {
+        await loop(tester, subLengthRig(), exposureSeconds: 45);
+      } finally {
+        debugPrint = print;
+      }
+      expect(
+        log.singleWhere((l) => l.contains('suggested')),
+        allOf(
+          contains('sub 45.0 s, suggested 130.0 s (recommended 12'),
+          contains('Bortle 6, sky 0.'),
+        ),
+      );
+    });
+  });
+
+  testWidgets('#1532 Basic in the plan chooser is the default exposure', (tester) async {
+    container.dispose();
+    container = ProviderContainer(
+      overrides: [
+        ...subLengthRig(),
+        ...imagingSectionsFromRig(
+          defaults: const TestImagingDefaults(
+            defaultExposure: Duration(seconds: 300),
+          ),
+        ),
+        filterSetProvider.overrideWith(_Lrgb.new),
+        sequenceApiProvider.overrideWith((ref) => seq),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Consumer(
+            builder: (context, ref, _) => ElevatedButton(
+              onPressed: () => createImagingRun(
+                ref,
+                raDeg: 10.68,
+                decDeg: 41.27,
+                targetName: 'M31',
+                jumpToRun: false,
+                appendToOpen: false,
+              ),
+              child: const Text('go'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('go'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Basic'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Basic'));
+    await tester.pump();
+    await tester.tap(find.text('Create run'));
+    await tester.pumpAndSettle();
+    expect(jsonEncode(seq.bodies.single), contains('"ExposureTime":300.0'));
   });
 
   testWidgets('what was typed in Settings and not saved stays out of the run', (

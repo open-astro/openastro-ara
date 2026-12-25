@@ -11,11 +11,11 @@ import 'package:openastroara/state/settings/camera_electronics_state.dart';
 import 'package:openastroara/state/settings/filter_set_state.dart';
 import 'package:openastroara/state/settings/optics_settings_state.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
-import 'package:openastroara/util/optimal_sub_local.dart';
 import 'package:openastroara/util/input_coordinates.dart';
 import 'package:openastroara/widgets/sequencer/optimal_sub_advisor.dart';
 import 'package:openastroara/services/planning_prefs_service.dart';
 import 'package:openastroara/state/planning/planning_prefs_state.dart';
+import 'package:openastroara/state/planning/suggested_sub.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/models/tracking_calibration.dart';
 import 'package:openastroara/models/sky_model_calibration.dart';
@@ -381,7 +381,22 @@ void main() {
           reason: 'the attribution is a condition of the permission');
     });
 
-    testWidgets('Apply writes ONLY ExposureTime, matching the local resolver',
+    testWidgets('#1532 the advisor shows and applies the length a plan starts at, and names the limit', (tester) async {
+      await pumpAdvisor(tester, filterName: 'L');
+      expect(find.text('Suggested exposure: 30 s per sub'), findsOneWidget);
+      expect(find.text("30 s is Ara's shortest sub, and your sky needs less."), findsOneWidget);
+      await tester.tap(find.text('Apply'));
+      await tester.pump();
+      expect(nodeAt(container.read(sequenceEditorProvider)!.body, [1])!['ExposureTime'], 30.0);
+
+      await tester.pumpWidget(const SizedBox());
+      await pumpAdvisor(tester, filterName: 'Ha 7nm', site: const TestSiteSettings(bortleClass: 1));
+      expect(find.text('Suggested exposure: 10 min per sub'), findsOneWidget);
+      expect(find.text("10 min is Ara's longest sub, and a longer one would have less noise."), findsOneWidget);
+      expect(find.textContaining('swamps'), findsNothing, reason: 'read noise still counts at the limit');
+    });
+
+    testWidgets('Apply writes ONLY ExposureTime, matching the plan\'s suggestion',
         (tester) async {
       await pumpAdvisor(tester, filterName: 'Ha 7nm');
       final before = container.read(sequenceEditorProvider)!.body;
@@ -389,17 +404,11 @@ void main() {
       await tester.tap(find.text('Apply'));
       await tester.pump();
 
-      // The expected figure comes from the SAME resolver the advisor uses.
-      final expected = (resolveOptimalSubLocal(
-        optics: _rigOptics,
-        electronics: _rigElectronics,
-        site: _rigSite,
-        filterSet: _rigFilters,
-        filterName: 'Ha 7nm',
-      ) as LocalOptimalSubSuccess)
-          .result
-          .recommendedSec
-          .roundToDouble();
+      // The expected figure comes from the SAME inputs the advisor uses.
+      final expected = container
+          .read(suggestedSubInputsProvider)
+          .of(filterName: 'Ha 7nm')
+          .seconds;
 
       final after = container.read(sequenceEditorProvider)!.body;
       final exposure = nodeAt(after, [1])!;

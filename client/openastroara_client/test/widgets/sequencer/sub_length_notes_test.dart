@@ -1,0 +1,106 @@
+import 'dart:ui' show Locale;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/state/planning/suggested_sub.dart';
+import 'package:openastroara/state/settings/filter_set_state.dart';
+import 'package:openastroara/widgets/sequencer/sub_length_notes.dart';
+
+import '../../support/settings_values.dart';
+import '../../support/sub_length_rig.dart';
+
+/// The lines a plan says about its subs (#1532).
+void main() {
+  final en = lookupAppLocalizations(const Locale('en'));
+  const lrgbHa = FilterSetSettings(
+    filters: [
+      PlanningFilter(name: 'L', kind: FilterKind.l, bandwidthNm: 100),
+      PlanningFilter(name: 'R', kind: FilterKind.r, bandwidthNm: 60),
+      PlanningFilter(name: 'Ha', kind: FilterKind.ha, bandwidthNm: 7),
+    ],
+  );
+  List<String> notes(
+    SuggestedSubInputs inputs,
+    Map<String, double?> rows, {
+    AppLocalizations? l10n,
+  }) => [
+    for (final note in subLengthNotes(l10n ?? en, [
+      for (final MapEntry(key: name, value: seconds) in rows.entries)
+        (
+          filterName: name,
+          seconds: seconds ?? inputs.of(filterName: name).seconds,
+          suggested: inputs.of(filterName: name),
+        ),
+    ]))
+      note.text,
+  ];
+
+  test('filters at the same limit share a line; a length that is fine has none', () {
+    final inputs = subInputs(filterSet: lrgbHa);
+    expect(notes(inputs, {'L': null, 'R': null, 'Ha': null}), [
+      "L, R: 30 s is Ara's shortest sub, and your sky needs less.",
+    ]);
+    expect(notes(inputs, {'Ha': null}), isEmpty);
+    expect(notes(inputs, {'L': 60}), isEmpty, reason: 'not the limit any more');
+  });
+
+  test('the longest limit, and a sky that saturates sooner', () {
+    expect(
+      notes(subInputs(site: const TestSiteSettings(bortleClass: 1)), {'Ha': null}),
+      ["Ha: 10 min is Ara's longest sub, and a longer one would have less noise."],
+    );
+    expect(
+      notes(
+        subInputs(
+          electronics: const TestCameraElectronics(
+            readNoiseE: 1.5,
+            fullWellE: 50,
+            quantumEfficiencyPeak: 0.8,
+          ),
+        ),
+        {'L': null},
+      ),
+      ['L: 15 s, because longer subs overexpose under your bright sky.'],
+    );
+  });
+
+  test('the default exposure in place of a recommendation says why', () {
+    expect(notes(subInputs(optics: const TestOpticsSettings()), {'': null}), [
+      '5 s is your default exposure. Set your telescope and camera in '
+          'Settings to get a recommended length.',
+    ]);
+    for (final inputs in [subInputs(site: null), subInputs(optics: null)]) {
+      expect(notes(inputs, {'': null}), [
+        '5 s is your default exposure: the settings are not loaded from the rig.',
+      ]);
+    }
+    expect(notes(subInputs(), {'Clear': null, 'UV': null, 'Ha': null}), [
+      'Clear, UV: 5 s is your default exposure: these filters are not in your '
+          'filter set.',
+    ]);
+    expect(
+      notes(subInputs(optics: const TestOpticsSettings()), {'L': 60}),
+      isEmpty,
+      reason: "the user's own length",
+    );
+  });
+
+  test('a length outside the useful range is one line for each length', () {
+    final rows = {'L': 5.0, 'R': 5.0, 'Ha': 60.0};
+    expect(notes(subInputs(filterSet: lrgbHa), rows), [
+      'L, R: 5 s is short for this sky and adds noise.',
+      'Ha: 1 min is short for this sky and adds noise.',
+    ]);
+    expect(notes(subInputs(), {'L': 36000}), [
+      'L: 600 min is long for this sky and can overexpose.',
+    ]);
+  });
+
+  test('the lines are in Brazilian Portuguese too', () {
+    final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
+    expect(notes(subInputs(), {'Clear': null}, l10n: pt), [
+      'Clear: 5 s é a sua exposição padrão: este filtro não está no seu '
+          'conjunto de filtros.',
+    ]);
+  });
+}

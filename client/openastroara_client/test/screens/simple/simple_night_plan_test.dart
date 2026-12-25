@@ -10,6 +10,7 @@ import 'package:openastroara/models/stats/stats_target.dart';
 import 'package:openastroara/screens/simple/simple_night_plan.dart';
 import 'package:openastroara/services/tonight_sky_api.dart';
 import 'package:openastroara/state/equipment/filter_wheel_state.dart';
+import 'package:openastroara/state/planning/suggested_sub.dart';
 import 'package:openastroara/state/settings/filter_set_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/simple_run_state.dart';
@@ -22,6 +23,8 @@ import 'package:openastroara/util/session_planner.dart';
 import 'package:openastroara/widgets/sky_atlas/session_plan_dialog.dart';
 
 import '../../support/imaging_sections.dart';
+import '../../support/settings_values.dart';
+import '../../support/sub_length_rig.dart';
 
 class _NoStats extends StatsTargetsNotifier {
   @override
@@ -33,9 +36,9 @@ const _filters = [
   PlanningFilter(name: 'R', kind: FilterKind.r),
   PlanningFilter(name: 'G', kind: FilterKind.g),
   PlanningFilter(name: 'B', kind: FilterKind.b),
-  PlanningFilter(name: 'Ha', kind: FilterKind.ha),
-  PlanningFilter(name: 'OIII', kind: FilterKind.oiii),
-  PlanningFilter(name: 'SII', kind: FilterKind.sii),
+  PlanningFilter(name: 'Ha', kind: FilterKind.ha, bandwidthNm: 7),
+  PlanningFilter(name: 'OIII', kind: FilterKind.oiii, bandwidthNm: 3),
+  PlanningFilter(name: 'SII', kind: FilterKind.sii, bandwidthNm: 7),
 ];
 
 class _Filters extends FilterSetNotifier {
@@ -95,6 +98,7 @@ TonightSkyObject _object(
   score: score,
   hoursFreeScore: score - 20,
   optimalSubS: 300,
+  plannedSubS: 300,
   filterAdvice: advice,
 );
 
@@ -113,6 +117,7 @@ List<Object> _overrides(_Queue queue) => [
   filterSetProvider.overrideWith(_Filters.new),
   filterWheelProvider.overrideWith(_Wheel.new),
   simpleRunProvider.overrideWith(() => queue),
+  ...subLengthRig(),
   ...imagingSectionsFromRig(),
 ];
 
@@ -179,7 +184,8 @@ void main() {
       );
       expect(find.byKey(const Key('simple-night-plan-slot-0')), findsOneWidget);
       expect(find.byKey(const Key('simple-night-plan-slot-1')), findsOneWidget);
-      expect(find.textContaining('Ha, OIII, SII · '), findsOneWidget);
+      // Each filter at its own length, so its own count.
+      expect(find.textContaining(RegExp(r'^Ha \d+ × 130 s · OIII \d+ × 290 s · SII \d+ × 130 s$')), findsOneWidget);
       expect(queue.added, isEmpty, reason: 'nothing changes before the button');
 
       await tester.tap(find.text('Add both to the plan'));
@@ -188,12 +194,12 @@ void main() {
         [for (final (name, _) in queue.added) name],
         [for (final t in mine) t.object.name],
       );
-      // The narrowband slot takes Ha, OIII and SII at the planner's sub.
+      // The narrowband slot takes Ha, OIII and SII, each at its own sub.
       final narrow = queue.added.firstWhere(
         (a) => a.$1 == 'Question Mark region',
       );
       expect([for (final s in narrow.$2) s.filterName], ['Ha', 'OIII', 'SII']);
-      expect(narrow.$2.every((s) => s.exposureSeconds == 300), isTrue);
+      expect([for (final s in narrow.$2) s.exposureSeconds], [130, 290, 130]);
       expect(added, [for (final t in mine) t.object.name]);
     },
   );
@@ -216,32 +222,65 @@ void main() {
     expect(names.where((n) => n == 'Rosette Nebula'), hasLength(1));
   });
 
-  test('a slot becomes rows: the planner\'s frames shared by the filters', () {
+  group('a slot becomes rows', () {
+    // No setup, dither or focus time: the counts are plain time.
+    const overheads = SessionOverheads(
+      setupMinutesPerTarget: 0,
+      ditherEnabled: false,
+      autofocusEveryHours: 0,
+    );
     final slot = SessionPlanTarget(
       object: _sky.first,
       startUtc: DateTime.utc(2026, 12, 17, 22),
       endUtc: DateTime.utc(2026, 12, 18, 1),
       hours: 3,
-      subSeconds: 300,
-      subCount: 31,
     );
-    final rows = simpleNightPlanSteps(
-      slot,
-      const SessionOverheads(),
-      _filters,
-      60,
-    );
-    expect([for (final r in rows) r.filterName], ['Ha', 'OIII', 'SII']);
-    expect([for (final r in rows) r.frameCount], [10, 10, 10]);
-    expect(rows.every((r) => r.exposureSeconds == 300), isTrue);
-    final osc = simpleNightPlanSteps(
-      slot,
-      const SessionOverheads(),
-      _filters,
-      60,
-      canChangeFilters: false,
-    );
-    expect([for (final r in osc) r.filterName], ['']);
-    expect(osc.single.frameCount, 31);
+    List<(String, double, int)> rows(
+      SuggestedSubInputs inputs, {
+      SessionPlanTarget? of,
+      bool canChangeFilters = true,
+    }) => [
+      for (final r in simpleNightPlanSteps(
+        of ?? slot,
+        overheads,
+        _filters,
+        (filter) => inputs.of(filterName: filter),
+        canChangeFilters: canChangeFilters,
+      ))
+        (r.filterName, r.exposureSeconds, r.frameCount),
+    ];
+    final rig = subInputs(filterSet: const FilterSetSettings(filters: _filters));
+
+    test('a planner sub under 30 s is raised to the minimum, and each filter has its own', () {
+      // 1 h for each of the three.
+      expect(rows(rig), [('Ha', 130, 27), ('OIII', 290, 12), ('SII', 130, 27)]);
+      // L needs 9 s here.
+      expect(rows(rig, canChangeFilters: false), [('', 30, 360)]);
+    });
+
+    test('the panels of a mosaic share the slot, and a filter gets a frame at least', () {
+      expect(
+        rows(rig, of: slot.withMosaic((cols: 2, rows: 1, overlapPct: 10))),
+        [('Ha', 130, 13), ('OIII', 290, 6), ('SII', 130, 13)],
+      );
+      expect(
+        rows(rig, of: slot.withMosaic((cols: 10, rows: 10, overlapPct: 10))),
+        [('Ha', 130, 1), ('OIII', 290, 1), ('SII', 130, 1)],
+      );
+    });
+
+    test('without the optics: the default exposure, and a count in the usual bounds', () {
+      expect(
+        rows(
+          subInputs(
+            optics: null,
+            imaging: const TestImagingDefaults(
+              defaultExposure: Duration(seconds: 2),
+            ),
+          ),
+        ),
+        [('Ha', 2, 300), ('OIII', 2, 300), ('SII', 2, 300)],
+      );
+    });
   });
 }

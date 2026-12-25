@@ -11,7 +11,9 @@ import 'package:openastroara/state/settings/filter_wheel_labels_state.dart';
 import 'package:openastroara/state/settings/optics_settings_state.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/widgets/sequencer/target_plan_dialog.dart';
+import '../../support/imaging_sections.dart';
 import '../../support/settings_values.dart';
+import '../../support/sub_length_rig.dart';
 
 class _SeededOptics extends OpticsSettingsNotifier {
   _SeededOptics(this._v);
@@ -244,6 +246,67 @@ void main() {
       expect(spec, isNotNull, reason: 'some sky puts the Hα floor inside the plan\'s clamp');
       expect(fitted!['Ha']!, greaterThan(spec!['Ha']!), reason: 'half the measured sky rate moves the Hα floor out');
       expect(fitted['OIII'], spec['OIII'], reason: 'OIII has no fitted k');
+    });
+
+    // The plan the card [label] makes, and the lines on that card.
+    Future<(Map<String, double>, List<String>)> card(
+      WidgetTester tester,
+      String label,
+      List<Object> overrides,
+    ) async {
+      var lines = <String>[];
+      final choice = await open(tester, filters: shoSet, overrides: overrides, interact: (t) async {
+        final card = find.ancestor(of: find.text(label), matching: find.byType(InkWell)).first;
+        lines = [
+          for (final text in t.widgetList<Text>(
+            find.descendant(of: card, matching: find.byType(Text))))
+            text.data!,
+        ].skip(2).toList();
+        await t.ensureVisible(card);
+        await t.pumpAndSettle();
+        await t.tap(card);
+        await t.pump();
+        await t.tap(find.text('Create run'));
+      });
+      return ({for (final s in choice!.filterPlan!) s.filterName: s.exposureSeconds}, lines);
+    }
+
+    testWidgets('#1532 a long default exposure does not raise the suggested sub', (tester) async {
+      final (subs, _) = await card(tester, 'L only', [
+        ...subLengthRig(),
+        imagingDefaultsFromRig(const TestImagingDefaults(defaultExposure: Duration(seconds: 300))),
+      ]);
+      expect(subs, {'L': 30}, reason: 'a bright broadband filter needs 9 s, not the 300 s default');
+    });
+
+    testWidgets('#1532 optics missing: the default is used and the card says why', (tester) async {
+      final (subs, lines) = await card(tester, 'Narrowband · SHO', [
+        ...subLengthRig(optics: const TestOpticsSettings()),
+        imagingDefaultsFromRig(const TestImagingDefaults(defaultExposure: Duration(seconds: 120))),
+      ]);
+      expect(subs, {'Ha': 120, 'OIII': 120, 'SII': 120});
+      expect(lines, [
+        'Ha, OIII, SII: 2 min is your default exposure. Set your telescope and '
+            'camera in Settings to get a recommended length.',
+      ]);
+    });
+
+    testWidgets('#1532 a clamped length is marked', (tester) async {
+      Future<(Map<String, double>, List<String>)> at(String label, int bortle) =>
+          card(tester, label, [
+            ...subLengthRig(site: TestSiteSettings(bortleClass: bortle)),
+            imagingDefaultsFromRig(),
+          ]);
+      final (short, shortLines) = await at('L only', 6);
+      expect(short, {'L': 30});
+      expect(shortLines, ["L: 30 s is Ara's shortest sub, and your sky needs less."]);
+      await tester.pumpWidget(const SizedBox());
+      final (long, longLines) = await at('Ha only', 1);
+      expect(long, {'Ha': 600});
+      expect(longLines, ["Ha: 10 min is Ara's longest sub, and a longer one would have less noise."]);
+      await tester.pumpWidget(const SizedBox());
+      final (_, none) = await at('Ha only', 6);
+      expect(none, isEmpty, reason: 'nothing to say about a length that is fine');
     });
 
     testWidgets('camera electronics not loaded: the plan reads unset electronics, never a saved value', (tester) async {

@@ -12,6 +12,7 @@ import 'package:openastroara/state/simple_preflight_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 
+import '../support/fake_section_rig.dart' show rigDefaults;
 import 'fake_rig.dart';
 import 'looks.dart';
 import 'way_in.dart';
@@ -58,6 +59,19 @@ const _filters = {
       {'name': 'R', 'kind': 'r', 'bandwidth_nm': 100},
       {'name': 'G', 'kind': 'g', 'bandwidth_nm': 100},
     ],
+  },
+};
+
+/// With a telescope and a camera a sub length can be worked out from.
+final _optics = {
+  ..._filters,
+  '/api/v1/profile/optics': {
+    ...rigDefaults['optics']!,
+    'focal_length_mm': 447,
+    'pixel_size_um': 3.76,
+    'aperture_mm': 91,
+    'sensor_width_px': 6248,
+    'sensor_height_px': 4176,
   },
 };
 
@@ -143,11 +157,12 @@ Future<ProviderContainer> _open(
   PlanetariumSelection target = _orion,
   DateTime Function()? clock,
   String section = 'plan',
+  Map<String, Object?> rig = _filters,
 }) async {
   final shell = await showLook(
     tester,
     Look.phone,
-    FakeRig(_filters),
+    FakeRig(rig),
     size: size,
     clock: clock,
     overrides: [
@@ -266,6 +281,32 @@ void main() {
       await closeLook(tester, shell);
     });
   }
+
+  testWidgets('on a phone sideways a sub that is too short is said in the foot, and Use all is with the filters (#1532)', (tester) async {
+    final shell = await _open(tester, clock: _evening, rig: _optics);
+    List<double> subs() => [
+      for (final r in shell.read(simpleRunPlanProvider)) r.exposureSeconds,
+    ];
+    final suggested = subs();
+    expect(suggested, [30, 50, 50], reason: 'L, R, G: not the 5 s default');
+    expect(_key('simple-run-sub-outside'), findsNothing);
+
+    shell.read(simpleRunPlanProvider.notifier).setExposure(1, 1);
+    await settle(tester);
+    expect(_key('simple-run-sub-outside').hitTestable(), findsOneWidget);
+    _expectWholeWords(tester);
+    await _tap(tester, 'simple-run-filters');
+    expect(find.text('Suggested: R 50 s'), findsOneWidget);
+    expect(
+      find.text('R: 1 s is short for this sky and adds noise.'),
+      findsOneWidget,
+    );
+    await _tap(tester, 'simple-run-use-suggested');
+    expect(subs(), suggested);
+    await _tap(tester, 'side-over-done');
+    expect(_key('simple-run-sub-outside'), findsNothing);
+    await closeLook(tester, shell);
+  });
 
   testWidgets('on a phone sideways one tap sets the seconds and the frames of every filter', (tester) async {
     final shell = await _open(tester);

@@ -8,8 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/l10n.dart';
 import '../../models/sequence/imaging_run_body.dart' show FilterPlanStep;
 import '../../state/equipment/filter_wheel_state.dart';
-import '../../state/settings/filter_set_state.dart';
-import '../../state/settings/imaging_defaults_state.dart';
+import '../../state/planning/suggested_sub.dart';
 import '../../state/simple_run_state.dart';
 import '../../state/sky_atlas/planetarium_selection_state.dart';
 import '../../state/sky_atlas/session_plan_maker.dart';
@@ -98,18 +97,22 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
 
   /// The slot's rows in Simple's plan.
   List<FilterPlanStep> _steps(SessionPlanTarget t, SessionOverheads o) {
-    final exposure = ref
-        .read(imagingDefaultsProvider.notifier)
-        .saved
-        ?.defaultExposure;
-    // No sub from the planner and no profile default: nothing to plan with
+    final inputs = ref.read(suggestedSubInputsProvider);
+    SuggestedSub subFor(String filterName) => inputs.of(
+      filterName: filterName,
+      raDeg: t.object.raDeg,
+      decDeg: t.object.decDeg,
+    );
+    // No recommended sub and no profile default: nothing to plan with
     // (ADR 0015).
-    if (t.subSeconds == null && exposure == null) return const [];
+    if (!subFor('').recommended && inputs.defaultSeconds == null) {
+      return const [];
+    }
     return simpleNightPlanSteps(
       t,
       o,
-      ref.read(filterSetProvider.notifier).saved?.filters ?? const [],
-      (exposure?.inMilliseconds ?? 0) / 1000,
+      inputs.filterSet?.filters ?? const [],
+      subFor,
       // A wheel the daemon retains, connected or not.
       canChangeFilters: ref.read(filterWheelProvider).value != null,
     );
@@ -172,6 +175,8 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
     final l10n = context.l10n;
     final s = ref.watch(sessionPlanProvider);
     final plan = s.plan;
+    // The slots' subs, as [_steps] reads them.
+    ref.watch(suggestedSubInputsProvider);
     final busy = _planning || _adding;
     final n = ref.read(sessionPlanProvider.notifier);
     final wheel = _wheel;
@@ -343,17 +348,20 @@ class _Slot extends StatelessWidget {
       for (final s in steps)
         if (s.filterName.isNotEmpty) s.filterName,
     ];
-    final frames = steps.isEmpty
-        ? null
-        : context.l10n.nightPlanFrames(
-            simplePlanTotal(steps),
-            formatExposure(
-              Duration(
-                milliseconds: (steps.first.exposureSeconds * 1000).round(),
-              ),
-            ),
-          );
-    final line = [if (filters.isNotEmpty) filters.join(', '), ?frames];
+    String frames(int count, double seconds) => context.l10n.nightPlanFrames(
+      count,
+      formatExposure(Duration(milliseconds: (seconds * 1000).round())),
+    );
+    final alike = {for (final s in steps) s.exposureSeconds}.length == 1;
+    final line = alike
+        ? [
+            if (filters.isNotEmpty) filters.join(', '),
+            frames(simplePlanTotal(steps), steps.first.exposureSeconds),
+          ]
+        : [
+            for (final s in steps)
+              '${s.filterName} ${frames(s.frameCount, s.exposureSeconds)}',
+          ];
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AraSpace.s8),
       child: Row(

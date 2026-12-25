@@ -11,7 +11,7 @@ import '../../models/sequence/imaging_run_body.dart';
 import '../../models/sequence/sequence_summary.dart';
 import '../../state/equipment/camera_state.dart';
 import '../../state/equipment/rotator_state.dart';
-import '../../state/planning/sky_model_calibration_state.dart';
+import '../../state/planning/suggested_sub.dart';
 import '../../state/sequencer/create_imaging_run.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../state/guider/guider_state.dart';
@@ -74,8 +74,7 @@ import '../../util/sky_tonight.dart'
         maxAltitudeDeg, restOfNightSpan;
 import '../../widgets/settings/section_load_state.dart';
 import '../../widgets/platform_context_menu.dart';
-import '../../widgets/sequencer/target_plan_dialog.dart'
-    show suggestedSubSeconds;
+import '../../widgets/sequencer/sub_length_notes.dart';
 import '../../widgets/emergency_stop_button.dart' show EmergencyStopHold;
 import '../../widgets/sequencer/run_completion_sheet.dart'
     show runFramesPerFilter;
@@ -103,16 +102,17 @@ import '../../widgets/adaptive_controls.dart';
 
 /// The plan's one-line hint: the suggested sub length of every row that
 /// differs from it, rows sharing a length together ("L 120 s · GB 180 s",
-/// "Ha/OIII 300 s"); null when every row already matches. Pure —
-/// unit-tested.
+/// "Ha/OIII 300 s"); null when every row already matches. A row with nothing to
+/// suggest is left out. Pure — unit-tested.
 String? simpleRunSuggestion(
   List<FilterPlanStep> steps,
-  List<double> suggested,
+  List<double?> suggested,
 ) {
   final byLength = <double, List<String>>{};
   for (var i = 0; i < steps.length; i++) {
-    if (suggested[i] == steps[i].exposureSeconds) continue;
-    (byLength[suggested[i]] ??= []).add(steps[i].filterName);
+    final sub = suggested[i];
+    if (sub == null || sub == steps[i].exposureSeconds) continue;
+    (byLength[sub] ??= []).add(steps[i].filterName);
   }
   if (byLength.isEmpty) return null;
   String len(double s) =>
@@ -1219,32 +1219,30 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
       0.0,
       (t, s) => t + s.exposureSeconds * s.frameCount,
     );
-    final k =
-        ref.watch(skyModelCalibrationProvider).value?.appliedK ?? const {};
-    final suggested = [
+    // An edit's own place, not that of what is picked in the sky.
+    final subFor = editing == null
+        ? ref.watch(simpleSuggestedSubProvider)
+        : (String filterName) => ref
+              .watch(suggestedSubInputsProvider)
+              .of(
+                filterName: filterName,
+                raDeg: editing.raDeg,
+                decDeg: editing.decDeg,
+              );
+    final subs = <SubLengthRow>[
       for (final s in steps)
-        sel == null
-            ? s.exposureSeconds
-            : suggestedSubSeconds(
-                ref,
-                // The unnamed row (no filter choice) is the set's one filter.
-                filterName: s.filterName.isEmpty
-                    ? filters.firstOrNull?.name ?? ''
-                    : s.filterName,
-                raDeg: sel.raJ2000Hours * 15,
-                decDeg: sel.decJ2000Deg,
-                // Not loaded: the row's own sub (ADR 0015).
-                defaultExposure:
-                    (ref
-                                .watch(imagingDefaultsProvider)
-                                .value
-                                ?.defaultExposure
-                                .inMilliseconds ??
-                            s.exposureSeconds * 1000) /
-                        1000,
-                skyCalibrationK: k,
-              ),
+        (
+          filterName: s.filterName,
+          seconds: s.exposureSeconds,
+          suggested: subFor(s.filterName),
+        ),
     ];
+    // Null: nothing to recommend from, so the row's own length is as good.
+    final suggested = [
+      for (final s in subs)
+        s.suggested.recommended ? s.suggested.seconds : null,
+    ];
+    final subNotes = subLengthNotes(context.l10n, subs);
     final hint = simpleRunSuggestion(steps, suggested);
     Duration dur(double s) => Duration(milliseconds: (s * 1000).round());
     // Below the horizon it can be queued, not started; while imaging the
@@ -1538,9 +1536,9 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                   // The suggestion is listed, and marked, even off the presets.
                   options: {
                     ...exposurePresets(minSec: 1, maxSec: 0),
-                    dur(suggested[i]),
+                    if (suggested[i] case final s?) dur(s),
                   }.toList()..sort(),
-                  format: (d) => d == dur(suggested[i])
+                  format: (d) => suggested[i] != null && d == dur(suggested[i]!)
                       ? context.l10n.planExposureSuggested(formatExposure(d))
                       : formatExposure(d),
                   onSelected: (d) =>
@@ -1563,7 +1561,9 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
               ref.watch(exposureControllerProvider).gain,
           onSet: ref.read(simpleRunGainProvider.notifier).set,
         );
-    final totals = <Widget>[
+    // The subs in words: what is suggested in place of the user's own, and
+    // what there is to know about the lengths.
+    final aboutSubs = <Widget>[
         if (hint != null)
           Row(
             children: [
@@ -1572,15 +1572,22 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
               ),
               TextButton(
                 key: const Key('simple-run-use-suggested'),
-                onPressed: () {
-                  for (var i = 0; i < steps.length; i++) {
-                    plan.setExposure(i, suggested[i]);
-                  }
-                },
+                onPressed: () => plan.useSuggested(suggested),
                 child: Text(context.l10n.planUseAll),
               ),
             ],
           ),
+        for (final (i, note) in subNotes.indexed)
+          Text(
+            note.text,
+            key: Key('simple-run-sub-note-$i'),
+            style: note.fit == null
+                ? _dim
+                : kSimpleText.copyWith(color: AraColors.accentBusy),
+          ),
+    ];
+    final totals = <Widget>[
+        ...aboutSubs,
         Row(
           children: [
             Expanded(
@@ -1835,6 +1842,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
       // Said in the foot, where it takes no row's room. Larger text has none
       // there, and the rows scroll anyway: then it is under the frames.
       final fitInFoot = MediaQuery.textScalerOf(context).scale(1) <= 1.15;
+      final outside = subNotes.where((n) => n.fit != null).firstOrNull;
       Widget unlike(String label, Iterable<String> values) => PhoneRow(
         label: label,
         value: values.join(' · '),
@@ -1893,6 +1901,18 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                 child: Text(
                   l10n.planFramesFit(fit),
                   key: const Key('simple-run-frames-fit'),
+                  style: kSimpleUnit.copyWith(color: AraColors.accentBusy),
+                ),
+              ),
+            if (outside != null && !fitInFoot)
+              PhoneCell(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
+                child: Text(
+                  outside.text,
+                  key: const Key('simple-run-sub-outside'),
                   style: kSimpleUnit.copyWith(color: AraColors.accentBusy),
                 ),
               ),
@@ -2057,9 +2077,22 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
         fontWeight: FontWeight.w600,
         color: AraColors.linkText,
       );
-      final warns = fit < total && fitInFoot;
-      // The foot's [words], and under them how many frames fit: two lines are
-      // about as high as the buttons.
+      // Whole, and where the buttons leave little room.
+      final warnings = [
+        if (fitInFoot && fit < total)
+          (l10n.planFootFit(fit, total), l10n.planFootFitShort(fit, total)),
+        if (fitInFoot && outside != null)
+          (
+            outside.text,
+            outside.fit == SubLengthFit.tooShort
+                ? l10n.subFootShort
+                : l10n.subFootLong,
+          ),
+      ];
+      final warns = warnings.isNotEmpty;
+      // The foot's [words], and under them how many frames fit and whether the
+      // subs are outside the useful range: two lines are about as high as the
+      // buttons.
       Widget withFit(Widget words) => !warns
           ? words
           : Column(
@@ -2068,9 +2101,13 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
               children: [
                 words,
                 SideFootLine(
-                  key: const Key('simple-run-frames-fit'),
-                  text: l10n.planFootFit(fit, total),
-                  short: l10n.planFootFitShort(fit, total),
+                  key: Key(
+                    fit < total
+                        ? 'simple-run-frames-fit'
+                        : 'simple-run-sub-outside',
+                  ),
+                  text: [for (final (whole, _) in warnings) whole].join(' · '),
+                  short: [for (final (_, short) in warnings) short].join(' · '),
                   style: kSimpleUnit.copyWith(color: AraColors.accentBusy),
                 ),
               ],
@@ -2192,10 +2229,8 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                     exposure(i),
                     frames(i),
                   ],
-                  if (hint != null) ...[
-                    const Divider(),
-                    PhoneCell(child: totals.first),
-                  ],
+                  if (aboutSubs.isNotEmpty) const Divider(),
+                  for (final line in aboutSubs) PhoneCell(child: line),
                 ],
               ),
               _Over.options when editing == null => SideOver(
