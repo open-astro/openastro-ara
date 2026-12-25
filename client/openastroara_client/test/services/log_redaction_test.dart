@@ -70,6 +70,98 @@ void main() {
     });
   });
 
+  group('LogRedaction.redactLine, everything (a redacted bug report)', () {
+    // The lines both sides see are also in the daemon's BugReportRedactorTest:
+    // the ZIP and the app log beside it are scrubbed alike.
+    void scrubs(Map<String, String> lines) {
+      lines.forEach((line, expected) {
+        expect(LogRedaction.redactLine(line, everything: true), expected);
+      });
+    }
+
+    void keeps(List<String> lines) => scrubs({for (final l in lines) l: l});
+
+    test('a home path loses the user name', () {
+      scrubs({
+        'save to /home/sam/Pictures/ara': 'save to /home/[REDACTED-USER]/Pictures/ara',
+        'HOME=/home/sam': 'HOME=/home/[REDACTED-USER]',
+        "no write access to '/Users/sam', using /tmp":
+            "no write access to '/Users/[REDACTED-USER]', using /tmp",
+        '#4 main (file:///home/sam/ara/lib/main.dart:12:3)':
+            '#4 main (file:///home/[REDACTED-USER]/ara/lib/main.dart:12:3)',
+        r'profile C:\Users\Sam': r'profile C:\Users\[REDACTED-USER]',
+        r"path = 'C:\Users\Sam Example\AppData\ara.log'":
+            r"path = 'C:\Users\[REDACTED-USER]\AppData\ara.log'",
+        'file:///C:/Users/Sam%20Example/ara/main.dart':
+            'file:///C:/Users/[REDACTED-USER]/ara/main.dart',
+      });
+      scrubs({
+        r'{"detail":"Access to \u0027/home/sam\u0027 is denied"}':
+            r'{"detail":"Access to \u0027/home/[REDACTED-USER]\u0027 is denied"}',
+      });
+      keeps(['GET /api/v1/telescope/home 200']);
+    });
+
+    test('a private address goes, a version number and a public address stay', () {
+      scrubs({
+        'uri=http://192.168.0.10:5555/api/v1/server/info':
+            'uri=http://[REDACTED-IP]:5555/api/v1/server/info',
+        'address = 10.0.0.7, port = 51234': 'address = [REDACTED-IP], port = 51234',
+        'via 172.16.4.2.': 'via [REDACTED-IP].',
+        'bridge version 192.168.0.10': 'bridge version [REDACTED-IP]',
+        'connecting to...10.0.0.7:11111': 'connecting to...[REDACTED-IP]:11111',
+      });
+      keeps([
+        'driver version 10.1.2.3 loaded',
+        '{"driver_version":"10.1.2.3"}',
+        'firmware v10.1.2.3',
+        'firmware ver. 10.1.2.3',
+        'build 3.10.2.1.4',
+        'range 10.300.2.1',
+        'range 192.168.0.256',
+        'dns 192.0.2.8',
+        'outside 172.32.0.1',
+      ]);
+    });
+
+    test('a computer name goes, a public host name stays', () {
+      scrubs({
+        "Failed host lookup: 'observatory.local' (OS Error: x, errno = 8)":
+            "Failed host lookup: '[REDACTED-HOST].local' (OS Error: x, errno = 8)",
+        'GET http://mount.observatory.lan:11111/':
+            'GET http://[REDACTED-HOST].lan:11111/',
+        "Failed host lookup: 'observatory'":
+            "Failed host lookup: '[REDACTED-HOST]'",
+        'Connection refused, address = observatory, port = 5555':
+            'Connection refused, address = [REDACTED-HOST], port = 5555',
+        'Connection refused (observatory:11111)':
+            'Connection refused ([REDACTED-HOST]:11111)',
+        'ws://observatory/api/v1/ws closed':
+            'ws://[REDACTED-HOST]/api/v1/ws closed',
+        'GET http://observatory:5555/api/v1/server/info':
+            'GET http://[REDACTED-HOST]:5555/api/v1/server/info',
+      });
+      keeps([
+        'http://localhost:5555/, address = localhost, port = 5555',
+        'GET https://example.org/x',
+      ]);
+    });
+
+    test('credentials go as in every export', () {
+      scrubs({
+        'x-ara-token: abcdefghij12345 to 10.0.0.7':
+            'x-ara-token: [REDACTED-TOKEN] to [REDACTED-IP]',
+      });
+      expect(
+        LogRedaction.redactText(
+          'on 10.0.0.7\n-----BEGIN RSA PRIVATE KEY-----\nxx\n-----END RSA PRIVATE KEY-----',
+          everything: true,
+        ),
+        'on [REDACTED-IP]\n[REDACTED-KEY]',
+      );
+    });
+  });
+
   group('LineRedactor', () {
     test('a private-key block becomes one placeholder line', () {
       final text = [
