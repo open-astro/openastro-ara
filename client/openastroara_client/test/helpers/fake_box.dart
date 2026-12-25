@@ -10,10 +10,12 @@ import 'package:openastroara/services/server_discovery_service.dart';
 import 'package:openastroara/state/box_state.dart';
 import 'package:openastroara/state/server_state.dart';
 
-/// The answer that AlpacaBridge gives to `suite/status`, the same file in both
-/// repositories (contract v1).
-Map<String, dynamic> suiteSample() =>
-    jsonDecode(File('test/fixtures/suite_status.json').readAsStringSync())
+/// What AlpacaBridge answers to `suite/status` for an SBC in [state] (`missing`,
+/// `running`, `failed`). The file is the one AlpacaBridge tests its own answers
+/// against (contract v1); neither repository changes it alone.
+Map<String, dynamic> suiteSample(String state) =>
+    (jsonDecode(File('test/fixtures/suite_status.json').readAsStringSync())
+            as Map<String, dynamic>)[state]
         as Map<String, dynamic>;
 
 /// An SBC as its AlpacaBridge answers for it. A test turns its knobs, as the
@@ -56,6 +58,9 @@ class FakeBox implements HttpClientAdapter {
   String installer = 'idle';
   String? step;
   String? failure;
+
+  /// Answers this for `suite/status`, whatever the knobs say.
+  Map<String, dynamic>? sample;
 
   final told = <String>[];
   int? clockSet;
@@ -105,13 +110,14 @@ class FakeBox implements HttpClientAdapter {
         return (404, {'ErrorNumber': 0x400, 'ErrorMessage': 'Not found'});
       case 'suite/install' when refusal != null:
         return no(0x40B, refusal!);
+      case 'suite/status' when sample != null:
+        return ok(sample);
       case 'suite/status' || 'suite/check' || 'suite/install':
         if (sub == 'suite/install') {
           installer = 'running';
           step = 'check';
         }
-        final all = suiteSample();
-        final value = all['Value'] as Map<String, dynamic>;
+        final value = suiteSample('missing');
         if (serverInstalled) {
           (value['Packages'] as List)[1]['InstalledVersion'] = '0.9.0';
         }
@@ -125,7 +131,7 @@ class FakeBox implements HttpClientAdapter {
           'Step': step,
           'FailureCode': failure,
         };
-        return (200, all);
+        return ok(value);
     }
     return (404, {'ErrorNumber': 0x401, 'ErrorMessage': 'Unknown: $sub'});
   }

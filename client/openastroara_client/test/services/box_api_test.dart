@@ -58,6 +58,22 @@ void main() {
     expect(suite.wantsSetUp, isTrue);
   });
 
+  test('the stored status of an install that runs, and of one that failed, read as contract v1 has them', () async {
+    box.sample = suiteSample('running');
+    final runs = (await api.suite())!;
+    expect(runs.running, isTrue);
+    expect(runs.step, SuiteStep.download);
+    expect(runs.failure, isNull);
+
+    box.sample = suiteSample('failed');
+    final failed = (await api.suite())!;
+    expect(failed.state, BoxInstallerState.failed);
+    expect(failed.step, SuiteStep.verify);
+    expect(failed.failure!.problem, BoxProblem.startFailed);
+    expect(failed.missing, isEmpty);
+    expect(failed.wantsSetUp, isTrue, reason: 'it is installed, and still no rig');
+  });
+
   test('an AlpacaBridge from before the suite reads as too old, one that starts as silent', () async {
     box.knowsSuite = false;
     expect(await api.suite(), isNull);
