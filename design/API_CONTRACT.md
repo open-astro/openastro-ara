@@ -1547,6 +1547,7 @@ calibration (`FocusCalibrationDto`) gains the optional `in_focus_binned_hfr`, th
 probe next to focus. Without it the limit is estimated from `in_focus_hfr`, and it counts for at most 1.3 times that
 estimate. A classic sweep whose binned readings stay above that limit with no minimum of their own, or that
 still fall at one end, is not a success: the search goes on from there, within the same limit of two more sweeps.
+Readings just over the limit that fall towards probes whose stars binning lost, most of the sweep, do not count.
 The `reason` of `autofocus.failed` and of the run record is now plain words for the user to act on; the fit numbers
 (`usable`, `inRange`, `R²`) it used to carry are in the daemon log. No new event or reason code.
 

@@ -101,16 +101,17 @@ public sealed partial class AutofocusSweepService {
     /// Null when a sweep's binned readings are what a sweep across focus gives. Not null when even the best
     /// one is above <paramref name="farLimit"/> with no minimum between the ends, or when they still fall at one end of
     /// the sweep: focus lies beyond that end, whatever V the full-resolution readings show. A frame whose stars binning
-    /// lost says focus may be inside the sweep, so then only the first test counts. NaN: not measured.
+    /// lost says focus may be inside the sweep, so then only the first test counts, and not that one either when most of the
+    /// sweep is lost beyond a lowest reading just over the limit. NaN: not measured.
     /// </summary>
     internal static OutOfFocus? StillOutOfFocus(IReadOnlyList<(int Position, double Binned)> readings, double farLimit) {
         var sorted = new List<(int Position, double Binned)>(readings.Count);
-        var lost = false;
+        var lost = new List<int>();
         foreach (var r in readings) {
             if (double.IsFinite(r.Binned)) {
                 sorted.Add(r);
-            } else {
-                lost |= double.IsPositiveInfinity(r.Binned);
+            } else if (double.IsPositiveInfinity(r.Binned)) {
+                lost.Add(r.Position);
             }
         }
         if (sorted.Count < FocusCurveFit.MinPoints) {
@@ -126,13 +127,17 @@ public sealed partial class AutofocusSweepService {
         }
         var best = sorted[min].Binned;
         if (best > farLimit) {
-            return Math.Min(sorted[0].Binned, sorted[last].Binned) >= BinnedRiseFactor * best
+            // The V falls into the probes that lost their stars, most of the sweep: a narrowband filter hides them near focus.
+            // Only just over the limit: the false stars of 2026-12-25 came with readings of 11 px and more.
+            var intoLost = lost.Count > sorted.Count && best <= BinnedRiseFactor * farLimit
+                && ((min == 0 && lost.TrueForAll(p => p < sorted[0].Position)) || (min == last && lost.TrueForAll(p => p > sorted[last].Position)));
+            return intoLost || Math.Min(sorted[0].Binned, sorted[last].Binned) >= BinnedRiseFactor * best
                 ? null
                 : new OutOfFocus(sorted[min].Position, Far: true);
         }
         var quarter = (last + 3) / 4;
         var inner = min == 0 ? quarter : min == last ? last - quarter : -1;
-        return !lost && inner >= 0 && best <= (1 - FallingEdgeFraction) * sorted[inner].Binned
+        return lost.Count == 0 && inner >= 0 && best <= (1 - FallingEdgeFraction) * sorted[inner].Binned
             ? new OutOfFocus(sorted[min].Position, Far: false)
             : null;
     }

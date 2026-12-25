@@ -309,6 +309,18 @@ namespace OpenAstroAra.Test {
             Assert.That(run.Optics, Is.EqualTo(RigFocus).Within(12));
         }
 
+        [Test]
+        public async Task A_narrowband_sweep_that_reads_only_its_blurred_end_in_the_bins_is_on_focus() {
+            // The binned frames show no stars within 90 steps of focus: of the second sweep only the three lowest probes have a
+            // binned reading, just over the limit. Full resolution measures all fifteen.
+            var run = await RunRig(RigFocus + 30, stepSize: 50, auto: true,
+                sky: (shot, _) => RigSky(shot.Optics, RigFocus) is var read && Math.Abs(shot.Optics - RigFocus) < 90 ? read with { Binned = double.PositiveInfinity } : read);
+
+            Assert.That(run.Ok, Is.True, run.Why);
+            Assert.That(run.Optics, Is.EqualTo(RigFocus).Within(12));
+            Assert.That(run.Of("sweep"), Has.Count.EqualTo(30), "the wide first sweep and the one sized from it");
+        }
+
         [TestCase(2181, 2059, Description = "14:03, 14:06 and 14:09")]
         [TestCase(2173, 1967, Description = "14:17")]
         [TestCase(2323, 1967, Description = "the flat top of the V: both neighbours read 2 to 5 % worse")]
@@ -387,6 +399,11 @@ namespace OpenAstroAra.Test {
         [TestCase("100:11 200:10.4 300:10 400:10.3 500:11", 300, true, Description = "far out, a dip as small as the noise is no V")]
         [TestCase("100:4 200:5 300:6 400:8 500:inf", null, null, Description = "binning lost the stars of one probe: they may be the sharp ones")]
         [TestCase("100:4 200:9", null, null, Description = "too few readings to say")]
+        [TestCase("70:9.9 80:9.4 90:8.9 100:inf 110:inf 120:inf 130:inf", null, null, Description = "the V falls into the probes a narrowband filter hides")]
+        [TestCase("70:inf 80:inf 90:inf 100:inf 110:8.9 120:9.4 130:9.9", null, null, Description = "the same from the other side")]
+        [TestCase("70:9.2 80:9.4 90:9.6 100:inf 110:inf 120:inf 130:inf", 70, true, Description = "lost beyond the highest reading: discs too big for the bins")]
+        [TestCase("70:20 80:19 90:18 100:inf 110:inf 120:inf 130:inf", 90, true, Description = "far over the limit, where the small stars are false")]
+        [TestCase("70:9.9 80:9.4 90:8.9 100:8.8 110:inf 120:inf 130:inf", 100, true, Description = "most probes kept their stars")]
         public void A_sweep_reached_focus_only_when_its_binned_readings_say_so(string readings, int? position, bool? far) {
             var missed = AutofocusSweepService.StillOutOfFocus(Readings(readings), farLimit: 8.35);
 
