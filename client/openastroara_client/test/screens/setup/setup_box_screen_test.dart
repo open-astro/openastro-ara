@@ -13,6 +13,7 @@ import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/server_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
+import 'package:openastroara/widgets/box_parts.dart';
 import 'package:openastroara/widgets/new_box_rows.dart';
 
 // ignore: depend_on_referenced_packages
@@ -23,6 +24,9 @@ import 'package:url_launcher_platform_interface/url_launcher_platform_interface.
 import '../../helpers/fake_box.dart';
 
 const _host = '192.0.2.7';
+
+/// How long an Ara Server that is still starting refuses too, in seconds.
+const _startTime = 31;
 
 class _NoLastRig extends LastRigService {
   @override
@@ -140,6 +144,8 @@ void main() {
       findsOneWidget,
     );
     await _tap(tester, 'setup-box-start');
+    expect(find.text('Asking OpenAstro-65CD…'), findsOneWidget);
+    await _settle(tester, _startTime);
     expect(find.text('Step 1 of 2: updating AlpacaBridge'), findsOneWidget);
     expect(_key('setup-box-silent'), findsNothing);
 
@@ -171,6 +177,7 @@ void main() {
         await _tap(tester, 'setup-box-start');
       } else {
         await _tap(tester, 'setup-box-again');
+        await _settle(tester, _startTime);
       }
       await _settle(tester, 2);
       expect(
@@ -226,6 +233,7 @@ void main() {
       final box = FakeBox(knowsSuite: false, newerBridge: true)..blocked = 'not_on_server';
       await _open(tester, box);
       await _tap(tester, 'setup-box-start');
+      await _settle(tester, _startTime);
       box
         ..knowsSuite = knowsSuite
         ..updater = 'succeeded';
@@ -309,6 +317,7 @@ void main() {
           }
         }
         await _tap(tester, 'setup-box-start');
+        await _settle(tester, _startTime);
         box.off = true;
         await _settle(tester, 2);
         await _settle(tester, 2);

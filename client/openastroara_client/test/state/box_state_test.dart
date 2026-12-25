@@ -15,6 +15,9 @@ import '../helpers/fake_box.dart';
 const _host = '192.0.2.7';
 const _box = FoundBox(_host, name: 'OpenAstro-65CD');
 
+/// How long an Ara Server that is still starting refuses too, in seconds.
+const _startTime = 31;
+
 class _LastRig extends LastRigService {
   _LastRig([this.rig]);
   LastRig? rig;
@@ -142,6 +145,10 @@ void main() {
         ..installer = 'failed';
       expect(app.found(minutes), isEmpty, reason: 'an old failure, on a rig that is down now');
       app.box.serverInstalled = false;
+      expect(app.found(minutes), isEmpty, reason: 'it may be only half unpacked');
+      app.box.installer = 'running';
+      expect(app.found(minutes), isEmpty, reason: 'an update runs on it');
+      app.box.installer = 'idle';
       expect(app.found(const Duration(seconds: 5)), hasLength(1), reason: 'surely new');
     }, box: _oldBox, lastRig: const LastRig('openastro')));
 
@@ -184,6 +191,7 @@ void main() {
       app.useRig('192.0.2.50');
       app.box.knowsSuite = false;
       app.start();
+      app.wait(_startTime);
       expect(app.setup.trouble!.failed, isFalse, reason: 'refused, nothing changed');
       expect(app.found(), hasLength(1));
 
@@ -296,6 +304,9 @@ void main() {
       app.settle();
       expect(app.setup.bridgeFirst, isTrue);
       app.start();
+      app.wait(_startTime - 4);
+      expect(app.box.told, isEmpty, reason: 'its Ara Server may only be starting');
+      app.wait(4);
       expect(app.box.told, ['update/check', 'update/install']);
       expect(app.setup.updatingBridge, isTrue);
 
@@ -327,6 +338,7 @@ void main() {
       app.setups.open(_box);
       app.settle();
       app.start();
+      app.wait(_startTime);
       app.box
         ..knowsSuite = true
         ..losesSuite = 2 // the first one ends the wait for AlpacaBridge
@@ -339,6 +351,7 @@ void main() {
 
     test('an old AlpacaBridge with no newer one says so and changes nothing', _with((app) {
       app.start();
+      app.wait(_startTime);
       expect(app.problem, BoxProblem.bridgeTooOld);
       expect(app.setup.trouble!.failed, isFalse);
       expect(app.box.told, ['update/check']);
@@ -370,12 +383,14 @@ void main() {
 
     test('an AlpacaBridge that did not update says so', _with((app) {
       app.start();
+      app.wait(_startTime);
       app.box.updater = 'failed';
       app.wait();
       expect(app.problem, BoxProblem.bridgeUpdateFailed);
       app.box.updater = 'succeeded';
       app.box.newerBridge = false;
       app.start();
+      app.wait(_startTime);
       expect(app.problem, BoxProblem.bridgeTooOld);
     }, box: _oldBox));
 

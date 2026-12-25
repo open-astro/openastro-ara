@@ -12,8 +12,9 @@ import 'launch_gate_state.dart';
 import 'saved_server_state.dart';
 import 'server_state.dart';
 
-/// Finding an SBC that has AlpacaBridge and no Ara Server yet, and setting it
-/// up. Both looks, and every screen, read it from here.
+/// Finding an SBC that has AlpacaBridge and no Ara Server yet, setting it up,
+/// and updating what is installed on it. Both looks, and every screen, read it
+/// from here.
 
 /// Builds a [BoxClient] for an SBC's address. Overridable in tests.
 final boxClientProvider = Provider<BoxClient Function(String host)>(
@@ -25,20 +26,39 @@ final newRigInfoProvider = Provider<Future<ServerInfo> Function(AraServer)>(
   (ref) => (server) => ServerApi(server).getInfo(),
 );
 
-/// An SBC by its address, with [name] when it has one of its own.
+/// Asks an Ara Server whether its rig may be updated now. Overridable in tests.
+final rigUseProvider = Provider<Future<RigUse> Function(AraServer)>(
+  (ref) => (server) => ServerApi(server).use(),
+);
+
+/// An SBC by its address, with [name] when it has one of its own. [port]: where
+/// its Ara Server answers.
 @immutable
 class FoundBox {
-  const FoundBox(this.host, {this.name});
+  const FoundBox(
+    this.host, {
+    this.name,
+    this.port = ServerDiscoveryService.defaultPort,
+  });
+
+  /// The SBC of a rig.
+  FoundBox.of(AraServer rig)
+    : this(rig.hostname, name: rig.mdnsName, port: rig.port);
+
   final String host;
   final String? name;
+  final int port;
 
   String get label => name ?? host;
 
   @override
   bool operator ==(Object other) =>
-      other is FoundBox && other.host == host && other.name == name;
+      other is FoundBox &&
+      other.host == host &&
+      other.name == name &&
+      other.port == port;
   @override
-  int get hashCode => Object.hash(host, name);
+  int get hashCode => Object.hash(host, name, port);
 }
 
 /// The SBCs on this network that wait to be set up. It looks for as long as
@@ -133,9 +153,10 @@ class NewBoxesNotifier extends Notifier<List<FoundBox>> {
   }
 
   /// Whether to offer [box] when it can't say itself that it is new: its
-  /// AlpacaBridge is too old to say, or an install once broke off on it. It may
-  /// then be a rig whose Ara Server is down. So a rig of this session is never
-  /// offered, and a person who has a rig has to ask for a new SBC.
+  /// AlpacaBridge is too old to say, or an install or an update runs on it or
+  /// once broke off. It may then be a rig whose Ara Server is down. So a rig of
+  /// this session is never offered, and a person who has a rig has to ask for a
+  /// new SBC.
   Future<bool> _mayBeNew(FoundBox box, int since) async {
     final rigs = ref.read(savedServersProvider).value ?? const <AraServer>[];
     if (rigs.any((rig) => rig.hostname == box.host)) return false;
@@ -174,7 +195,7 @@ class NewBoxesNotifier extends Notifier<List<FoundBox>> {
   }
 }
 
-/// How far the set-up of one SBC is.
+/// How far the set-up, or the update, of one SBC is.
 enum BoxStage { asking, ready, running, done, failed }
 
 @immutable
@@ -182,10 +203,14 @@ class BoxSetup {
   const BoxSetup(
     this.box,
     this.stage, {
+    this.update = false,
+    this.mine = true,
     this.bridgeFirst = false,
     this.updatingBridge = false,
     this.step,
+    this.puttingBack = false,
     this.silent = false,
+    this.lost = false,
     this.suite,
     this.trouble,
     this.unread = false,
@@ -196,17 +221,30 @@ class BoxSetup {
   final FoundBox box;
   final BoxStage stage;
 
+  /// The SBC is a rig that gets new versions, not a new SBC.
+  final bool update;
+
+  /// This app started it; else it only follows what another one started.
+  final bool mine;
+
   /// AlpacaBridge has to be updated before it can install Ara: two steps.
   final bool bridgeFirst;
 
   /// The first of those two runs now.
   final bool updatingBridge;
 
-  /// Where the install is, once the SBC says so.
+  /// Where the install is, once the SBC says so; null while the app still asks
+  /// whether it may start.
   final SuiteStep? step;
+
+  /// The update did not work, and the old versions are on their way back.
+  final bool puttingBack;
 
   /// The SBC does not answer right now; it may be starting again.
   final bool silent;
+
+  /// It has been silent for longer than any update takes.
+  final bool lost;
 
   /// What the SBC says; while it installs, what it said before that.
   final SuiteStatus? suite;
@@ -226,9 +264,9 @@ class BoxSetup {
       suite?.missing ?? const {SuiteStatus.server, SuiteStatus.guider};
 }
 
-/// The set-ups of this session, by the SBC's address. They run on when their
-/// screen closes, so coming back shows them again; after a restart of the app
-/// the SBC itself says that one runs.
+/// The set-ups and updates of this session, by the SBC's address. They run on
+/// when their screen closes, so coming back shows them again; after a restart of
+/// the app the SBC itself says that one runs.
 final boxSetupsProvider =
     NotifierProvider<BoxSetupsNotifier, Map<String, BoxSetup>>(
       BoxSetupsNotifier.new,
@@ -237,16 +275,38 @@ final boxSetupsProvider =
 class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
   static const _poll = Duration(seconds: 2);
 
-  /// How often in a row an SBC may stay silent (it restarts AlpacaBridge, or
-  /// somebody pulled its cable) before the app gives up: some 3 minutes.
+  /// How often in a row a new Ara Server may give no answer before the app says
+  /// that it is silent: some 3 minutes.
   static const _patience = 90;
 
-  final _pauses = <Timer>{};
+  /// How long an SBC may stay silent (it restarts AlpacaBridge, or somebody
+  /// pulled its cable) before the app says so. Longer than a restart and the way
+  /// back to the old versions together.
+  static const _restartTime = Duration(minutes: 10);
+
+  /// The same for a run that this app never saw going.
+  static const _unseenTime = Duration(minutes: 3);
+
+  /// How often it is asked after that.
+  static const _slowPoll = Duration(seconds: 10);
+
+  /// An Ara Server that is still starting refuses the connection too, for up to
+  /// 30 seconds: so many refusals in a row, one every [_poll].
+  static const _nobodyHome = 16;
+
+  /// How often in a row an Ara Server may give no clear answer.
+  static const _unclearAnswers = 3;
+
+  /// After a restart of AlpacaBridge, Ara Server says "busy" until it has
+  /// reached its equipment again: a minute.
+  static const _reconnects = 30;
+
+  final _timers = <Timer>{};
 
   @override
   Map<String, BoxSetup> build() {
     ref.onDispose(() {
-      for (final timer in _pauses) {
+      for (final timer in _timers) {
         timer.cancel();
       }
     });
@@ -257,15 +317,26 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
     if (ref.mounted) state = {...state, setup.box.host: setup};
   }
 
-  /// Never ends once the app is gone.
-  Future<void> _pause() {
-    final over = Completer<void>();
+  /// Is gone with the app.
+  Timer _after(Duration time, void Function() then) {
     late final Timer timer;
-    timer = Timer(_poll, () {
-      _pauses.remove(timer);
-      over.complete();
+    timer = Timer(time, () {
+      _timers.remove(timer);
+      then();
     });
-    _pauses.add(timer);
+    _timers.add(timer);
+    return timer;
+  }
+
+  void _stop(Timer? timer) {
+    timer?.cancel();
+    _timers.remove(timer);
+  }
+
+  /// Never ends once the app is gone.
+  Future<void> _pause([Duration time = _poll]) {
+    final over = Completer<void>();
+    _after(time, over.complete);
     return over.future;
   }
 
@@ -290,8 +361,11 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
       if (suite != null && suite.missing.isEmpty) {
         return _meetRig(box, before: suite);
       }
+      final bridgeFirst =
+          suite == null ||
+          (suite.contract < 2 && (await client.bridge()).available);
       _set(
-        BoxSetup(box, BoxStage.ready, bridgeFirst: suite == null, suite: suite),
+        BoxSetup(box, BoxStage.ready, bridgeFirst: bridgeFirst, suite: suite),
       );
     });
   }
@@ -300,75 +374,175 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
   Future<void> tryAgain(FoundBox box) =>
       state[box.host]?.unread ?? true ? open(box) : start(box);
 
-  /// Start: everything from the clock to a rig that answers.
-  Future<void> start(FoundBox box) async {
+  /// Start, and Update now ([update]): everything from the clock to a rig that
+  /// answers.
+  Future<void> start(FoundBox box, {bool update = false}) async {
     final was = state[box.host];
     if (was?.running ?? false) return;
-    _set(BoxSetup(box, BoxStage.running, suite: was?.suite));
-    await _with(box, (client) async {
-      var suite = await client.suite();
+    _set(BoxSetup(box, BoxStage.running, update: update, suite: was?.suite));
+    await _with(box, (client) => _run(box, client, update: update));
+  }
+
+  /// An update runs on the rig in use, and this app did not start it.
+  Future<void> follow(FoundBox box, SuiteStatus now) async {
+    if (state[box.host]?.running ?? false) return;
+    _set(
+      BoxSetup(
+        box,
+        BoxStage.running,
+        update: true,
+        mine: false,
+        step: now.step,
+        suite: now,
+      ),
+    );
+    await _with(
+      box,
+      (client) => _followInstall(box, client, update: true, before: now),
+    );
+  }
+
+  /// How the last update ended has been read.
+  void forget(String host) {
+    if (state[host] case final was? when was.update && !was.running) {
+      state = {...state}..remove(host);
+    }
+  }
+
+  Future<void> _run(
+    FoundBox box,
+    BoxClient client, {
+    required bool update,
+  }) async {
+    var bridgeFirst = false;
+    // Nobody listens where its Ara Server would.
+    bool nobody;
+    SuiteStatus? suite;
+    while (true) {
+      suite = await client.suite();
       if (suite != null && suite.running) {
-        return _followInstall(box, client, before: suite);
-      }
-      if (suite == null && await _isRig(box)) return;
-      // The clock of a rig in use is not touched. Any other reason may be out
-      // of date, or go away with the right time.
-      if (suite?.blocked case final no?
-          when no.problem == BoxProblem.busy ||
-              no.problem == BoxProblem.tracking) {
-        throw no;
-      }
-      await _setClock(client);
-      final bridgeFirst = suite == null;
-      if (suite == null) {
-        _set(
-          BoxSetup(
-            box,
-            BoxStage.running,
-            bridgeFirst: true,
-            updatingBridge: true,
-          ),
+        return _followInstall(
+          box,
+          client,
+          update: update,
+          bridgeFirst: bridgeFirst,
+          before: suite,
         );
-        await _updateBridge(client);
-        await _followBridge(box, client);
-        suite = await client.suite();
       }
+      if (suite == null && !update && await _isRig(box)) return;
+      // Nothing on a rig in use changes, not even its clock.
+      nobody = await _rigIsFree(box, client, suite, restarted: bridgeFirst);
+      await _setClock(client);
+      final old = suite == null || suite.contract < 2;
+      if (!old || bridgeFirst) break;
       _set(
         BoxSetup(
           box,
           BoxStage.running,
-          bridgeFirst: bridgeFirst,
-          step: SuiteStep.check,
+          update: update,
+          bridgeFirst: true,
+          updatingBridge: true,
           suite: suite,
         ),
       );
-      suite = await client.checkSuite();
-      while (suite != null && suite.checking) {
-        await _pause();
-        suite = await client.suite();
-      }
-      if (suite == null) throw const BoxTrouble(BoxProblem.bridgeTooOld);
-      if (suite.state == BoxInstallerState.unavailable) {
-        throw const BoxTrouble(BoxProblem.cannotInstall);
-      }
-      if (!suite.running) {
-        if (suite.blocked?.problem == BoxProblem.nothingMissing) {
-          return _meetRig(box, bridgeFirst: bridgeFirst, before: suite);
-        }
-        if (suite.blocked case final no?) throw no;
-        if (suite.checkError != null) {
-          throw const BoxTrouble(BoxProblem.serverUnreachable);
-        }
-        if (!suite.canInstall) throw const BoxTrouble(BoxProblem.internal);
-        await _press(client.installSuite);
-      }
-      await _followInstall(
+      final updated = await _updateBridge(
         box,
         client,
-        bridgeFirst: bridgeFirst,
-        before: suite,
+        nobody: nobody,
+        // One that can install what is missing is good enough for that.
+        must: suite == null || (update && suite.missing.isEmpty),
       );
-    });
+      if (!updated) break;
+      await _followBridge(box, client, update: update);
+      bridgeFirst = true;
+    }
+    _set(
+      BoxSetup(
+        box,
+        BoxStage.running,
+        update: update,
+        bridgeFirst: bridgeFirst,
+        step: SuiteStep.check,
+        suite: suite,
+      ),
+    );
+    suite = await client.checkSuite();
+    while (suite != null && suite.checking) {
+      await _pause();
+      suite = await client.suite();
+    }
+    if (suite == null) throw const BoxTrouble(BoxProblem.bridgeTooOld);
+    if (suite.state == BoxInstallerState.unavailable) {
+      throw const BoxTrouble(BoxProblem.cannotInstall);
+    }
+    final ready = suite;
+    Future<void> nothingToDo() {
+      if (!update) {
+        return _meetRig(box, bridgeFirst: bridgeFirst, before: ready);
+      }
+      if (ready.checkTrouble case final no?) throw no;
+      // It only knows what is missing, not what is old.
+      if (ready.contract < 2) throw const BoxTrouble(BoxProblem.bridgeTooOld);
+      _set(
+        BoxSetup(
+          box,
+          BoxStage.done,
+          update: true,
+          bridgeFirst: bridgeFirst,
+          suite: ready,
+        ),
+      );
+      return Future.value();
+    }
+
+    if (!ready.running) {
+      if (ready.blocked?.problem == BoxProblem.nothingMissing) {
+        return nothingToDo();
+      }
+      if (ready.blocked case final no?) throw no;
+      // After a run that broke off, a new one also helps without the internet.
+      if (ready.checkTrouble case final no?
+          when ready.contract < 2 || !ready.canInstall) {
+        throw no;
+      }
+      if (!ready.canInstall) throw const BoxTrouble(BoxProblem.internal);
+      await _askRig(box, ready, nobody: nobody);
+      try {
+        await _press(client.installSuite);
+      } on BoxTrouble catch (no) {
+        switch (no.problem) {
+          // Another device was a moment faster.
+          case BoxProblem.nothingMissing:
+            return nothingToDo();
+          case BoxProblem.otherUpdateRunning when await _startsNow(client):
+            break;
+          case _:
+            rethrow;
+        }
+      }
+    }
+    await _followInstall(
+      box,
+      client,
+      update: update,
+      bridgeFirst: bridgeFirst,
+      before: ready,
+      seen: ready.running,
+    );
+  }
+
+  /// Another device pressed at the same moment: the SBC may need a second to say
+  /// that its run goes on.
+  Future<bool> _startsNow(BoxClient client) async {
+    for (var tries = 0; tries < 2; tries++) {
+      await _pause();
+      try {
+        if ((await client.suite())?.running ?? false) return true;
+      } on BoxTrouble {
+        return true; // it restarts: that run goes on
+      }
+    }
+    return false;
   }
 
   static const _brokeOff = BoxTrouble(BoxProblem.interrupted, failed: true);
@@ -396,6 +570,12 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
   void _fail(FoundBox box, BoxTrouble trouble) {
     if (!ref.mounted) return;
     final was = state[box.host];
+    // Only the person who pressed hears of a failure that way; what went back
+    // to the old versions is in the SBC's own status, for everybody.
+    if (was != null && !was.mine) {
+      state = {...state}..remove(box.host);
+      return;
+    }
     // What stops it after AlpacaBridge was updated came too late for a refusal
     // that changed nothing.
     if (was != null && was.running && was.bridgeFirst && !was.updatingBridge) {
@@ -405,6 +585,7 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
       BoxSetup(
         box,
         BoxStage.failed,
+        update: was?.update ?? false,
         bridgeFirst: was?.bridgeFirst ?? false,
         suite: was?.suite,
         trouble: trouble,
@@ -430,18 +611,94 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
     }
   }
 
-  Future<void> _updateBridge(BoxClient client) async {
+  /// Ends the run when the rig is in use, or when nobody can say that it is not:
+  /// AlpacaBridge for its own cameras and mounts, Ara Server for the rest.
+  Future<bool> _rigIsFree(
+    FoundBox box,
+    BoxClient client,
+    SuiteStatus? suite, {
+    required bool restarted,
+  }) async {
+    final nobody = await _askRig(box, suite, restarted: restarted);
+    final now = suite == null ? null : await client.suite();
+    if (now?.blocked case final no?
+        when !restarted &&
+            (no.problem == BoxProblem.busy ||
+                no.problem == BoxProblem.tracking)) {
+      throw no;
+    }
+    if ((await client.bridge()).rigBusy != null) {
+      throw const BoxTrouble(BoxProblem.busy);
+    }
+    return nobody;
+  }
+
+  /// Asks Ara Server whether its rig is in use, and ends the run when it is or
+  /// when that stays unclear: older versions of AlpacaBridge update under a
+  /// running night. True when nobody listens there, for as long as one may take
+  /// to start; once is enough where there is none ([nobody]: known from before).
+  /// [restarted]: AlpacaBridge just was, so it reaches its equipment first.
+  Future<bool> _askRig(
+    FoundBox box,
+    SuiteStatus? suite, {
+    bool nobody = false,
+    bool restarted = false,
+  }) async {
+    final ask = ref.read(rigUseProvider);
+    final none =
+        nobody ||
+        (suite != null && !suite.installed.contains(SuiteStatus.server));
+    var refused = 0;
+    var unclear = 0;
+    var others = 0;
+    while (true) {
+      switch (await ask(_rigAt(box))) {
+        case RigUse.free:
+          return false;
+        case RigUse.tracking:
+          throw const BoxTrouble(BoxProblem.tracking);
+        case RigUse.busyOther when restarted && ++others <= _reconnects:
+          refused = unclear = 0;
+        case RigUse.busy || RigUse.busyOther:
+          throw const BoxTrouble(BoxProblem.busy);
+        case RigUse.nobody:
+          unclear = 0;
+          if (none || ++refused >= _nobodyHome) return true;
+        case RigUse.unclear:
+          refused = 0;
+          if (++unclear >= _unclearAnswers) {
+            throw const BoxTrouble(BoxProblem.rigUnclear);
+          }
+      }
+      await _pause();
+    }
+  }
+
+  /// False: there is no newer AlpacaBridge, and it does not have to be ([must]).
+  Future<bool> _updateBridge(
+    FoundBox box,
+    BoxClient client, {
+    required bool nobody,
+    required bool must,
+  }) async {
     var update = await client.checkBridge();
     while (update.checking) {
       await _pause();
       update = await client.bridge();
     }
-    if (update.running) return;
-    if (update.checkError != null) {
-      throw const BoxTrouble(BoxProblem.serverUnreachable);
+    if (update.running) return true;
+    if (update.checkError != null || !update.available) {
+      if (!must) return false;
+      throw BoxTrouble(
+        update.checkError != null
+            ? BoxProblem.serverUnreachable
+            : BoxProblem.bridgeTooOld,
+      );
     }
-    if (!update.available) throw const BoxTrouble(BoxProblem.bridgeTooOld);
+    if (update.rigBusy != null) throw const BoxTrouble(BoxProblem.busy);
+    await _askRig(box, null, nobody: nobody);
     await _press(client.updateBridge);
+    return true;
   }
 
   /// The answer to a press can get lost while its work begins; what follows
@@ -455,23 +712,36 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
   }
 
   /// Until AlpacaBridge has started again and can install Ara.
-  Future<void> _followBridge(FoundBox box, BoxClient client) async {
-    await _ask((silent) {
+  Future<void> _followBridge(
+    FoundBox box,
+    BoxClient client, {
+    bool update = false,
+  }) async {
+    var seen = false;
+    await _ask((silent, lost) {
       _set(
         BoxSetup(
           box,
           BoxStage.running,
+          update: update,
           bridgeFirst: true,
           updatingBridge: true,
           silent: silent,
+          lost: lost,
         ),
       );
-    }, () async {
-      final update = await client.bridge();
-      if (update.running) return false;
-      if (await client.suite() != null) return true;
+    }, seen: () => seen, () async {
+      final own = await client.bridge();
+      if (own.running) {
+        seen = true;
+        return false;
+      }
+      final suite = await client.suite();
+      // A newer one that still only installs what is missing is new enough for a
+      // set-up; an update says what it can't do when it gets there.
+      if (suite != null) return true;
       throw BoxTrouble(
-        update.state == BoxInstallerState.succeeded
+        own.state == BoxInstallerState.succeeded
             ? BoxProblem.bridgeTooOld
             : BoxProblem.bridgeUpdateFailed,
         failed: true,
@@ -482,62 +752,124 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
       BoxSetup(
         box,
         BoxStage.running,
+        update: update,
         bridgeFirst: true,
         step: SuiteStep.check,
       ),
     );
   }
 
+  /// Until the run is over. [before]: what the SBC said before it began, so an
+  /// old result is not taken for this one's; [seen]: it was going then.
   Future<void> _followInstall(
     FoundBox box,
     BoxClient client, {
+    bool update = false,
     bool bridgeFirst = false,
     required SuiteStatus before,
+    bool seen = true,
   }) async {
+    final mine = state[box.host]?.mine ?? true;
     SuiteStatus? last;
-    void show(bool silent) => _set(
+    var idle = 0;
+    void show(bool silent, bool lost) => _set(
       BoxSetup(
         box,
         BoxStage.running,
+        update: update,
+        mine: mine,
         bridgeFirst: bridgeFirst,
-        step: last?.step ?? SuiteStep.check,
+        step: last?.step ?? before.step ?? SuiteStep.check,
+        puttingBack: (last ?? before).putBack == PutBack.running,
         silent: silent,
+        lost: lost,
         suite: before,
       ),
     );
-    show(false);
-    await _ask(show, () async {
-      final suite = await client.suite();
-      if (suite == null) throw const BoxTrouble(BoxProblem.noAnswer);
-      last = suite;
-      return switch (suite.state) {
-        BoxInstallerState.running => false,
-        BoxInstallerState.succeeded => true,
-        _ => throw suite.failure ?? _brokeOff,
-      };
-    });
-    await _meetRig(box, bridgeFirst: bridgeFirst, before: before);
+    show(false, false);
+    try {
+      await _ask(show, seen: () => seen, () async {
+        final suite = await client.suite();
+        if (suite == null) throw const BoxTrouble(BoxProblem.noAnswer);
+        last = suite;
+        if (suite.running) {
+          seen = true;
+          return false;
+        }
+        // From contract 2 on the SBC says which run its last result is of.
+        if (!seen &&
+            suite.contract >= 2 &&
+            (suite.startedAt == null || suite.startedAt == before.startedAt)) {
+          if (++idle < 3) return false;
+          throw const BoxTrouble(BoxProblem.notStarted);
+        }
+        return suite.state == BoxInstallerState.succeeded
+            ? true
+            : throw suite.failure ?? _brokeOff;
+      });
+    } on BoxTrouble {
+      // The versions that are installed now, and whether the old ones are back.
+      if (update && last != null && ref.mounted) {
+        _set(
+          BoxSetup(
+            box,
+            BoxStage.running,
+            update: true,
+            mine: mine,
+            bridgeFirst: bridgeFirst,
+            suite: last,
+          ),
+        );
+      }
+      rethrow;
+    }
+    if (!update) {
+      return _meetRig(box, bridgeFirst: bridgeFirst, before: before);
+    }
+    if (!ref.mounted) return;
+    if (!mine) {
+      state = {...state}..remove(box.host);
+      return;
+    }
+    _set(BoxSetup(box, BoxStage.done, update: true, suite: last));
   }
 
   /// Asks again and again until [done], [show]ing in between whether the SBC
-  /// is silent.
+  /// is silent, and whether it has been for too long. A run that somebody saw
+  /// going ([seen]) is never given up: it goes on without this app.
   Future<void> _ask(
-    void Function(bool silent) show,
-    Future<bool> Function() done,
-  ) async {
-    for (var silent = 0; ; ) {
-      await _pause();
-      try {
-        if (await done()) return;
-        silent = 0;
-      } on BoxTrouble catch (trouble) {
-        if (trouble.problem != BoxProblem.noAnswer) rethrow;
-        if (++silent >= _patience) {
-          throw const BoxTrouble(BoxProblem.noAnswer, failed: true);
+    void Function(bool silent, bool lost) show,
+    Future<bool> Function() done, {
+    required bool Function() seen,
+  }) async {
+    var silent = 0;
+    var lost = false;
+    Timer? limit;
+    try {
+      while (true) {
+        await _pause(lost ? _slowPoll : _poll);
+        try {
+          if (await done()) return;
+          silent = 0;
+          lost = false;
+          _stop(limit);
+          limit = null;
+        } on BoxTrouble catch (trouble) {
+          if (trouble.problem != BoxProblem.noAnswer) rethrow;
+          silent++;
+          limit ??= _after(seen() ? _restartTime : _unseenTime, () {
+            lost = true;
+            show(true, true);
+          });
+          if (lost && !seen()) {
+            throw const BoxTrouble(BoxProblem.noAnswer, failed: true);
+          }
         }
+        // One lost answer is nothing to show.
+        show(silent > 1, lost);
       }
-      // One lost answer is nothing to show.
-      show(silent > 1);
+    } finally {
+      _stop(limit);
     }
   }
 
@@ -551,10 +883,8 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
     return info != null;
   }
 
-  static AraServer _rigAt(FoundBox box) => AraServer(
-    hostname: box.host,
-    port: ServerDiscoveryService.defaultPort,
-  );
+  static AraServer _rigAt(FoundBox box) =>
+      AraServer(hostname: box.host, port: box.port);
 
   /// Null: no Ara Server answers on [box].
   Future<ServerInfo?> _rigInfo(FoundBox box) async {
