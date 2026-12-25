@@ -153,6 +153,27 @@ void main() {
     },
   );
 
+  testWidgets('it says the transit itself, not the point of the curve beside it', (
+    tester,
+  ) async {
+    // Seven minutes off the curve's points, where the target stands northeast.
+    final track = targetTrack(
+      _site,
+      localSiderealTimeDeg(_top, _site.longitudeDeg),
+      3,
+      from: _at(-6).add(const Duration(minutes: 7)),
+      to: _at(6).add(const Duration(minutes: 7)),
+      intervals: 48,
+    );
+    await _pump(tester, curve(track, _at(7)));
+    expect(
+      tester.getSemantics(find.byType(NightCurve)).label,
+      'Highest tonight at ${_hhmm(track.transitUtc!)}: 87°, north',
+    );
+    expect(track.transitUtc!.difference(_top).inSeconds.abs(), lessThan(2));
+    expect(track.peak!.utc, isNot(track.highest!.utc));
+  });
+
   testWidgets('it grows with the text, to twice its height', (tester) async {
     for (final (text, height) in [(1.0, 24.0), (1.5, 36.0), (3.0, 48.0)]) {
       await _pump(

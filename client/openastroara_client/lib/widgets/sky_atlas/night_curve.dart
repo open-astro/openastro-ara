@@ -47,16 +47,16 @@ class NightCurve extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final samples = track.samples;
-    final peak = track.peak;
-    if (samples.length < 2 || peak == null) return const SizedBox.shrink();
+    final highest = track.highest;
+    if (samples.length < 2 || highest == null) return const SizedBox.shrink();
     final l10n = context.l10n;
     final now = _place(samples, nowUtc);
     final i = now?.floor().clamp(0, samples.length - 2);
     final said = [
       l10n.bestCurve(
-        _hhmm(peak.utc),
-        peak.altitudeDeg.round(),
-        l10n.compassWord(CompassPoint.at(peak.azimuthDeg).name),
+        _hhmm(highest.utc),
+        highest.altitudeDeg.round(),
+        l10n.compassWord(CompassPoint.at(highest.azimuthDeg).name),
       ),
       if (i != null)
         samples[i + 1].altitudeDeg > samples[i].altitudeDeg

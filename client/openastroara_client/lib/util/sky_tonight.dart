@@ -533,6 +533,19 @@ class TargetPosition {
     return altitudeSine(math.cos(h));
   }
 
+  /// The target at [utc]; [altitudeSine] where it is known already.
+  TargetSample sample(DateTime utc, [double? altitudeSine]) {
+    final h = deg2rad(_hourAngleAt(utc));
+    final cosH = math.cos(h);
+    return (
+      utc: utc,
+      altitudeDeg: altitudeDegreesFromSine(
+        altitudeSine ?? this.altitudeSine(cosH),
+      ),
+      azimuthDeg: azimuthDeg(h, cosH),
+    );
+  }
+
   /// Bearing clockwise from north. Multiplying through by cos(δ) avoids
   /// dividing by it near the celestial poles, matching the daemon formula.
   double azimuthDeg(double hourAngleRad, double cosHourAngle) => mod360(
@@ -571,15 +584,8 @@ class TargetTrack {
   double _altitudeAt(int index) =>
       altitudeDegreesFromSine(_altitudeSines[index]);
 
-  TargetSample _sampleAt(int index) {
-    final utc = _times[index];
-    final h = deg2rad(_target._hourAngleAt(utc));
-    return (
-      utc: utc,
-      altitudeDeg: _altitudeAt(index),
-      azimuthDeg: _target.azimuthDeg(h, math.cos(h)),
-    );
-  }
+  TargetSample _sampleAt(int index) =>
+      _target.sample(_times[index], _altitudeSines[index]);
 
   late final List<TargetSample> samples = List.unmodifiable(
     List.generate(_times.length, _sampleAt),
@@ -603,6 +609,15 @@ class TargetTrack {
     return utc == null
         ? null
         : nearestTransitUtc(utc, _target._hourAngleAt(utc));
+  }
+
+  /// The target at its highest between the first sample and the last: at its
+  /// transit where that is among them, and at the [peak] otherwise.
+  TargetSample? get highest {
+    final at = transitUtc;
+    return at == null || at.isBefore(_times.first) || at.isAfter(_times.last)
+        ? peak
+        : _target.sample(at);
   }
 
   /// Sampled time at or above [floorDeg]. Each sample represents the slot
