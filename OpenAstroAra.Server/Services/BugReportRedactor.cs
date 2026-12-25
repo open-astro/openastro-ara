@@ -36,7 +36,8 @@ public enum BugReportSharingMode {
 /// hostnames, usernames in paths, private IPv4 addresses, and notification tokens / secrets. The profile
 /// is walked as JSON (so keys drive the decisions); logs and system-info are scrubbed by pattern. Nothing
 /// here touches the daemon's own files: only the copies written into the bundle. The app scrubs its own
-/// log beside the ZIP with the same patterns (<c>log_redaction.dart</c>): change both.
+/// log beside the ZIP with the same patterns for paths, addresses and host names
+/// (<c>log_redaction.dart</c>): change both.
 /// </summary>
 public static partial class BugReportRedactor {
 
@@ -97,21 +98,35 @@ public static partial class BugReportRedactor {
     private static partial Regex WindowsUserPath();
 
     // RFC 1918 ranges only: a public address in a log is a deliberate remote-access config, not a LAN leak.
-    // Each part is 0-255 and there are four of them, and 10.x right after a version word ("Version=10.0.0.0")
-    // is a version; no version starts with 192.168 or 172.16-31.
-    [GeneratedRegex(@"(?<!\d|\d\.)(?:(?<!(?:versions?|\bv(?:er)?\.?)[""'\s:=]{0,4})10\." + Octet + @"|192\.168|172\.(?:1[6-9]|2\d|3[01]))\." + Octet + @"\." + Octet + @"(?!\.?\d)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    // Each part is 0-255. Only 10.x can be a version instead: with a fifth part, or right after a version word
+    // ("Version=10.0.0.0"; not "conversion", not the option in "curl -v") unless a port follows it.
+    [GeneratedRegex(@"(?<!\d)(?:(?<!\d\.)(?:(?<!" + VersionWord + @"[""'\s:=]{0,4})|(?=[\d.]+:\d))10(?:\." + Octet + @"){3}(?!\.?\d)|(?:192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\." + Octet + @"){2}(?!\d))", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex PrivateIpv4();
+
+    private const string VersionWord = @"(?:(?<!\b(?:con|di|in|re))versions?|(?<!-)\bv(?:er)?\.?)";
 
     private const string Octet = @"(?:25[0-5]|2[0-4]\d|[01]?\d?\d)";
 
     // LAN names (pi-observatory.local, astro.pi.lan): every label goes, the suffix stays so the reader sees it was a LAN name.
-    [GeneratedRegex(@"\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})\.)+(?:local|lan)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})\.)+(local|lan|localdomain|home\.arpa|fritz\.box)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex LanHostname();
 
     // A name without a dot is a LAN name too, but reads like any other word: only where a host must stand, in a
-    // URL and in .NET's "Connection refused (name:port)".
-    [GeneratedRegex(@"((?:https?|wss?)://)(?!localhost\b)[\w-]+(?=[:/\s""'\\?#,;)\]]|\.?(?:\s|$))|(\()(?!localhost\b)[A-Za-z][\w-]*(?=:\d{3,5}\))", RegexOptions.CultureInvariant)]
+    // URL, in .NET's "Connection refused (name:port)" and in Ara's own "the guider at name:port".
+    [GeneratedRegex(@"((?:https?|wss?)://)(?!localhost\b)[\w-]+(?=[:/\s""'\\?#,;)\]]|\.?(?:\s|$))|(\()(?!localhost\b)[A-Za-z][\w-]*(?=:\d{3,5}\))|(\b(?:at|to|from|on|by|host|server|camera|started:|skipped:) )(?!localhost\b)(?=[\d.-]*[A-Za-z_])[\w.-]+(?=:\d{2,5}\b)", RegexOptions.CultureInvariant)]
     private static partial Regex BareHostname();
+
+    // The computers Ara's own log names (the app's in "slot granted to …", a device's or the guider's in "… at
+    // {Host}:{Port}", the rig's in "mDNS advertising …"), by property in the log file, where the message holds the
+    // same value once more in quotes. BugReportRedactorTest holds every such message against these two patterns.
+    [GeneratedRegex(@"""(?:(?:Old|New)?Hostname|Host|Instance|Endpoint|(?<=""Hostname"":""[^""]*"","")Holder)"":""(?!localhost["":]|[\d.:/]*"")([^""\\:\[][^""\\:]*)", RegexOptions.CultureInvariant)]
+    private static partial Regex LoggedHost();
+
+    // The same messages in the journal, which holds the console's text: no quotes, so the words around the name decide.
+    [GeneratedRegex(@"slot (?:granted to|claimed by) (?<pc>" + PcName + @") \((?:dead|takeover)|takeover: (?<pc>" + PcName + @") allowed (?<pc>" + PcName + @") to take over|takeover request to (?<pc>" + PcName + @") timed out|delivered to holder (?<pc>" + PcName + @")$|claim by (?<pc>" + PcName + @") refused \S+ (?<pc>" + PcName + @") holds the slot|backup-stream slot released by (?<pc>" + PcName + @")$|frame \S+ acked by (?<pc>" + PcName + @")$|ack for frame \S+ from (?<pc>" + PcName + @") refused|mDNS advertising '(?<pc>" + PcName + @")' as |resolve PHD2 server (?<pc>" + PcName + @"): ", RegexOptions.CultureInvariant)]
+    private static partial Regex SpokenHost();
+
+    private const string PcName = @"[^""\\\r\n]+?";
 
     // systemd's boot line, in the kernel log.
     [GeneratedRegex(@"(Hostname set to <)[^>]+", RegexOptions.CultureInvariant)]
@@ -158,11 +173,36 @@ public static partial class BugReportRedactor {
         s = PosixUserPath().Replace(s, "$1" + RedactedUser);
         s = WindowsUserPath().Replace(s, "$1" + RedactedUser);
         s = PrivateIpv4().Replace(s, RedactedIp);
-        s = LanHostname().Replace(s, m => RedactedHost + m.Value[m.Value.LastIndexOf('.')..]);
-        s = BareHostname().Replace(s, "$1$2" + RedactedHost);
+        s = LanHostname().Replace(s, RedactedHost + ".$1");
+        s = BareHostname().Replace(s, "$1$2$3" + RedactedHost);
+        foreach (Match logged in LoggedHost().Matches(s)) {
+            s = Regex.Replace(s, "(?<=\")" + Regex.Escape(logged.Groups[1].Value) + "(?=\\\\?\"|:)", RedactedHost);
+        }
+        s = SpokenHost().Replace(s, HideComputers);
         s = BootHostname().Replace(s, "$1" + RedactedHost);
         s = AptRequester().Replace(s, "$1" + RedactedUser);
         return s;
+    }
+
+    // The match with every name in it replaced, last one first so that the earlier positions still hold.
+    private static string HideComputers(Match sentence) => sentence.Groups["pc"].Captures.Reverse()
+        .Aggregate(sentence.Value, (s, pc) => s.Remove(pc.Index - sentence.Index, pc.Length).Insert(pc.Index - sentence.Index, RedactedHost));
+
+    /// <summary>What takes this computer's own name out of a text of a redacted bundle. Any program on the rig may
+    /// log it in any place, so it goes wherever it stands as a whole word: as it is set, with the dots as dashes
+    /// (the name <see cref="MdnsAdvertiser"/> gives itself) and without the domain. "openastro" leaves
+    /// "openastro-guider" alone. A name that says nothing (localhost, one letter, a number) stays.</summary>
+    public static Func<string, string> OwnNameRemover(string machineName) {
+        ArgumentNullException.ThrowIfNull(machineName);
+        var name = machineName.Trim().TrimEnd('.');
+        var label = name.Split('.')[0];
+        if (label.Length < 2 || !label.Any(char.IsAsciiLetter) || label.Equals(HostLocality.LocalHostName, StringComparison.OrdinalIgnoreCase)) {
+            return text => text;
+        }
+        var forms = string.Join('|', new[] { name, name.Replace('.', '-'), label }.Select(Regex.Escape));
+        // Inside serialized JSON an escape (\n, \u0027) may stand right before the name.
+        var pattern = new Regex(@"(?:(?<![\w-])|(?<=\\(?:[nrt]|u[0-9A-Fa-f]{4})))(?:" + forms + @")(?![\w-])", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+        return text => text.Contains(label, StringComparison.OrdinalIgnoreCase) ? pattern.Replace(text, RedactedHost) : text;
     }
 
     /// <summary>One line of the journal's <c>short-iso</c> output: <see cref="RedactText"/>, and in redacted mode
@@ -173,10 +213,11 @@ public static partial class BugReportRedactor {
     }
 
     /// <summary>Scrub a profile.json for <paramref name="mode"/>. Unparseable JSON is returned as text,
-    /// each "key": value pair in it scrubbed by the same rules, never dropped (the bundle must still say what
-    /// the profile held). Full strips §54.6 credential shapes only (and re-serializes, indented); coarse GPS
-    /// also rounds latitude/longitude to whole degrees (~111 km) and zeroes elevation; Redacted zeroes them
-    /// and blanks the site and observer names, secrets, serials and host-like keys too.</summary>
+    /// each single "key": value pair in it scrubbed by the same rules (a list or a group under a sensitive key is
+    /// not), never dropped (the bundle must still say what the profile held). Full strips §54.6 credential
+    /// shapes only (and re-serializes, indented); coarse GPS also rounds latitude/longitude to whole degrees
+    /// (~111 km) and zeroes elevation; Redacted zeroes them and blanks the site and observer names, secrets,
+    /// serials and host-like keys too.</summary>
     public static string RedactProfileJson(string json, BugReportSharingMode mode) {
         ArgumentNullException.ThrowIfNull(json);
         // No early return for Full: §54.6 credential shapes go in every mode, which needs the walk.

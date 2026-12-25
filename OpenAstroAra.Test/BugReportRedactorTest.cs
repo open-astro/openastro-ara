@@ -12,10 +12,19 @@
 
 #endregion "copyright"
 
+using Microsoft.Extensions.Logging;
 using NUnit.Framework;
 using OpenAstroAra.Server;
 using OpenAstroAra.Server.Services;
+using Serilog.Events;
+using Serilog.Formatting.Compact;
+using Serilog.Parsing;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -218,6 +227,7 @@ namespace OpenAstroAra.Test {
         [TestCase("build 3.10.2.1.4")]
         [TestCase("range 10.300.2.1")]
         [TestCase("range 192.168.0.256")]
+        [TestCase("{\"DriverVersion\":\"10.1.2.3\"}")]
         public void A_version_number_is_not_a_private_address(string line) {
             Assert.That(BugReportRedactor.RedactText(line, BugReportSharingMode.Redacted), Is.EqualTo(line));
         }
@@ -226,6 +236,10 @@ namespace OpenAstroAra.Test {
         [TestCase("bridge version 192.168.0.10", "bridge version [REDACTED-IP]")]
         [TestCase("connecting to...10.0.0.7:11111", "connecting to...[REDACTED-IP]:11111")]
         [TestCase("rig_10.0.0.255", "rig_[REDACTED-IP]")]
+        [TestCase("server version: 10.0.0.7:5555", "server version: [REDACTED-IP]:5555")]
+        [TestCase("curl -v 10.0.0.7", "curl -v [REDACTED-IP]")]
+        [TestCase("conversion 10.0.0.7", "conversion [REDACTED-IP]")]
+        [TestCase("IP 192.168.0.10.5555 > 172.16.4.2.80", "IP [REDACTED-IP].5555 > [REDACTED-IP].80")]
         public void A_private_address_near_a_version_word_is_still_scrubbed(string line, string expected) {
             Assert.That(BugReportRedactor.RedactText(line, BugReportSharingMode.Redacted), Is.EqualTo(expected));
         }
@@ -235,6 +249,9 @@ namespace OpenAstroAra.Test {
         [TestCase("ws://observatory/api/v1/ws closed", "ws://[REDACTED-HOST]/api/v1/ws closed")]
         [TestCase("Connection refused (localhost:4400), http://localhost:5555/", "Connection refused (localhost:4400), http://localhost:5555/")]
         [TestCase("GET https://example.org/x", "GET https://example.org/x")]
+        [TestCase("GET http://observatory.fritz.box:11111/", "GET http://[REDACTED-HOST].fritz.box:11111/")]
+        [TestCase("Lost the link to the guider at observatory:4400. It runs on another machine", "Lost the link to the guider at [REDACTED-HOST]:4400. It runs on another machine")]
+        [TestCase("done at 22:00:01, guider at localhost:4400, api at 8.8.8.8:443", "done at 22:00:01, guider at localhost:4400, api at 8.8.8.8:443")]
         [TestCase("systemd[1]: Hostname set to <observatory>.", "systemd[1]: Hostname set to <[REDACTED-HOST]>.")]
         [TestCase("Requested-By: sam (1000)", "Requested-By: [REDACTED-USER] (1000)")]
         public void A_bare_computer_or_login_name_is_scrubbed_where_its_place_is_known(string line, string expected) {
@@ -250,6 +267,59 @@ namespace OpenAstroAra.Test {
                 Assert.That(BugReportRedactor.RedactJournalLine("-- No entries --", BugReportSharingMode.Redacted), Is.EqualTo("-- No entries --"));
                 Assert.That(BugReportRedactor.RedactJournalLine(line, BugReportSharingMode.Full), Is.EqualTo(line));
             });
+        }
+
+        // Every message of the daemon that names a computer, as each log holds it: the log file (compact JSON, with the
+        // properties) and the journal (the console's text). A new message that no pattern knows fails here.
+        [Test]
+        public void Every_log_message_that_names_a_computer_is_scrubbed_in_both_logs() {
+            string[] named = ["Hostname", "OldHostname", "NewHostname", "Host", "Instance", "Endpoint"];
+            var messages = typeof(BugReportRedactor).Assembly.GetTypes()
+                .SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                .Select(m => m.GetCustomAttribute<LoggerMessageAttribute>()?.Message)
+                .OfType<string>()
+                .Where(m => named.Any(n => m.Contains("{" + n + "}", StringComparison.Ordinal)))
+                .ToList();
+            Assert.That(messages, Has.Count.GreaterThanOrEqualTo(20), "the messages were found");
+
+            Assert.Multiple(() => {
+                foreach (var message in messages) {
+                    var template = new MessageTemplateParser().Parse(message);
+                    var properties = template.Tokens.OfType<PropertyToken>().Select(p => p.PropertyName).Distinct()
+                        .Select((name, i) => new LogEventProperty(name, new ScalarValue(name switch {
+                            "Port" => 11111,
+                            "Endpoint" => "SAMS-LAPTOP:11111/0",
+                            _ when named.Contains(name) || name == "Holder" => i == 0 ? "SAMS-LAPTOP" : "SAMS-TABLET",
+                            _ => "7",
+                        })));
+                    var logged = new LogEvent(new DateTimeOffset(2026, 10, 28, 22, 0, 1, TimeSpan.Zero), LogEventLevel.Information, null, template, properties);
+                    using var file = new StringWriter(CultureInfo.InvariantCulture);
+                    new RenderedCompactJsonFormatter().Format(logged, file);
+                    var journal = "2026-10-28T22:00:01+00:00 observatory openastroara-server[812]: [22:00:01 INF] "
+                        + string.Concat(template.Tokens.Select(t => t is PropertyToken p ? ((ScalarValue)logged.Properties[p.PropertyName]).Value : t.ToString()));
+
+                    foreach (var line in new[] { file.ToString().TrimEnd(), journal }) {
+                        Assert.That(line, Does.Contain("SAMS-"), "the line holds what the test looks for");
+                        var scrubbed = BugReportRedactor.RedactJournalLine(line, BugReportSharingMode.Redacted);
+                        Assert.That(scrubbed, Does.Not.Contain("SAMS-").And.Contain(BugReportRedactor.RedactedHost), line);
+                        if (line[0] == '{') {
+                            Assert.That(JsonNode.Parse(scrubbed)!["@m"]!.GetValue<string>(), Does.Contain(BugReportRedactor.RedactedHost), "still JSON");
+                        }
+                    }
+                }
+            });
+            const string camera = "{\"@m\":\"Guide Camera: \\\"Guiding\\\" lease release failed\",\"Holder\":\"Guiding\"}";
+            Assert.That(BugReportRedactor.RedactText(camera, BugReportSharingMode.Redacted), Is.EqualTo(camera), "a Holder that is not a computer stays");
+        }
+
+        [TestCase("observatory", "beacon from Observatory, unit observatory-helper", "beacon from [REDACTED-HOST], unit observatory-helper")]
+        [TestCase("observatory.example.org", "observatory.example.org, observatory-example-org and observatory", "[REDACTED-HOST], [REDACTED-HOST] and [REDACTED-HOST]")]
+        [TestCase("observatory", "{\"note\":\"on \\u0027observatory\\u0027\\nobservatory\"}", "{\"note\":\"on \\u0027[REDACTED-HOST]\\u0027\\n[REDACTED-HOST]\"}")]
+        [TestCase("localhost", "guider at localhost", "guider at localhost")]
+        [TestCase("7", "frame 7", "frame 7")]
+        [TestCase("", "frame 7", "frame 7")]
+        public void The_rigs_own_name_goes_as_a_whole_word(string machine, string line, string expected) {
+            Assert.That(BugReportRedactor.OwnNameRemover(machine)(line), Is.EqualTo(expected));
         }
 
         [Test]
