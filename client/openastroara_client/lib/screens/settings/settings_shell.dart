@@ -46,9 +46,11 @@ import 'panels/session_calibration_panel.dart';
 import 'panels/session_filenames_panel.dart';
 import 'panels/session_notifications_panel.dart';
 import 'panels/sky_data_panel.dart';
+import 'panels/software_panel.dart';
 import '../simple/phone_page.dart' show phonePageSideways;
 import '../simple/simple_shell.dart' show simpleRailScale;
 import '../../widgets/scroll_from_beside.dart';
+import '../../widgets/update_dot.dart';
 import '../tabs/support_tab.dart';
 import 'panels/session_stats_panel.dart';
 import 'panels/storage_panel.dart';
@@ -291,6 +293,7 @@ class _PanelRow extends StatelessWidget {
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
             ),
+            if (panel.id == 'app.updates') const UpdateDot(),
             if (selected)
               const Icon(
                 Icons.chevron_right,
@@ -525,6 +528,7 @@ class _PanelBody extends StatelessWidget {
       'profile.active' => const ProfileActivePanel(),
       'profile.wizard' => const ProfileWizardPanel(),
       'profile.rig' => const ProfileRigPanel(),
+      'app.updates' => const SoftwarePanel(),
       'app.language' => const AppLanguagePanel(),
       'app.changelog' => const AboutPanel(),
       'support.logs' => const SupportTab(),

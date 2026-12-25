@@ -275,13 +275,22 @@ const Map<String, List<String>> _panelKeywords = {
     'alpacabridge',
     'bridge address',
   ],
+  'app.updates': [
+    'update',
+    'upgrade',
+    'version',
+    'install',
+    'ara server',
+    'ara solver',
+    'guider version',
+    'alpacabridge',
+  ],
   'app.language': ['language', 'idioma', 'english', 'portuguese', 'português', 'translation'],
   'app.changelog': [
     'changelog',
     'release notes',
     'what\'s new',
     'version history',
-    'updates',
     'what changed',
   ],
 };

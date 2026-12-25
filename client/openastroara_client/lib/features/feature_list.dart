@@ -309,6 +309,12 @@ const features = <Feature>[
     covers: ['safety.diagnostics', 'DiagnosticsModePanel'],
   ),
   Feature(
+    'Software and updates',
+    simple: Way(['tip:Settings', '#simple-software'], shows: '#software-versions'),
+    full: Way(['tip:Settings', 'Software & updates'], shows: '#software-versions'),
+    covers: ['app.updates', 'SoftwarePanel'],
+  ),
+  Feature(
     'Version and licences',
     simple: Way(['#simple-ara-mark'], shows: '#simple-ara-licenses'),
     full: Way(['tip:Settings', 'About'], shows: 'Open-source licenses'),

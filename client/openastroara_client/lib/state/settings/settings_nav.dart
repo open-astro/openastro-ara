@@ -254,6 +254,11 @@ const List<SettingsGroup> settingsTree = <SettingsGroup>[
         groupId: 'system',
       ),
       SettingsPanelInfo(
+        id: 'app.updates',
+        label: 'Software & updates',
+        groupId: 'system',
+      ),
+      SettingsPanelInfo(
         id: 'app.language',
         label: 'Language / Idioma', // l10n-ok
         groupId: 'system',
