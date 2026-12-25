@@ -534,35 +534,33 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         var target = kind >= OpenAstroAra.Sequencer.Utility.PauseKind.Prompt
             ? SequenceRunState.PausedAwaitingUser
             : SequenceRunState.Paused;
-        var escalated = false;
-        if (run.TryTransition(SequenceRunState.Running, target)
+        // §38.10 — snapshot which target the pause interrupted, so a later
+        // resume can tell "still on the same target" (re-center applies)
+        // from "the plan moved on" (a re-center would slew backwards).
+        // Reference identity is the cleanest test: the tree is pinned via
+        // run.SetRoot for the run's lifetime. Runs on the engine thread.
+        var pausedTarget = run.Root is ISequenceContainer pausedRoot ? FindActiveTarget(pausedRoot) : null;
+        var mountStops = MountStopsNow(); // #1589 — a park after this one is not a failed flip's own
+        if (run.TryPause(SequenceRunState.Running, target, pausedTarget, mountStops)
             || (target == SequenceRunState.PausedAwaitingUser
-                && (escalated = run.TryTransition(SequenceRunState.Paused, SequenceRunState.PausedAwaitingUser)))) {
-            // #1784 — an ordinary pause drops the last step's stale countdown. A prompt or awaiting-user pause keeps the
-            // text its step reported just before it ("Put the lens cap on … press Resume"): that text is the instruction.
-            if (target == SequenceRunState.Paused) run.SetDescription(PausedDescription);
-            // A branch's "… press Resume" that landed while the run was still Paused is that instruction too.
-            if (escalated) run.ShowHeldDescription();
-            _ = EmitAsync(WsEventCatalog.SequencePaused, sequenceId, run);
-            WriteCheckpointIfOwner(run, sequenceId);
-            // §38.10 — snapshot which target the pause interrupted, so a later
-            // resume can tell "still on the same target" (re-center applies)
-            // from "the plan moved on" (a re-center would slew backwards).
-            // Reference identity is the cleanest test: the tree is pinned via
-            // run.SetRoot for the run's lifetime. Runs on the engine thread.
-            if (run.Root is ISequenceContainer pausedRoot) {
-                run.PausedTarget = FindActiveTarget(pausedRoot);
-            }
-            NoteMountStopsAtPause(run); // #1589 — a park after this one is not a failed flip's own
-            if (kind == OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser) {
-                // §58.12 — a failure left the rig needing a human; start the unattended-shutdown
-                // clock. Runs on the engine thread: the call only arms a timer.
-                _unattendedShutdown?.NotifyRunPausedAwaitingUser(sequenceId, run.RunId);
-            }
+                && run.TryPause(SequenceRunState.Paused, SequenceRunState.PausedAwaitingUser, pausedTarget, mountStops))) {
+            AnnouncePause(sequenceId, run, needsUser: kind == OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser);
         } else if (kind == OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser && run.State == SequenceRunState.PausedAwaitingUser) {
             // #1712 — a plan's prompt already holds the run there with no clock; a failure still starts it (repeats join).
             _unattendedShutdown?.NotifyRunPausedAwaitingUser(sequenceId, run.RunId);
         }
+    }
+
+    /// <summary>Tells everybody that the run is paused. <paramref name="needsUser"/> (a failure or a hold, not a plan's own
+    /// prompt) starts the §58.12 unattended-shutdown clock, and that comes first: a Resume that answers the event stops
+    /// the clock, and a clock started after it would run on a rig whose user is there. Only arms a timer, so it is fine on
+    /// the engine thread.</summary>
+    private void AnnouncePause(Guid id, RunState run, bool needsUser) {
+        if (needsUser) {
+            _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
+        }
+        _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
+        WriteCheckpointIfOwner(run, id);
     }
 
     public Task<OperationAcceptedDto> SkipAsync(Guid id, string? idempotencyKey, CancellationToken ct) {
@@ -837,9 +835,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // the refinement's end, which lands it awaiting the user (EndResumeRefinement).
             run.RequestHoldForUser();
             if (run.TryTransition(SequenceRunState.Paused, SequenceRunState.PausedAwaitingUser)) {
-                _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
-                WriteCheckpointIfOwner(run, id);
-                _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
+                AnnouncePause(id, run, needsUser: true);
             }
             held++;
         }
@@ -914,10 +910,10 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             if (run.Root is ISequenceContainer root && RunningTarget(root) is { } inHand && IsFlatsOrCalibration(inHand)) {
                 continue;
             }
-            if (!await SkipRunningTargetAsync(run).ConfigureAwait(false)) {
-                run.Root?.SkipCurrentRunningItems();
+            // Between two steps, or before the first one, nothing runs: the reaction must not tell the user of a skip then.
+            if (await SkipRunningTargetAsync(run).ConfigureAwait(false) || run.Root?.SkipCurrentRunningItems() > 0) {
+                skipped++;
             }
-            skipped++;
         }
         return skipped;
     }
@@ -2007,6 +2003,31 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             Interlocked.CompareExchange(ref _state, (int)to, (int)from) == (int)from;
 
         /// <summary>
+        /// Pauses the run (or lets a pause ask for the user). What a Resume needs, the target of the pause and the mount's
+        /// stop count, is written before the state says "paused": a Resume can follow the state at once, and one that found
+        /// no target left a failed flip's mount where it was, or went on without the re-centre. Only the pause that lands
+        /// writes them, so a parallel branch that comes later leaves the notes of the pause that stands alone.
+        /// </summary>
+        public bool TryPause(SequenceRunState from, SequenceRunState to, ISequenceContainer? target, long? mountStops) {
+            lock (_gate) {
+                if (State != from) {
+                    return false;
+                }
+                _pausedTarget = target;
+                MountStopsAtPause = mountStops;
+                if (!TryTransition(from, to)) {
+                    return false;
+                }
+                // #1784 — an ordinary pause drops the last step's stale countdown. A prompt or awaiting-user pause keeps the
+                // text its step reported just before it ("Put the lens cap on … press Resume"): that text is the instruction.
+                if (to == SequenceRunState.Paused) SetDescription(PausedDescription);
+                // A branch's "… press Resume" that landed while the run was still Paused is that instruction too.
+                if (from == SequenceRunState.Paused) ShowHeldDescription();
+                return true;
+            }
+        }
+
+        /// <summary>
         /// §38 pause — the run's instruction-boundary gate, attached to the root
         /// container before execution and driven by Pause/Resume.
         /// </summary>
@@ -2092,7 +2113,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         // wait against that narrow disposal race.
         public SemaphoreSlim EditLock { get; } = new(1, 1);
 
-        // §38.10 — the target container (DSO or Simple Mode block) the pause interrupted (set in OnPauseEntered,
+        // §38.10 — the target container (DSO or Simple Mode block) the pause interrupted (set by TryPause,
         // consumed by the resume refinement's same-target check). Reference to a
         // node of the pinned run tree; cleared when consumed.
         private ISequenceContainer? _pausedTarget;
@@ -2163,21 +2184,21 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         /// <summary>The end of a resume refinement: the claim is given up and the gate opens. Not null = a Pause,
         /// a hold for the user, or a parallel step that needs the user (a failure, a prompt) came meanwhile: the
         /// gate stays shut and the run is paused for that kind.</summary>
-        public OpenAstroAra.Sequencer.Utility.PauseKind? EndResumeRefinement() {
+        public OpenAstroAra.Sequencer.Utility.PauseKind? EndResumeRefinement(ISequenceContainer? target) {
             lock (_refinementEnd) {
-                var held = _pauseDuringRefinement || Gate.PendingKind > OpenAstroAra.Sequencer.Utility.PauseKind.User ? PauseForPendingKind() : null;
+                var held = _pauseDuringRefinement || Gate.PendingKind > OpenAstroAra.Sequencer.Utility.PauseKind.User ? PauseForPendingKind(target) : null;
                 _pauseDuringRefinement = false;
                 Volatile.Write(ref _resumeRefinement, 0);
                 // The gate itself answers last: a step that failed since the line above keeps it shut too.
-                return held is not null || Gate.TryResume() ? held : PauseForPendingKind();
+                return held is not null || Gate.TryResume() ? held : PauseForPendingKind(target);
             }
         }
 
         // Null when the run is not Running any more: it ended, or OnPauseEntered paused it first.
-        private OpenAstroAra.Sequencer.Utility.PauseKind? PauseForPendingKind() {
+        private OpenAstroAra.Sequencer.Utility.PauseKind? PauseForPendingKind(ISequenceContainer? target) {
             var kind = Gate.PendingKind;
             var to = kind > OpenAstroAra.Sequencer.Utility.PauseKind.User ? SequenceRunState.PausedAwaitingUser : SequenceRunState.Paused;
-            return TryTransition(SequenceRunState.Running, to) ? kind : null;
+            return TryPause(SequenceRunState.Running, to, target, MountStopsAtPause) ? kind : null;
         }
 
         /// <summary>2026-12-03 — a daemon hold for the user (a tracking stop). While a resume refinement owns the
