@@ -70,6 +70,7 @@ namespace OpenAstroAra.Test {
                     OnAltitudeLimit: "pause", ParkIfNoMoreTargets: true, OnGuiderLost: "pause_and_retry",
                     GuiderRetryTimeoutSec: 60, SkipTargetIfRecoveryFails: false));
                 var run = new List<Guid> { RunId };
+                Sequencer.SetupGet(s => s.HasUnfinishedRun).Returns(true);
                 Sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(run);
                 Sequencer.Setup(s => s.PauseActiveRunsAsync(true, It.IsAny<CancellationToken>())).ReturnsAsync(run);
                 Sequencer.Setup(s => s.PauseActiveRunsAsync(false, true, It.IsAny<CancellationToken>())).ReturnsAsync(run);
@@ -552,7 +553,7 @@ namespace OpenAstroAra.Test {
         [NonParallelizable] // Notifier.Use is process-global
         public async Task A_guide_camera_back_in_the_guiders_own_frames_ends_the_drop_with_no_alert(bool calibrating) {
             using var rig = new Rig();
-            await using var fake = await DroppedWithNoRunAsync(rig).ConfigureAwait(false);
+            await using var fake = await DroppedWithNoRunAsync(rig, calibrating).ConfigureAwait(false);
             var refused = 0;
             fake.OnRpc("capture_single_frame", _ => {
                 Interlocked.Increment(ref refused);
@@ -603,14 +604,53 @@ namespace OpenAstroAra.Test {
             Assert.That(await WaitUntilAsync(() => rig.WasRecovered("equipment_disconnected")).ConfigureAwait(false), Is.True);
         }
 
+        [Test]
+        public async Task A_run_started_after_a_camera_drop_while_guiding_by_hand_resumes_without_a_guiding_start() {
+            // The drop stopped guiding no run asked for. The run started since then has its own guiding steps.
+            using var rig = new Rig();
+            rig.Reaction.GuideCameraDropGrace = TimeSpan.FromSeconds(1);
+            var started = false;
+            IReadOnlyList<Guid> Active() => Volatile.Read(ref started) ? new List<Guid> { rig.RunId } : Array.Empty<Guid>();
+            rig.Sequencer.SetupGet(s => s.HasUnfinishedRun).Returns(() => Volatile.Read(ref started));
+            rig.Sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Active);
+            rig.Sequencer.Setup(s => s.PauseActiveRunsAsync(true, It.IsAny<CancellationToken>())).ReturnsAsync(Active);
+            rig.Sequencer.Setup(s => s.PauseActiveRunsAsync(false, true, It.IsAny<CancellationToken>())).ReturnsAsync(Active);
+            await using var fake = await ConnectedFakeAsync(rig, guiding: true).ConfigureAwait(false);
+            var cameraBack = false;
+            fake.OnRpc("capture_single_frame", _ => {
+                if (!Volatile.Read(ref cameraBack)) {
+                    throw new InvalidOperationException("cannot capture single frame when camera is not connected");
+                }
+                Task.Run(() => fake.BroadcastAsync(SingleFrameComplete(success: true)));
+                return JsonValue.Create(0);
+            });
+
+            await fake.BroadcastAsync(PhdEvents.EquipmentDisconnected()).ConfigureAwait(false);
+            Assert.That(await WaitUntilAsync(() => rig.Paused() == 1).ConfigureAwait(false), Is.True, "precondition: no run at the drop");
+            Volatile.Write(ref started, true);
+            Assert.That(await WaitUntilAsync(() => rig.Titled("Guide camera dropped — sequence paused") == 1).ConfigureAwait(false), Is.True);
+            await Task.Delay(300).ConfigureAwait(false); // several polls, with failed checks behind them
+            Assert.That(rig.Titled(CameraStillTryingTitle), Is.Zero, "a second notice right after the first says nothing new");
+
+            Volatile.Write(ref cameraBack, true);
+            Assert.That(await WaitUntilAsync(() => rig.Resumed() == 1).ConfigureAwait(false), Is.True, "the run never resumed");
+            Assert.That((rig.Restarts(), rig.FramePauses()), Is.EqualTo((0, 0)), "no guiding start the run did not ask for, and no frame of it stopped");
+        }
+
         // The guide camera drops with no run active; only the guider's own frames can end it within the test.
-        private static async Task<FakeGuider> DroppedWithNoRunAsync(Rig rig) {
+        private static async Task<FakeGuider> DroppedWithNoRunAsync(Rig rig, bool calibrating = false) {
+            rig.Sequencer.SetupGet(s => s.HasUnfinishedRun).Returns(false);
             rig.Reaction.GuideCameraDropGrace = TimeSpan.FromSeconds(60);
             rig.Service.GuideCameraRetryBackoff = [TimeSpan.FromMinutes(10)];
             rig.Sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<Guid>());
             rig.Sequencer.Setup(s => s.PauseActiveRunsAsync(true, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<Guid>());
             rig.Sequencer.Setup(s => s.PauseActiveRunsAsync(false, true, It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<Guid>());
             var fake = await ConnectedFakeAsync(rig, guiding: false).ConfigureAwait(false);
+            if (calibrating) {
+                var guider = rig.Service.RequireConnectedGuider();
+                await fake.BroadcastAsync(PhdEvents.StartCalibration()).ConfigureAwait(false);
+                Assert.That(await WaitUntilAsync(() => guider.AppState?.State == "Calibrating").ConfigureAwait(false), Is.True, "precondition: calibrating at the drop");
+            }
             await fake.BroadcastAsync(PhdEvents.EquipmentDisconnected()).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => { lock (rig.Faults) { return rig.Faults.Any(f => f.Details == "equipment_disconnected"); } })
                 .ConfigureAwait(false), Is.True, "precondition: the drop was seen");

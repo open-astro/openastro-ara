@@ -884,7 +884,8 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                     if (await UserTookOverAsync(current, label, paused, disconnectsAtFault).ConfigureAwait(false)) {
                         return;
                     }
-                    if (!retry.Told && (_guiderEpisodes?.Invoke()?.FailedCameraChecks(current) ?? 0) > 0) {
+                    // Not after the grace: that check failed before the runs were paused, and the user was told just now.
+                    if (!cameraStayedGone && !retry.Told && (_guiderEpisodes?.Invoke()?.FailedCameraChecks(current) ?? 0) > 0) {
                         await TellStillTryingAsync(retry, label, paused, guided: false, camera: !guided).ConfigureAwait(false);
                     }
                     continue;

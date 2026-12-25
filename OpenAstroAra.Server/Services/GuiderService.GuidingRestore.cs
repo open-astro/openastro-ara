@@ -49,8 +49,8 @@ public sealed partial class GuiderService {
     /// finish before it starts guiding anyway.</summary>
     internal TimeSpan GuidingRestoreReconcileWait { get; set; } = TimeSpan.FromSeconds(30);
 
-    // The last link-down or guide-camera-drop fault published while guiding was on (under _gate). Only
-    // compared by reference, so a stale one never matches a later fault.
+    // The last link-down or guide-camera-drop fault published while guiding was on (under _gate); a camera
+    // drop only when there was a run to guide. Only compared by reference, so a stale one never matches a later fault.
     private EquipmentFaultEvent? _guidedLossFault;
     private int _reconcileStartsAtLinkLoss;        // ReconcileStarts when the link went down (under _gate)
 
@@ -105,7 +105,8 @@ public sealed partial class GuiderService {
             if (_cameraFault is null || !ReferenceEquals(sender, _guider)) {
                 return;
             }
-            // A calibration step ends an unguided drop only: a guided one restarts guiding, not on top of a calibration.
+            // A calibration step does not end a drop that cost a run its guiding: that guiding is not restarted
+            // on top of a calibration.
             var back = loopFrame is null
                 ? !ReferenceEquals(_cameraFault, _guidedLossFault)
                 : _loopFrameSinceDrop is { } first && first != loopFrame;
