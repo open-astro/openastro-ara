@@ -10820,6 +10820,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String planFootFit(int fits, int total) {
+    return '$fits of $total frames fit tonight';
+  }
+
+  @override
+  String planFootFitShort(int fits, int total) {
+    return 'Fits $fits of $total';
+  }
+
+  @override
   String planFootDark(String duration) {
     return '$duration · starts at dark';
   }

@@ -1828,6 +1828,13 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
       final lengths = {for (final s in steps) s.exposureSeconds};
       final counts = {for (final s in steps) s.frameCount};
       final named = steps.firstOrNull?.filterName.isNotEmpty ?? false;
+      final total = simplePlanTotal(steps);
+      final fit = editing != null || selHours == null
+          ? total
+          : simpleFramesThatFit(steps, selHours);
+      // Said in the foot, where it takes no row's room. Larger text has none
+      // there, and the rows scroll anyway: then it is under the frames.
+      final fitInFoot = MediaQuery.textScalerOf(context).scale(1) <= 1.15;
       Widget unlike(String label, Iterable<String> values) => PhoneRow(
         label: label,
         value: values.join(' · '),
@@ -1877,17 +1884,14 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
               unlike(l10n.planFrames, [
                 for (final s in steps) '${s.frameCount}',
               ]),
-            // Under the frames it is about: the picture is too narrow for it.
-            if (editing == null &&
-                selHours != null &&
-                simpleFramesThatFit(steps, selHours) < simplePlanTotal(steps))
+            if (fit < total && !fitInFoot)
               PhoneCell(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
                   vertical: 6,
                 ),
                 child: Text(
-                  l10n.planFramesFit(simpleFramesThatFit(steps, selHours)),
+                  l10n.planFramesFit(fit),
                   key: const Key('simple-run-frames-fit'),
                   style: kSimpleUnit.copyWith(color: AraColors.accentBusy),
                 ),
@@ -2042,15 +2046,46 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
         ),
       );
       final length = simpleRunShort(seconds);
+      final starts = inPreflight || imaging
+          ? length
+          : startAt == null
+          ? l10n.planFootNow(length)
+          : startAt == dark
+          ? l10n.planFootDark(length)
+          : l10n.planFootAt(length, _hhmm(startAt));
+      final startsStyle = kPhoneText.copyWith(
+        fontWeight: FontWeight.w600,
+        color: AraColors.linkText,
+      );
+      final warns = fit < total && fitInFoot;
+      // The foot's [words], and under them how many frames fit: two lines are
+      // about as high as the buttons.
+      Widget withFit(Widget words) => !warns
+          ? words
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                words,
+                SideFootLine(
+                  key: const Key('simple-run-frames-fit'),
+                  text: l10n.planFootFit(fit, total),
+                  short: l10n.planFootFitShort(fit, total),
+                  style: kSimpleUnit.copyWith(color: AraColors.accentBusy),
+                ),
+              ],
+            );
       final note = editing != null
           ? Text(
               l10n.planEditTarget(editing.name),
               style: kPhoneText.copyWith(fontWeight: FontWeight.w600),
             )
           : _added != null
-          ? Text(
-              _added!,
-              style: kPhoneText.copyWith(color: AraColors.accentConnected),
+          ? withFit(
+              Text(
+                _added!,
+                style: kPhoneText.copyWith(color: AraColors.accentConnected),
+              ),
             )
           : InkWell(
               key: const Key('simple-run-starts-open'),
@@ -2060,19 +2095,19 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                 constraints: const BoxConstraints(minHeight: 44),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(
-                    '${inPreflight || imaging
-                        ? length
-                        : startAt == null
-                        ? l10n.planFootNow(length)
-                        : startAt == dark
-                        ? l10n.planFootDark(length)
-                        : l10n.planFootAt(length, _hhmm(startAt))} ›',
-                    key: const Key('simple-run-starts'),
-                    style: kPhoneText.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: AraColors.linkText,
-                    ),
+                  child: withFit(
+                    warns
+                        ? SideFootLine(
+                            key: const Key('simple-run-starts'),
+                            text: '$starts ›',
+                            short: '$length ›',
+                            style: startsStyle,
+                          )
+                        : Text(
+                            '$starts ›',
+                            key: const Key('simple-run-starts'),
+                            style: startsStyle,
+                          ),
                   ),
                 ),
               ),

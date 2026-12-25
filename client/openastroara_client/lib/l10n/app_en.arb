@@ -11775,6 +11775,16 @@
     "description": "Plan on a phone held sideways: how long the plan takes, and that it starts at once",
     "placeholders": { "duration": { "type": "String" } }
   },
+  "planFootFit": "{fits} of {total} frames fit tonight",
+  "@planFootFit": {
+    "description": "Plan on a phone held sideways, a warning under how long the plan takes: only this many of its frames fit before the target drops below 30° or dawn",
+    "placeholders": { "fits": { "type": "int" }, "total": { "type": "int" } }
+  },
+  "planFootFitShort": "Fits {fits} of {total}",
+  "@planFootFitShort": {
+    "description": "planFootFit where the buttons leave little room: only this many of the plan's frames fit tonight",
+    "placeholders": { "fits": { "type": "int" }, "total": { "type": "int" } }
+  },
   "planFootDark": "{duration} · starts at dark",
   "@planFootDark": {
     "description": "Plan on a phone held sideways: how long the plan takes, and that it waits for dark",
