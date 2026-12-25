@@ -60,6 +60,8 @@ class PlanningPrefsNotifier extends Notifier<PlanningPrefs> {
   }
 
   Future<void> _syncFromRig() async {
+    // Gone while the saved knobs were read from disk.
+    if (!ref.mounted) return;
     final edits = _edits;
     final synced = await ref.read(prefsSyncProvider).reconcile(_synced);
     if (synced != null && ref.mounted && edits == _edits) state = synced;

@@ -1,0 +1,180 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../models/sky_model_calibration.dart';
+import '../../services/optimal_sub_api.dart' show OptimalSubResult;
+import '../../util/optimal_sub.dart'
+    show PlannedSubLimit, SkyState, plannedSub;
+import '../../util/optimal_sub_local.dart';
+import '../settings/camera_electronics_state.dart';
+import '../settings/filter_set_state.dart';
+import '../settings/imaging_defaults_state.dart';
+import '../settings/optics_settings_state.dart';
+import '../settings/site_settings_state.dart';
+import 'planning_prefs_state.dart';
+import 'sky_model_calibration_state.dart';
+
+/// Whether a sub is outside the useful range for its filter and sky.
+enum SubLengthFit { tooShort, tooLong }
+
+/// The sub length a plan starts at for one filter (#1532): the recommended one
+/// inside Ara's limits, or the default exposure where the setup lacks what the
+/// recommendation needs.
+@immutable
+class SuggestedSub {
+  const SuggestedSub._(this.seconds, {this.limit, this.missing, this.result});
+
+  final double seconds;
+
+  /// What moved [seconds] away from the recommended length; null for nothing.
+  final PlannedSubLimit? limit;
+
+  /// Why there is no recommendation and [seconds] is the default exposure;
+  /// null with a recommendation.
+  final LocalOptimalSubUnavailable? missing;
+
+  /// The figures behind the recommendation; null without one.
+  final OptimalSubResult? result;
+
+  bool get recommended => missing == null;
+
+  /// How [used] stands to the useful range, from the read-noise floor to the
+  /// saturation ceiling. A length Ara's own limits gave is never outside it;
+  /// null inside the range, and without a recommendation.
+  SubLengthFit? fitOf(double used) {
+    final r = result;
+    if (r == null) return null;
+    if (used < math.min(r.floorSec, seconds)) return SubLengthFit.tooShort;
+    if (used > math.max(r.ceilingSec, seconds)) return SubLengthFit.tooLong;
+    return null;
+  }
+}
+
+/// All a sub length is worked out from: the rig's copies (or the offline
+/// cache's), never an unsaved edit. The one resolver every screen and every
+/// run asks, so they agree on the number.
+@immutable
+class SuggestedSubInputs {
+  const SuggestedSubInputs({
+    this.optics,
+    this.electronics,
+    this.site,
+    this.filterSet,
+    this.imaging,
+    this.noiseTolerancePct = 5.0,
+    this.calibration,
+  });
+
+  final OpticsSettings? optics;
+  final CameraElectronics? electronics;
+  final SiteSettings? site;
+  final FilterSetSettings? filterSet;
+  final ImagingDefaults? imaging;
+  final double noiseTolerancePct;
+  final SkyModelCalibration? calibration;
+
+  /// The sub for [filterName] on a target; without a position the stars are
+  /// left out of it. No name is the filter that is on the camera: the set's
+  /// first, as a rig that cannot change filters has its own there.
+  SuggestedSub of({String filterName = '', double? raDeg, double? decDeg}) {
+    final set = filterSet ?? const FilterSetSettings();
+    final outcome = resolveOptimalSubLocal(
+      optics: optics,
+      electronics: electronics,
+      site: site,
+      filterSet: set,
+      filterName: filterName.isNotEmpty
+          ? filterName
+          : set.filters.firstOrNull?.name,
+      raDeg: raDeg,
+      decDeg: decDeg,
+      noiseTolerancePct: noiseTolerancePct,
+      skyCalibrationK: calibration?.appliedK ?? const {},
+    );
+    switch (outcome) {
+      case LocalOptimalSubUnavailable():
+        return SuggestedSub._(defaultSeconds ?? 60, missing: outcome);
+      case LocalOptimalSubSuccess(:final result):
+        final sub = plannedSub(
+          recommendedSec: result.recommendedSec,
+          ceilingSec: result.ceilingSec,
+        );
+        return SuggestedSub._(sub.seconds, limit: sub.limit, result: result);
+    }
+  }
+
+  /// The sky the lengths are for, as the user entered it; null while the rig's
+  /// copy is not loaded.
+  SkyState? get sky => switch (site) {
+    null => null,
+    final s => SkyState(
+      bortleClass: s.bortleClass,
+      sqmMagPerArcsec2: s.sqmMagPerArcsec2,
+    ),
+  };
+
+  /// The default exposure; null while the rig's copy is not loaded.
+  double? get defaultSeconds {
+    final d = imaging?.defaultExposure;
+    return d == null || d <= Duration.zero
+        ? null
+        : d.inMilliseconds / Duration.millisecondsPerSecond;
+  }
+
+  // The settings have no == of their own: the same loaded copies make the same
+  // inputs, so a page that only edits its fields wakes nobody.
+  @override
+  bool operator ==(Object other) =>
+      other is SuggestedSubInputs &&
+      identical(optics, other.optics) &&
+      identical(electronics, other.electronics) &&
+      identical(site, other.site) &&
+      identical(filterSet, other.filterSet) &&
+      identical(imaging, other.imaging) &&
+      noiseTolerancePct == other.noiseTolerancePct &&
+      identical(calibration, other.calibration);
+
+  @override
+  int get hashCode => Object.hash(
+    identityHashCode(optics),
+    identityHashCode(electronics),
+    identityHashCode(site),
+    identityHashCode(filterSet),
+    identityHashCode(imaging),
+    noiseTolerancePct,
+    identityHashCode(calibration),
+  );
+}
+
+final suggestedSubInputsProvider = Provider<SuggestedSubInputs>((ref) {
+  ref.watch(opticsSettingsProvider);
+  ref.watch(cameraElectronicsProvider);
+  ref.watch(siteSettingsProvider);
+  ref.watch(filterSetProvider);
+  ref.watch(imagingDefaultsProvider);
+  return SuggestedSubInputs(
+    optics: ref.read(opticsSettingsProvider.notifier).saved,
+    electronics: ref.read(cameraElectronicsProvider.notifier).saved,
+    site: ref.read(siteSettingsProvider.notifier).saved,
+    filterSet: ref.read(filterSetProvider.notifier).saved,
+    imaging: ref.read(imagingDefaultsProvider.notifier).saved,
+    noiseTolerancePct: ref.watch(
+      planningPrefsProvider.select((p) => p.noiseTolerancePct),
+    ),
+    calibration: ref.watch(skyModelCalibrationProvider).value,
+  );
+});
+
+/// Reads from the rig what [suggestedSubInputsProvider] works from and is not
+/// in yet; the caller loads the filter set and the imaging defaults, which a
+/// plan needs anyway. A section that is in stays as it is: the live sync keeps
+/// it fresh, and a new site object ranks the whole sky again. A rig that does
+/// not answer leaves them out.
+Future<void> loadSuggestedSubInputs(ProviderContainer container) => Future.wait([
+  container.read(opticsSettingsProvider.notifier).rigCopy(),
+  container.read(cameraElectronicsProvider.notifier).rigCopy(),
+  container.read(siteSettingsProvider.notifier).rigCopy(),
+  container.read(skyModelCalibrationProvider.future),
+]);
