@@ -987,12 +987,12 @@ namespace OpenAstroAra.Test {
 
         // ─── the warm-up on a night colder than its +10 °C target (#1901) ───
 
-        /// <summary>A camera at -10 °C, warmed 1 °C a minute, whose reading follows from the last set-point (null before the
+        /// <summary>A cooled camera, warmed 1 °C a minute, whose reading follows from the last set-point (null before the
         /// first). The list fills with the set-points it was given.</summary>
-        private List<double> WarmingCamera(Func<double?, CameraDto?> read) {
+        private List<double> WarmingCamera(Func<double?, CameraDto?> read, double rampCPerMin = 1) {
             profiles.Setup(p => p.GetImagingDefaults()).Returns(new ImagingDefaultsDto(
                 ExposureSeconds: 60, Gain: 100, Offset: 10, Bin: 1, FrameKind: "light",
-                CoolerTargetC: -10, CoolerRampCPerMin: 1, WarmupAtSessionEnd: false));
+                CoolerTargetC: -10, CoolerRampCPerMin: rampCPerMin, WarmupAtSessionEnd: false));
             var setpoints = new List<double>();
             camera.Setup(c => c.SetCoolerAsync(true, It.IsAny<double?>(), It.IsAny<CancellationToken>()))
                 .Callback<bool, double?, CancellationToken>((_, target, _) => setpoints.Add(target!.Value))
@@ -1044,6 +1044,28 @@ namespace OpenAstroAra.Test {
             await RunAsync(EndNightMountChoices.Leave);
 
             Assert.That(setpoints[^1], Is.EqualTo(ShutdownLadder.WarmTargetC), "it may be a cold sensor that has not begun to warm");
+        }
+
+        [TestCase(null)]
+        [TestCase(0.4)]
+        public async Task A_slow_ramp_that_the_sensor_follows_is_warmed_to_the_end(double? power) {
+            // 0.2 °C a minute never makes 0.5 °C in two minutes, so this sensor seems to stand still while it warms as told.
+            var setpoints = WarmingCamera(setpoint => Reading(setpoint ?? 0, power), rampCPerMin: 0.2);
+            await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(setpoints[^1], Is.EqualTo(ShutdownLadder.WarmTargetC).Within(0.01), "the set-point is never 2 °C ahead of this sensor, so the cooler still sets its pace");
+        }
+
+        [TestCase(-12)]
+        [TestCase(-11.6)] // reads as -12 °C too
+        [TestCase(-13)]
+        public async Task A_camera_that_is_as_warm_as_the_night_from_the_start_does_not_say_that_it_warmed(double later) {
+            WarmingCamera(setpoint => Reading(setpoint is null ? -12 : later, 0));
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            var warm = status.Steps.Single(s => s.Id == EndNightStepIds.WarmCooler);
+            Assert.That(warm.State, Is.EqualTo(EndNightStepStates.Done));
+            Assert.That(warm.Detail, Is.EqualTo($"The camera was already as warm as the night ({later:F0}°C), and its cooler was switched off."));
         }
 
         [TestCase("throws")]

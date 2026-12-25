@@ -526,12 +526,18 @@ public sealed partial class ShutdownLadder {
         var text = stepFailed
             ? $"Cooler warm-up step to {setpoint:F0}°C FAILED — cooler switched off early. "
             : asWarmAs is double reached
-                ? $"Cooler warmed from {startTemp:F0}°C to {reached:F0}°C, as warm as the night is, and switched off. "
+                ? AsWarmAsTheNightText($"{startTemp:F0}", $"{reached:F0}", warmed: reached > startTemp)
             : setpoint >= WarmTargetC
                 ? $"Cooler warmed from {startTemp:F0}°C and switched off. "
                 : $"Cooler warm-up HIT THE {WarmHardCap.TotalMinutes:F0}-minute cap at {setpoint:F0}°C set-point (target {WarmTargetC:F0}°C) — switched off early. ";
         return new(stepFailed ? LadderOutcome.CutShort : LadderOutcome.Done, text);
     }
+
+    // A sensor that was as warm as the night from the start did not warm "from -12°C to -12°C".
+    private static string AsWarmAsTheNightText(string from, string to, bool warmed) =>
+        warmed && from != to
+            ? $"Cooler warmed from {from}°C to {to}°C, as warm as the night is, and switched off. "
+            : $"The camera was already as warm as the night ({to}°C), and its cooler was switched off. ";
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "SHUTDOWN_LADDER cooler warm-up step to {Setpoint}°C failed; cutting the cooler off early")]
     private partial void LogRampStepFailed(double setpoint, Exception ex);
