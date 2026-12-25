@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build the source tarball of an Ara release. It ships next to the notes and the
-# server package (docs/RELEASES.md, "What a release contains").
+# Build the source tarball of an Ara release. It ships next to the notes
+# (docs/RELEASES.md, "What a release contains").
 #
 #   scripts/source-archive.sh <tag-or-ref> <outdir> [<display-version>]
 #

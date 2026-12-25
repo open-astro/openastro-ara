@@ -12497,6 +12497,42 @@ abstract class AppLocalizations {
   /// **'{shown} of {total} Targets'**
   String bestCount(int shown, int total);
 
+  /// Filter control label: the sides of the sky a Target must stand on tonight, picked as chips N to NW
+  ///
+  /// In en, this message translates to:
+  /// **'Direction'**
+  String get bestDirection;
+
+  /// Under the direction chips: which Targets a picked direction keeps. now = Up now is on, hours = Imaging hours are set, both = both, other = neither
+  ///
+  /// In en, this message translates to:
+  /// **'{counted, select, now{Stands there for an hour or more from now on.} hours{Stands there for an hour or more in your imaging hours.} both{Stands there for an hour or more from now on, in your imaging hours.} other{Stands there for an hour or more of the whole night.}}'**
+  String bestDirectionNote(String counted);
+
+  /// Screen reader words for a Target's small height curve; direction is a compassWord
+  ///
+  /// In en, this message translates to:
+  /// **'Highest tonight at {time}: {deg}°, {direction}'**
+  String bestCurve(String time, int deg, String direction);
+
+  /// Screen reader words after bestCurve: the Target climbs at this moment
+  ///
+  /// In en, this message translates to:
+  /// **'Rising now'**
+  String get bestCurveRising;
+
+  /// Screen reader words after bestCurve: the Target goes down at this moment
+  ///
+  /// In en, this message translates to:
+  /// **'Sinking now'**
+  String get bestCurveSinking;
+
+  /// A compass point as a whole word, for a screen reader (deviceCompass has the letters)
+  ///
+  /// In en, this message translates to:
+  /// **'{point, select, n{north} ne{northeast} e{east} se{southeast} s{south} sw{southwest} w{west} other{northwest}}'**
+  String compassWord(String point);
+
   /// Note under the controls
   ///
   /// In en, this message translates to:
@@ -13449,7 +13485,7 @@ abstract class AppLocalizations {
   /// **'Couldn\'t read that file — check it still exists and you have access.'**
   String get sequenceImportReadError;
 
-  /// Sequencer, Import NINA: the file is not JSON, or is JSON that is not a NINA sequence (a v1 or other schemaVersion body, no type, a root that is not a container); the sentence docs/specs/sequence-v2.md words
+  /// Sequencer, Import NINA: the file is not JSON, or is JSON that is not a NINA sequence (a schemaVersion the server does not store, no type, a root that is not a container); the sentence docs/specs/sequence-v2.md words
   ///
   /// In en, this message translates to:
   /// **'This file is not a NINA sequence.'**
@@ -17765,6 +17801,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{duration} · starts now'**
   String planFootNow(String duration);
+
+  /// Plan on a phone held sideways, a warning under how long the plan takes: only this many of its frames fit before the target drops below 30° or dawn
+  ///
+  /// In en, this message translates to:
+  /// **'{fits} of {total} frames fit tonight'**
+  String planFootFit(int fits, int total);
+
+  /// planFootFit where the buttons leave little room: only this many of the plan's frames fit tonight
+  ///
+  /// In en, this message translates to:
+  /// **'Fits {fits} of {total}'**
+  String planFootFitShort(int fits, int total);
 
   /// Plan on a phone held sideways: how long the plan takes, and that it waits for dark
   ///

@@ -143,6 +143,9 @@ class VCurveChart extends StatelessWidget {
     final chart = Padding(
       padding: const EdgeInsets.fromLTRB(8, 12, 16, 8),
       child: LineChart(
+        // The chart remembers a touched dot by its place in the list, and throws while painting when the list
+        // gets shorter: other dots, another chart.
+        key: ValueKey(bars.map((b) => b.spots).join()),
         LineChartData(
           minX: minX,
           maxX: maxX,

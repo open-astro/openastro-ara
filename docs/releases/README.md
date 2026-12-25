@@ -41,20 +41,23 @@ Skip any section that would be empty, and keep this order.
 6. `## Things that just work better`: improvements a person will notice.
 7. `## Fixes worth knowing about`: bugs a person could have hit, one line each.
 8. `## Installing this release`: the text below, with the real version filled
-   in, plus any step the breaking changes need after the upgrade.
+   in, plus any step the breaking changes need after the upgrade. For a beta, add
+   that the rig needs the beta area of apt: `trixie main beta` in
+   `/etc/apt/sources.list.d/openastro.list`.
 
 ## Installing this release (template)
 
 ```markdown
 ## Installing this release
 
-**On the rig.** Download `openastroara-server_X.Y.Z_arm64.deb` and its `.sha256`
-from this release's Assets, copy both to the rig and run there:
+**On the rig.** With the OpenAstro apt repository set up (docs/DEPLOY.md, Quick
+start), run there:
 
-    sha256sum -c openastroara-server_X.Y.Z_arm64.deb.sha256
-    sudo apt install ./openastroara-server_X.Y.Z_arm64.deb
+    sudo apt update
+    sudo apt install openastroara-server
 
-It needs a 64-bit ARM computer with Debian 13 (trixie) or newer.
+It can take a few hours before this version is there. It needs a 64-bit ARM
+computer with Debian 13 (trixie) or newer.
 
 **The app.** There is no ready-made app yet, so build it from this release.
 Download `openastro-ara-X.Y.Z-source.tar.gz` and its `.sha256` from the Assets, or

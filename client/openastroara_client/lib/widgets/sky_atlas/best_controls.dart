@@ -1,9 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
 import '../../screens/simple/phone_sheet.dart' show PhoneLook;
 import '../../screens/simple/simple_shell.dart' show SimpleSegments;
+import '../../util/sky_tonight.dart' show CompassPoint;
 import '../../util/tonight_sky_local.dart' show oneRowPerTarget;
 import '../../state/sky_atlas/tonight_sky_state.dart';
 import '../../state/sky_atlas/tonights_best_list_state.dart';
@@ -13,6 +16,63 @@ import '../../theme/ara_metrics.dart';
 /// A minute of the day as a clock time.
 String bestMinute(int m) =>
     '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
+
+/// The eight sides of the sky, clockwise from north, in both looks: letters on
+/// the chip, the whole word for a screen reader. As many across as keep their
+/// letters whole, of eight, four and two: a cut "NW" reads "N".
+class BestDirections extends StatelessWidget {
+  const BestDirections({super.key, required this.choices, required this.onTap});
+
+  final BestChoices choices;
+  final ValueChanged<CompassPoint> onTap;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final l10n = context.l10n;
+      final least = math.max(
+        44,
+        2 * BestChip._side(context) +
+            26 * MediaQuery.textScalerOf(context).scale(1),
+      );
+      double wide(int across) =>
+          ((box.maxWidth - AraSpace.s8 * (across - 1)) / across).floorToDouble();
+      final width = wide(
+        [8, 4].firstWhere((n) => wide(n) >= least, orElse: () => 2),
+      );
+      return Wrap(
+        spacing: AraSpace.s8,
+        runSpacing: AraSpace.s8,
+        children: [
+          for (final d in CompassPoint.values)
+            SizedBox(
+              width: width,
+              child: BestChip(
+                key: Key('best-direction-${d.name}'),
+                group: l10n.bestDirection,
+                label: l10n.deviceCompass(d.name),
+                spoken: l10n.compassWord(d.name),
+                selected: choices.directions.contains(d),
+                onTap: () => onTap(d),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+}
+
+/// Under the directions: the hours that count for one ([standsIn]).
+String bestDirectionNote(AppLocalizations l10n, BestChoices c) =>
+    l10n.bestDirectionNote(switch ((
+      c.show == BestShow.upNow,
+      c.windowFromMin != null,
+    )) {
+      (true, true) => 'both',
+      (true, false) => 'now',
+      (false, true) => 'hours',
+      (false, false) => 'night',
+    });
 
 /// Sort and the filters of Tonight's Best, folded, in the full UI's Planning
 /// panel. Simple Mode's page sets the same choices from its own sheets.
@@ -181,6 +241,17 @@ class BestControls extends ConsumerWidget {
             ),
           ),
         ),
+        // No [group]: it asks its child for a width, and these take the room
+        // there is.
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 2,
+          children: [
+            Text(l10n.bestDirection, style: kSimpleCaption),
+            BestDirections(choices: choices, onTap: n.toggleDirection),
+          ],
+        ),
+        Text(bestDirectionNote(l10n, choices), style: kSimpleCaption),
         Text(l10n.bestKept, style: kSimpleCaption),
       ],
     );
@@ -188,10 +259,10 @@ class BestControls extends ConsumerWidget {
 }
 
 /// "12 of 30 Targets", counted after the cut of what never rises; null until
-/// the list is ranked.
+/// the list is ranked. With directions the 30 are the best of those.
 String? bestCount(BuildContext context, WidgetRef ref) {
   final shown = ref.watch(tonightsBestListProvider).value?.length;
-  final ranked = ref.watch(tonightsBestProvider).value;
+  final ranked = ref.watch(tonightsBestRankedProvider).value;
   final total = ranked == null
       ? null
       : oneRowPerTarget(ranked).where((o) => o.maxAltitudeDeg > 0).length;
@@ -238,6 +309,7 @@ class BestChip extends StatelessWidget {
     super.key,
     required this.label,
     this.group,
+    this.spoken,
     required this.selected,
     required this.onTap,
   });
@@ -246,8 +318,14 @@ class BestChip extends StatelessWidget {
 
   /// Read with it: what the row chooses, where it chooses one.
   final String? group;
+
+  /// Read in place of [label], where that is only letters.
+  final String? spoken;
   final bool selected;
   final VoidCallback onTap;
+
+  /// Beside the words.
+  static double _side(BuildContext context) => PhoneLook.of(context) ? 6 : 14;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -262,14 +340,13 @@ class BestChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(AraRadius.container),
         child: Container(
           constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
-          padding: EdgeInsets.symmetric(
-            horizontal: PhoneLook.of(context) ? 6 : 14,
-          ),
+          padding: EdgeInsets.symmetric(horizontal: _side(context)),
           child: Center(
             widthFactor: 1,
             heightFactor: 1,
             child: Text(
               label,
+              semanticsLabel: spoken,
               textAlign: TextAlign.center,
               maxLines: PhoneLook.of(context) ? 2 : 1,
               style: kSimpleText.copyWith(

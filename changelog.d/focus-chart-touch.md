@@ -1,0 +1,2 @@
+### Fixed (autofocus)
+- **The focus chart no longer loses its dots under your pointer**: with the mouse or a finger resting on a dot, the chart failed to draw when a new sweep, or a shot with too few stars, changed the dots. The other dots, the label and the marker lines went missing until the pointer moved. The chart now draws every change, and the label no longer shows a dot that is gone. A finger that stays down gets its label again at the next touch.

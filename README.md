@@ -10,7 +10,7 @@ The product model is ASIAir-like: server runs the night, client is for planning 
 
 ## Status
 
-**Pre-release.** No version has been released yet. Until then you build the daemon and the app yourself; see [`docs/RUNNING.md`](docs/RUNNING.md). From the first release on, each one has a ready-made Ara Server package for the rig's computer, free for everyone, next to its notes and full source; see [`docs/RELEASES.md`](docs/RELEASES.md). There is no ready-made app yet. Ported from NINA (the WPF-based [Nighttime Imaging 'N' Astronomy](https://nighttime-imaging.eu/) software by Stefan Berg and contributors). See `design/PORT_PLAYBOOK.md` for the product spec; open work is tracked as GitHub issues labelled `P1`–`P5`.
+**Pre-release.** No version has been released yet. Until then you build the daemon and the app yourself; see [`docs/RUNNING.md`](docs/RUNNING.md). From the first release on, you install Ara Server on the rig's computer with apt from [apt.openastro.net](https://apt.openastro.net), free for everyone; the notes and the full source are on GitHub. See [`docs/RELEASES.md`](docs/RELEASES.md). There is no ready-made app yet. Ported from NINA (the WPF-based [Nighttime Imaging 'N' Astronomy](https://nighttime-imaging.eu/) software by Stefan Berg and contributors). See `design/PORT_PLAYBOOK.md` for the product spec; open work is tracked as GitHub issues labelled `P1`–`P5`.
 
 > **Contributions are paused.** Outside pull requests, issues and comments are temporarily disabled.
 

@@ -23,23 +23,16 @@ const int _maxSequenceFileBytes = 32 * 1024 * 1024;
 /// (too-large, can't-read, and unparseable each need different wording).
 enum NinaFileError { tooLarge, readError, notJson }
 
-/// Outcome of [readNinaSequenceFile]: on success [nina], [name] and [fileName]
-/// are set and [error] is null; on failure [error] says which message to show.
+/// Outcome of [readNinaSequenceFile]: on success [nina] and [name] are set and
+/// [error] is null; on failure [error] says which message to show.
 class NinaFileReadResult {
-  const NinaFileReadResult.success(this.nina, this.name, this.fileName)
-    : error = null;
-  const NinaFileReadResult.failure(this.error)
-    : nina = null,
-      name = null,
-      fileName = null;
+  const NinaFileReadResult.success(this.nina, this.name) : error = null;
+  const NinaFileReadResult.failure(this.error) : nina = null, name = null;
 
   final Map<String, dynamic>? nina;
 
   /// The sequence name to fall back to — the file's basename without `.json`.
   final String? name;
-
-  /// The file's basename with its extension: `metadata.importedFrom.fileName`.
-  final String? fileName;
   final NinaFileError? error;
 
   bool get ok => error == null;
@@ -77,7 +70,7 @@ Future<NinaFileReadResult> readNinaSequenceFile(String path) async {
     final name = base.toLowerCase().endsWith('.json')
         ? base.substring(0, base.length - 5)
         : base;
-    return NinaFileReadResult.success(decoded, name, base);
+    return NinaFileReadResult.success(decoded, name);
   } on FormatException catch (e, st) {
     debugPrint('[sequencer] NINA file parse failed: $e\n$st');
     return const NinaFileReadResult.failure(NinaFileError.notJson);
@@ -136,26 +129,23 @@ Future<bool> pickAndImportSequence(BuildContext context, WidgetRef ref) async {
     context,
     ref,
     name: name,
-    fileName: read.fileName!,
     ninaJson: nina,
   );
   return id != null;
 }
 
-/// Import an already-decoded NINA sequence body: map it to sequence v2, show
+/// Import an already-decoded NINA sequence body: make the upload of it, show
 /// the warnings (one per placeholder or unmatched device) and upload only when
 /// the user confirms. On success: refresh the list so the new sequence appears,
 /// select it (→ the tab loads it into the tree) and confirm in a SnackBar. A
 /// file the importer refuses, and a failed upload, show a SnackBar; a cancelled
 /// confirmation shows nothing. Returns the created sequence id, or null when
-/// nothing was imported. [fileName] is the picked file's name, kept in
-/// `metadata.importedFrom`.
+/// nothing was imported.
 Future<String?> importSequenceFromJson(
   BuildContext context,
   WidgetRef ref, {
   required String name,
   required Map<String, dynamic> ninaJson,
-  String fileName = '',
 }) async {
   final api = ref.read(sequenceApiProvider);
   final messenger = ScaffoldMessenger.of(context);
@@ -166,7 +156,7 @@ Future<String?> importSequenceFromJson(
   // lands as a local draft that pushes on reconnect.
   final NinaImportTranslation translated;
   try {
-    translated = translateNinaSequence(ninaJson, fileName: fileName);
+    translated = ninaSequenceToUpload(ninaJson);
   } on NinaImportRefused catch (e) {
     messenger.showSnackBar(
       SnackBar(

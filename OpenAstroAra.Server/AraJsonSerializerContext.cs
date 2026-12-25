@@ -288,6 +288,7 @@ namespace OpenAstroAra.Server;
 [JsonSerializable(typeof(ServerInfoDto))]
 [JsonSerializable(typeof(ServerStateDto))]
 [JsonSerializable(typeof(ServerInternalStateDto))]
+[JsonSerializable(typeof(ServerBusyDto))]
 [JsonSerializable(typeof(SessionDto))]
 [JsonSerializable(typeof(SessionRestretchRequestDto))]
 [JsonSerializable(typeof(CustomHorizonDto))]

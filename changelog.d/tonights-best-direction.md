@@ -1,0 +1,3 @@
+### Added
+- **Filter Tonight's Best by sky direction** (#2006): the filters have eight directions, N to NW. The list then shows the best targets of the chosen sides of the sky: those that stand there for an hour or more of tonight's dark, from now on when Up now is on, and within your imaging hours when they are set. The choice is kept on the device like the other filters. In Simple it is in the Filter sheet, in Standard under "Sort and filter".
+- **Each target's height through the night** (#2007): every row of Tonight's Best draws a small curve from dusk to dawn, with the horizon line and a mark for now. A screen reader says when the target is highest, where it then stands, and whether it rises or sinks now. In Simple the curve is also in the target's sheet.

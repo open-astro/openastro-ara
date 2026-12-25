@@ -22,8 +22,10 @@ import '../../util/imaging_regions.dart' show regionAwareName;
 import '../../util/integration_budget.dart';
 import '../../util/coord_format.dart';
 import '../../util/reduce_motion.dart';
+import '../../util/sky_tonight.dart' show TargetTrack;
 import 'optimal_sub_calculator_dialog.dart';
 import 'best_controls.dart';
+import 'night_curve.dart';
 import 'planning_visuals.dart';
 import 'session_plan_dialog.dart';
 import 'target_preview.dart';
@@ -235,7 +237,7 @@ class _TonightSkyPanelState extends ConsumerState<TonightSkyPanel> {
                       tonightsBestChoicesProvider.notifier,
                     );
                     final later = onlyNotUpYet(
-                      all,
+                      ref.watch(tonightsBestRankedProvider).value ?? const [],
                       choices,
                       nowUtc: ref.read(clockProvider)().toUtc(),
                     );
@@ -285,6 +287,7 @@ class _TonightSkyPanelState extends ConsumerState<TonightSkyPanel> {
                     itemBuilder: (_, i) => _ObjectRow(
                       key: ValueKey(rows[i].object.id),
                       object: rows[i].object,
+                      night: rows[i].night,
                       index: i,
                     ),
                   );
@@ -382,11 +385,15 @@ class _TonightSkyPanelState extends ConsumerState<TonightSkyPanel> {
 class _ObjectRow extends ConsumerStatefulWidget {
   final TonightSkyObject object;
 
+  /// Its height from dusk to dawn, for the curve; null draws none.
+  final TargetTrack? night;
+
   /// List position — drives the S10 entrance stagger only.
   final int index;
   const _ObjectRow({
     super.key,
     required this.object,
+    this.night,
     this.index = 0,
   });
 
@@ -506,17 +513,31 @@ class _ObjectRowState extends ConsumerState<_ObjectRow> {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  // The altitude NOW; blue while the window hasn't opened
-                  // (too low / still rising) so a 90-score row that can't
-                  // be shot yet doesn't read as shootable.
-                  Text(
-                    '${_object.altitudeDeg.toStringAsFixed(0)}°',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      // Not up yet: on its way (blue, DESIGN.md status rule).
-                      color: windowState == TonightWindowState.upcoming
-                          ? AraColors.accentInfo
-                          : null,
-                    ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    spacing: 2,
+                    children: [
+                      // The altitude NOW; blue while the window hasn't opened
+                      // (too low / still rising) so a 90-score row that can't
+                      // be shot yet doesn't read as shootable.
+                      Text(
+                        '${_object.altitudeDeg.toStringAsFixed(0)}°',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          // Not up yet: on its way (blue, DESIGN.md status rule).
+                          color: windowState == TonightWindowState.upcoming
+                              ? AraColors.accentInfo
+                              : null,
+                        ),
+                      ),
+                      if (widget.night case final night?)
+                        NightCurve(
+                          key: Key('best-curve-${_object.id}'),
+                          track: night,
+                          nowUtc: ref.read(clockProvider)().toUtc(),
+                          width: 72,
+                          height: 20,
+                        ),
+                    ],
                   ),
                 ],
               ),
