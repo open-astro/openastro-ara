@@ -13771,12 +13771,6 @@ abstract class AppLocalizations {
   /// **'The camera points nearly due east or west of the pole, where this readout reads the altitude bolt poorly. Trust the result after Done, or start again with the scope nearer the pole.'**
   String get polarReadoutCautionAltitudeWeak;
 
-  /// Warning on the About panel, the first-run screen and Simple Mode's version rows when the server and the app come from different X.Y release lines; {server} and {app} are versions like '1.2.0'
-  ///
-  /// In en, this message translates to:
-  /// **'Server {server} and app {app} differ; update both from the same release.'**
-  String versionMismatchWarning(String server, String app);
-
   /// Settings › Imaging › Polar align (#2081): the way the RA axis turns in a run (NINA's East direction)
   ///
   /// In en, this message translates to:
@@ -14301,7 +14295,7 @@ abstract class AppLocalizations {
   /// Simple Mode search panel: never shown: space-separated lower-case words that also find All settings; translate as search words people might type
   ///
   /// In en, this message translates to:
-  /// **'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats'**
+  /// **'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats software updates versions'**
   String get searchWordsSettingsAll;
 
   /// Simple Mode Mount window: what a screen reader hears for the Change button beside the clearance limit; it opens the page with the limit
@@ -18557,6 +18551,228 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The SBC says: {words}'**
   String boxProblemUnknown(String words);
+
+  /// Software & updates page, beside a part that the SBC lacks
+  ///
+  /// In en, this message translates to:
+  /// **'not installed'**
+  String get softwareNotInstalled;
+
+  /// Software & updates page, under a part that has a newer version
+  ///
+  /// In en, this message translates to:
+  /// **'New: {version}'**
+  String softwareNew(String version);
+
+  /// Software & updates page, a hand-built part
+  ///
+  /// In en, this message translates to:
+  /// **'{part} is newer than the released version. It stays as it is.'**
+  String softwareAhead(String part);
+
+  /// Software & updates page, after a good check
+  ///
+  /// In en, this message translates to:
+  /// **'The download server does not have {part} for this SBC.'**
+  String softwareNotOnServer(String part);
+
+  /// Software & updates page, the headline
+  ///
+  /// In en, this message translates to:
+  /// **'Everything is up to date'**
+  String get softwareUpToDate;
+
+  /// Software & updates page, the headline; also the tooltip of the Settings button, after a full stop
+  ///
+  /// In en, this message translates to:
+  /// **'An update is ready'**
+  String get softwareReady;
+
+  /// Software & updates page, the headline when the SBC lacks a part of Ara
+  ///
+  /// In en, this message translates to:
+  /// **'A part of Ara is missing'**
+  String get softwareMissing;
+
+  /// Software & updates page, before Update now
+  ///
+  /// In en, this message translates to:
+  /// **'Your settings are saved first. The rig can’t be used until the update is done. If it does not work, the old versions come back by themselves.'**
+  String get softwareReadyHint;
+
+  /// Software & updates page, the button
+  ///
+  /// In en, this message translates to:
+  /// **'Update now'**
+  String get softwareUpdateNow;
+
+  /// Software & updates page, the quiet button
+  ///
+  /// In en, this message translates to:
+  /// **'Check again'**
+  String get softwareCheckAgain;
+
+  /// Software & updates page
+  ///
+  /// In en, this message translates to:
+  /// **'Looking for updates…'**
+  String get softwareChecking;
+
+  /// Software & updates page, a grey line: this is normal at a dark site
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC has no internet for updates. Ara works without it.'**
+  String get softwareNoInternet;
+
+  /// Software & updates page, a grey line
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC’s clock is wrong, so it can’t look for updates. Connect it to the internet, wait a minute, then check again.'**
+  String get softwareClockWrong;
+
+  /// Software & updates page, a grey line
+  ///
+  /// In en, this message translates to:
+  /// **'This SBC does not look for updates. That is switched off in AlpacaBridge.'**
+  String get softwareChecksOff;
+
+  /// Software & updates page, a grey line
+  ///
+  /// In en, this message translates to:
+  /// **'The app can’t look for updates, because AlpacaBridge does not answer on this SBC.'**
+  String get softwareNoAnswer;
+
+  /// Software & updates page, without a rig
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to your rig to see what is installed on it.'**
+  String get softwareNoRig;
+
+  /// Software & updates page
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge on this SBC is too old to update Ara, and there is no newer one to download.'**
+  String get softwareTooOld;
+
+  /// Software & updates page
+  ///
+  /// In en, this message translates to:
+  /// **'This SBC can’t be updated from the app, because AlpacaBridge was not installed as a package.'**
+  String get softwareCannot;
+
+  /// Software & updates page, right after Update now
+  ///
+  /// In en, this message translates to:
+  /// **'Asking whether the rig is free…'**
+  String get softwareAsking;
+
+  /// The SBC gets new software: the page, the card over a page, Monitor and the status bar
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC is being updated'**
+  String get softwareUpdating;
+
+  /// The status strip of Simple while the SBC is updated, in place of "Rig not connected"
+  ///
+  /// In en, this message translates to:
+  /// **'Updating'**
+  String get softwareUpdatingShort;
+
+  /// Software & updates page, after AlpacaBridge was updated first
+  ///
+  /// In en, this message translates to:
+  /// **'Step 2 of 2: updating the rest'**
+  String get softwarePartTwo;
+
+  /// Software & updates page, a step
+  ///
+  /// In en, this message translates to:
+  /// **'Save your settings'**
+  String get softwareStepSave;
+
+  /// Software & updates page
+  ///
+  /// In en, this message translates to:
+  /// **'The update did not work. The old versions are coming back.'**
+  String get softwarePuttingBack;
+
+  /// Set-up page, Software & updates page and the Connect card, when a run went silent for minutes
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC has not answered for a long time. Check its power and its network.'**
+  String get softwareLost;
+
+  /// Software & updates page, the headline
+  ///
+  /// In en, this message translates to:
+  /// **'The update is done'**
+  String get softwareDone;
+
+  /// Software & updates page, the headline when nothing was changed
+  ///
+  /// In en, this message translates to:
+  /// **'The update did not start'**
+  String get softwareRefused;
+
+  /// Software & updates page, the headline
+  ///
+  /// In en, this message translates to:
+  /// **'The update did not work'**
+  String get softwareFailed;
+
+  /// Software & updates page and the Connect card
+  ///
+  /// In en, this message translates to:
+  /// **'The old versions and your settings are back.'**
+  String get softwareBack;
+
+  /// Software & updates page and the Connect card
+  ///
+  /// In en, this message translates to:
+  /// **'Not every old version came back, so the rig may not work. Update again to repair it.'**
+  String get softwareNotBack;
+
+  /// Software & updates page, why the update failed
+  ///
+  /// In en, this message translates to:
+  /// **'A new version did not start.'**
+  String get softwareStartFailed;
+
+  /// Software & updates page, why the update failed
+  ///
+  /// In en, this message translates to:
+  /// **'The update was interrupted, perhaps by a power cut.'**
+  String get softwareInterrupted;
+
+  /// Set-up page and Software & updates page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'Ara Server does not say clearly whether the rig is free. Switching the SBC off and on may help.'**
+  String get boxProblemRigUnclear;
+
+  /// Set-up page and Software & updates page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC did not hear the start. Try again.'**
+  String get boxProblemNotStarted;
+
+  /// App and SBC come from different release lines
+  ///
+  /// In en, this message translates to:
+  /// **'This app ({app}) is older than Ara on the SBC ({server}). Update the app.'**
+  String versionAppOlder(String app, String server);
+
+  /// App and SBC come from different release lines
+  ///
+  /// In en, this message translates to:
+  /// **'Ara on the SBC ({server}) is older than this app ({app}). Update the SBC in Settings, under Software & updates.'**
+  String versionServerOlder(String server, String app);
+
+  /// App and SBC come from different release lines, and the number of one of them is that of a test build
+  ///
+  /// In en, this message translates to:
+  /// **'Ara on the SBC ({server}) and this app ({app}) have different versions, and one of them is a test build.'**
+  String versionTestBuild(String server, String app);
 }
 
 class _AppLocalizationsDelegate

@@ -8327,11 +8327,6 @@ class AppLocalizationsPt extends AppLocalizations {
       'The camera points nearly due east or west of the pole, where this readout reads the altitude bolt poorly. Trust the result after Done, or start again with the scope nearer the pole.';
 
   @override
-  String versionMismatchWarning(String server, String app) {
-    return 'Server $server and app $app differ; update both from the same release.';
-  }
-
-  @override
   String get polarKnobEastDirection => 'Turn direction';
 
   @override
@@ -8673,7 +8668,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get searchWordsSettingsAll =>
-      'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats';
+      'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats software updates versions';
 
   @override
   String get deviceClearanceLimitChange => 'Change the clearance limit';
@@ -11364,6 +11359,143 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String boxProblemUnknown(String words) {
     return 'The SBC says: $words';
+  }
+
+  @override
+  String get softwareNotInstalled => 'not installed';
+
+  @override
+  String softwareNew(String version) {
+    return 'New: $version';
+  }
+
+  @override
+  String softwareAhead(String part) {
+    return '$part is newer than the released version. It stays as it is.';
+  }
+
+  @override
+  String softwareNotOnServer(String part) {
+    return 'The download server does not have $part for this SBC.';
+  }
+
+  @override
+  String get softwareUpToDate => 'Everything is up to date';
+
+  @override
+  String get softwareReady => 'An update is ready';
+
+  @override
+  String get softwareMissing => 'A part of Ara is missing';
+
+  @override
+  String get softwareReadyHint =>
+      'Your settings are saved first. The rig can’t be used until the update is done. If it does not work, the old versions come back by themselves.';
+
+  @override
+  String get softwareUpdateNow => 'Update now';
+
+  @override
+  String get softwareCheckAgain => 'Check again';
+
+  @override
+  String get softwareChecking => 'Looking for updates…';
+
+  @override
+  String get softwareNoInternet =>
+      'The SBC has no internet for updates. Ara works without it.';
+
+  @override
+  String get softwareClockWrong =>
+      'The SBC’s clock is wrong, so it can’t look for updates. Connect it to the internet, wait a minute, then check again.';
+
+  @override
+  String get softwareChecksOff =>
+      'This SBC does not look for updates. That is switched off in AlpacaBridge.';
+
+  @override
+  String get softwareNoAnswer =>
+      'The app can’t look for updates, because AlpacaBridge does not answer on this SBC.';
+
+  @override
+  String get softwareNoRig =>
+      'Connect to your rig to see what is installed on it.';
+
+  @override
+  String get softwareTooOld =>
+      'AlpacaBridge on this SBC is too old to update Ara, and there is no newer one to download.';
+
+  @override
+  String get softwareCannot =>
+      'This SBC can’t be updated from the app, because AlpacaBridge was not installed as a package.';
+
+  @override
+  String get softwareAsking => 'Asking whether the rig is free…';
+
+  @override
+  String get softwareUpdating => 'The SBC is being updated';
+
+  @override
+  String get softwareUpdatingShort => 'Updating';
+
+  @override
+  String get softwarePartTwo => 'Step 2 of 2: updating the rest';
+
+  @override
+  String get softwareStepSave => 'Save your settings';
+
+  @override
+  String get softwarePuttingBack =>
+      'The update did not work. The old versions are coming back.';
+
+  @override
+  String get softwareLost =>
+      'The SBC has not answered for a long time. Check its power and its network.';
+
+  @override
+  String get softwareDone => 'The update is done';
+
+  @override
+  String get softwareRefused => 'The update did not start';
+
+  @override
+  String get softwareFailed => 'The update did not work';
+
+  @override
+  String get softwareBack => 'The old versions and your settings are back.';
+
+  @override
+  String get softwareNotBack =>
+      'Not every old version came back, so the rig may not work. Update again to repair it.';
+
+  @override
+  String get softwareStartFailed => 'A new version did not start.';
+
+  @override
+  String get softwareInterrupted =>
+      'The update was interrupted, perhaps by a power cut.';
+
+  @override
+  String get boxProblemRigUnclear =>
+      'Ara Server does not say clearly whether the rig is free. Switching the SBC off and on may help.';
+
+  @override
+  String get boxProblemNotStarted =>
+      'The SBC did not hear the start. Try again.';
+
+  @override
+  String versionAppOlder(String app, String server) {
+    return 'This app ($app) is older than Ara on the SBC ($server). Update the app.';
+  }
+
+  @override
+  String versionServerOlder(String server, String app) {
+    return 'Ara on the SBC ($server) is older than this app ($app). Update the SBC in Settings, under Software & updates.';
+  }
+
+  @override
+  String versionTestBuild(String server, String app) {
+    return 'Ara on the SBC ($server) and this app ($app) have different versions, and one of them is a test build.';
   }
 }
 
@@ -19752,11 +19884,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'A câmera aponta quase a leste ou a oeste do polo, onde esta leitura mede mal o parafuso de altitude. Confie no resultado depois de Concluir, ou comece de novo com o telescópio mais perto do polo.';
 
   @override
-  String versionMismatchWarning(String server, String app) {
-    return 'O servidor $server e o app $app são de versões diferentes; atualize os dois a partir da mesma versão.';
-  }
-
-  @override
   String get polarKnobEastDirection => 'Direção do giro';
 
   @override
@@ -20108,7 +20235,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get searchWordsSettingsAll =>
-      'avançado segurança inseguro limites clima tempo sem vigilância folga notificações alertas alarme som push plate solving autofoco foco polar nomes filtros arquivos calibração cúpula backup servidor reiniciar log estatísticas configurações';
+      'avançado segurança inseguro limites clima tempo sem vigilância folga notificações alertas alarme som push plate solving autofoco foco polar nomes filtros arquivos calibração cúpula backup servidor reiniciar log estatísticas configurações software atualizações versões';
 
   @override
   String get deviceClearanceLimitChange => 'Alterar o limite de folga';
@@ -22827,5 +22954,142 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String boxProblemUnknown(String words) {
     return 'O SBC diz: $words';
+  }
+
+  @override
+  String get softwareNotInstalled => 'não instalado';
+
+  @override
+  String softwareNew(String version) {
+    return 'Novo: $version';
+  }
+
+  @override
+  String softwareAhead(String part) {
+    return '$part é mais novo que a versão publicada. Ele fica como está.';
+  }
+
+  @override
+  String softwareNotOnServer(String part) {
+    return 'O servidor de download não tem $part para este SBC.';
+  }
+
+  @override
+  String get softwareUpToDate => 'Tudo está atualizado';
+
+  @override
+  String get softwareReady => 'Há uma atualização';
+
+  @override
+  String get softwareMissing => 'Falta uma parte do Ara';
+
+  @override
+  String get softwareReadyHint =>
+      'Seus ajustes são salvos antes. O setup não pode ser usado até a atualização terminar. Se ela não funcionar, as versões antigas voltam sozinhas.';
+
+  @override
+  String get softwareUpdateNow => 'Atualizar agora';
+
+  @override
+  String get softwareCheckAgain => 'Verificar de novo';
+
+  @override
+  String get softwareChecking => 'Procurando atualizações…';
+
+  @override
+  String get softwareNoInternet =>
+      'O SBC está sem internet para atualizações. O Ara funciona sem ela.';
+
+  @override
+  String get softwareClockWrong =>
+      'O relógio do SBC está errado, e por isso ele não consegue procurar atualizações. Conecte-o à internet, espere um minuto e verifique de novo.';
+
+  @override
+  String get softwareChecksOff =>
+      'Este SBC não procura atualizações. Isso está desligado no AlpacaBridge.';
+
+  @override
+  String get softwareNoAnswer =>
+      'O app não consegue procurar atualizações, porque o AlpacaBridge não responde neste SBC.';
+
+  @override
+  String get softwareNoRig =>
+      'Conecte-se ao setup para ver o que está instalado nele.';
+
+  @override
+  String get softwareTooOld =>
+      'O AlpacaBridge deste SBC é antigo demais para atualizar o Ara, e não há um mais novo para baixar.';
+
+  @override
+  String get softwareCannot =>
+      'Este SBC não pode ser atualizado pelo app, porque o AlpacaBridge não foi instalado como pacote.';
+
+  @override
+  String get softwareAsking => 'Verificando se o setup está livre…';
+
+  @override
+  String get softwareUpdating => 'O SBC está sendo atualizado';
+
+  @override
+  String get softwareUpdatingShort => 'Atualizando';
+
+  @override
+  String get softwarePartTwo => 'Etapa 2 de 2: atualizando o resto';
+
+  @override
+  String get softwareStepSave => 'Salvar seus ajustes';
+
+  @override
+  String get softwarePuttingBack =>
+      'A atualização não funcionou. As versões antigas estão voltando.';
+
+  @override
+  String get softwareLost =>
+      'O SBC não responde há muito tempo. Verifique a energia e a rede dele.';
+
+  @override
+  String get softwareDone => 'A atualização terminou';
+
+  @override
+  String get softwareRefused => 'A atualização não começou';
+
+  @override
+  String get softwareFailed => 'A atualização não funcionou';
+
+  @override
+  String get softwareBack => 'As versões antigas e seus ajustes voltaram.';
+
+  @override
+  String get softwareNotBack =>
+      'Nem todas as versões antigas voltaram, e o setup pode não funcionar. Atualize de novo para consertá-lo.';
+
+  @override
+  String get softwareStartFailed => 'Uma versão nova não iniciou.';
+
+  @override
+  String get softwareInterrupted =>
+      'A atualização foi interrompida, talvez por falta de energia.';
+
+  @override
+  String get boxProblemRigUnclear =>
+      'O Ara Server não diz com clareza se o setup está livre. Desligar e ligar o SBC pode ajudar.';
+
+  @override
+  String get boxProblemNotStarted =>
+      'O SBC não recebeu o início. Tente de novo.';
+
+  @override
+  String versionAppOlder(String app, String server) {
+    return 'Este app ($app) é mais antigo que o Ara no SBC ($server). Atualize o app.';
+  }
+
+  @override
+  String versionServerOlder(String server, String app) {
+    return 'O Ara no SBC ($server) é mais antigo que este app ($app). Atualize o SBC em Ajustes, em Software & updates.';
+  }
+
+  @override
+  String versionTestBuild(String server, String app) {
+    return 'O Ara no SBC ($server) e este app ($app) têm versões diferentes, e um deles é uma versão de teste.';
   }
 }
