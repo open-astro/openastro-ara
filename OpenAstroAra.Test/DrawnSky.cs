@@ -32,13 +32,19 @@ namespace OpenAstroAra.Test {
         /// <param name="trail">The length of a trailed star in pixels; 0 = round.</param>
         /// <param name="knots">Bright round nebula knots, as wide as a blurred star.</param>
         /// <param name="sigma">The width of a focused star.</param>
-        public static ushort[] Frame(int stars = 80, double discRadius = 0, int trail = 0, int knots = 0, double sigma = 1.5, bool bayered = false, int width = Width, int height = Height) {
+        /// <param name="brightest">The light of the brightest star, in electrons.</param>
+        /// <param name="glow">How wide haze spreads four tenths of a star's light around its sharp core; 0 = a clear sky.</param>
+        public static ushort[] Frame(int stars = 80, double discRadius = 0, int trail = 0, int knots = 0, double sigma = 1.5, double glow = 0, double brightest = 9e6, bool bayered = false, int width = Width, int height = Height) {
             var light = new double[width * height];
             Array.Fill(light, 50.0);
             var place = new Random(78);
             for (var k = 0; k < stars; k++) {
                 double x = place.NextDouble() * width, y = place.NextDouble() * height;
-                var flux = 9e6 * Math.Pow(k + 1, -1.1);
+                var flux = brightest * Math.Pow(k + 1, -1.1);
+                if (glow > 0) {
+                    Add(light, width, height, x, y, 0.4 * flux, 0, glow);
+                    flux *= 0.6;
+                }
                 var steps = Math.Max(1, trail);
                 for (var step = 0; step < steps; step++) {
                     Add(light, width, height, x + 0.8 * step, y + 0.6 * step, flux / steps, discRadius, sigma);

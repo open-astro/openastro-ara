@@ -101,6 +101,8 @@ namespace OpenAstroAra.PlateSolving {
             var verdict = discs.Count >= LeastDiscs && radius > limit && Median(discs.Select(s => s.Roundness)) >= RoundDisc
                     // A focused frame with a few bright nebula knots has far more small round stars than discs.
                     && small <= 2 * discs.Count
+                    // A few sharp stars in haze read as wide discs too, but most of them are small and round.
+                    && small * 2 < stars
                 ? FrameStars.Blurred
                 : Math.Max(stars, discs.Count) < HardlyAnyStars ? FrameStars.HardlyAny : FrameStars.Usable;
             Logger.Info(FormattableString.Invariant(

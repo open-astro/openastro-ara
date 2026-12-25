@@ -51,10 +51,18 @@ namespace OpenAstroAra.Test {
             Assert.That(Judge(DrawnSky.Frame(trail: 60)), Is.EqualTo(FrameStars.Usable), "a mount that did not track is not a focus fault");
         }
 
-        [Test]
-        public void Nebula_knots_among_focused_stars_are_not_blurred_stars() {
-            Assert.That(Judge(DrawnSky.Frame(sigma: 0.9, knots: 8)), Is.EqualTo(FrameStars.Usable));
+        [TestCase(80, 0.9, 8)]
+        [TestCase(30, 1.5, 3)] // the brightest stars are clipped, so fewer than half count as small
+        public void Nebula_knots_among_focused_stars_are_not_blurred_stars(int stars, double sigma, int knots) {
+            Assert.That(Judge(DrawnSky.Frame(stars, sigma: sigma, knots: knots)), Is.EqualTo(FrameStars.Usable));
         }
+
+        // Haze puts a glow around a sharp star, and bad seeing widens it: binned, a few of them are as many wide discs.
+        [TestCase(12, 2.0, 15, ExpectedResult = FrameStars.Usable)]
+        [TestCase(8, 2.0, 15, ExpectedResult = FrameStars.HardlyAny)]
+        [TestCase(12, 6.0, 0, ExpectedResult = FrameStars.Usable)]
+        public FrameStars A_few_small_round_stars_in_haze_or_bad_seeing_are_not_blurred(int stars, double sigma, double glow) =>
+            Judge(DrawnSky.Frame(stars, sigma: sigma, glow: glow, brightest: 2e6));
 
         [TestCase(0, ExpectedResult = FrameStars.HardlyAny)]
         [TestCase(6, ExpectedResult = FrameStars.HardlyAny)]
