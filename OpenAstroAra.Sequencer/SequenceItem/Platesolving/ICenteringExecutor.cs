@@ -14,6 +14,7 @@
 
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
+using OpenAstroAra.PlateSolving;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -61,7 +62,9 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
     public enum CenteringStep { None, Slew, Rotate, Centre }
 
     /// <summary>Outcome of <see cref="ICenteringExecutor.CenterAsync"/> and <see cref="ICenteringExecutor.CenterAndRotateAsync"/>: success, or the step that failed.</summary>
-    public readonly record struct CenteringResult(CenteringStep FailedStep = CenteringStep.None) {
+    /// <param name="Stars">What the stars of the picture that did not match the sky looked like.</param>
+    /// <param name="PictureMatched">The centring step only: the pictures matched the sky, but the telescope did not settle on the target.</param>
+    public readonly record struct CenteringResult(CenteringStep FailedStep = CenteringStep.None, FrameStars Stars = FrameStars.NotJudged, bool PictureMatched = false) {
         public bool Success => FailedStep == CenteringStep.None;
         public static readonly CenteringResult Ok = new(CenteringStep.None);
         public static CenteringResult Failed(CenteringStep step) => new(step);

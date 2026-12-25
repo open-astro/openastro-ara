@@ -113,7 +113,7 @@ namespace OpenAstroAra.Test {
             var item = new SlewScopeToRaDec(Mount().Object, Guider(wasGuiding: false).Object, Profile(centerAfterSlew: true),
                 Centering(converges: false).Object) { Coordinates = Helix() };
 
-            await Assert.ThrowsAsync<SequenceEntityFailedException>(() => item.Execute(NoProgress, CancellationToken.None));
+            await Assert.ThrowsAsync<CenteringFailedException>(() => item.Execute(NoProgress, CancellationToken.None));
         }
 
         [Test]
