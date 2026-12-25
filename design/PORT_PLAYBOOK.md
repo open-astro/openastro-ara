@@ -1084,7 +1084,7 @@ sudo chown root:openastroara /etc/openastroara
 sudo chmod 750 /etc/openastroara
 ```
 
-On a release tag, `release.yml` builds the server `.deb`, installs and starts it on a clean Debian trixie, and publishes it with the notes and `openastro-ara-<version>-source.tar.gz`, each file with its `.sha256` (`docs/RELEASES.md`). `ci.yml` builds a dev `.deb` on every push only to prove it builds; it keeps no copy and never publishes it.
+On a release tag, `release.yml` builds the server `.deb` as a check, installs and starts it on a clean Debian trixie, and publishes the notes and `openastro-ara-<version>-source.tar.gz` with its `.sha256`. The `.deb` that people install is built from the same tag by the apt repository and published only there (`docs/RELEASES.md`). `ci.yml` builds a dev `.deb` on every push only to prove it builds; it keeps no copy and never publishes it.
 
 systemd unit at `/etc/systemd/system/openastroara-server.service` (installed by .deb postinst per §34.3):
 
@@ -4145,7 +4145,7 @@ WILMA's Help menu adds "Release notes" → opens the side panel with the full ch
 
 - A stable release adds its dated `## [X.Y.Z] - <date>` section to CHANGELOG.md with `--release` (betas do not; `docs/RELEASES.md`)
 - Any PR with user-visible changes adds a `changelog.d/` fragment; the Sanity job's `scripts/changelog-fragments.py --check` validates every fragment (#1812)
-- Release tags (manual, user-driven, `/bump-release`): push the tag on `stable/X.Y`, and `release.yml` publishes the notes, the tested server package and the source tarball (no app binaries)
+- Release tags (manual, user-driven, `/bump-release`): push the tag on `stable/X.Y`, and `release.yml` tries the server package and publishes the notes and the source tarball (no app binaries); the apt repository publishes the package
 - Cross-ref with COMMIT-PR-RULES "Things still to decide" — release cadence post-release entry (future-scope section) inherits the changelog discipline
 
 **Cross-references:**
@@ -4260,7 +4260,7 @@ apt.openastro.net/
             └── openastro-phd2_X.Y.Z_arm64.deb
 ```
 
-`release.yml` attaches the .deb to the GitHub Release of a tag. The apt repository is to take it from there, betas into its beta area and stable releases into its main one; it has no Ara release yet (`docs/RELEASES.md`, "The package and the apt repository"). The tree above is the original sketch.
+The .deb is published only here, never on a GitHub Release. The apt repository builds it from the release tag, betas into its beta area and stable releases into its main one; it has no Ara release yet (`docs/RELEASES.md`, "The package and the apt repository"). The tree above is the original sketch.
 
 ### 34.6 docs/DEPLOY.md becomes lean
 
@@ -12739,7 +12739,7 @@ Server-side distribution (.deb via apt.openastro.net) is §34 — completely sep
 
 ### 75.1 Build matrix
 
-**Superseded (#2093):** no client binaries are built or published yet. The real `release.yml` publishes the server package and the source; `docs/RELEASES.md` describes it. The plan below is kept as history.
+**Superseded (#2093):** no client binaries are built or published yet. The real `release.yml` publishes the notes and the source, and the server package goes out on apt; `docs/RELEASES.md` describes it. The plan below is kept as history.
 
 The original plan: a `release.yml` firing on a release tag would produce three artifacts per release:
 
@@ -12897,7 +12897,7 @@ Implementation: `path_provider` package's `getApplicationSupportDirectory()` ret
 
 ### 75.8 CI release pipeline (`.github/workflows/release.yml`)
 
-**Superseded (#2093):** the real `release.yml` publishes the server package and the source tarball, and no app binaries (`docs/RELEASES.md`). This was the original binary plan, kept as history. Three parallel jobs (one per OS):
+**Superseded (#2093):** the real `release.yml` publishes the notes and the source tarball, and no app binaries; the server package goes out on apt (`docs/RELEASES.md`). This was the original binary plan, kept as history. Three parallel jobs (one per OS):
 
 ```yaml
 name: Release

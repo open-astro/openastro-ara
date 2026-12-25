@@ -35,7 +35,7 @@ A user-visible change adds `changelog.d/<branch-slug>.md`; never edit `CHANGELOG
 
 ## Releases
 
-The process is `docs/RELEASES.md`; `/bump-release` drives it. A release is a tag, notes, the source tarball and the `openastroara-server` `.deb`, which `release.yml` builds and attaches; the downloads are free for everyone. There is no ready-made app yet.
+The process is `docs/RELEASES.md`; `/bump-release` drives it. A release is a tag, notes and the source tarball on GitHub. The `openastroara-server` `.deb` goes out only on `apt.openastro.net`, which builds it from the tag; never attach one to a GitHub Release or keep one as an artifact. Everything is free for everyone. There is no ready-made app yet.
 
 - Never edit `VERSION`, the README badge line, the `pubspec.yaml` version or the client's `kAraAppVersion` in a feature PR. Only a release PR or a merge down changes them.
 - A PR targets `stable/X.Y` only when it fixes a defect introduced after the previous stable release; everything else targets `master`. Fixes reach `master` by a merge-down PR (merge commit, never squash), never by cherry-pick.

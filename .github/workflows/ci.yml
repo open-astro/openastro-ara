@@ -1145,8 +1145,8 @@ jobs:
 
       # === Phase 10.5: .deb packaging ===
       # Assemble an arm64 .deb on every push to prove the packaging still works.
-      # This .deb is not kept and is never published to a Release or to apt. The
-      # package of a release is built by release.yml (docs/RELEASES.md).
+      # This .deb is not kept and is never published. The package of a release is
+      # built from its tag by the apt repository (docs/RELEASES.md).
       - name: Compute .deb version
         id: deb-version
         env:
