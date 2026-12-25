@@ -17,7 +17,7 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
 using System;
-using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Text.Json;
@@ -36,8 +36,8 @@ namespace OpenAstroAra.Test {
     internal sealed class RunEventLog(IWsBroadcaster to) : IWsBroadcaster {
         private static readonly TimeSpan Soon = TimeSpan.FromSeconds(10);
 
-        // By sequence: the flats after a night are a run of their own.
-        private readonly ConcurrentDictionary<Guid, WsEvent> _last = new();
+        // By sequence: the flats after a night are a run of their own. Each from its newest start on.
+        private readonly Dictionary<Guid, List<(WsEvent Type, string? State)>> _run = new();
 
         public long CurrentSequence => to.CurrentSequence;
 
@@ -45,35 +45,52 @@ namespace OpenAstroAra.Test {
             await to.PublishAsync(eventType, payload, ct);
             // After it: what the test records is there when the wait ends.
             if (IsLifecycle(eventType)) {
-                _last[Guid.Parse(payload.GetProperty("sequence_id").GetString()!)] = eventType;
+                var id = Guid.Parse(payload.GetProperty("sequence_id").GetString()!);
+                lock (_run) {
+                    if (eventType == WsEventCatalog.SequenceStarted || !_run.TryGetValue(id, out var events)) {
+                        _run[id] = events = [];
+                    }
+                    events.Add((eventType, payload.GetProperty("state").GetString()));
+                }
             }
         }
 
-        /// <summary>Waits until the last event of the run is the one that tells of the state it is in. At
-        /// once for a run that is under way: nothing waits for that event.</summary>
+        /// <summary>Waits until the run has told of the state it is in: a pause with its last event, an end
+        /// with any since its start. A Resume tapped just as the run ends by itself (its last target was
+        /// skipped) can publish its own event after the end's; that event must not say "running", or the app
+        /// would show an ended run as one under way. At once for a run that is under way: nothing
+        /// waits for that event.</summary>
         public async Task ToldAsync(SequencerService sequencer, Guid sequenceId) {
             var waited = Stopwatch.StartNew();
             while (true) {
                 // The state again each time: a paused run can go on meanwhile.
                 var state = (await sequencer.GetRunStateAsync(sequenceId, CancellationToken.None))?.State;
-                WsEvent? last = _last.TryGetValue(sequenceId, out var e) ? e : null;
-                if (Tells(last, state)) {
+                (WsEvent Type, string? State)[] events;
+                lock (_run) {
+                    events = _run.TryGetValue(sequenceId, out var published) ? published.ToArray() : [];
+                }
+                if (Tells(events, state)) {
                     return;
                 }
                 if (waited.Elapsed > Soon) {
-                    throw new AssertionException($"the run is {state}, and no event told of it in {Soon.TotalSeconds:0} s; the last one is {last?.ToString() ?? "none"}");
+                    throw new AssertionException($"the run is {state}, and no event told of it in {Soon.TotalSeconds:0} s; it published: {string.Join(", ", events.Select(e => $"{e.Type} ({e.State})"))}");
                 }
                 await Task.Delay(5);
             }
         }
 
-        private static bool Tells(WsEvent? last, SequenceRunState? state) => state switch {
-            SequenceRunState.Completed => last == WsEventCatalog.SequenceComplete,
-            SequenceRunState.Failed => last == WsEventCatalog.SequenceFailed,
-            SequenceRunState.Stopped => last == WsEventCatalog.SequenceStopped || last == WsEventCatalog.SequenceAborted,
-            SequenceRunState.Paused or SequenceRunState.PausedAwaitingUser => last == WsEventCatalog.SequencePaused,
+        private static bool Tells((WsEvent Type, string? State)[] events, SequenceRunState? state) => state switch {
+            SequenceRunState.Completed => Ended(events, WsEventCatalog.SequenceComplete),
+            SequenceRunState.Failed => Ended(events, WsEventCatalog.SequenceFailed),
+            SequenceRunState.Stopped => Ended(events, WsEventCatalog.SequenceStopped) || Ended(events, WsEventCatalog.SequenceAborted),
+            SequenceRunState.Paused or SequenceRunState.PausedAwaitingUser => events.Length > 0 && events[^1].Type == WsEventCatalog.SequencePaused,
             _ => true,
         };
+
+        private static bool Ended((WsEvent Type, string? State)[] events, WsEvent end) {
+            var at = Array.FindIndex(events, e => e.Type == end);
+            return at >= 0 && !events.Skip(at + 1).Any(e => e.State == "running");
+        }
 
         private static bool IsLifecycle(WsEvent e) => new[] {
             WsEventCatalog.SequenceStarted, WsEventCatalog.SequencePaused, WsEventCatalog.SequenceResumed, WsEventCatalog.SequenceComplete,
