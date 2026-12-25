@@ -42,8 +42,9 @@ namespace OpenAstroAra.Test {
         [TestCase(0.9)]
         [TestCase(1.5)]
         [TestCase(3.0)]
-        public void Focused_stars_are_usable(double sigma) {
-            Assert.That(Judge(DrawnSky.Frame(sigma: sigma)), Is.EqualTo(FrameStars.Usable));
+        [TestCase(1.5, 12, 4e7)] // a few bright stars, clipped, so hardly any of them counts as small
+        public void Focused_stars_are_usable(double sigma, int stars = 80, double brightest = 9e6) {
+            Assert.That(Judge(DrawnSky.Frame(stars, sigma: sigma, brightest: brightest)), Is.EqualTo(FrameStars.Usable));
         }
 
         [Test]
