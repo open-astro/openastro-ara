@@ -19,12 +19,15 @@ using OpenAstroAra.Core.Model;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.FlatDevice;
+using OpenAstroAra.Sequencer.SequenceItem.Telescope;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -40,7 +43,7 @@ namespace OpenAstroAra.Test {
 
         /// <summary>A place at 40° north where the sun stands at this altitude at this moment, in the east. 20° above and below
         /// the horizon are there on every day of the year.</summary>
-        private static (double Latitude, double Longitude) WhereTheSunIsAt(double altitude) {
+        internal static (double Latitude, double Longitude) WhereTheSunIsAt(double altitude) {
             const double latitude = 40;
             var now = DateTimeOffset.UtcNow;
             var (ra, dec) = SiteAstrometry.SunEquatorialDeg(now);
@@ -56,6 +59,8 @@ namespace OpenAstroAra.Test {
             private readonly SequenceRootContainer _root;
             private Task? _run;
 
+            private readonly HeadlessProfileService _profile = new();
+
             public FakeMountRig Rig { get; }
             public int Sets => Volatile.Read(ref _sets);
             private int _sets;
@@ -63,11 +68,9 @@ namespace OpenAstroAra.Test {
             public string? Said { get; private set; }
             public ISequenceItem[] Steps { get; }
 
-            private Night(FakeMountRig rig, (double Latitude, double Longitude) site) {
+            private Night(FakeMountRig rig, double sunAltitude, string[]? onlySteps) {
                 Rig = rig;
-                var profile = new HeadlessProfileService();
-                profile.ActiveProfile.AstrometrySettings.Latitude = site.Latitude;
-                profile.ActiveProfile.AstrometrySettings.Longitude = site.Longitude;
+                TheSunIsNowAt(sunAltitude);
                 var flats = new Mock<IFlatCaptureExecutor>();
                 flats.Setup(f => f.CaptureSkyFlatSetAsync(It.IsAny<SkyFlatSetRequest>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync(() => {
@@ -77,35 +80,47 @@ namespace OpenAstroAra.Test {
                     });
                 var body = CalibrationSequenceBuilder.BuildSkyFlatsBody("Sky flats", [new SkyFlatStepSpec(null, 3, 25000, 10, 50000, 5000, null, null, null)],
                     new SkyFlatEnvelope(SunAltitudeDeg: -9, AzimuthDeg: 90, AltitudeDeg: 75));
-                var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: rig.Service, profileService: profile, flatCaptureExecutor: flats.Object);
+                if (onlySteps is not null) {
+                    var tree = JsonObject.Create(body)!;
+                    tree["Items"] = new JsonArray(tree["Items"]!.AsArray().Where(i => onlySteps.Any(s => i!["$type"]!.GetValue<string>().Contains(s, StringComparison.Ordinal)))
+                        .Select(i => i!.DeepClone()).ToArray());
+                    body = JsonSerializer.SerializeToElement(tree);
+                }
+                var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: rig.Service, profileService: _profile, flatCaptureExecutor: flats.Object);
                 Assert.That(new SequenceBodyDeserializer(factory, logger: null).TryDeserialize(body, out var plan, out var error), Is.True, error);
                 Steps = plan!.GetItemsSnapshot().ToArray();
                 _root = new SequenceRootContainer { PauseGate = _gate };
                 _root.Add(plan);
             }
 
-            public static async Task<Night> AtSunAltitudeAsync(double altitude, Action<FakeTelescopeDevice>? configure = null) {
+            /// <param name="onlySteps">Keeps only these steps of the plan.</param>
+            public static async Task<Night> AtSunAltitudeAsync(double altitude, Action<FakeTelescopeDevice>? configure = null, params string[]? onlySteps) {
                 TelescopeAltAzSlewTest.RequireAstrometryNatives();
                 var site = WhereTheSunIsAt(altitude);
                 var store = new Mock<IProfileStore>();
                 store.Setup(p => p.GetSiteSettings()).Returns(new SiteSettingsDto("site", site.Latitude, site.Longitude, 0, "UTC", false, 20, 4, 2.0, "astronomical"));
                 store.Setup(p => p.GetCustomHorizon()).Returns(new CustomHorizonDto(Array.Empty<CustomHorizonPointDto>()));
-                return new Night(await FakeMountRig.ConnectAsync(store.Object, configure: configure), site);
+                return new Night(await FakeMountRig.ConnectAsync(store.Object, configure: configure), altitude, onlySteps is { Length: > 0 } ? onlySteps : null);
             }
+
+            /// <summary>Hours later: the site moves to where the sun stands at this altitude now.</summary>
+            public void TheSunIsNowAt(double altitude) =>
+                (_profile.ActiveProfile.AstrometrySettings.Latitude, _profile.ActiveProfile.AstrometrySettings.Longitude) = WhereTheSunIsAt(altitude);
 
             public Task Start() => _run = _root.Run(new Progress<ApplicationStatus>(s => Said = string.IsNullOrEmpty(s.Status) ? Said : s.Status), _stop.Token);
 
             public Task Finished() => _run!.WaitAsync(TimeSpan.FromSeconds(20));
 
-            /// <summary>The wait at <paramref name="step"/> holds the plan: it still does after its next look at the sun.</summary>
-            public async Task HeldAt(int step) {
-                await FakeMountRig.WaitForAsync(() => Steps[step].Status == SequenceEntityStatus.RUNNING, $"step {step} to run");
+            /// <summary>This wait for the sun holds the plan: it still does after its next look at it.</summary>
+            public async Task HeldAtSunWait(int number) {
+                var wait = Steps.OfType<WaitForSunAltitude>().ElementAt(number);
+                await FakeMountRig.WaitForAsync(() => wait.Status == SequenceEntityStatus.RUNNING, $"sun wait {number} to run");
                 await Task.Delay(1300);
-                Assert.That(Steps[step], Is.InstanceOf<WaitForSunAltitude>());
-                Assert.That(Steps[step].Status, Is.EqualTo(SequenceEntityStatus.RUNNING));
+                Assert.That(wait.Status, Is.EqualTo(SequenceEntityStatus.RUNNING));
             }
 
-            public Task Paused() => FakeMountRig.WaitForAsync(() => _gate.IsPauseRequested && Said?.EndsWith("Press Resume to try again", StringComparison.Ordinal) == true, "the run to pause and say why");
+            public Task Paused(string reason) => FakeMountRig.WaitForAsync(() => _gate.IsPauseRequested && Said is { } said
+                && said.Contains(reason, StringComparison.Ordinal) && said.EndsWith("Press Resume to try again", StringComparison.Ordinal), $"the run to pause and say: {reason}");
 
             public void Resume() => _gate.Resume();
 
@@ -122,10 +137,11 @@ namespace OpenAstroAra.Test {
             using var night = await Night.AtSunAltitudeAsync(20);
 
             _ = night.Start();
-            await night.HeldAt(0);
+            await night.HeldAtSunWait(0);
 
             Assert.That(night.Rig.Fake.Slews, Is.Zero, "a telescope that turns in daylight can look at the sun");
             Assert.That(night.Sets, Is.Zero);
+            Assert.That(night.Rig.Fake.TrackingOn, Is.False, "nobody watches the mount until the evening");
         }
 
         [Test]
@@ -133,10 +149,73 @@ namespace OpenAstroAra.Test {
             using var night = await Night.AtSunAltitudeAsync(-20);
 
             _ = night.Start();
-            await night.HeldAt(1);
+            await night.HeldAtSunWait(1);
 
             Assert.That(night.Rig.Fake.Slews, Is.Zero);
             Assert.That(night.Sets, Is.Zero);
+            Assert.That(night.Rig.Fake.TrackingOn, Is.False, "nobody watches the mount until the morning");
+        }
+
+        [Test]
+        public async Task A_parked_mount_waits_for_twilight_with_nothing_sent_to_it() {
+            var writes = 0;
+            using var night = await Night.AtSunAltitudeAsync(20, f => {
+                f.AtParkScript = () => true;
+                f.OnTrackingWrite = _ => Interlocked.Increment(ref writes);
+            });
+
+            _ = night.Start();
+            await night.HeldAtSunWait(0);
+
+            Assert.That(night.Steps.OfType<SetTracking>().First().Status, Is.EqualTo(SequenceEntityStatus.FINISHED), "a parked mount does not track: no failed step to report");
+            Assert.That(Volatile.Read(ref writes), Is.Zero, "many mounts refuse a tracking write while parked");
+        }
+
+        // The night parks at its end, the run pauses at dawn, and the user presses Resume at breakfast.
+        [Test]
+        public async Task Resumed_after_sunrise_the_telescope_stays_still_and_the_run_says_that_the_sun_is_up() {
+            var parked = true;
+            using var night = await Night.AtSunAltitudeAsync(-5, f => f.AtParkScript = () => Volatile.Read(ref parked));
+
+            _ = night.Start();
+            await night.Paused("parked");
+            night.TheSunIsNowAt(20);
+            Volatile.Write(ref parked, false);
+            await FakeMountRig.WaitForAsync(() => !night.Rig.Service.GetInfo().AtPark, "the unpark to be read");
+            night.Resume();
+            await night.Paused("The sun is up");
+            Assert.That(night.Rig.Fake.Slews, Is.Zero, "a telescope that turns in daylight can look at the sun");
+            Assert.That(night.Sets, Is.Zero);
+            night.TheSunIsNowAt(-5);
+            night.Resume();
+            await night.Finished();
+
+            Assert.That(night.Rig.Fake.Slews, Is.EqualTo(1));
+            Assert.That(night.Sets, Is.EqualTo(1));
+        }
+
+        // Also a plan somebody built by hand, and a run started from the go-to step.
+        [Test]
+        public async Task A_plan_saved_with_no_wait_for_sunset_does_not_turn_the_telescope_by_day() {
+            using var night = await Night.AtSunAltitudeAsync(20, configure: null, "SlewScopeToAltAz", "SequentialContainer");
+
+            _ = night.Start();
+            await night.Paused("The sun is up");
+
+            Assert.That(night.Rig.Fake.Slews, Is.Zero);
+            Assert.That(night.Sets, Is.Zero);
+            Assert.That(night.Rig.Fake.TrackingOn, Is.False, "nobody watches the mount until the evening");
+        }
+
+        // A panel on the wall is a daytime target.
+        [Test]
+        public async Task By_day_a_go_to_that_is_not_for_sky_flats_still_moves_the_telescope() {
+            using var night = await Night.AtSunAltitudeAsync(20, configure: null, "SlewScopeToAltAz");
+
+            _ = night.Start();
+            await night.Finished();
+
+            Assert.That(night.Rig.Fake.Slews, Is.EqualTo(1));
         }
 
         [Test]
@@ -160,8 +239,7 @@ namespace OpenAstroAra.Test {
             using var night = await Night.AtSunAltitudeAsync(-5, f => f.AtParkScript = () => Volatile.Read(ref parked));
 
             _ = night.Start();
-            await night.Paused();
-            Assert.That(night.Said, Does.Contain("parked"));
+            await night.Paused("parked");
             Assert.That(night.Rig.Fake.Slews, Is.Zero);
             Assert.That(night.Sets, Is.Zero);
             Volatile.Write(ref parked, false);
@@ -178,7 +256,7 @@ namespace OpenAstroAra.Test {
             using var night = await Night.AtSunAltitudeAsync(-5, f => f.OnCommand = () => throw new InvalidOperationException("The mount hit a limit"));
 
             _ = night.Start();
-            await night.Paused();
+            await night.Paused("The mount hit a limit");
 
             Assert.That(night.Said, Does.StartWith("The mount did not reach the target."));
             Assert.That(night.Sets, Is.Zero);

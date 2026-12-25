@@ -194,15 +194,19 @@ public static class CalibrationSequenceBuilder {
     }
 
     /// <summary>
-    /// Build the §48.4 twilight sky-flats body: [WaitForSunAltitude (not while the sun is up) →
-    /// CoolCamera → WaitForSunAltitude (rising through the envelope's sun altitude) → StopGuiding →
-    /// SlewScopeToAltAz (the flat-friendly sky patch) → SetTracking off → one per-filter SkyFlats
-    /// block] + an optional trailing ParkScope. The sequence itself owns the twilight timing, which
+    /// Build the §48.4 twilight sky-flats body: [StopGuiding → SetTracking off → WaitForSunAltitude
+    /// (not while the sun is up) → CoolCamera → WaitForSunAltitude (rising through the envelope's sun
+    /// altitude) → SlewScopeToAltAz (the flat-friendly sky patch) → SetTracking off → one per-filter
+    /// SkyFlats block] + an optional trailing ParkScope. The sequence itself owns the twilight timing, which
     /// is what makes auto-starting it at run completion safe.
     /// </summary>
     public static JsonElement BuildSkyFlatsBody(string name, IReadOnlyList<SkyFlatStepSpec> steps, SkyFlatEnvelope envelope, bool parkMountAfter = false, FlatCooling? cooling = null, AfterFlatsSpec? afterFlats = null, CalibrationFilingSpec? filing = null) {
         ArgumentNullException.ThrowIfNull(envelope);
         var items = new JsonArray();
+        // Flats are not guided, and the mount may have been left on the night's last target: it must not track on through
+        // waits that can last a whole day.
+        items.Add(new JsonObject { ["$type"] = StopGuidingType });
+        items.Add(TrackingOffStep());
         // #1185: the wait below lets a high sun through, so a run started by day would point the telescope in daylight.
         // GreaterThan waits WHILE the sun is higher; offset 0 is sunset itself (WaitForSunAltitude.GetDataOffset).
         items.Add(WaitForSunStep(0, OpenAstroAra.Core.Enums.ComparisonOperator.GreaterThan));
@@ -211,8 +215,6 @@ public static class CalibrationSequenceBuilder {
         // Comparator LessThan waits WHILE the sun sits at-or-below the offset — i.e. until
         // it RISES through it (morning twilight; see WaitForSunAltitude.MustWait).
         items.Add(WaitForSunStep(envelope.SunAltitudeDeg, OpenAstroAra.Core.Enums.ComparisonOperator.LessThan));
-        // Flats are not guided: the slew step restarts guiding it had to stop, and no star shows at twilight.
-        items.Add(new JsonObject { ["$type"] = StopGuidingType });
         // Whole-degree pointing (the §48.7 fields are degrees); minutes/seconds stay zero.
         items.Add(new JsonObject {
             ["$type"] = SlewScopeToAltAzType,
@@ -223,10 +225,7 @@ public static class CalibrationSequenceBuilder {
         });
         // The slew turned tracking on. Off for the flats, as NINA's flat wizard does: the stars trail out of them, and a
         // mount nobody watches does not track on to the meridian and past it.
-        items.Add(new JsonObject {
-            ["$type"] = SetTrackingType,
-            ["TrackingMode"] = (int)OpenAstroAra.Equipment.Interfaces.TrackingMode.Stopped,
-        });
+        items.Add(TrackingOffStep());
         foreach (var step in steps) {
             items.Add(SkyFlatBlock(step, filing));
         }
@@ -248,6 +247,11 @@ public static class CalibrationSequenceBuilder {
         };
         return JsonSerializer.SerializeToElement(root);
     }
+
+    private static JsonObject TrackingOffStep() => new() {
+        ["$type"] = SetTrackingType,
+        ["TrackingMode"] = (int)OpenAstroAra.Equipment.Interfaces.TrackingMode.Stopped,
+    };
 
     private static JsonObject WaitForSunStep(double altitudeDeg, OpenAstroAra.Core.Enums.ComparisonOperator waitsWhile) => new() {
         ["$type"] = WaitForSunAltitudeType,

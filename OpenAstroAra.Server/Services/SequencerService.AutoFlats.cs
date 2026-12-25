@@ -11,6 +11,7 @@
 #endregion "copyright"
 
 using Microsoft.Extensions.Logging;
+using OpenAstroAra.Astrometry;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
@@ -158,17 +159,18 @@ public sealed partial class SequencerService : IAutoFlatsService {
 
             // Both flavors auto-start now: the §48.4 sky sequence carries its own twilight wait
             // (WaitForSunAltitude) + slew, so starting it immediately just parks the run on the
-            // wait until dawn brightens. announce:false — the flats run must not prompt about
-            // calibrating the calibration, nor re-tag itself for a second execute pass.
+            // wait until dawn brightens (until sunset, when the night's run ended by day).
+            // announce:false — the flats run must not prompt about calibrating the calibration,
+            // nor re-tag itself for a second execute pass.
             await StartCoreAsync(flatsId,
                 new SequenceStartRequestDto(DryRun: false, StartFromInstructionIndex: null, ContinueOnRecoverableErrors: false),
                 idempotencyKey: null, announceAutoFlats: false).ConfigureAwait(false);
             LogAutoFlatsStarted(sequenceId, flatsId, generated.TotalFlatFrames);
             if (skyFlavor) {
                 await NotifyAutoFlatsQuietlyAsync("Twilight sky flats armed",
-                    $"Your sequence completed and \"{generated.GeneratedSequenceName}\" is running — it waits for morning twilight, "
-                    + $"then the telescope moves to the sky-flat position and takes {generated.TotalFlatFrames} matching flats, adapting exposure as the sky brightens. "
-                    + "If the mount is parked, unpark it before then: Ara does not unpark it by itself, and the run would pause.").ConfigureAwait(false);
+                    $"Your sequence completed and \"{generated.GeneratedSequenceName}\" is running — {SkyFlatsWait(DateTimeOffset.UtcNow)}"
+                    + $"the telescope moves to the sky-flat position and takes {generated.TotalFlatFrames} matching flats, adapting the exposure to the sky. "
+                    + "If the mount is parked, unpark it first: Ara does not unpark it by itself, and the run would pause.").ConfigureAwait(false);
             } else {
                 await NotifyAutoFlatsQuietlyAsync("End-of-session flats started",
                     $"Your sequence completed and \"{generated.GeneratedSequenceName}\" is now capturing {generated.TotalFlatFrames} matching flats — "
@@ -180,6 +182,20 @@ public sealed partial class SequencerService : IAutoFlatsService {
                 "Your sequence completed, but generating the matching-flats sequence failed. "
                 + "You can still capture them anytime: Image Library → tonight's session → \"Capture Matching Flats\".").ConfigureAwait(false);
         }
+    }
+
+    /// <summary>What the sky-flats plan waits for when it starts now: the waits that
+    /// <see cref="CalibrationSequenceBuilder.BuildSkyFlatsBody"/> wrote into it.</summary>
+    private string SkyFlatsWait(DateTimeOffset now) {
+        if (_profileStore?.GetSiteSettings() is not { } site || !TelescopeService.HasSite(site.LatitudeDeg, site.LongitudeDeg)) {
+            return "it waits for twilight, then ";
+        }
+        var (sunRa, sunDec) = SiteAstrometry.SunEquatorialDeg(now);
+        var sun = SiteAstrometry.AltitudeFromHourAngleDeg(sunDec, site.LatitudeDeg, SiteAstrometry.LocalSiderealTimeDeg(now, site.LongitudeDeg) - sunRa);
+        if (sun > -AstroUtil.SunUpperLimbApparentHorizonAltitude) {
+            return "it waits until the sun is down, then ";
+        }
+        return sun <= _profileStore.GetSafetyPolicies().SkyFlatSunAltitude ? "it waits for morning twilight, then " : "";
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",

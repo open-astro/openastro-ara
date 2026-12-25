@@ -75,6 +75,10 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
         public static IList<TrackingMode> TrackingModeChoices => trackingModeChoices;
 
         public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            // #1185: a parked mount does not track, and many refuse the write there.
+            if (TrackingMode == TrackingMode.Stopped && telescopeMediator.GetInfo().AtPark) {
+                return Task.CompletedTask;
+            }
             if (!telescopeMediator.SetTrackingMode(TrackingMode)) {
                 throw new SequenceEntityFailedException(string.Format(CultureInfo.CurrentCulture, Loc.Instance["LblTrackingModeRefused"], TrackingMode));
             }

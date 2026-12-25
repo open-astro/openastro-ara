@@ -1271,8 +1271,16 @@ namespace OpenAstroAra.Test {
                 expectNotice ? Times.Once() : Times.Never());
         }
 
-        [Test]
-        public async Task The_sky_flats_notice_says_the_telescope_will_move_and_that_a_parked_mount_holds_it() {
+        [TestCase(20, "waits until the sun is down, then the telescope moves")]
+        [TestCase(-5, "is running — the telescope moves")]
+        [TestCase(-20, "waits for morning twilight, then the telescope moves")]
+        [TestCase(null, "waits for twilight, then the telescope moves")]
+        public async Task The_sky_flats_notice_says_when_the_telescope_will_move_and_that_a_parked_mount_holds_it(double? sunAltitude, string when) {
+            var profile = ProfileWithCaptureDefault("sky_at_twilight");
+            if (sunAltitude is { } altitude) {
+                var (latitude, longitude) = SkyFlatsPlanTest.WhereTheSunIsAt(altitude);
+                profile.Setup(p => p.GetSiteSettings()).Returns(new SiteSettingsDto("site", latitude, longitude, 0, "UTC", false, 20, 4, 2.0, "astronomical"));
+            }
             var flatsId = Guid.NewGuid();
             var sessionId = Guid.NewGuid();
             var calibration = new Mock<ICalibrationService>();
@@ -1283,14 +1291,14 @@ namespace OpenAstroAra.Test {
             notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
                 .Callback<NotificationDto, CancellationToken>((n, _) => { lock (said) { said.Add(n); } }).Returns(Task.CompletedTask);
             var svc = BuildService(flatsId, BuildBody(c => c.Items.Add(new Annotation { Name = "one" })), new RecordingWsBroadcaster(),
-                calibration: calibration.Object, notifications: notifications.Object);
+                profileStore: profile.Object, calibration: calibration.Object, notifications: notifications.Object);
 
             await svc.ExecuteAutoFlatsAsync(Guid.NewGuid(), sessionId, "sky_at_twilight");
             await WaitForTerminalAsync(svc, flatsId);
 
             NotificationDto notice;
             lock (said) { notice = said.Single(n => n.Title == "Twilight sky flats armed"); }
-            Assert.That(notice.Message, Does.Contain("the telescope moves to the sky-flat position").And.Contain("does not unpark"));
+            Assert.That(notice.Message, Does.Contain(when + " to the sky-flat position").And.Contain("does not unpark"));
         }
 
         [Test]
