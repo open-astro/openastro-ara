@@ -743,6 +743,27 @@ namespace OpenAstroAra.Test {
             Assert.That(n.Message, Does.Contain("did not succeed after 5 tries"));
         }
 
+        // Only the words change: the tries, the safe rest and the pause stay as they are.
+        [TestCase(FrameStars.Blurred, "did not succeed after 5 tries (the stars are blurred). Imaging will not resume")]
+        [TestCase(FrameStars.HardlyAny, "did not succeed after 5 tries (hardly any stars in the picture). Imaging will not resume")]
+        [TestCase(FrameStars.Usable, "did not succeed after 5 tries. Imaging will not resume")]
+        public async Task A_post_flip_check_that_fails_names_what_the_stars_say(FrameStars stars, string says) {
+            SetupProfile(recenter: true);
+            SetupSafety(Safety());
+            SetupHealthyTrackingMount();
+            SetupSafetyRecenter(new PlateSolveResult { Success = false, Stars = stars });
+            var sut = CreateSafetySUT();
+
+            var ok = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(ok, Is.False);
+            Assert.That(callLog.Last(), Is.EqualTo("SetTracking(False)"), "safe rest ran");
+            Assert.That(published.Single().Message, Does.Contain(says));
+            centering.Verify(c => c.CenterOnTarget(It.IsAny<Coordinates>(),
+                It.Is<CenterOptions>(o => !o.RefocusWhenBlurred), It.IsAny<IProgress<PlateSolveProgress>>(),
+                It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
         [Test]
         public async Task A_post_flip_centre_that_solves_but_never_settles_says_it_could_not_centre_not_that_solving_failed() {
             // Centering gives up after its re-slews with the last solve's coordinates: the solves worked.
@@ -1832,6 +1853,21 @@ namespace OpenAstroAra.Test {
             var n = published.Single();
             Assert.That(n.Severity, Is.EqualTo(NotificationSeverity.Error));
             Assert.That(n.Message, Does.Contain("unverified pointing"));
+        }
+
+        [Test]
+        public async Task A_failed_best_effort_recenter_names_the_blurred_stars() {
+            SetupProfile(recenter: true);
+            SetupSafety(Safety(enabled: false));
+            SetupHealthyTrackingMount();
+            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>>(),
+                    It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new PlateSolveResult { Success = false, Stars = FrameStars.Blurred });
+            var sut = CreateSafetySUT();
+
+            await sut.MeridianFlip(Target, TimeSpan.Zero, Progress, CancellationToken.None);
+
+            Assert.That(published.Single().Message, Does.Contain("re-center after the meridian flip failed (the stars are blurred); imaging continues"));
         }
 
         [Test]
