@@ -1,4 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
+import 'package:openastroara/state/guider/guide_graph_settings.dart';
 import 'package:openastroara/util/phd2_guide_log.dart';
 import 'package:openastroara/widgets/stats/guide_stats_charts.dart';
 
@@ -39,5 +43,64 @@ void main() {
       final here = points.where((p) => p!.dx.floor() == px);
       expect(here.map((p) => p!.dy).toSet(), containsAll([0.5]));
     }
+  });
+
+  testWidgets('the marks beside the graph have the room that they need', (
+    tester,
+  ) async {
+    for (final half in GuideGraphSettings.yRanges) {
+      for (final text in [1.0, 2.0]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(text)),
+              child: GuideStatsTimeline(
+                session: Phd2LogSession(
+                  beganAt: _t0,
+                  pixelScaleArcsec: 2,
+                  steps: const [],
+                  markers: const [],
+                  frames: [Phd2LogFrame(at: _t0, raPx: 0, decPx: 0)],
+                ),
+                end: _t0.add(const Duration(minutes: 1)),
+                half: half,
+                range: null,
+                onPick: (_) {},
+                height: 200,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final graph = tester
+            .widgetList<CustomPaint>(find.byType(CustomPaint))
+            .map((p) => p.painter)
+            .whereType<GuideTimelinePainter>()
+            .single;
+        for (final (_, mark) in GuideTimelinePainter.marks(half, '″')) {
+          final painter = TextPainter(
+            text: TextSpan(text: mark, style: graph.style),
+            textDirection: TextDirection.ltr,
+            textScaler: graph.scaler,
+          )..layout();
+          expect(
+            graph.plot.left - 4 - painter.width,
+            greaterThanOrEqualTo(0),
+            reason: '$mark at ${text}x',
+          );
+          painter.dispose();
+        }
+      }
+    }
+    expect(GuideTimelinePainter.marks(0.5, '″').map((m) => m.$2), [
+      '+0.5″',
+      '+0.25″',
+      '0″',
+      '−0.25″',
+      '−0.5″',
+    ]);
+    expect(GuideTimelinePainter.marks(2, '').first.$2, '+2');
   });
 }

@@ -92,6 +92,8 @@ class _GuideStatsTimelineState extends State<GuideStatsTimeline> {
 
   static const _edge = 6.0;
 
+  String get _unit => widget.session.pixelScaleArcsec == null ? '' : '″';
+
   @override
   Widget build(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(
@@ -99,6 +101,13 @@ class _GuideStatsTimelineState extends State<GuideStatsTimeline> {
     ).clamp(maxScaleFactor: 1.6);
     final line = scaler.scale(AraFontSize.simpleCaption);
     final style = DefaultTextStyle.of(context).style.merge(kSimpleCaption);
+    // "+0.25″" needs more room than "+1″".
+    var left = line * 3;
+    for (final (_, mark) in GuideTimelinePainter.marks(widget.half, _unit)) {
+      final painter = GuideTimelinePainter.words(mark, style, scaler);
+      left = math.max(left, painter.width + 8);
+      painter.dispose();
+    }
     final from = widget.session.beganAt;
     final span = math.max(
       widget.end.difference(from).inMilliseconds.toDouble(),
@@ -107,9 +116,9 @@ class _GuideStatsTimelineState extends State<GuideStatsTimeline> {
     return LayoutBuilder(
       builder: (context, room) {
         final plot = Rect.fromLTRB(
-          line * 3,
+          left,
           _edge,
-          math.max(room.maxWidth - _edge, line * 3 + 1),
+          math.max(room.maxWidth - _edge, left + 1),
           widget.height - line * 1.7,
         );
         double x(DateTime t) =>
@@ -160,6 +169,7 @@ class _GuideStatsTimelineState extends State<GuideStatsTimeline> {
                           session: widget.session,
                           end: widget.end,
                           half: widget.half,
+                          unit: _unit,
                           plot: plot,
                           style: style,
                           scaler: scaler,
@@ -203,6 +213,7 @@ class GuideTimelinePainter extends CustomPainter {
     required this.session,
     required this.end,
     required this.half,
+    required this.unit,
     required this.plot,
     required this.style,
     required this.scaler,
@@ -212,6 +223,9 @@ class GuideTimelinePainter extends CustomPainter {
   final Phd2LogSession session;
   final DateTime end;
   final double half;
+
+  /// Behind each mark of the scale: none for pixels.
+  final String unit;
   final Rect plot;
   final TextStyle style;
   final TextScaler scaler;
@@ -219,6 +233,27 @@ class GuideTimelinePainter extends CustomPainter {
 
   /// Between two times under the graph.
   static const _steps = [1, 2, 5, 10, 15, 30, 60, 120, 240];
+
+  /// The scale's marks from the top down: where each stands, and its words.
+  static List<(double, String)> marks(double half, String unit) => [
+    for (final f in const [1.0, 0.5, 0.0, -0.5, -1.0])
+      (f * half, _mark(f * half, unit)),
+  ];
+
+  static String _mark(double at, String unit) {
+    final v = at.abs();
+    final digits = v == v.roundToDouble()
+        ? 0
+        : (v * 10 == (v * 10).roundToDouble() ? 1 : 2);
+    return '${at > 0 ? '+' : at < 0 ? '−' : ''}${v.toStringAsFixed(digits)}$unit';
+  }
+
+  static TextPainter words(String text, TextStyle style, TextScaler scaler) =>
+      TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+      )..layout();
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -232,17 +267,12 @@ class GuideTimelinePainter extends CustomPainter {
 
     _marks(canvas, x);
     final grid = Paint()..color = AraColors.border;
-    for (final f in const [1.0, 0.5, 0.0, -0.5, -1.0]) {
-      final at = y(f * half);
+    for (final (value, mark) in marks(half, unit)) {
+      final at = y(value);
       canvas.drawLine(Offset(plot.left, at), Offset(plot.right, at), grid);
-      final v = (f * half).abs();
-      final number = v.toStringAsFixed(
-        v == v.roundToDouble() ? 0 : (v * 10 == (v * 10).roundToDouble() ? 1 : 2),
-      );
       _text(
         canvas,
-        '${f > 0 ? '+' : f < 0 ? '−' : ''}$number'
-        '${session.pixelScaleArcsec == null ? '' : '″'}',
+        mark,
         (size) => Offset(plot.left - 4 - size.width, at - size.height / 2),
       );
     }
@@ -359,11 +389,7 @@ class GuideTimelinePainter extends CustomPainter {
     }
   }
 
-  TextPainter _painter(String text) => TextPainter(
-    text: TextSpan(text: text, style: style),
-    textDirection: TextDirection.ltr,
-    textScaler: scaler,
-  )..layout();
+  TextPainter _painter(String text) => words(text, style, scaler);
 
   void _text(Canvas canvas, String text, Offset Function(Size) at) {
     final painter = _painter(text);
@@ -398,6 +424,7 @@ class GuideTimelinePainter extends CustomPainter {
       session != old.session ||
       end != old.end ||
       half != old.half ||
+      unit != old.unit ||
       plot != old.plot ||
       style != old.style ||
       scaler != old.scaler ||
