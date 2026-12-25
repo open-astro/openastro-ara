@@ -675,7 +675,7 @@ void main() {
         final deck = find.byKey(const Key('companion-deck'));
         await openMenu(tester);
         for (final p in [
-          for (final part in [deck, menu])
+          for (final part in [deck, stop, menu])
             ...tester.renderObjectList<RenderParagraph>(
               find.descendant(of: part, matching: find.byType(RichText)),
             ),

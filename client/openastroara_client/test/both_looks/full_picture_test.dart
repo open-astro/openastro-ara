@@ -10,7 +10,7 @@ import 'way_in.dart';
 
 /// A tap on the picture leaves the picture, the messages and STOP. Held upright
 /// too STOP does not move, and a hold of it outlasts the controls that go and
-/// come around it (#1775).
+/// come around it (#1775). It does not fade with them.
 
 const _phone = Size(390, 844);
 const _stopRoute = '/api/v1/server/emergency-stop';
@@ -47,6 +47,13 @@ const _controls = [
   'simple-settings',
   'simple-bell',
 ];
+
+/// How solid STOP is drawn: 0 when what stands around it has faded out.
+double _solid(WidgetTester tester) => tester
+    .widgetList<FadeTransition>(
+      find.ancestor(of: _stop, matching: find.byType(FadeTransition)),
+    )
+    .fold(1.0, (seen, w) => seen * w.opacity.value);
 
 /// STOP at [place], but for what doubles lose.
 Matcher _isAt(Rect place) => rectMoreOrLessEquals(place, epsilon: 0.01);
@@ -170,6 +177,29 @@ void main() {
         expect(_hint, full ? findsNothing : findsOneWidget);
         expect(find.text('HOLD'), findsOneWidget);
       });
+      await closeLook(tester, shell);
+    });
+  }
+
+  for (final size in [_phone, _phone.flipped]) {
+    testWidgets('at ${_at(size)} STOP is never faded while the controls go and come', (tester) async {
+      final shell = await _show(tester, size: size);
+      final deck = _key(size == _phone ? 'companion-deck' : 'companion-side-bar');
+      double controls() => tester
+          .widgetList<FadeTransition>(find.ancestor(of: deck, matching: find.byType(FadeTransition)))
+          .fold(1.0, (seen, w) => seen * w.opacity.value);
+      for (final goes in [true, false]) {
+        await tester.tap(_key('simple-frame'));
+        final seen = <double>[];
+        for (var i = 0; i < 15; i++) {
+          await tester.pump(const Duration(milliseconds: 40));
+          seen.add(controls());
+          expect(_stop, findsOneWidget);
+          expect(_solid(tester), 1, reason: 'the controls ${goes ? 'go' : 'come'}: $seen');
+        }
+        expect(seen.any((o) => o > 0.1 && o < 0.9), isTrue, reason: 'the controls fade: $seen');
+        expect(seen.last, goes ? 0 : 1);
+      }
       await closeLook(tester, shell);
     });
   }

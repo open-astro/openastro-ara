@@ -266,11 +266,6 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       (_device != null && (_side || _waits)) ||
       (_side && _popover != _Popover.none && !_popover.ofMode);
 
-  /// STOP: one widget that moves between the deck, the sideways
-  /// bar and the full picture, so a hold goes on through all of them.
-  /// Only one of the three is built at a time: two would share the key.
-  final _stopKey = GlobalKey(debugLabel: 'phone STOP');
-
   /// Closes a panel from the banner or the menu button.
   void _closePopover() {
     _popover = _popover.ofMode ? _Popover.none : _under;
@@ -1825,16 +1820,13 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     final railWidth = kSideBarWidth * simpleRailScale(context);
     // Stop grows with the bars, so its label fits at the user's text size.
     final stopSize = kSimpleStopSize * simpleRailScale(context);
-    // Where the deck or the bar has it; the full picture keeps it there.
+    // The corner of the deck or of the bar, which leaves room for it.
     final stopRight = side
         ? (railWidth - stopSize) / 2
         : column + CompanionDeck.sidePadding;
     final stopFoot = side
         ? AraSpace.s8
         : kSimpleInset + CompanionDeck.padding;
-    final barStop = panels
-        ? CompanionStop(key: _stopKey)
-        : SizedBox.square(dimension: stopSize);
     // The bottom row (guiding, histogram) grows with the text like the
     // bars, so its two lines of labels fit at the user's size.
     final bottomRow = kSimpleBarHeight * simpleRailScale(context);
@@ -2636,7 +2628,6 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                       preflight: pilot != null,
                                       chipLabel: _deckChipLabel(shown, pilot != null),
                                       settingsOpen: _popover == _Popover.settings && !modeCovered,
-                                      stop: barStop,
                                       sky: _sky,
                                       menuOpen: _popover == _Popover.modes,
                                       onMenu: () => _toggle(_Popover.modes),
@@ -2671,7 +2662,6 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                         (modePopover == _Popover.settings ||
                                             _adding) &&
                                         !modeCovered,
-                                    stop: barStop,
                                     sky: _sky,
                                     menuOpen: _popover == _Popover.modes,
                                     onMenu: () => _toggle(_Popover.modes),
@@ -3059,20 +3049,15 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   right: 0,
                                   bottom: 0,
                                   top: kSimpleInset + barHeight,
-                                  child: ClipPath(
-                                    clipper: deck
-                                        ? _AroundDeckStop(stopSize, column)
-                                        : null,
-                                    child: GestureDetector(
-                                      key: const Key('simple-menu-veil'),
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: () => setState(
-                                        () => _popover = _Popover.none,
-                                      ),
-                                      child: const OverSky(
-                                        child: ColoredBox(
-                                          color: AraColors.popoverShade,
-                                        ),
+                                  child: GestureDetector(
+                                    key: const Key('simple-menu-veil'),
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => setState(
+                                      () => _popover = _Popover.none,
+                                    ),
+                                    child: const OverSky(
+                                      child: ColoredBox(
+                                        color: AraColors.popoverShade,
                                       ),
                                     ),
                                   ),
@@ -3127,14 +3112,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                           rigCard,
                         // Above an open window or panel once opened.
                         messagesOpen ? messagePills : emptyPillSlot,
-                        // The full picture keeps STOP where the deck or the bar
-                        // has it, and says how to bring them back.
-                        if (!panels) ...[
-                          Positioned(
-                            right: stopRight,
-                            bottom: stopFoot,
-                            child: OverSky(child: CompanionStop(key: _stopKey)),
-                          ),
+                        // The full picture says how to bring the controls back.
+                        if (!panels)
                           Positioned(
                             left: column,
                             right: railGap,
@@ -3150,7 +3129,15 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                               ),
                             ),
                           ),
-                        ],
+                        // STOP: one widget over all of it, so it never fades
+                        // with the controls, and a hold goes on whatever comes
+                        // or goes and however the phone is turned.
+                        Positioned(
+                          key: const ValueKey('stop'),
+                          right: stopRight,
+                          bottom: stopFoot,
+                          child: const OverSky(child: CompanionStop()),
+                        ),
                       ],
                     ),
                     ),
@@ -3510,40 +3497,6 @@ const double _kSkyCard = 300;
 
 double _skyCardWidth(BuildContext context, double room) =>
     math.min(room - _kSkyColumn, _kSkyCard * simpleRailScale(context));
-
-/// The Settings veil upright, less the deck's Stop in the
-/// bottom right corner: Stop is drawn under the veil there, and stays within
-/// reach all the same.
-class _AroundDeckStop extends CustomClipper<Path> {
-  const _AroundDeckStop(this.stop, this.column);
-
-  final double stop;
-
-  /// The deck's distance from the edges ([simpleColumnMargin]).
-  final double column;
-
-  @override
-  Path getClip(Size size) {
-    final corner = size.bottomRight(Offset.zero) -
-        Offset(
-          column + CompanionDeck.sidePadding,
-          kSimpleInset + CompanionDeck.padding,
-        );
-    return Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect(Offset.zero & size)
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromPoints(corner - Offset(stop, stop), corner),
-          const Radius.circular(AraRadius.simplePanel),
-        ),
-      );
-  }
-
-  @override
-  bool shouldReclip(_AroundDeckStop old) =>
-      old.stop != stop || old.column != column;
-}
 
 /// One floating panel: overlay scrim, 10 px corners, a Hairline contour.
 /// Every Simple Mode panel's look: the 90 % scrim over a blur of the image
