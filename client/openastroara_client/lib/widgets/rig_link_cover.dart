@@ -3,9 +3,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../screens/simple/simple_rig_card.dart';
 import '../services/ws_event_stream.dart' show WsConnectionState;
+import '../state/app_shell_state.dart' show selectedTabIndexProvider;
 import '../state/launch_gate_state.dart';
 import '../state/saved_server_state.dart';
-import '../state/shutdown_state.dart';
+import '../state/settings/settings_nav.dart';
+import '../state/software_state.dart' show RigAway, rigAwayProvider;
 import '../state/ws/ws_providers.dart';
 import '../theme/ara_colors.dart';
 import '../theme/ara_metrics.dart';
@@ -15,7 +17,8 @@ import '../theme/ara_metrics.dart';
 /// stays as it was, edits and all, dimmed and out of reach; the bars around it
 /// (devices, tabs, Emergency Stop) stay usable. The card goes by itself once
 /// the link is back. In offline planning, × folds it into a bar, so the plan
-/// can be made, and the bar's Connect opens it again.
+/// can be made, and the bar's Connect opens it again. While the SBC is being
+/// updated only the bar shows, and it says that.
 class RigLinkCover extends ConsumerStatefulWidget {
   const RigLinkCover({super.key});
 
@@ -40,18 +43,25 @@ class _RigLinkCoverState extends ConsumerState<RigLinkCover> {
         state == WsConnectionState.disconnected) {
       _armed = true;
     }
+    final away = ref.watch(rigAwayProvider);
     final shown = standardShowsRigCard(
       offline: offline,
       hasServer: hasServer,
       linkUp: linkUp,
       armed: _armed,
-      leaving: ref.watch(rigLeavesProvider),
+      leaving: away != null && away != RigAway.updates,
       takenOver: state == WsConnectionState.takenOver,
     );
+    // The page that updates the SBC works without Ara Server, and says itself
+    // how the SBC is.
+    if (ref.watch(selectedTabIndexProvider) == kOptionsTabIndex &&
+        ref.watch(selectedSettingsPanelProvider) == 'app.updates') {
+      return const SizedBox.shrink();
+    }
     // Folding is for offline planning only, and starts over each time.
     if (!shown || !offline) _folded = false;
     if (!shown) return const SizedBox.shrink();
-    if (_folded) {
+    if (_folded || away == RigAway.updates) {
       return Align(
         alignment: Alignment.bottomCenter,
         child: Padding(
