@@ -780,9 +780,6 @@ class SimpleRun {
   /// The first target, which the run starts on.
   String? get targetName => targets.firstOrNull?.name;
 
-  /// The first target is still below the horizon at [now]: no start yet.
-  bool waiting(DateTime now) => targets.firstOrNull?.waiting(now) ?? false;
-
   SimpleRun copyWith({
     List<SimpleTarget>? targets,
     bool? started,

@@ -43,10 +43,10 @@ class SimplePolarScreen extends SimpleScreen {
   Widget get shutter => const SimplePolarShutter();
 
   /// None either while the mount goes to Home for it, or a start is asked.
+  /// While it runs [frame] stands in the middle instead.
   @override
   String? hint(BuildContext context, WidgetRef ref) =>
-      ref.watch(polarAlignLiveProvider.select((l) => l.isActive)) ||
-          ref.watch(polarAlignActionProvider.select((a) => a.busy)) ||
+      ref.watch(polarAlignActionProvider.select((a) => a.busy)) ||
           ref.watch(polarReadyGateProvider).value == PolarReadyGate.goingHome
       ? null
       : context.l10n.polarTapShutter;

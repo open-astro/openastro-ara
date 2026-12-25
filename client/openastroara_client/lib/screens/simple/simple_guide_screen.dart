@@ -34,11 +34,14 @@ class SimpleGuideScreen extends SimpleScreen {
   @override
   Widget get shutter => const SimpleGuideShutter();
 
+  /// None either in Preflight while guiding waits for the plan: a tap guides
+  /// at once, and so moves the mount.
   @override
   String? hint(BuildContext context, WidgetRef ref) =>
-      ref.watch(simpleGuiderPendingProvider) ??
-          ref.watch(guiderStatusProvider).value?.isBusy ??
-          false
+      (ref.watch(simpleGuiderPendingProvider) ??
+              ref.watch(guiderStatusProvider).value?.isBusy ??
+              false) ||
+          simplePlanStartsGuiding(ref)
       ? null
       : context.l10n.guideTapShutterShort;
 

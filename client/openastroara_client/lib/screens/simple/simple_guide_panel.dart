@@ -218,6 +218,27 @@ Future<void> simpleGuideRun(
   }
 }
 
+/// A run images already (a paused one too); one that waits for dark has not
+/// started.
+bool _imaging(WidgetRef ref) => ref.watch(
+  simpleRunProvider.select(
+    (r) =>
+        r.started && !(r.startAt?.isAfter(ref.read(clockProvider)()) ?? false),
+  ),
+);
+
+/// Preflight's Guide step before imaging: the plan starts guiding at its
+/// target, so nothing there asks the person to.
+bool simplePlanStartsGuiding(WidgetRef ref) =>
+    ref.watch(simplePreflightProvider) == SimplePreflightStep.guide &&
+    !_imaging(ref) &&
+    // What the queue holds, not Plan's switch for the next target.
+    ref.watch(
+      simpleRunProvider.select(
+        (r) => r.targets.where((t) => !t.calibration).firstOrNull?.guide ?? true,
+      ),
+    );
+
 /// Guide mode's panel: what the guider is doing, the RMS, and how often
 /// the plans dither.
 class SimpleGuidePanel extends ConsumerWidget {
@@ -250,26 +271,11 @@ class SimpleGuidePanel extends ConsumerWidget {
     final dec = guiding ? g!.rmsDecArcsec : null;
     // Preflight's Guide step, the last before imaging: its Done starts it, and
     // the plan then starts guiding. Not over a calibration under way, and not
-    // over a run that already images (a paused one too): that start is past.
-    // One that waits for dark has not started.
-    final imaging = ref.watch(
-      simpleRunProvider.select(
-        (r) =>
-            r.started &&
-            !(r.startAt?.isAfter(ref.read(clockProvider)()) ?? false),
-      ),
-    );
-    final inPreflight =
-        ref.watch(simplePreflightProvider) == SimplePreflightStep.guide;
-    // What the queue holds, not Plan's switch for the next target.
-    final planGuides = ref.watch(
-      simpleRunProvider.select(
-        (r) => r.targets.where((t) => !t.calibration).firstOrNull?.guide ?? true,
-      ),
-    );
+    // over a run that already images: that start is past.
+    final byItself = simplePlanStartsGuiding(ref);
     final preflightDone =
-        inPreflight &&
-        (guiding || (!active && !imaging)) &&
+        ref.watch(simplePreflightProvider) == SimplePreflightStep.guide &&
+        (guiding || (!active && !_imaging(ref))) &&
         pending == null &&
         !ref.watch(guidingTuneProvider.select((s) => s.tune.isRunning)) &&
         simplePreflightNext(ref, after: SimplePreflightStep.guide) == null;
@@ -283,7 +289,7 @@ class SimpleGuidePanel extends ConsumerWidget {
         // Before it runs, once connected: what comes next, or what is wrong.
         line: connected && !active && pending == null
             ? g.outOfStepReason ??
-                  (inPreflight && planGuides && !imaging
+                  (byItself
                       ? l10n.preflightGuidingWithImaging
                       : l10n.guideTapShutter)
             : null,
@@ -307,7 +313,7 @@ class SimpleGuidePanel extends ConsumerWidget {
             if (connected && !active && pending == null)
               Text(
                 g.outOfStepReason ??
-                    (inPreflight && planGuides && !imaging
+                    (byItself
                         ? l10n.preflightGuidingWithImaging
                         : l10n.guideTapShutter),
                 style: AraText.caption,

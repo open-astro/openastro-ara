@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +8,9 @@ import 'package:openastroara/screens/simple/simple_calibration.dart';
 import 'package:openastroara/screens/simple/simple_focus_panel.dart';
 import 'package:openastroara/state/focus/bahtinov_focus_state.dart';
 import 'package:openastroara/state/imaging/capture_progress_state.dart';
+import 'package:openastroara/state/polar_align/polar_align_routine_state.dart';
+import 'package:openastroara/state/simple_preflight_state.dart';
+import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 
@@ -15,7 +20,7 @@ import 'way_in.dart';
 
 /// Simple's words in the middle of the screen before the first picture: what
 /// the shutter does in the mode that shows (#1911), and none while that already
-/// runs.
+/// runs or, in Preflight, comes later by itself.
 
 const _upright = Size(390, 844);
 const _side = Size(844, 390);
@@ -63,6 +68,16 @@ const _m42 = PlanetariumSelection(
   maxAltDeg: 45,
 );
 
+/// Plan's queue as given, whatever the rig has.
+class _Queue extends SimpleRunNotifier {
+  _Queue(this.run);
+  final SimpleRun run;
+  @override
+  SimpleRun build() => run;
+  @override
+  Future<void> readFromRig() async {}
+}
+
 Finder _key(String key) => find.byKey(Key(key));
 
 final _hint = _key('simple-shutter-hint');
@@ -80,6 +95,8 @@ Future<ProviderContainer> _show(
   Size size = _upright,
   FakeRig? rig,
   RigLink? link,
+  DateTime Function()? clock,
+  List<Object> overrides = const [],
 }) async {
   final shell = await showLook(
     tester,
@@ -88,6 +105,8 @@ Future<ProviderContainer> _show(
     size: size,
     frame: false,
     socket: (link ?? RigLink()).call,
+    clock: clock,
+    overrides: overrides,
   );
   await settle(tester);
   return shell;
@@ -96,9 +115,25 @@ Future<ProviderContainer> _show(
 /// Opens [mode] from the menu and closes its panel, which stands over the hint.
 Future<void> _mode(WidgetTester tester, String mode) async {
   await tapInPhoneMenu(tester, 'companion-section-$mode');
+  await _closePanel(tester);
+}
+
+Future<void> _closePanel(WidgetTester tester) async {
   final close = _key('phone-sheet-close').hitTestable();
   if (close.evaluate().isNotEmpty) await tester.tap(close);
   await settle(tester);
+}
+
+/// Starts Preflight and goes on to [step], with its panel closed.
+Future<void> _preflight(WidgetTester tester, ProviderContainer app, SimplePreflightStep step) async {
+  final steps = app.read(simplePreflightProvider.notifier)..start();
+  while (app.read(simplePreflightProvider) != step) {
+    steps.next();
+    await settle(tester);
+  }
+  await settle(tester);
+  await _closePanel(tester);
+  expect(app.read(simplePreflightProvider), step);
 }
 
 typedef _Pick = void Function(ProviderContainer app, FakeRig rig, RigLink link);
@@ -205,6 +240,13 @@ void main() {
         '/api/v1/autofocus/state': {'job_id': 'j', 'state': 'running', 'phase': 'sweep'},
       },
     ),
+    (
+      'Polar align',
+      'polarAlign',
+      {
+        '/api/v1/equipment/polaralign/status': {'state': 'seeding'},
+      },
+    ),
     ('Guider', 'guide', _guider('calibrating')),
     (
       'Plan',
@@ -228,6 +270,106 @@ void main() {
       await closeLook(tester, shell);
     });
   }
+
+  testWidgets('no hint in the middle while the mount goes Home for Polar align', (tester) async {
+    final rig = _rig();
+    final shell = await _show(tester, rig: rig);
+    await tapInPhoneMenu(tester, 'companion-section-polarAlign');
+    await tester.tap(_key('polar-align-home').hitTestable());
+    await settle(tester);
+    // Where the run starts from is asked first.
+    await tester.tap(_key('simple-pole-star-yes').hitTestable());
+    await settle(tester);
+    expect(rig.told, contains('/api/v1/equipment/telescope/home'));
+    await _closePanel(tester);
+    expect(_says(tester), isNull);
+    // The mount never moved: nothing goes on any more.
+    await tester.pump(const Duration(seconds: 4));
+    await settle(tester);
+    expect(_says(tester), 'Tap the shutter to start Polar align');
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('no hint in the middle while the rig is asked to start Polar align', (tester) async {
+    final shell = await _show(tester);
+    await _mode(tester, 'polarAlign');
+    final answer = Completer<void>();
+    unawaited(shell.read(polarAlignActionProvider.notifier).run((_) => answer.future, describe: (_) => null));
+    await settle(tester);
+    expect(_says(tester), isNull);
+    answer.complete();
+    await settle(tester);
+    expect(_says(tester), 'Tap the shutter to start Polar align');
+    await closeLook(tester, shell);
+  });
+
+  testWidgets("no hint in the middle on Preflight's Guide step, where the plan starts guiding", (tester) async {
+    final shell = await _show(tester);
+    await _preflight(tester, shell, SimplePreflightStep.guide);
+    expect(_key('simple-frame').hitTestable(), findsOneWidget, reason: 'nothing stands over it');
+    expect(_says(tester), isNull);
+    // Its panel says so, and Guider by itself still has the words.
+    await tester.tap(_key('simple-settings'));
+    await settle(tester);
+    expect(find.text('Guiding starts by itself when imaging starts.'), findsOneWidget);
+    await _mode(tester, 'guide');
+    expect(_says(tester), 'Tap the shutter to start guiding');
+    await closeLook(tester, shell);
+  });
+
+  testWidgets("no hint in the middle on Preflight's Plan step once a target is picked", (tester) async {
+    final shell = await _show(tester);
+    await _preflight(tester, shell, SimplePreflightStep.plan);
+    expect(_says(tester), 'Pick a target first');
+    shell.read(planetariumSelectionProvider.notifier).set(_m42);
+    await settle(tester);
+    expect(_key('simple-frame').hitTestable(), findsOneWidget, reason: 'nothing stands over it');
+    expect(_says(tester), isNull);
+    // Its sheet says when imaging starts, and Plan by itself has the words.
+    await tester.tap(_key('simple-settings'));
+    await settle(tester);
+    expect(find.text('Imaging starts after focus and polar alignment.'), findsOneWidget);
+    await _mode(tester, 'plan');
+    expect(_says(tester), 'Tap the shutter to start the plan');
+    await closeLook(tester, shell);
+  });
+
+  testWidgets("no hint in the middle while the plan's target is down; at its rise it comes by itself", (tester) async {
+    var now = DateTime(2026, 1, 10, 21);
+    final shell = await _show(
+      tester,
+      clock: () => now,
+      overrides: [
+        simpleRunProvider.overrideWith(
+          () => _Queue(
+            SimpleRun(
+              sequenceId: 'q',
+              targets: [SimpleTarget(name: 'M31', rise: now.add(const Duration(minutes: 1)))],
+            ),
+          ),
+        ),
+      ],
+    );
+    // Whether the shutter is live, as it tells a screen reader.
+    bool? live() => tester
+        .widget<Semantics>(
+          find
+              .ancestor(
+                of: _key('simple-shutter'),
+                matching: find.byWidgetPredicate((w) => w is Semantics && w.properties.button == true),
+              )
+              .first,
+        )
+        .properties
+        .enabled;
+    await _mode(tester, 'plan');
+    expect((_says(tester), live()), (null, false));
+    now = now.add(const Duration(minutes: 1));
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pump();
+    expect((_says(tester), live()), ('Tap the shutter to start the plan', true));
+    await closeLook(tester, shell);
+  });
 
   testWidgets("no hint in the middle while Preview's first frame is exposing", (tester) async {
     final shell = await _show(tester);

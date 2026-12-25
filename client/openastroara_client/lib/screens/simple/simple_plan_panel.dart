@@ -713,8 +713,21 @@ Future<bool> simpleAskPolarAlign(WidgetRef ref) {
 bool _pickStarts(PlanetariumSelection? pick, {required bool typing}) =>
     pick != null && !pick.belowHorizon && !typing;
 
+/// The plan waits for its first target to rise; says so itself when it is up.
+final simplePlanWaitsForRiseProvider = Provider.autoDispose<bool>((ref) {
+  final first = ref.watch(
+    simpleRunProvider.select((r) => r.targets.firstOrNull),
+  );
+  final now = ref.watch(clockProvider)();
+  if (first == null || !first.waiting(now)) return false;
+  final up = Timer(first.rise!.difference(now), ref.invalidateSelf);
+  ref.onDispose(up.cancel);
+  return true;
+});
+
 /// Before the first picture, what [SimpleRunShutter] starts. None while the
-/// plan runs, or waits for its target to rise.
+/// plan runs, or waits for its target to rise; nor in Preflight, where focus
+/// and polar alignment come first.
 String? simplePlanHint(BuildContext context, WidgetRef ref) {
   final l10n = context.l10n;
   final run = ref.watch(simpleRunProvider);
@@ -723,10 +736,14 @@ String? simplePlanHint(BuildContext context, WidgetRef ref) {
     typing: ref.watch(simpleCoordinatesFormProvider) != null,
   );
   final info = ref.watch(sequenceRunStateProvider).value;
+  final words = ref.watch(simplePreflightProvider) == SimplePreflightStep.plan
+      ? null
+      : l10n.planTapShutter;
+  final waits = ref.watch(simplePlanWaitsForRiseProvider);
   if (run.busy) return null;
   return switch (simpleRunPhase(run, info)) {
-    SimpleRunPhase.none => starts ? l10n.planTapShutter : l10n.planPickTargetFirst,
-    SimpleRunPhase.ready when !run.waiting(DateTime.now()) => l10n.planTapShutter,
+    SimpleRunPhase.none => starts ? words : l10n.planPickTargetFirst,
+    SimpleRunPhase.ready when !waits => words,
     _ => null,
   };
 }
@@ -739,14 +756,6 @@ class SimpleRunShutter extends ConsumerStatefulWidget {
 }
 
 class _SimpleRunShutterState extends ConsumerState<SimpleRunShutter> {
-  Timer? _riseTimer;
-
-  @override
-  void dispose() {
-    _riseTimer?.cancel();
-    super.dispose();
-  }
-
   bool _pickable() => _pickStarts(
     ref.read(planetariumSelectionProvider),
     typing: ref.read(simpleCoordinatesFormProvider) != null,
@@ -762,7 +771,7 @@ class _SimpleRunShutterState extends ConsumerState<SimpleRunShutter> {
     return switch (p) {
       SimpleRunPhase.none when _pickable() => () => _asked(run.createAndStart),
       SimpleRunPhase.ready
-          when !ref.read(simpleRunProvider).waiting(DateTime.now()) =>
+          when !ref.read(simplePlanWaitsForRiseProvider) =>
         () => _asked(run.start),
       SimpleRunPhase.imaging => run.pause,
       // #2172 — a change of mind: step "after this frame" up to now.
@@ -791,17 +800,8 @@ class _SimpleRunShutterState extends ConsumerState<SimpleRunShutter> {
     ref.watch(simpleCoordinatesFormProvider);
     // A picked target with no plan yet starts like a ready plan; a plan
     // queued below the horizon waits for the rise.
-    final waiting =
-        phase == SimpleRunPhase.ready && run.waiting(DateTime.now());
-    if (waiting) {
-      _riseTimer ??= Timer(
-        run.targets.first.rise!.difference(DateTime.now()),
-        () {
-          _riseTimer = null;
-          if (mounted) setState(() {});
-        },
-      );
-    }
+    final waits = ref.watch(simplePlanWaitsForRiseProvider);
+    final waiting = phase == SimpleRunPhase.ready && waits;
     final idle = (phase == SimpleRunPhase.none && !_pickable()) || waiting;
     // Greyed out once a pause-now is on its way; a pause after the frame
     // can still be stepped up to now (#2172).
