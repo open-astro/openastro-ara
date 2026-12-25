@@ -1861,8 +1861,8 @@ const Map<String, Help> helpRegistry = {
     key: 'imaging.defaults.exposure',
     title: 'Default exposure',
     body:
-        'The exposure length pre-filled for new captures and sequence rows. Just a starting point — every sequence can '
-        'override it. The exposure planner can compute an optimal length from your sky brightness and camera electronics.',
+        'The exposure length a plain capture starts at, and the fallback for plans. A plan takes the length recommended '
+        'for your telescope, camera, filter and sky. It uses this one when the Optics are not set, or when you pick Basic.',
   ),
   'imaging.defaults.frame_type': Help(
     key: 'imaging.defaults.frame_type',

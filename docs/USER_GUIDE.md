@@ -251,6 +251,14 @@ The **Sequencer** tab is where the night gets defined.
   instruction set executes natively; anything unknown is shown and skipped safely).
 - Templates let you save shapes you reuse ("LRGB target", "flats at dawn").
 - Start/pause/resume/abort from the toolbar; a running sequence's file is protected from edits.
+- **Exposure length** — a new plan starts each filter at the length recommended for your telescope,
+  camera, filter and sky, in Standard and in Simple Mode. Ara plans subs of 30 s to 10 min, and says
+  so on the plan when one of those limits changed the number. Without the numbers of your telescope and
+  camera (Settings → Optics; **Telescope and cameras** in Simple Mode) the plan uses your default
+  exposure and says why. A length that you set yourself, a target in the queue and an imported
+  sequence are never changed. When a length is too short or too long for your sky, a line on the plan
+  says it; Start asks nothing. In Simple Mode **Use all** takes the recommended lengths. In Standard
+  **Show** opens the step, and **Apply** there takes the length.
 - **Run** asks when to start: **now**, **at dark** or **at a time**. The rig then waits by itself, so
   you can close the app. **Stop at dawn** is on: no light frame starts after the dawn of your
   twilight setting, and the steps after the targets still run. **Park the mount at the end** is off
