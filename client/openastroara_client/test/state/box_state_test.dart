@@ -244,6 +244,22 @@ void main() {
       expect(app.setup.running, isTrue);
     }));
 
+    test('an SBC in use, or whose mount tracks, keeps even its wrong clock', _with((app) {
+      app.box
+        ..clockKept = false
+        ..clockOff = const Duration(hours: 1);
+      for (final problem in [BoxProblem.busy, BoxProblem.tracking]) {
+        app.box.blocked = problem.code;
+        app.start();
+        expect(app.problem, problem);
+        expect(app.setup.trouble!.failed, isFalse);
+        expect(app.box.told, isEmpty);
+      }
+      app.box.blocked = null;
+      app.start();
+      expect(app.box.told, ['synctime', 'suite/check', 'suite/install']);
+    }));
+
     test('a clock that is right, or that the internet keeps, is left alone', _with((app) {
       app.box.clockKept = false;
       app.start();

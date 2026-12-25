@@ -307,6 +307,13 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
         return _followInstall(box, client, before: suite);
       }
       if (suite == null && await _isRig(box)) return;
+      // The clock of a rig in use is not touched. Any other reason may be out
+      // of date, or go away with the right time.
+      if (suite?.blocked case final no?
+          when no.problem == BoxProblem.busy ||
+              no.problem == BoxProblem.tracking) {
+        throw no;
+      }
       await _setClock(client);
       final bridgeFirst = suite == null;
       if (suite == null) {
