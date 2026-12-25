@@ -16,6 +16,10 @@ using System;
 
 namespace OpenAstroAra.Server.Services;
 
+/// <summary>One solved photo's whole attitude: where the camera looked and how it was rolled about that direction
+/// (<paramref name="PositionAngleDeg"/>, a direction fixed in the image, from north through east), all of date, and when.</summary>
+public readonly record struct PolarAlignCameraPose(double RaDeg, double DecDeg, double PositionAngleDeg, DateTimeOffset At);
+
 /// <summary>
 /// §45 polar alignment — the geometry ARA owns (openastro-guider design/POLAR_ALIGNMENT_DESIGN.md
 /// §4: "ARA owns the routine … plate solver, state machine, refraction"): the three-point RA-axis fit
@@ -196,6 +200,73 @@ public static class PolarAlignGeometry {
         return (ra, dec, cone);
     }
 
+    /// <summary>
+    /// The mount's RA-axis direction from four or more solved pointings: the axis whose circle passes closest to all of them
+    /// (equal weights, least squares on each point's distance from the circle, by Gauss-Newton from the circle through the
+    /// first, a middle and the last point). Three points always lie on one circle exactly, so they cannot show that the
+    /// mount did not turn cleanly; a fourth can. <c>OffCircleArcsec</c> is each point's distance from the fitted circle,
+    /// positive outside it: about the solves' own noise when the mount only turned about its axis.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Fewer than four points, or the refusals of the three-point fit.</exception>
+    public static ((double RaDeg, double DecDeg, double ConeHalfAngleDeg) Axis, double[] OffCircleArcsec) FitAxisManyPoints(
+            System.Collections.Generic.IReadOnlyList<(double RaDeg, double DecDeg)> points, bool northernHemisphere) {
+        ArgumentNullException.ThrowIfNull(points);
+        if (points.Count < 4) {
+            throw new ArgumentOutOfRangeException(nameof(points), "at least four pointings are needed");
+        }
+        var (a, m, b) = (points[0], points[points.Count / 2], points[^1]);
+        var start = FitAxisThreePoint(a.RaDeg, a.DecDeg, m.RaDeg, m.DecDeg, b.RaDeg, b.DecDeg, northernHemisphere);
+        var axis = UnitVector(start.RaDeg, start.DecDeg);
+        var cone = Deg2Rad(start.ConeHalfAngleDeg);
+        for (var pass = 0; pass < 6; pass++) {
+            // How far each point is from the axis, and how that changes as the axis tilts toward two directions square to it.
+            var side = Normalize(Math.Abs(axis.Z) < 0.9 ? Cross(axis, (0.0, 0.0, 1.0)) : Cross(axis, (1.0, 0.0, 0.0)));
+            var up = Cross(axis, side);
+            double[][] normal = [new double[4], new double[4], new double[4]]; // the normal equations of (tilt toward side, tilt toward up, cone), and their right side
+            foreach (var point in points) {
+                var p = UnitVector(point.RaDeg, point.DecDeg);
+                var sin = Math.Max(1e-9, Norm(Cross(axis, p)));
+                double[] row = [-Dot(p, side) / sin, -Dot(p, up) / sin, -1.0, cone - Math.Atan2(sin, Dot(axis, p))];
+                for (var i = 0; i < 3; i++) {
+                    for (var j = 0; j < 4; j++) {
+                        normal[i][j] += row[i] * row[j];
+                    }
+                }
+            }
+            var (toSide, toUp, wider) = Solve3(normal);
+            axis = Normalize(Add(axis, Add(Scale(side, toSide), Scale(up, toUp))));
+            cone += wider;
+            if (Math.Abs(toSide) + Math.Abs(toUp) + Math.Abs(wider) < 1e-13) {
+                break;
+            }
+        }
+        if (axis.Z * (northernHemisphere ? 1.0 : -1.0) < CosRoughAlignmentBound) {
+            throw new ArgumentOutOfRangeException(nameof(northernHemisphere),
+                "the fitted axis is more than 30° from the target celestial pole — rough-align the mount at the pole first (or the solves are inconsistent)");
+        }
+        var off = new double[points.Count];
+        for (var i = 0; i < off.Length; i++) {
+            var p = UnitVector(points[i].RaDeg, points[i].DecDeg);
+            off[i] = (Math.Atan2(Norm(Cross(axis, p)), Dot(axis, p)) - cone) * 180.0 / Math.PI * 3600.0;
+        }
+        var (ra, dec) = RaDec(axis);
+        return ((ra, dec, cone * 180.0 / Math.PI), off);
+    }
+
+    // Three linear equations (the fourth column is the right side) by Cramer's rule; points that leave them open (all in one
+    // place) are refused like coincident ones.
+    private static (double A, double B, double C) Solve3(double[][] m) {
+        double Det(int c0, int c1, int c2) =>
+            m[0][c0] * (m[1][c1] * m[2][c2] - m[1][c2] * m[2][c1])
+            - m[0][c1] * (m[1][c0] * m[2][c2] - m[1][c2] * m[2][c0])
+            + m[0][c2] * (m[1][c0] * m[2][c1] - m[1][c1] * m[2][c0]);
+        var det = Det(0, 1, 2);
+        if (!(Math.Abs(det) > 1e-18)) {
+            throw new ArgumentOutOfRangeException(nameof(m), "the pointings are too close together to fit a circle (did the mount actually turn?)");
+        }
+        return (Det(3, 1, 2) / det, Det(0, 3, 2) / det, Det(0, 1, 3) / det);
+    }
+
     /// <summary>The great-circle angle (degrees) between two pointings; a pointing folded over the pole
     /// (RA+180°, 180°−Dec) is the same direction, so the angle is the true distance the tube moved.</summary>
     public static double SeparationDeg(double ra1Deg, double dec1Deg, double ra2Deg, double dec2Deg) {
@@ -272,26 +343,33 @@ public static class PolarAlignGeometry {
     public static (double AltSigmaArcmin, double AzSigmaArcmin, double TotalSigmaArcmin) AxisErrorSigma(
             (double RaDeg, double DecDeg, double SigmaArcsec) p1, (double RaDeg, double DecDeg, double SigmaArcsec) p2,
             (double RaDeg, double DecDeg, double SigmaArcsec) p3, bool northernHemisphere,
+            double latitudeDeg, double longitudeDeg, DateTimeOffset atUtc) =>
+        AxisErrorSigma([p1, p2, p3], northernHemisphere, latitudeDeg, longitudeDeg, atUtc);
+
+    /// <summary>The same for the fit through three points or more (<see cref="FitAxisRefracted"/>).</summary>
+    /// <exception cref="ArgumentOutOfRangeException">A negative or non-finite σ, or the fit's own refusals.</exception>
+    public static (double AltSigmaArcmin, double AzSigmaArcmin, double TotalSigmaArcmin) AxisErrorSigma(
+            System.Collections.Generic.IReadOnlyList<(double RaDeg, double DecDeg, double SigmaArcsec)> points, bool northernHemisphere,
             double latitudeDeg, double longitudeDeg, DateTimeOffset atUtc) {
-        var points = new[] { p1, p2, p3 };
+        ArgumentNullException.ThrowIfNull(points);
         foreach (var p in points) {
             if (!(double.IsFinite(p.SigmaArcsec) && p.SigmaArcsec >= 0)) {
-                throw new ArgumentOutOfRangeException(nameof(p1), "each point's sigma must be finite and not negative");
+                throw new ArgumentOutOfRangeException(nameof(points), "each point's sigma must be finite and not negative");
             }
         }
         const double StepArcsec = 1.0;
         (double Alt, double Az) ErrorWith(int moved, double eastArcsec, double northArcsec) {
-            var q = new (double RaDeg, double DecDeg)[3];
-            for (var i = 0; i < 3; i++) {
+            var q = new (double RaDeg, double DecDeg)[points.Count];
+            for (var i = 0; i < q.Length; i++) {
                 q[i] = i == moved ? Offset(points[i].RaDeg, points[i].DecDeg, eastArcsec, northArcsec) : (points[i].RaDeg, points[i].DecDeg);
             }
-            var axis = FitAxisThreePointRefracted(q[0], q[1], q[2], northernHemisphere, latitudeDeg, longitudeDeg, atUtc).Axis;
+            var axis = FitAxisRefracted(q, northernHemisphere, latitudeDeg, longitudeDeg, atUtc).Axis;
             var (alt, az) = AxisError(axis.RaDeg, axis.DecDeg, latitudeDeg, longitudeDeg, atUtc);
             return (alt, az);
         }
         var altVariance = 0.0;
         var azVariance = 0.0;
-        for (var i = 0; i < 3; i++) {
+        for (var i = 0; i < points.Count; i++) {
             var sigma = points[i].SigmaArcsec;
             if (sigma == 0) {
                 continue;
@@ -424,13 +502,32 @@ public static class PolarAlignGeometry {
             FitAxisThreePointRefracted(
             (double RaDeg, double DecDeg) p1, (double RaDeg, double DecDeg) p2, (double RaDeg, double DecDeg) p3,
             bool northernHemisphere, double latitudeDeg, double longitudeDeg, DateTimeOffset atUtc) {
-        var raised = new[] { p1, p2, p3 };
-        for (var i = 0; i < 3; i++) {
-            raised[i] = Refracted(raised[i].RaDeg, raised[i].DecDeg, latitudeDeg, longitudeDeg, atUtc);
+        var (axis, raised, _) = FitAxisRefracted([p1, p2, p3], northernHemisphere, latitudeDeg, longitudeDeg, atUtc);
+        return (axis, raised);
+    }
+
+    /// <summary><see cref="FitAxisThreePointRefracted"/> for three points or more: the exact circle through three, the closest
+    /// one to more (<see cref="FitAxisManyPoints"/>), with each point's distance from it (zeros for three).</summary>
+    public static ((double RaDeg, double DecDeg, double ConeHalfAngleDeg) Axis, (double RaDeg, double DecDeg)[] RaisedPoints, double[] OffCircleArcsec)
+            FitAxisRefracted(System.Collections.Generic.IReadOnlyList<(double RaDeg, double DecDeg)> points,
+            bool northernHemisphere, double latitudeDeg, double longitudeDeg, DateTimeOffset atUtc) {
+        ArgumentNullException.ThrowIfNull(points);
+        var raised = new (double RaDeg, double DecDeg)[points.Count];
+        for (var i = 0; i < raised.Length; i++) {
+            raised[i] = Refracted(points[i].RaDeg, points[i].DecDeg, latitudeDeg, longitudeDeg, atUtc);
         }
-        var fit = FitAxisThreePoint(raised[0].RaDeg, raised[0].DecDeg, raised[1].RaDeg, raised[1].DecDeg,
-            raised[2].RaDeg, raised[2].DecDeg, northernHemisphere);
-        return (fit, raised);
+        var (axis, off) = FitAxis(raised, northernHemisphere);
+        return (axis, raised, off);
+    }
+
+    /// <summary>The axis through three points exactly, or closest to more, as they are (no refraction).</summary>
+    public static ((double RaDeg, double DecDeg, double ConeHalfAngleDeg) Axis, double[] OffCircleArcsec) FitAxis(
+            System.Collections.Generic.IReadOnlyList<(double RaDeg, double DecDeg)> points, bool northernHemisphere) {
+        ArgumentNullException.ThrowIfNull(points);
+        return points.Count == 3
+            ? (FitAxisThreePoint(points[0].RaDeg, points[0].DecDeg, points[1].RaDeg, points[1].DecDeg,
+                points[2].RaDeg, points[2].DecDeg, northernHemisphere), new double[3])
+            : FitAxisManyPoints(points, northernHemisphere);
     }
 
     /// <summary>
@@ -615,6 +712,85 @@ public static class PolarAlignGeometry {
         var noise = ReadoutNoiseDeg * (1.0 / sharpCos - 1.0 / ReadoutCosPsiFloor);
         var difference = sharp - steady;
         return Math.Abs(difference) <= noise ? steady : sharp - noise * noise / difference;
+    }
+
+    // ── the camera's whole attitude (pointing and roll) ─────────────────────────────────────
+
+    /// <summary>The point <paramref name="distanceDeg"/> away from a pointing along the great circle that leaves it at
+    /// <paramref name="positionAngleDeg"/> (from north through east).</summary>
+    public static (double RaDeg, double DecDeg) AlongPositionAngle(double raDeg, double decDeg, double positionAngleDeg, double distanceDeg) {
+        var (p, north, east) = SkyAxes(raDeg, decDeg);
+        var way = Add(Scale(north, Math.Cos(Deg2Rad(positionAngleDeg))), Scale(east, Math.Sin(Deg2Rad(positionAngleDeg))));
+        return RaDec(Normalize(Add(Scale(p, Math.Cos(Deg2Rad(distanceDeg))), Scale(way, Math.Sin(Deg2Rad(distanceDeg))))));
+    }
+
+    /// <summary>The position angle (degrees from north through east, [0, 360)) at which the great circle from a pointing to
+    /// another one leaves it.</summary>
+    public static double PositionAngleDeg(double raDeg, double decDeg, double toRaDeg, double toDecDeg) {
+        var (_, north, east) = SkyAxes(raDeg, decDeg);
+        var to = UnitVector(toRaDeg, toDecDeg);
+        return Wrap360(Math.Atan2(Dot(to, east), Dot(to, north)) * 180.0 / Math.PI);
+    }
+
+    // A pointing, and the directions north and east of it on the sky.
+    private static ((double X, double Y, double Z) P, (double X, double Y, double Z) North, (double X, double Y, double Z) East) SkyAxes(
+            double raDeg, double decDeg) {
+        RequireFinite(raDeg, nameof(raDeg));
+        RequireFinite(decDeg, nameof(decDeg));
+        var p = UnitVector(raDeg, decDeg);
+        var (sin, cos) = Math.SinCos(Deg2Rad(raDeg));
+        var east = (X: -sin, Y: cos, Z: 0.0);
+        return (p, Cross(p, east), east);
+    }
+
+    /// <summary>
+    /// Where the mount axis points now (alt/az, degrees) when the whole mount moved as one piece with the camera since
+    /// <paramref name="seed"/>: the axis, given in alt/az at the seed, is carried by the camera's own turn between the two
+    /// photos. A photo's pointing alone leaves one turn open, the one about the line of sight; its roll closes it. So this
+    /// is right whatever turned the mount: the two knobs, a tripod that leans, or the RA axis itself (which leaves the axis
+    /// where it is), while <see cref="KnobTurns"/> holds only while nothing but the two knobs of a level mount turned.
+    /// The two agree until something else moves; how far they are apart is what that something did to the readout. The
+    /// camera must sit still in its holder. The photos are taken with tracking off, refraction raised as in the fit.
+    /// </summary>
+    public static (double AltDeg, double AzDeg) AxisCarriedByCamera(
+            double axisAltDeg, double axisAzDeg, PolarAlignCameraPose seed, PolarAlignCameraPose now, double latitudeDeg, double longitudeDeg) {
+        var from = GroundAttitude(seed, latitudeDeg, longitudeDeg);
+        var to = GroundAttitude(now, latitudeDeg, longitudeDeg);
+        var axis = GroundVector(axisAltDeg, axisAzDeg);
+        var carried = Add(Add(
+            Scale(to.Sight, Dot(axis, from.Sight)),
+            Scale(to.Up, Dot(axis, from.Up))),
+            Scale(to.Side, Dot(axis, from.Side)));
+        return (Math.Asin(Math.Clamp(carried.Z, -1.0, 1.0)) * 180.0 / Math.PI, Wrap360(Math.Atan2(carried.X, carried.Y) * 180.0 / Math.PI));
+    }
+
+    // A direction on the ground: x east, y north, z up.
+    private static (double X, double Y, double Z) GroundVector(double altDeg, double azDeg) {
+        var (sinAlt, cosAlt) = Math.SinCos(Deg2Rad(altDeg));
+        var (sinAz, cosAz) = Math.SinCos(Deg2Rad(azDeg));
+        return (cosAlt * sinAz, cosAlt * cosAz, sinAlt);
+    }
+
+    // The camera's line of sight, the image direction its position angle names, and the one square to both, on the ground,
+    // where the tube really pointed: refraction lifts the whole photo along the vertical.
+    private static ((double X, double Y, double Z) Sight, (double X, double Y, double Z) Up, (double X, double Y, double Z) Side) GroundAttitude(
+            PolarAlignCameraPose pose, double latitudeDeg, double longitudeDeg) {
+        RequireFinite(pose.PositionAngleDeg, nameof(pose));
+        var (p, north, east) = SkyAxes(pose.RaDeg, pose.DecDeg);
+        var image = Add(Scale(north, Math.Cos(Deg2Rad(pose.PositionAngleDeg))), Scale(east, Math.Sin(Deg2Rad(pose.PositionAngleDeg))));
+        var lst = SiteAstrometry.LocalSiderealTimeDeg(pose.At, longitudeDeg);
+        var (zenith, toNorth, toEast) = SkyAxes(lst, latitudeDeg);
+        (double X, double Y, double Z) Ground((double X, double Y, double Z) v) => (Dot(v, toEast), Dot(v, toNorth), Dot(v, zenith));
+        var sight = Ground(p);
+        var up = Ground(image);
+        var level = Cross(sight, (0.0, 0.0, 1.0));
+        if (Norm(level) > 1e-9) {
+            var alt = Math.Asin(Math.Clamp(sight.Z, -1.0, 1.0)) * 180.0 / Math.PI;
+            var lift = ApparentAltitudeDeg(alt) - alt;
+            sight = RotateAbout(sight, Normalize(level), lift);
+            up = RotateAbout(up, Normalize(level), lift);
+        }
+        return (sight, up, Cross(sight, up));
     }
 
     // ── spherical helpers (unit-vector algebra; RA/Dec degrees) ─────────────────────────────
