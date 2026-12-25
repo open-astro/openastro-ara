@@ -195,7 +195,7 @@ namespace OpenAstroAra.Test {
             Assert.That((plain.Stars, flip.Stars), Is.EqualTo((FrameStars.Blurred, FrameStars.Blurred)));
             Assert.That(rig.Seen, Has.All.Matches<CaptureSolverParameter>(p => p!.StarCheck == StarCheck.NameTheCause));
             Assert.That(rig.Calls, Has.None.EqualTo("focus"));
-            Assert.That((rig.Seen[0].QuietWhenUnsolved, rig.Seen[1].QuietWhenUnsolved), Is.EqualTo((false, true)), "the flip's check tells the user itself");
+            Assert.That((rig.Seen[0].QuietWhenUnsolved, rig.Seen[1].QuietWhenUnsolved), Is.EqualTo((true, true)), "the flip tells the user itself, with and without its safety check");
         }
 
         // ─── a Center the user asked for ───

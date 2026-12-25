@@ -209,9 +209,9 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
             Binning = settings.Binning,
             Attempts = settings.NumberOfAttempts,
             StarCheck = starCheck,
-            // A sequence's step, the user's Center and the flip's check say themselves that it failed; the re-centre of a
-            // dither only logs it, so there the solver's message stays.
-            QuietWhenUnsolved = options is null ? starCheck == StarCheck.StopWhenBlurred : !options.StopWhenBlurred,
+            // A sequence's step, the user's Center and the flip say themselves that it failed; the re-centre of a dither
+            // only logs it, so there the solver's message stays.
+            QuietWhenUnsolved = options is not { StopWhenBlurred: true },
             // PlateSolveSettings.ReattemptDelay is in MINUTES (NINA's unit). Ara's default is 0 (retry at once);
             // the store's retry_delay_sec sets it (#1589).
             ReattemptDelay = TimeSpan.FromMinutes(settings.ReattemptDelay),
