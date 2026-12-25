@@ -276,7 +276,8 @@ class PolarAlignLive {
             : frameExposureSeconds ?? this.frameExposureSeconds,
         lastFrame: lastFrame ?? this.lastFrame,
         stage: stage ?? this.stage,
-        measuringPoint: measuringPoint ?? this.measuringPoint,
+        // Measure again turns the mount back before its first point.
+        measuringPoint: clearReadout ? null : measuringPoint ?? this.measuringPoint,
         checkSolvesDone: checkSolvesDone ?? this.checkSolvesDone,
         checkSolvesTotal: checkSolvesTotal ?? this.checkSolvesTotal,
         checkResult: checkResult ?? this.checkResult,

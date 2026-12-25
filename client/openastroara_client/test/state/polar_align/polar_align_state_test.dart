@@ -454,6 +454,7 @@ void main() {
         stage: PolarAlignStages.align,
         totalErrorArcmin: 2.3,
         zone: 'green',
+        measuringPoint: 3,
       );
       expect(before.shifted, isFalse);
       final shifted = foldPolarAlignEvent(
@@ -477,6 +478,7 @@ void main() {
       expect(again.shifted, isFalse);
       expect(again.totalErrorArcmin, isNull, reason: 'the number that counts no more is gone');
       expect(again.zone, isNull);
+      expect(again.measuringPoint, isNull, reason: 'the mount turns back before its first point');
 
       final read = liveFromStatus(
         PolarAlignStatus.fromJson(const {
