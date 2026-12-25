@@ -99,11 +99,12 @@ namespace OpenAstroAra.Server.Services {
                     spreads.Add(s);
                 }
             }
+            double SecondsOf(double spreadDeg) => Math.Max(1, measurements) * MeasurementSecondsEstimate(settings, spreadDeg);
             (double Spread, FromHereRisk AtRequested)? Widest(bool east) {
                 var atRequested = FromHereRisk.None;
                 for (var i = 0; i < spreads.Count; i++) {
                     var risk = TurnRisk(haHours, decDeg, theta0, hasCounterweight, east, spreads[i], site, horizonAtAzDeg,
-                        clearanceLimitDeg, settings, measurements);
+                        clearanceLimitDeg, SecondsOf(spreads[i]));
                     if (i == 0) {
                         atRequested = risk;
                     }
@@ -124,10 +125,11 @@ namespace OpenAstroAra.Server.Services {
                 candidates.Add((!preferEast, o));
             }
             if (candidates.Count == 0) {
+                var narrowest = SecondsOf(PolarAlignSettingsClamp.MinTurnSpreadDeg);
                 var risks = TurnRisk(haHours, decDeg, theta0, hasCounterweight, preferEast, PolarAlignSettingsClamp.MinTurnSpreadDeg,
-                    site, horizonAtAzDeg, clearanceLimitDeg, settings, measurements)
+                    site, horizonAtAzDeg, clearanceLimitDeg, narrowest)
                     | TurnRisk(haHours, decDeg, theta0, hasCounterweight, !preferEast, PolarAlignSettingsClamp.MinTurnSpreadDeg,
-                    site, horizonAtAzDeg, clearanceLimitDeg, settings, measurements);
+                    site, horizonAtAzDeg, clearanceLimitDeg, narrowest);
                 return (null, RefusalSentence(risks), risks);
             }
             foreach (var c in candidates) {
@@ -159,12 +161,10 @@ namespace OpenAstroAra.Server.Services {
         }
 
         /// <summary>What a run of <paramref name="spreadDeg"/> from here, turning east (<paramref name="east"/>) or west, would
-        /// break over its whole sweep, its tracking included.</summary>
+        /// break over its whole sweep, the tracking of its <paramref name="seconds"/> included.</summary>
         private static FromHereRisk TurnRisk(double haHours, double decDeg, double theta0, bool hasCounterweight, bool east,
-                double spreadDeg, SiteSettingsDto site, Func<double, double> horizonAtAzDeg, double? clearanceLimitDeg,
-                PolarAlignSettingsDto settings, int measurements) {
-            var tracking = Math.Max(MinTrackingAllowanceDeg,
-                Math.Max(1, measurements) * MeasurementSecondsEstimate(settings, spreadDeg) * SiderealDegPerSecond);
+                double spreadDeg, SiteSettingsDto site, Func<double, double> horizonAtAzDeg, double? clearanceLimitDeg, double seconds) {
+            var tracking = Math.Max(MinTrackingAllowanceDeg, seconds * SiderealDegPerSecond);
             // A turn east lowers the hour angle; a turn west and tracking raise it. Degrees of hour angle from the start.
             var turn = east ? -spreadDeg : spreadDeg;
             var lo = Math.Min(0.0, turn);
@@ -279,17 +279,19 @@ namespace OpenAstroAra.Server.Services {
             return (raHours * 15.0, decDeg, side, WrapHours(lstHours - raHours));
         }
 
-        /// <summary>The plan of a start from here from where the mount points now, or the refusal sentence.</summary>
+        /// <summary>The plan of a start from here from where the mount points now, or the refusal sentence.
+        /// <paramref name="laterHours"/>: from that much hour angle on instead (where a measurement turned back begins).</summary>
         private async Task<(FromHerePlan? Plan, string? Refusal, FromHereRisk Risks)> PlanFromHereNowCoreAsync(
-                PolarAlignSettingsDto settings, SiteSettingsDto site, int measurements, CancellationToken ct) {
+                PolarAlignSettingsDto settings, SiteSettingsDto site, int measurements, CancellationToken ct, double laterHours = 0.0) {
             if (await ReadPointingAsync(site, ct).ConfigureAwait(false) is not { } here) {
                 return (null, "Polar Align cannot start from here: the mount did not say where it points. Check the mount's connection, then start again.",
                     FromHereRisk.None);
             }
-            var plan = PlanFromHere(here.HaHours, here.DecDeg, here.Side, _motionControl.MountAlignmentMode, site,
+            var haHours = WrapHours(here.HaHours + laterHours);
+            var plan = PlanFromHere(haHours, here.DecDeg, here.Side, _motionControl.MountAlignmentMode, site,
                 az => HorizonGuard.HorizonLimitDeg(_profileStore, site, az),
                 ClearanceGuard.LimitDeg(_profileStore.GetSafetyPolicies()), settings, measurements);
-            LogFromHerePlan(here.HaHours, here.DecDeg, here.Side, plan.Plan?.East, plan.Plan?.SpreadDeg, plan.Refusal ?? plan.Plan?.Note);
+            LogFromHerePlan(haHours, here.DecDeg, here.Side, plan.Plan?.East, plan.Plan?.SpreadDeg, plan.Refusal ?? plan.Plan?.Note);
             return plan;
         }
 

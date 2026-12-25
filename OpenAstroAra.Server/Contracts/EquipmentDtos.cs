@@ -995,7 +995,14 @@ public sealed record PolarAlignCheckResultDto(
     // #2072 — the fit's 1σ on each error (arcmin).
     double? AltitudeSigmaArcmin = null,
     double? AzimuthSigmaArcmin = null,
-    double? TotalSigmaArcmin = null);
+    double? TotalSigmaArcmin = null,
+    // How far the solved points lie off one circle (arcseconds, the length of their distances from it): the solves' own noise
+    // when the mount only turned about its axis. It is in the sigmas above. Null for a check of three points, which always lie
+    // on one circle.
+    double? MisfitArcsec = null,
+    // That misfit is far over the noise and is worth 1′ of the result or more: the mount shifted once or did not turn cleanly
+    // during the check. The app says so and offers to measure again.
+    bool TurnNotClean = false);
 
 public sealed record PolarAlignStateDto(
     // §45 engine states: seeding (3-point axis measurement: two RA-motor turns), adjusting (live loop, error
@@ -1014,7 +1021,7 @@ public sealed record PolarAlignStateDto(
     PolarAlignLastFrameDto? LastFrame = null,
     // The run's measurement (PolarAlignStages): align until Done, verify from the first homing on; null before any run.
     string? Stage = null,
-    // The verify measurement: solves done so far (0–3).
+    // The verify measurement: points solved so far (0 to CheckSolvesTotal).
     int CheckSolvesDone = 0,
     // The verify measurement's verdict, from the moment it is known (the last homing still runs then).
     PolarAlignCheckResultDto? CheckResult = null,
@@ -1025,8 +1032,8 @@ public sealed record PolarAlignStateDto(
     // #1971 — what the Polar Aligner is doing in this run; null when the rig has none, when Ara cannot
     // drive the one it has, or before the run's first measurement.
     PolarAlignCorrectionDto? Correction = null,
-    // #2072 — a caution on the live readout from the last seed (PolarAlignReadoutCautions), also on each
-    // polar_align.progress event; null when the readout is sound, before the first seed, and outside adjusting/paused.
+    // #2072 — a caution on the live readout (PolarAlignReadoutCautions), also on each polar_align.progress event; null when
+    // the readout is sound, before the first seed, and outside adjusting/paused.
     string? ReadoutCaution = null,
     // #2082 — the camera this run measures with (PolarAlignCameras); null before the first run.
     string? Camera = null,
@@ -1057,7 +1064,10 @@ public sealed record PolarAlignStateDto(
     PolarAlignDriftCheckDto? DriftCheck = null,
     // Where this run started (PolarAlignStartModes: "home" or "here"); null before the first run. From here a run never
     // goes Home: its verify measurement and its repeat test turn back the way they came.
-    string? StartMode = null);
+    string? StartMode = null,
+    // The points of the verify measurement: 4 (the fourth shows whether the mount turned cleanly), or 3 where there is no safe
+    // room or not enough time for a fourth, and in a repeat test. Set when the measurement begins.
+    int CheckSolvesTotal = 3);
 
 /// <summary>One measurement of a repeat test: the verify measurement's errors and its stated 1σ (arcmin).</summary>
 public sealed record PolarAlignPrecisionMeasurementDto(
@@ -1131,6 +1141,11 @@ public static class PolarAlignReadoutCautions {
     /// short or even the wrong way, and the azimuth wrong with it. The verify measurement (a fresh three-point measurement)
     /// is the number to trust.</summary>
     public const string AltitudeWeak = "altitude_weak";
+
+    /// <summary>Something besides the two knobs moved while they were turned (the mount slipped, the tripod leans, or the camera
+    /// turned in its holder), so the readout no longer shows where the axis is. It stays until the next measurement: the user
+    /// taps Measure again (<c>POST /equipment/polaralign/remeasure</c>), or Done, whose check measures afresh.</summary>
+    public const string MountShifted = "mount_shifted";
 }
 
 /// <summary>#1971 the Polar Aligner in a running routine, also the payload of <c>polar_align.correction</c>.

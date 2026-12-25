@@ -60,6 +60,9 @@ namespace OpenAstroAra.Server.Services {
         public const string TravelLimit = "travel_limit";
         /// <summary>The run has sent as many moves as one run may (<see cref="PolarAlignService.AlignerMoveLimit"/>).</summary>
         public const string MoveLimit = "move_limit";
+        /// <summary>Something besides the knobs moved, so the readout the motors follow is wrong
+        /// (<see cref="PolarAlignReadoutCautions.MountShifted"/>): they wait for the next measurement, which starts them again.</summary>
+        public const string MountShifted = "mount_shifted";
     }
 
     // #1971 — the Polar Aligner in the live stages: after each measurement the routine moves the
@@ -218,6 +221,10 @@ namespace OpenAstroAra.Server.Services {
                 if (!_active || _alignerRun is not { Stopped: true } run) {
                     throw new InvalidOperationException("the Polar Aligner is not stopped");
                 }
+                if (_mountShifted) {
+                    throw new InvalidOperationException(
+                        "something besides the knobs moved, so the readout the motors follow is wrong. Measure again first");
+                }
                 // #2069 — no move while a Stop is owed: the device may still be moving.
                 if (run.StopOwed || sourceOwed) {
                     throw new InvalidOperationException(
@@ -274,6 +281,38 @@ namespace OpenAstroAra.Server.Services {
             run is null ? Task.FromResult(true) : Task.Run(() => EndAlignerRunCoreAsync(run), CancellationToken.None);
 
         private async Task<bool> EndAlignerRunCoreAsync(AlignerRun run) {
+            var confirmed = await ConfirmAlignerStillAsync(run).ConfigureAwait(false);
+            lock (_gate) {
+                if (ReferenceEquals(_alignerRun, run)) {
+                    _alignerRun = null;
+                    _aligner = null;
+                }
+            }
+            run.Dispose();
+            return confirmed;
+        }
+
+        // Run task, before the mount moves for another measurement of the run (Measure again): the same verified stop as
+        // at Done, but the run keeps its motors. Ones held for a shifted mount correct again from the new measurement; a stop
+        // the person made, or a fault, stands.
+        private Task<bool> HoldAlignerForMeasurementAsync(AlignerRun? run, int gen) =>
+            run is null ? Task.FromResult(true) : Task.Run(async () => {
+                var confirmed = await ConfirmAlignerStillAsync(run).ConfigureAwait(false);
+                if (confirmed) {
+                    lock (_gate) {
+                        if (_generation == gen && run is { Stopped: true, LastStop.Cause: PolarAlignCorrectionCauses.MountShifted }) {
+                            run.Stopped = false;
+                            run.LastStop = null;
+                            _aligner = new PolarAlignCorrectionDto(PolarAlignCorrectionStates.Measuring, Moves: _alignerMoves);
+                        }
+                    }
+                    await PublishAlignerAsync(gen).ConfigureAwait(false);
+                }
+                return confirmed;
+            }, CancellationToken.None);
+
+        // The verified stop a run that moved the motors (or owes a Stop) sends before the mount moves or the run ends.
+        private async Task<bool> ConfirmAlignerStillAsync(AlignerRun run) {
             bool owed;
             lock (_gate) {
                 owed = run.StopOwed;
@@ -292,13 +331,6 @@ namespace OpenAstroAra.Server.Services {
                     LogAlignerStopNotConfirmedAtEnd();
                 }
             }
-            lock (_gate) {
-                if (ReferenceEquals(_alignerRun, run)) {
-                    _alignerRun = null;
-                    _aligner = null;
-                }
-            }
-            run.Dispose();
             return confirmed;
         }
 

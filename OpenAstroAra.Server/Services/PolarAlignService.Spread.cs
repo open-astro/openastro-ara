@@ -47,13 +47,13 @@ namespace OpenAstroAra.Server.Services {
         private double? _turnSpreadDeg;
         private string? _turnSpreadNote;
 
-        /// <summary>The longest one measurement may take (seconds): three points of up to <see cref="MaxPointTries"/>
-        /// frames each, both turns at a slow rate and their settles.</summary>
-        internal static double MeasurementSecondsEstimate(PolarAlignSettingsDto settings, double spreadDeg) {
+        /// <summary>The longest one measurement may take (seconds): its points of up to <see cref="MaxPointTries"/>
+        /// frames each, its turns at a slow rate and their settles.</summary>
+        internal static double MeasurementSecondsEstimate(PolarAlignSettingsDto settings, double spreadDeg, int points = 3) {
             ArgumentNullException.ThrowIfNull(settings);
             var exposure = settings.Camera == PolarAlignCameras.Main ? settings.CoarseExposureSeconds : settings.ExposureSeconds;
             var perFrame = Math.Max(0.0, exposure) + FrameOverheadSeconds;
-            return (3 * MaxPointTries(FramesPerPoint(settings)) * perFrame) + (spreadDeg / SlowTurnRateDegPerSec) + 10.0;
+            return (points * MaxPointTries(FramesPerPoint(settings)) * perFrame) + (spreadDeg / SlowTurnRateDegPerSec) + 10.0;
         }
 
         /// <summary>The spread a run turns (degrees, total) and, when it is less than the profile's, the plain sentence that

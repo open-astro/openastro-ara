@@ -2708,6 +2708,29 @@ paths:
       responses:
         '200':
           description: OK
+  /api/v1/equipment/polaralign/remeasure:
+    post:
+      tags:
+        - Equipment
+      summary: 'Measure again while adjusting: the mount goes back to where the run began and the axis is measured afresh.'
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/polaralign/frame.jpg:
     get:
       tags:

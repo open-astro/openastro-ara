@@ -34,7 +34,7 @@ namespace OpenAstroAra.Test {
     /// </summary>
     public partial class PolarAlignServiceTest {
 
-        private static readonly double[] TwoTurnsEastThenBackHere = { -10.0, -10.0, 10.0, 10.0 };
+        private static readonly double[] TwoTurnsEastThenBackHere = { -10.0, -10.0, 20.0 / 3.0, 20.0 / 3.0, 20.0 / 3.0 };
         /// <summary>These runs turn in real time (the daemon's sky time is the wall clock): a turn's end can land a few
         /// milliseconds late under a loaded test run, a few hundredths of a degree at 30°/s.</summary>
         private const double RealTimeTurnToleranceDeg = 0.25;

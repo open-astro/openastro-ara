@@ -1,0 +1,131 @@
+#region "copyright"
+
+/*
+    Copyright (c) 2026 Open Astro and the OpenAstro Ara contributors
+
+    This file is part of OpenAstro Ara (forked from N.I.N.A.).
+
+    This Source Code Form is subject to the terms of the Mozilla Public
+    License, v. 2.0. If a copy of the MPL was not distributed with this
+    file, You can obtain one at http://mozilla.org/MPL/2.0/.
+*/
+
+#endregion "copyright"
+
+using Microsoft.Extensions.Logging;
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
+using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace OpenAstroAra.Server.Services {
+
+    /// <summary>
+    /// Measure again: the user's tap, while the run adjusts, that starts the align measurement over in the same run, for a
+    /// live readout that something besides the knobs has spoiled (PolarAlignService.Shift.cs). Nothing moves before the tap.
+    /// Then the mount is stopped and confirmed, as at Done, and brought back to where the run began: Home on a run that goes
+    /// Home, and otherwise the measurement's own two turns, turned back. From there it measures as a start does, the same way
+    /// round, so the check after Done and where the tube ends up are what they always are. The turns are planned afresh
+    /// before the tap is accepted, with the limits of a start; when they do not fit, the tap is refused and the run goes on
+    /// adjusting, with Done as before.
+    /// </summary>
+    public sealed partial class PolarAlignService {
+
+        /// <summary>What a run turns by: the start's settings as the profile had them (<paramref name="Asked"/>), as the plan
+        /// left them (<paramref name="Turning"/>: its spread and way), the plan's note, the site, and how many align
+        /// measurements the run has begun.</summary>
+        private sealed record RunPlan(PolarAlignSettingsDto Asked, PolarAlignSettingsDto Turning, string? Note, SiteSettingsDto Site, int Aligns);
+
+        /// <inheritdoc />
+        public async Task<OperationAcceptedDto> MeasureAgainAsync(string? idempotencyKey, CancellationToken ct) {
+            const string Operation = "polar-align.remeasure";
+            RunEnd end;
+            RunPlan plan;
+            lock (_gate) {
+                if (_active && _stage == PolarAlignStages.Align && _state is "seeding" or "homing") {
+                    return Accepted(Operation, idempotencyKey); // it is measuring: a repeated tap
+                }
+                (end, plan) = AdjustingRunLocked();
+            }
+            var next = await PlanMeasureAgainAsync(plan, ct).ConfigureAwait(false);
+            lock (_gate) {
+                if (!ReferenceEquals(AdjustingRunLocked().End, end)) {
+                    throw new InvalidOperationException(NotAdjustingMessage);
+                }
+                end.RequestMeasureAgain(next);
+            }
+            return Accepted(Operation, idempotencyKey);
+        }
+
+        private const string NotAdjustingMessage = "polar alignment is not in the adjust phase";
+
+        // Caller holds _gate. The run that adjusts now and has not been told Done; none is a refusal.
+        private (RunEnd End, RunPlan Plan) AdjustingRunLocked() =>
+            _active && _state is "adjusting" or "paused" && _liveRun?.End is { Plan: { } plan, Done.IsCompleted: false } end
+                ? (end, plan)
+                : throw new InvalidOperationException(NotAdjustingMessage);
+
+        /// <summary>The next measurement's turns, checked against every limit of a start before anything moves: from here, from
+        /// where the run began (the mount stands still in the sky's place of the last point, so that is the run's two turns
+        /// back); from Home on a mount that finds Home, as they were; on one that cannot, cut for the tracking of one more
+        /// measurement.</summary>
+        /// <exception cref="RefusalException">From here, no turn is safe any more (<c>polar-align-not-safe-here</c>).</exception>
+        private async Task<RunPlan> PlanMeasureAgainAsync(RunPlan plan, CancellationToken ct) {
+            var aligns = plan.Aligns + 1;
+            if (IsFromHere(plan.Turning)) {
+                // A positive turn is east and lowers the hour angle: turning it back raises it.
+                var backHours = 2.0 * SignedTurnDeg(plan.Turning, plan.Site) / 15.0;
+                // One measurement more than a start's two, for the turn back itself.
+                var (from, refusal, risks) = await PlanFromHereNowCoreAsync(plan.Asked, plan.Site, measurements: 3, ct, backHours).ConfigureAwait(false);
+                return from is null
+                    ? throw new RefusalException(RefusalCatalog.PolarAlignNotSafeHere, refusal!,
+                        new Dictionary<string, object?> { ["risks"] = RisksParameter(risks) })
+                    : plan with {
+                        Turning = plan.Turning with { TurnSpreadDeg = from.SpreadDeg, EastDirection = from.East },
+                        Note = from.Note, Aligns = aligns,
+                    };
+            }
+            if (HomeFlow(plan.Turning)) {
+                return plan with { Aligns = aligns };
+            }
+            var (spreadDeg, note) = SafeTurnSpread(plan.Asked, measurementsFromOneStart: aligns + 1);
+            return plan with { Turning = plan.Turning with { TurnSpreadDeg = spreadDeg }, Note = note, Aligns = aligns };
+        }
+
+        /// <summary>The run after the tap, once the mount is stopped and confirmed: back to where the run began, by Find Home or
+        /// by the last measurement's own two turns the other way.</summary>
+        private async Task ReturnToRunStartAsync(
+                IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, SiteSettingsDto site, PolarAlignSettingsDto settings,
+                Func<Task> renewLeaseIfDue, RunEnd end, int gen, CancellationToken ct) {
+            RebaselineAbortWatch(gen); // the stop may have sent AbortSlew
+            if (mainCamera is null) {
+                await WaitForAbandonedCaptureAsync(guiderClient, ct).ConfigureAwait(false); // the adjust loop's last photo
+            }
+            if (HomeFlow(settings)) {
+                await GoHomeAsync(renewLeaseIfDue, end, gen, ct).ConfigureAwait(false);
+                return;
+            }
+            await renewLeaseIfDue().ConfigureAwait(false);
+            await EnsureTrackingOnAsync(gen, ct).ConfigureAwait(false);
+            var turn = SignedTurnDeg(settings, site);
+            await TurnRaAsync(-turn, gen, ct).ConfigureAwait(false);
+            await TurnRaAsync(-turn, gen, ct).ConfigureAwait(false);
+        }
+
+        /// <summary>The next measurement's plan, on the run and on the status.</summary>
+        private void NoteRunPlan(int gen, RunEnd end, RunPlan plan) {
+            lock (_gate) {
+                if (_generation == gen) {
+                    end.Plan = plan;
+                    NoteTurnSpreadLocked(plan.Turning.TurnSpreadDeg, plan.Note);
+                }
+            }
+        }
+
+        [LoggerMessage(EventId = 4601, Level = LogLevel.Information, Message = "§45 polar-align: measure again (align measurement {Aligns} of the run) — the mount is stopped, goes back to where the run began and turns {SpreadDeg:F0}° in all; {Note}")]
+        private partial void LogMeasureAgain(int aligns, double spreadDeg, string? note);
+    }
+}
