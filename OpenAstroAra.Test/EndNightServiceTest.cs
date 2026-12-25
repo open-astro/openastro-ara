@@ -1020,6 +1020,15 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_night_just_below_freezing_reads_0_and_not_minus_0() {
+            WarmingCamera(setpoint => setpoint > -0.3 ? Reading(-0.3, 0) : Reading(setpoint ?? -10, 40));
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(status.Steps.Single(s => s.Id == EndNightStepIds.WarmCooler).Detail,
+                Is.EqualTo("Cooler warmed from -10°C to 0°C, as warm as the night is, and switched off."));
+        }
+
+        [Test]
         public async Task A_sensor_that_lags_while_the_cooler_still_works_is_warmed_to_the_end() {
             var setpoints = WarmingCamera(_ => Reading(-10, 80));
             var status = await RunAsync(EndNightMountChoices.Leave);

@@ -526,12 +526,16 @@ public sealed partial class ShutdownLadder {
         var text = stepFailed
             ? $"Cooler warm-up step to {setpoint:F0}°C FAILED — cooler switched off early. "
             : asWarmAs is double reached
-                ? AsWarmAsTheNightText($"{startTemp:F0}", $"{reached:F0}", warmed: reached > startTemp)
+                ? AsWarmAsTheNightText(WholeDegrees(startTemp), WholeDegrees(reached), warmed: reached > startTemp)
             : setpoint >= WarmTargetC
                 ? $"Cooler warmed from {startTemp:F0}°C and switched off. "
                 : $"Cooler warm-up HIT THE {WarmHardCap.TotalMinutes:F0}-minute cap at {setpoint:F0}°C set-point (target {WarmTargetC:F0}°C) — switched off early. ";
         return new(stepFailed ? LadderOutcome.CutShort : LadderOutcome.Done, text);
     }
+
+    // "F0" alone writes a temperature just below freezing as "-0"; adding zero drops that sign.
+    private static string WholeDegrees(double celsius) =>
+        $"{Math.Round(celsius, MidpointRounding.AwayFromZero) + 0.0:F0}";
 
     // A sensor that was as warm as the night from the start did not warm "from -12°C to -12°C".
     private static string AsWarmAsTheNightText(string from, string to, bool warmed) =>
