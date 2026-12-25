@@ -156,6 +156,8 @@ void main() {
       expect(app.found(const Duration(minutes: 5)), isEmpty);
       app.askForNew();
       expect(app.found(const Duration(minutes: 5)), isEmpty);
+      app.box.hotspot = null;
+      expect(app.found(const Duration(minutes: 5)), isEmpty, reason: 'known by its address alone');
       app.box
         ..knowsSuite = true
         ..serverInstalled = true
@@ -456,9 +458,12 @@ void main() {
     test('a late answer for a page that opened twice does not hide the running install', _with((app) {
       app.box.slow = const Duration(seconds: 1);
       app.setups.open(_box);
-      app.box.slow = const Duration(seconds: 4);
+      app.settle();
+      // It would come between two questions of the running set-up.
+      app.box.slow = const Duration(milliseconds: 4500);
       app.setups.open(_box);
       app.wait();
+      expect(app.setup.stage, BoxStage.ready);
       app.box.slow = Duration.zero;
       app.start();
       expect(app.setup.running, isTrue);
