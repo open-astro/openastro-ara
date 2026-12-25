@@ -1538,6 +1538,16 @@ probes at one position: the one not used has `kept: false`. Each shot taken agai
 (5 → at most 7), so `completed_steps` counts every shot and never goes over it. Clients show those two
 numbers and do not count `probes`.
 
+**Addendum 2026-12-25:** a Smart shot is also judged on its 8× software-binned frame. When that reads more than
+twice what the rig reads in focus, the shot does not count, whatever its full-resolution HFR and star count say:
+`fallback_classic` with the existing reason `outside_calibrated_range`, or `bracket_failed` for a bracket shot. No
+longer frame is taken of such a field. The stored calibration (`FocusCalibrationDto`) gains the optional
+`in_focus_binned_hfr`, the lowest binned HFR of the sweep that recorded it; without it the limit is estimated from
+`in_focus_hfr`. A classic sweep whose binned readings stay above that limit with no minimum of their own, or that
+still fall at one end, is not a success: the search goes on from there, within the same limit of two more sweeps.
+The `reason` of `autofocus.failed` and of the run record is now plain words for the user to act on; the fit numbers
+(`usable`, `inRange`, `R²`) it used to carry are in the daemon log. No new event or reason code.
+
 ### 2026-10-03 — Guide-camera live focus: the expected in-focus HFR
 
 **Where:** `GET /api/v1/equipment/guider/focus` (`GuideFocusStatusDto`).
