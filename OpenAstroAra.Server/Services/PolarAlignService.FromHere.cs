@@ -79,9 +79,12 @@ namespace OpenAstroAra.Server.Services {
         /// <param name="clearanceLimitDeg">The clearance limit when it is on.</param>
         /// <param name="measurements">How many measurements the run makes from this one start (align + verify = 2; a
         /// repeat test its count).</param>
+        /// <param name="roomDeg">How far off (<paramref name="haHours"/>, <paramref name="decDeg"/>) in hour angle, either way,
+        /// the run may begin and its turn still be safe; 0 when the mount stands there already.</param>
         internal static (FromHerePlan? Plan, string? Refusal, FromHereRisk Risks) PlanFromHere(
                 double haHours, double decDeg, PierSide side, AlignmentMode? mode, SiteSettingsDto site,
-                Func<double, double> horizonAtAzDeg, double? clearanceLimitDeg, PolarAlignSettingsDto settings, int measurements) {
+                Func<double, double> horizonAtAzDeg, double? clearanceLimitDeg, PolarAlignSettingsDto settings, int measurements,
+                double roomDeg = 0.0) {
             ArgumentNullException.ThrowIfNull(site);
             ArgumentNullException.ThrowIfNull(horizonAtAzDeg);
             ArgumentNullException.ThrowIfNull(settings);
@@ -104,7 +107,7 @@ namespace OpenAstroAra.Server.Services {
                 var atRequested = FromHereRisk.None;
                 for (var i = 0; i < spreads.Count; i++) {
                     var risk = TurnRisk(haHours, decDeg, theta0, hasCounterweight, east, spreads[i], site, horizonAtAzDeg,
-                        clearanceLimitDeg, SecondsOf(spreads[i]));
+                        clearanceLimitDeg, SecondsOf(spreads[i]), roomDeg);
                     if (i == 0) {
                         atRequested = risk;
                     }
@@ -127,9 +130,9 @@ namespace OpenAstroAra.Server.Services {
             if (candidates.Count == 0) {
                 var narrowest = SecondsOf(PolarAlignSettingsClamp.MinTurnSpreadDeg);
                 var risks = TurnRisk(haHours, decDeg, theta0, hasCounterweight, preferEast, PolarAlignSettingsClamp.MinTurnSpreadDeg,
-                    site, horizonAtAzDeg, clearanceLimitDeg, narrowest)
+                    site, horizonAtAzDeg, clearanceLimitDeg, narrowest, roomDeg)
                     | TurnRisk(haHours, decDeg, theta0, hasCounterweight, !preferEast, PolarAlignSettingsClamp.MinTurnSpreadDeg,
-                    site, horizonAtAzDeg, clearanceLimitDeg, narrowest);
+                    site, horizonAtAzDeg, clearanceLimitDeg, narrowest, roomDeg);
                 return (null, RefusalSentence(risks), risks);
             }
             foreach (var c in candidates) {
@@ -161,14 +164,16 @@ namespace OpenAstroAra.Server.Services {
         }
 
         /// <summary>What a run of <paramref name="spreadDeg"/> from here, turning east (<paramref name="east"/>) or west, would
-        /// break over its whole sweep, the tracking of its <paramref name="seconds"/> included.</summary>
+        /// break over its whole sweep, the tracking of its <paramref name="seconds"/> included and <paramref name="roomDeg"/> at
+        /// both ends.</summary>
         private static FromHereRisk TurnRisk(double haHours, double decDeg, double theta0, bool hasCounterweight, bool east,
-                double spreadDeg, SiteSettingsDto site, Func<double, double> horizonAtAzDeg, double? clearanceLimitDeg, double seconds) {
+                double spreadDeg, SiteSettingsDto site, Func<double, double> horizonAtAzDeg, double? clearanceLimitDeg, double seconds,
+                double roomDeg = 0.0) {
             var tracking = Math.Max(MinTrackingAllowanceDeg, seconds * SiderealDegPerSecond);
             // A turn east lowers the hour angle; a turn west and tracking raise it. Degrees of hour angle from the start.
             var turn = east ? -spreadDeg : spreadDeg;
-            var lo = Math.Min(0.0, turn);
-            var hi = Math.Max(0.0, turn) + tracking;
+            var lo = Math.Min(0.0, turn) - roomDeg;
+            var hi = Math.Max(0.0, turn) + tracking + roomDeg;
             var risk = FromHereRisk.None;
             if (hasCounterweight && (theta0 + lo < -CounterweightLevelDeg || theta0 + hi > CounterweightLevelDeg)) {
                 risk |= FromHereRisk.Counterweight;
@@ -280,9 +285,10 @@ namespace OpenAstroAra.Server.Services {
         }
 
         /// <summary>The plan of a start from here from where the mount points now, or the refusal sentence.
-        /// <paramref name="laterHours"/>: from that much hour angle on instead (where a measurement turned back begins).</summary>
+        /// <paramref name="laterHours"/>: from that much hour angle on instead (where a measurement turned back begins), with
+        /// <paramref name="roomDeg"/> to spare for where the way back ends.</summary>
         private async Task<(FromHerePlan? Plan, string? Refusal, FromHereRisk Risks)> PlanFromHereNowCoreAsync(
-                PolarAlignSettingsDto settings, SiteSettingsDto site, int measurements, CancellationToken ct, double laterHours = 0.0) {
+                PolarAlignSettingsDto settings, SiteSettingsDto site, int measurements, CancellationToken ct, double laterHours = 0.0, double roomDeg = 0.0) {
             if (await ReadPointingAsync(site, ct).ConfigureAwait(false) is not { } here) {
                 return (null, "Polar Align cannot start from here: the mount did not say where it points. Check the mount's connection, then start again.",
                     FromHereRisk.None);
@@ -290,7 +296,7 @@ namespace OpenAstroAra.Server.Services {
             var haHours = WrapHours(here.HaHours + laterHours);
             var plan = PlanFromHere(haHours, here.DecDeg, here.Side, _motionControl.MountAlignmentMode, site,
                 az => HorizonGuard.HorizonLimitDeg(_profileStore, site, az),
-                ClearanceGuard.LimitDeg(_profileStore.GetSafetyPolicies()), settings, measurements);
+                ClearanceGuard.LimitDeg(_profileStore.GetSafetyPolicies()), settings, measurements, roomDeg);
             LogFromHerePlan(haHours, here.DecDeg, here.Side, plan.Plan?.East, plan.Plan?.SpreadDeg, plan.Refusal ?? plan.Plan?.Note);
             return plan;
         }

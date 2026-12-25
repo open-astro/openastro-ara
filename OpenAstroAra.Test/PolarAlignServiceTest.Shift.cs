@@ -11,6 +11,7 @@
 */
 
 #endregion "copyright"
+using ASCOM.Common.DeviceInterfaces;
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
@@ -24,6 +25,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using PierSide = OpenAstroAra.Core.Enums.PierSide;
 
 namespace OpenAstroAra.Test {
 

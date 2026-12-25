@@ -39,25 +39,57 @@ namespace OpenAstroAra.Server.Services {
         /// measurements the run has begun.</summary>
         private sealed record RunPlan(PolarAlignSettingsDto Asked, PolarAlignSettingsDto Turning, string? Note, SiteSettingsDto Site, int Aligns);
 
+        /// <summary>The room a plan from here keeps at both ends of its turn (degrees), as its first point is still to come: the
+        /// two timed turns back may end that far off where the run began, and the run must not find its turn unsafe there after
+        /// it was accepted.</summary>
+        internal const double ReturnRoomDeg = 1.0;
+
         /// <inheritdoc />
         public async Task<OperationAcceptedDto> MeasureAgainAsync(string? idempotencyKey, CancellationToken ct) {
             const string Operation = "polar-align.remeasure";
             RunEnd end;
             RunPlan plan;
             lock (_gate) {
-                if (_active && _stage == PolarAlignStages.Align && _state is "seeding" or "homing") {
-                    return Accepted(Operation, idempotencyKey); // it is measuring: a repeated tap
+                if (MeasuringTheAxisLocked()) {
+                    return Accepted(Operation, idempotencyKey); // a repeated tap
                 }
                 (end, plan) = AdjustingRunLocked();
             }
             var next = await PlanMeasureAgainAsync(plan, ct).ConfigureAwait(false);
             lock (_gate) {
+                if (ReferenceEquals(_liveRun?.End, end) && MeasuringTheAxisLocked()) {
+                    return Accepted(Operation, idempotencyKey); // the run took another tap meanwhile
+                }
                 if (!ReferenceEquals(AdjustingRunLocked().End, end)) {
                     throw new InvalidOperationException(NotAdjustingMessage);
                 }
                 end.RequestMeasureAgain(next);
             }
             return Accepted(Operation, idempotencyKey);
+        }
+
+        // Caller holds _gate.
+        private bool MeasuringTheAxisLocked() => _active && _stage == PolarAlignStages.Align && _state is "seeding" or "homing";
+
+        /// <summary>The run task, once its adjust loop ended: takes the tap and leaves the adjust phase in one step, so a second
+        /// tap finds the run measuring and asks for nothing more. The plan of the measurement the user asked for; null when it
+        /// was Done.</summary>
+        private async Task<RunPlan?> BeginMeasureAgainAsync(RunPlan plan, RunEnd end, int gen) {
+            var state = HomeFlow(plan.Turning) ? "homing" : "seeding";
+            RunPlan? next;
+            lock (_gate) {
+                next = end.TakeMeasureAgain();
+                if (next is not null && _generation == gen) {
+                    BeginMeasurementLocked(PolarAlignStages.Align, state);
+                }
+            }
+            if (next is null) {
+                return null;
+            }
+            LogMeasureAgain(next.Aligns, next.Turning.TurnSpreadDeg, next.Note);
+            LogStage(PolarAlignStages.Align, state);
+            await PublishStageAsync(gen).ConfigureAwait(false);
+            return next;
         }
 
         private const string NotAdjustingMessage = "polar alignment is not in the adjust phase";
@@ -79,7 +111,7 @@ namespace OpenAstroAra.Server.Services {
                 // A positive turn is east and lowers the hour angle: turning it back raises it.
                 var backHours = 2.0 * SignedTurnDeg(plan.Turning, plan.Site) / 15.0;
                 // One measurement more than a start's two, for the turn back itself.
-                var (from, refusal, risks) = await PlanFromHereNowCoreAsync(plan.Asked, plan.Site, measurements: 3, ct, backHours).ConfigureAwait(false);
+                var (from, refusal, risks) = await PlanFromHereNowCoreAsync(plan.Asked, plan.Site, measurements: 3, ct, backHours, ReturnRoomDeg).ConfigureAwait(false);
                 return from is null
                     ? throw new RefusalException(RefusalCatalog.PolarAlignNotSafeHere, refusal!,
                         new Dictionary<string, object?> { ["risks"] = RisksParameter(risks) })

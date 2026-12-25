@@ -1006,13 +1006,11 @@ namespace OpenAstroAra.Server.Services {
                 while (true) {
                     NoteRunPlan(gen, end, plan);
                     await RunAlignStageAsync(guiderClient, main, site, plan.Turning, workDir, renew, end, gen, ct).ConfigureAwait(false);
-                    if (end.TakeMeasureAgain() is not { } next) {
+                    if (await BeginMeasureAgainAsync(plan, end, gen).ConfigureAwait(false) is not { } next) {
                         break;
                     }
                     // Measure again: as at Done, the mount and the Polar Aligner are stopped and confirmed before the mount
                     // moves, back to where the run began and through the measurement once more.
-                    LogMeasureAgain(next.Aligns, next.Turning.TurnSpreadDeg, next.Note);
-                    await BeginMeasurementAsync(gen, PolarAlignStages.Align, HomeFlow(plan.Turning) ? "homing" : "seeding").ConfigureAwait(false);
                     var alignerHeld = HoldAlignerForMeasurementAsync(alignerRun, gen);
                     await StopMountOrFailAsync("measure again", runGoesOn: true).ConfigureAwait(false);
                     if (!await alignerHeld.ConfigureAwait(false)) {
