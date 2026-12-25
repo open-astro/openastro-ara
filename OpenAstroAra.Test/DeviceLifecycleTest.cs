@@ -161,6 +161,45 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_refresh_asked_for_at_the_moment_another_one_ends_reads_the_device() {
+            // A command writes to the device and asks for a refresh while a regular one ends: the value of the write must be
+            // there afterwards, however the two meet. Each round lets them meet a little later than the one before.
+            const int rounds = 20_000;
+            int device = 0, shown = 0;
+            var stale = new List<int>();
+            using var l = new DeviceLifecycle<FakeDeviceAdapter>(this, DeviceType.Rotator, "rotator", _ => new FakeDeviceAdapter(),
+                _ => { var value = Volatile.Read(ref device); return new DeviceRead(null, CommitLocked: () => Volatile.Write(ref shown, value)); },
+                resetSessionLocked: () => { }, DeviceHealthTracker.DefaultThreshold, NullLogger.Instance, events: null, _faults);
+            l.RefreshPeriod = TimeSpan.FromHours(1); // no regular tick may put a lost one right
+            await l.ConnectAsync(Device, null);
+            await WaitForAsync(() => l.HasCleanReadSinceConnect, "the seed read");
+
+            using var meet = new Barrier(2);
+            var regular = Task.Factory.StartNew(() => {
+                for (var round = 1; round <= rounds; round++) {
+                    meet.SignalAndWait();
+                    l.Refresh();
+                    meet.SignalAndWait();
+                }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            var command = Task.Factory.StartNew(() => {
+                for (var round = 1; round <= rounds; round++) {
+                    meet.SignalAndWait();
+                    Thread.SpinWait(round % 64);
+                    Volatile.Write(ref device, round);
+                    l.RequestRefresh();
+                    meet.SignalAndWait();
+                    if (Volatile.Read(ref shown) != round) {
+                        stale.Add(round);
+                    }
+                }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            await Task.WhenAll(regular, command);
+
+            Assert.That(stale, Is.Empty, "rounds after which the device still showed the value from before the command");
+        }
+
+        [Test]
         public async Task A_rotator_serves_its_capabilities_as_soon_as_it_reads_connected() {
             // Review of #1761: the seed refresh can be skipped or stuck behind a tick in flight, so
             // capabilities that only a refresh commits can lag the Connected state and details_ready.
