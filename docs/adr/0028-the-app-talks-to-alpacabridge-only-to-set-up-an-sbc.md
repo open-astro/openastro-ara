@@ -32,7 +32,7 @@ The calls are the ones under `/management/v1/` for the description, the clock, t
 
 ## Consequences
 
-- The app now depends on a second API. The two repositories hold the same sample answer in their tests, and neither changes the contract alone.
+- The app now depends on a second API. The two repositories hold the same sample answers in their tests, and neither changes the contract alone.
 - AlpacaBridge's management routes have no login, as Ara Server's have none ([0005](0005-trusted-lan-single-client.md)). A device on the same network can start the installation. It can start only the packages that AlpacaBridge itself names.
 - An SBC whose AlpacaBridge is older than the suite routes needs two steps: its own update, then the installation.
 - The app cannot tell an SBC with an old AlpacaBridge and a stopped Ara Server from a new one. It says so by offering the set-up, which then finds everything installed.
