@@ -53,7 +53,8 @@ namespace OpenAstroAra.Server.Services {
         private int _checkSolvesTotal = 3;
 
         /// <summary>4, or 3 when a fourth point does not fit: it would take longer than <see cref="FourthPointBudget"/> (judged by
-        /// how long the align measurement's points took), the points would be too close together (a camera almost on the axis),
+        /// how long the align measurement's points took, and once more by the check's own first point:
+        /// <see cref="FourthPointTooSlow"/>), the points would be too close together (a camera almost on the axis),
         /// or its tracking could take the mount past a limit the other turns obey: the counterweight above level, and from
         /// here the horizon and the clearance limit too, over the check's own sweep from where the mount points now.</summary>
         /// <param name="turnDeg">Each turn of a check of three points, signed.</param>
@@ -64,8 +65,7 @@ namespace OpenAstroAra.Server.Services {
         }
 
         private async Task<string?> FourthPointRefusedAsync(PolarAlignSettingsDto settings, SiteSettingsDto site, double turnDeg, bool findsHome, RunEnd end, CancellationToken ct) {
-            var extra = end.PointSeconds + AxisSettle.TotalSeconds + TurnCommandSeconds;
-            if (!(extra <= FourthPointBudget.TotalSeconds)) {
+            if (FourthPointTooSlow(end.PointSeconds)) {
                 return "it would take too long";
             }
             // The turns are two thirds as long, and so is the way between two points.
@@ -88,6 +88,22 @@ namespace OpenAstroAra.Server.Services {
                 az => HorizonGuard.HorizonLimitDeg(_profileStore, site, az),
                 ClearanceGuard.LimitDeg(_profileStore.GetSafetyPolicies()), checkSeconds);
             return risk == FromHereRisk.None ? null : $"its tracking {RiskPhrase(risk)}";
+        }
+
+        /// <summary>Whether one more point, when a point takes <paramref name="pointSeconds"/>, breaks <see cref="FourthPointBudget"/>.</summary>
+        private bool FourthPointTooSlow(double pointSeconds) =>
+            !(pointSeconds + AxisSettle.TotalSeconds + TurnCommandSeconds <= FourthPointBudget.TotalSeconds);
+
+        /// <summary>The points of a check whose first one took <paramref name="firstPointSeconds"/>: a sky or a mount that has got
+        /// worse since the align measurement, so that points need their photos retaken, makes a fourth too slow after all. The
+        /// mount has not turned yet, so three points still share the sweep evenly.</summary>
+        private int CheckPointsAfterTheFirst(int gen, int points, double firstPointSeconds) {
+            if (points == 3 || !FourthPointTooSlow(firstPointSeconds)) {
+                return points;
+            }
+            LogCheckPoints(3, "the first point took too long for a fourth");
+            NoteCheckPoints(gen, 3);
+            return 3;
         }
 
         private void NoteCheckPoints(int gen, int points) {

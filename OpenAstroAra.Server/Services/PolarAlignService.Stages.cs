@@ -248,7 +248,8 @@ namespace OpenAstroAra.Server.Services {
         /// way on a mount that cannot find Home, which brings the tube back to where the run started.</param>
         /// <param name="firstOfRun">The run's first measurement (a repeat test's first): from here its first point checks the
         /// mount's position before any turn.</param>
-        /// <param name="points">3, or 4 over the same two turns, made in three (PolarAlignService.FourthPoint.cs).</param>
+        /// <param name="points">3, or 4 over the same two turns, made in three (PolarAlignService.FourthPoint.cs); 4 falls back
+        /// to 3 when the first point is slow (<see cref="CheckPointsAfterTheFirst"/>).</param>
         /// <returns>The verdict, also on the status from here on (<see cref="NoteVerdict"/>).</returns>
         private async Task<PolarAlignCheckResultDto> RunVerifyStageAsync(
                 IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, string workDir, SiteSettingsDto site,
@@ -260,12 +261,14 @@ namespace OpenAstroAra.Server.Services {
             var capture = CaptureWith(guiderClient, mainCamera, workDir, blindFailover: true, gen);
             // From here the first frame is looked for where the mount points (the pole is far away); the run's first one
             // also checks the mount's position before any turn.
+            var began = Stopwatch.GetTimestamp();
             var (s1, t1) = !IsFromHere(settings)
                 ? await SolveSeedFrameAsync(capture, "check-1", PoleHint(north), settings, gen, ct).ConfigureAwait(false)
                 : firstOfRun
                     ? await SolveFirstPointFromHereAsync(capture, "check-1", settings, site, gen, ct).ConfigureAwait(false)
                     : await SolveSeedFrameAsync(capture, "check-1", await HintHereAsync(site, ct).ConfigureAwait(false), settings, gen, ct).ConfigureAwait(false);
             LogSeedSolve("check-1", s1.RaDegJnow, s1.DecDegJnow);
+            points = CheckPointsAfterTheFirst(gen, points, Stopwatch.GetElapsedTime(began).TotalSeconds);
             await NoteCheckSolveAsync(gen, 1).ConfigureAwait(false);
 
             var solved = new List<(PolarAlignSolveOutcome S, DateTimeOffset At)> { (s1, t1) };

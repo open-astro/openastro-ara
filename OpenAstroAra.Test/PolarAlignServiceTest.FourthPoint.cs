@@ -35,10 +35,16 @@ namespace OpenAstroAra.Test {
         /// <summary>The fake's sky from a camera off the axis, one point of the check moved on the sky (a mount that gave way
         /// for a moment, square to its turn).</summary>
         private sealed class OnePointOffSolver(FakeGemMount mount, double coneDeg, string? point = null, double offArcsec = 0.0) : IPolarAlignFrameSolver {
-            public Task<PolarAlignSolveOutcome> SolveAsync(string fitsPath, int binning, double? hintRaDegJnow, double? hintDecDegJnow, CancellationToken ct) {
+            /// <summary>How much longer that point's photos take.</summary>
+            public TimeSpan Slower { get; init; }
+
+            public async Task<PolarAlignSolveOutcome> SolveAsync(string fitsPath, int binning, double? hintRaDegJnow, double? hintDecDegJnow, CancellationToken ct) {
                 var (ra, dec) = mount.TrueSky;
-                var off = point is not null && Path.GetFileNameWithoutExtension(fitsPath).StartsWith(point, StringComparison.Ordinal) ? offArcsec / 3600.0 : 0.0;
-                return Task.FromResult(new PolarAlignSolveOutcome(true, ra, dec - coneDeg - off));
+                var there = point is not null && Path.GetFileNameWithoutExtension(fitsPath).StartsWith(point, StringComparison.Ordinal);
+                if (there && Slower > TimeSpan.Zero) {
+                    await Task.Delay(Slower, ct).ConfigureAwait(false);
+                }
+                return new PolarAlignSolveOutcome(true, ra, dec - coneDeg - (there ? offArcsec / 3600.0 : 0.0));
             }
         }
 
@@ -109,6 +115,22 @@ namespace OpenAstroAra.Test {
 
             AssertThreePoints(status, mount, ws, HalvesOfTheSweep, "one more point and its settle take over a second");
         }
+
+        [Test]
+        public async Task A_check_whose_first_point_shows_that_a_fourth_would_take_too_long_goes_on_with_three() {
+            // The align points were quick. The check's need their photos retaken, say, so a fourth would break the promise.
+            var (status, mount, ws) = await CheckedFromHomeAsync(m => new OnePointOffSolver(m, 3.0, "check-1") { Slower = TimeSpan.FromSeconds(3.0) },
+                set: svc => svc.FourthPointBudget = TimeSpan.FromSeconds(3.5)).ConfigureAwait(false);
+
+            Assert.That(CheckTurns(mount), Is.EqualTo(HalvesOfTheSweep).Within(TrueTurnToleranceDeg), "nothing had turned yet: the same two turns as ever. " + mount.Describe());
+            Assert.That((status.CheckSolvesDone, status.CheckSolvesTotal), Is.EqualTo((3, 3)));
+            Assert.That((status.CheckResult!.MisfitArcsec, status.CheckResult.TurnNotClean), Is.EqualTo(((double?)null, false)));
+            var checking = ws.Events.Where(e => IsStage(e, "checking")).Select(e => e.Payload)
+                .Select(p => (p.GetProperty("check_solves_done").GetInt32(), p.GetProperty("check_solves_total").GetInt32())).ToArray();
+            Assert.That(checking, Is.EqualTo(FourthPointGivenUp), "told with the first point");
+        }
+
+        private static readonly (int Done, int Total)[] FourthPointGivenUp = { (0, 4), (1, 3), (2, 3), (3, 3) };
 
         [Test]
         public async Task A_camera_that_looks_almost_down_the_axis_gets_three_points() {
