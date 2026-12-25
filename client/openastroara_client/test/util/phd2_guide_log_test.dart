@@ -131,4 +131,16 @@ void main() {
     expect(f.first.raPx, closeTo(-1.601, 1e-9));
     expect(f[5].raPx, isNull);
   });
+
+  test('a session says when it ended, and that the last one has not', () {
+    expect(
+      Phd2GuideLog.parse(_log).sessions.single.endedAt,
+      DateTime(2026, 10, 4, 7, 39, 51),
+    );
+    // Copied while the guider guides: its last line, half written, is no frame.
+    final open = _log.substring(0, _log.indexOf('7,32.000') + 12);
+    final two = Phd2GuideLog.parse('$_log\n$open').sessions;
+    expect(two.map((s) => s.endedAt), [DateTime(2026, 10, 4, 7, 39, 51), null]);
+    expect(two.last.frames.length, 6);
+  });
 }

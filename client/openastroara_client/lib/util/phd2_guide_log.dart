@@ -25,12 +25,17 @@ class Phd2LogFrame {
 /// client's own [GuideStep] / [GuideMarker] terms.
 class Phd2LogSession {
   final DateTime beganAt;
+
+  /// When the guider wrote "Guiding Ends": null while the session runs, and
+  /// for one that a power cut or a crash ended.
+  final DateTime? endedAt;
   final double? pixelScaleArcsec;
   final List<GuideStep> steps;
   final List<GuideMarker> markers;
   final List<Phd2LogFrame> frames;
   const Phd2LogSession({
     required this.beganAt,
+    this.endedAt,
     required this.pixelScaleArcsec,
     required this.steps,
     required this.markers,
@@ -56,8 +61,8 @@ class Phd2GuideLog {
   List<GuideStep> get allSteps => [for (final s in sessions) ...s.steps];
   List<GuideMarker> get allMarkers => [for (final s in sessions) ...s.markers];
 
-  static final _begins = RegExp(
-    r'^Guiding Begins at (\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})',
+  static final _bounds = RegExp(
+    r'^Guiding (Begins|Ends) at (\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})',
   );
   static final _scale = RegExp(r'^Pixel scale = ([\d.]+) arc-sec/px');
   static final _dither = RegExp(r'DITHER by ([-\d.]+), ([-\d.]+)');
@@ -74,7 +79,7 @@ class Phd2GuideLog {
     var lastT = 0.0;
     var inRows = false;
 
-    void close() {
+    void close([DateTime? ended]) {
       final b0 = began; // local copy: a captured variable does not promote
       if (b0 != null && steps.isNotEmpty) {
         markers.add(
@@ -86,6 +91,7 @@ class Phd2GuideLog {
         sessions.add(
           Phd2LogSession(
             beganAt: b0,
+            endedAt: ended,
             pixelScaleArcsec: scale,
             steps: steps,
             markers: markers,
@@ -105,17 +111,20 @@ class Phd2GuideLog {
 
     for (final raw in text.split('\n')) {
       final line = raw.trimRight();
-      final b = _begins.firstMatch(line);
-      if (b != null) {
+      final b = _bounds.firstMatch(line);
+      final bound = b == null
+          ? null
+          : DateTime(
+              int.parse(b[2]!),
+              int.parse(b[3]!),
+              int.parse(b[4]!),
+              int.parse(b[5]!),
+              int.parse(b[6]!),
+              int.parse(b[7]!),
+            );
+      if (b != null && b[1] == 'Begins') {
         close();
-        began = DateTime(
-          int.parse(b[1]!),
-          int.parse(b[2]!),
-          int.parse(b[3]!),
-          int.parse(b[4]!),
-          int.parse(b[5]!),
-          int.parse(b[6]!),
-        );
+        began = bound;
         markers.add(
           GuideMarker(at: began!, kind: GuideMarkerKind.guidingStarted),
         );
@@ -123,7 +132,7 @@ class Phd2GuideLog {
       }
       if (began == null) continue; // calibration or preamble
       if (line.startsWith('Guiding Ends')) {
-        close();
+        close(bound);
         continue;
       }
       final sc = _scale.firstMatch(line);
