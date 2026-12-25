@@ -22,6 +22,10 @@ import 'package:openastroara/models/sky_model_calibration.dart';
 import 'package:openastroara/state/planning/sky_model_calibration_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/tracking/tracking_calibration_state.dart';
+import 'package:openastroara/services/profile_api.dart';
+import 'package:openastroara/state/profile_management_state.dart'
+    show profileApiProvider;
+import '../../support/fake_section_rig.dart';
 import '../../support/settings_values.dart';
 
 const _switchFilter =
@@ -269,9 +273,11 @@ void main() {
       double noiseTolerancePct = 5,
       TrackingPrior prior = const TrackingPrior(),
       SkyModelCalibration? skyModel,
+      ProfileApi? api, // for a section that is not loaded
     }) async {
       container = ProviderContainer(
         overrides: [
+          profileApiProvider.overrideWithValue(api),
           trackingPriorProvider.overrideWith((ref) async => prior),
           skyModelCalibrationProvider.overrideWith(
             () => _SeededSkyModel(skyModel),
@@ -450,8 +456,46 @@ void main() {
         'no Apply', (tester) async {
       await pumpAdvisor(tester, filterName: 'Ha 7nm', filterSet: null);
       expect(container.read(filterSetProvider).value, isNull);
-      expect(find.textContaining("Unknown filter 'Ha 7nm'"), findsOneWidget);
+      expect(find.textContaining('The filter set is not loaded'), findsOneWidget);
+      expect(find.text('Open filter set'), findsOneWidget);
       expect(find.text('Apply'), findsNothing);
+    });
+
+    testWidgets('a step that names no filter: broadband on a rig with several, and it says so', (tester) async {
+      await pumpAdvisor(tester);
+      expect(find.text('Suggested exposure: 30 s per sub'), findsOneWidget);
+      expect(find.textContaining('generic defaults for filter bandwidth'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await pumpAdvisor(tester, filterSet: FilterSetSettings(filters: [_rigFilters.filters.first]));
+      expect(find.text('Suggested exposure: 30 s per sub'), findsNothing, reason: 'the one filter is 7 nm');
+      expect(find.textContaining('generic defaults'), findsNothing);
+    });
+
+    testWidgets('Retry reads from the rig what is not in', (tester) async {
+      final rig = FakeSectionRig({
+        ...rigDefaults,
+        'filter-set': {
+          'filters': [
+            {'name': 'Ha 7nm', 'kind': 'ha', 'bandwidth_nm': 7},
+          ],
+        },
+      })..failGet.add('filter-set');
+      Future<void> answered() async {
+        for (var i = 0; i < 10; i++) {
+          await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+          await tester.pump(const Duration(milliseconds: 10));
+        }
+      }
+
+      await pumpAdvisor(tester, filterName: 'Ha 7nm', filterSet: null, api: rig.api());
+      await answered();
+      expect(find.textContaining('The filter set is not loaded'), findsOneWidget);
+      rig.failGet.clear();
+      await tester.tap(find.text('Retry'));
+      await answered();
+      expect(find.textContaining('Suggested exposure:'), findsOneWidget);
+      expect(find.text('For filter "Ha 7nm"'), findsOneWidget);
     });
 
     testWidgets('a target position renders the local star line',

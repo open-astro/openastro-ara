@@ -5,7 +5,6 @@ import '../../models/sequence/instruction_catalog.dart'
     show filterInfoName, slewScopeToRaDecType, switchFilterType;
 import '../../models/sequence/nina_dom.dart';
 import '../../l10n/l10n.dart';
-import '../../state/planning/sky_model_calibration_state.dart';
 import '../../state/planning/suggested_sub.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/sequencer/rig_capabilities_state.dart';
@@ -133,7 +132,8 @@ class OptimalSubAdvisor extends ConsumerStatefulWidget {
   final NodePath path;
 
   /// The filter in effect for this exposure (see [filterNameForExposure]);
-  /// null → the filter set's first, as in a run made without a filter change.
+  /// null → the rig's one filter, or a broadband default on a rig with several
+  /// (flagged as assumed): nobody knows which one is in.
   final String? filterName;
 
   /// The target position in effect for this exposure, J2000 decimal DEGREES
@@ -183,13 +183,9 @@ class _OptimalSubAdvisorState extends ConsumerState<OptimalSubAdvisor> {
       _hidden = false;
     });
     try {
-      // #1140 P2 — the rig's fitted sky-model k, awaited (the store may still
-      // be loading on a fresh launch); an unreachable rig reads as unfitted.
-      try {
-        await ref.read(skyModelCalibrationProvider.future);
-      } catch (_) {
-        // the spec-sheet model
-      }
+      // The settings and the rig's fitted sky model (#1140 P2) may still be
+      // loading on a fresh launch; what the rig does not answer is left out.
+      await ref.read(planSettingsReadProvider.future);
       if (!mounted || seq != _fetchSeq) return; // superseded
       final sub = ref
           .read(suggestedSubInputsProvider)
@@ -198,6 +194,7 @@ class _OptimalSubAdvisorState extends ConsumerState<OptimalSubAdvisor> {
             // Already DEGREES (targetPositionForExposure converts NINA's RA hours).
             raDeg: widget.targetPosition?.raDeg,
             decDeg: widget.targetPosition?.decDeg,
+            inSequence: true,
           );
       setState(() {
         _unavailable = sub.missing?.message;
@@ -211,6 +208,12 @@ class _OptimalSubAdvisorState extends ConsumerState<OptimalSubAdvisor> {
         _loading = false;
       });
     }
+  }
+
+  /// Reads from the rig again what is not in.
+  void _retry() {
+    ref.invalidate(planSettingsReadProvider);
+    _fetch();
   }
 
   void _apply() {
@@ -230,6 +233,7 @@ class _OptimalSubAdvisorState extends ConsumerState<OptimalSubAdvisor> {
     // + _fetch rather than computing in build: _fetch owns the guarded state
     // machine (loading/unavailable/error) the render below consumes.
     ref.listen(suggestedSubInputsProvider, (_, _) => _fetch());
+    ref.listen(planSettingsReadProvider, (_, _) {}); // kept while shown
     if (_hidden) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final dim = theme.textTheme.bodySmall?.copyWith(
@@ -270,7 +274,7 @@ class _OptimalSubAdvisorState extends ConsumerState<OptimalSubAdvisor> {
           ),
           TextButton(
             style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-            onPressed: _fetch,
+            onPressed: _retry,
             child: const Text('Retry'),
           ),
         ],
@@ -283,7 +287,7 @@ class _OptimalSubAdvisorState extends ConsumerState<OptimalSubAdvisor> {
           ),
           TextButton(
             style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-            onPressed: _fetch,
+            onPressed: _retry,
             child: const Text('Retry'),
           ),
         ],

@@ -85,6 +85,12 @@ void main() {
     );
   });
 
+  test('no default exposure is named while the rig has not said what it is', () {
+    final nothing = subInputs(optics: null, imaging: null);
+    expect(nothing.of(filterName: 'L').seconds, 60, reason: 'precondition');
+    expect(notes(nothing, {'L': 60}), isEmpty);
+  });
+
   test('a length outside the useful range is one line for each length', () {
     final rows = {'L': 5.0, 'R': 5.0, 'Ha': 60.0};
     expect(notes(subInputs(filterSet: lrgbHa), rows), [

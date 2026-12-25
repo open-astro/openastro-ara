@@ -1,9 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/models/sky_model_calibration.dart';
 import 'package:openastroara/state/planning/sky_model_calibration_state.dart';
 import 'package:openastroara/state/planning/suggested_sub.dart';
+import 'package:openastroara/state/profile_management_state.dart'
+    show profileApiProvider;
+import 'package:openastroara/state/settings/camera_electronics_state.dart';
 import 'package:openastroara/state/settings/filter_set_state.dart';
+import 'package:openastroara/state/settings/migrated_sections.dart';
 import 'package:openastroara/state/settings/optics_settings_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/util/optimal_sub.dart' show PlannedSubLimit;
 import 'package:openastroara/util/optimal_sub_local.dart' show OptimalSubGap;
 
@@ -11,6 +17,19 @@ import '../../support/fake_section_rig.dart';
 import '../../support/imaging_sections.dart';
 import '../../support/settings_values.dart';
 import '../../support/sub_length_rig.dart';
+
+final _link = NotifierProvider<_Link, bool>(_Link.new);
+
+class _Link extends Notifier<bool> {
+  @override
+  bool build() => false;
+  set up(bool on) => state = on;
+}
+
+class _NoSkyModel extends SkyModelCalibrationNotifier {
+  @override
+  Future<SkyModelCalibration?> build() async => null;
+}
 
 /// The one resolver behind every plan's sub length (#1532).
 void main() {
@@ -45,6 +64,7 @@ void main() {
       (OptimalSubGap.optics, sub(subInputs(optics: const TestOpticsSettings()))),
       (OptimalSubGap.notLoaded, sub(subInputs(optics: null))),
       (OptimalSubGap.notLoaded, sub(subInputs(site: null))),
+      (OptimalSubGap.notLoaded, sub(subInputs(filterSet: null))),
       (OptimalSubGap.filter, sub(subInputs(), 'Clear')),
     ]) {
       expect(sub.missing?.gap, what);
@@ -61,6 +81,27 @@ void main() {
     expect(ha.fitOf(130), isNull);
     expect(ha.fitOf(600), isNull);
     expect(ha.fitOf(ha.result!.ceilingSec + 1), SubLengthFit.tooLong);
+  });
+
+  test('no length is too short or too long while the camera is not loaded', () {
+    final unset = subInputs(electronics: const TestCameraElectronics());
+    expect(unset.of(filterName: 'Ha').fitOf(5), SubLengthFit.tooShort);
+    final sub = subInputs(electronics: null).of(filterName: 'Ha');
+    expect(sub.recommended, isTrue);
+    expect(sub.fitOf(5), isNull);
+    expect(sub.fitOf(36000), isNull);
+  });
+
+  test('the filter of a step that names none is only known on a rig with one', () {
+    const ha = PlanningFilter(name: 'Ha', kind: FilterKind.ha, bandwidthNm: 7);
+    const l = PlanningFilter(name: 'L', kind: FilterKind.l, bandwidthNm: 100);
+    SuggestedSub step(List<PlanningFilter> filters) => subInputs(
+      filterSet: FilterSetSettings(filters: filters),
+    ).of(inSequence: true);
+    expect(step([ha]).seconds, 130);
+    expect(step([ha]).result!.assumedDefaults, isNull);
+    expect(step([ha, l]).seconds, 30, reason: 'broadband, not the first one');
+    expect(step([ha, l]).result!.assumedDefaults, ['filter_bandwidth_nm']);
   });
 
   test('a length that Ara\'s own limits gave is never outside the range', () {
@@ -83,6 +124,49 @@ void main() {
     expect(bright.seconds, 1);
     expect(bright.result!.ceilingSec, lessThan(1));
     expect(bright.fitOf(1), isNull);
+  });
+
+  test('the settings are read by the screen that needs them, and again after a lost link and for another profile', () async {
+    final rig = FakeSectionRig({
+      ...rigDefaults,
+      'optics': {
+        ...rigDefaults['optics']!,
+        'focal_length_mm': 447,
+        'pixel_size_um': 3.76,
+        'aperture_mm': 91,
+      },
+      'filter-set': {
+        'filters': [
+          {'name': 'Ha', 'kind': 'ha', 'bandwidth_nm': 7},
+        ],
+      },
+    })..failGet.add('filter-set');
+    final c = ProviderContainer(
+      overrides: [
+        profileApiProvider.overrideWithValue(rig.api()),
+        serverLinkUpProvider.overrideWith((ref) => ref.watch(_link)),
+        skyModelCalibrationProvider.overrideWith(_NoSkyModel.new),
+      ],
+    );
+    addTearDown(c.dispose);
+    OptimalSubGap? gap() =>
+        c.read(suggestedSubInputsProvider).of(filterName: 'Ha').missing?.gap;
+    expect(gap(), OptimalSubGap.notLoaded);
+    c.listen(planSettingsReadProvider, (_, _) {});
+    await settle(() => c.read(planSettingsReadProvider).hasValue);
+    expect(gap(), OptimalSubGap.notLoaded, reason: 'the rig did not answer');
+
+    rig.failGet.clear();
+    c.read(_link.notifier).up = true;
+    await settle(() => gap() == null);
+    expect(gap(), isNull);
+    expect(c.read(cameraElectronicsProvider).value, isNotNull);
+
+    resetMigratedSections(c.read);
+    expect(gap(), OptimalSubGap.notLoaded);
+    await settle(() => gap() == null);
+    expect(gap(), isNull);
+    expect(c.read(cameraElectronicsProvider).value, isNotNull);
   });
 
   test('an edit in Settings that is not saved changes no sub', () async {

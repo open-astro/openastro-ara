@@ -23,13 +23,13 @@ List<({NodePath path, SubLengthRow row})> subsToCheck(
   SuggestedSubInputs inputs,
 ) {
   final found = <({NodePath path, SubLengthRow row})>[];
-  final oneFilter = (inputs.filterSet?.filters.length ?? 0) <= 1;
   void walk(Map<String, dynamic> node, NodePath path) {
     for (final (i, child) in childrenOf(node).indexed) {
       final at = [...path, i];
       walk(child, at);
-      final seconds = child['ExposureTime'];
-      if (!isLightExposure(child) || seconds is! num) continue;
+      final taken = child['ExposureTime'];
+      if (!isLightExposure(child) || taken is! num) continue;
+      final seconds = taken.toDouble();
       final target = targetPositionForExposure(body, at);
       final filter = filterNameForExposure(body, at) ?? '';
       final suggested = inputs.of(
@@ -38,24 +38,17 @@ List<({NodePath path, SubLengthRow row})> subsToCheck(
         decDeg: target?.decDeg,
       );
       final fallback =
-          seconds == suggested.seconds &&
+          suggested.isFallback(seconds) &&
           switch (suggested.missing?.gap) {
             OptimalSubGap.filter || OptimalSubGap.optics => true,
             // Soon loaded, or no rig: nothing the user has to do.
             OptimalSubGap.notLoaded || null => false,
           };
-      final judged = filter.isNotEmpty || oneFilter;
-      if (!fallback &&
-          (!judged || suggested.fitOf(seconds.toDouble()) == null)) {
-        continue;
-      }
+      final judged = filter.isNotEmpty || inputs.oneFilter;
+      if (!fallback && (!judged || suggested.fitOf(seconds) == null)) continue;
       found.add((
         path: at,
-        row: (
-          filterName: filter,
-          seconds: seconds.toDouble(),
-          suggested: suggested,
-        ),
+        row: (filterName: filter, seconds: seconds, suggested: suggested),
       ));
     }
   }
@@ -79,10 +72,12 @@ class SubLengthStrip extends ConsumerWidget {
       sequenceRunStateProvider.select((r) => r.value?.state?.isActive ?? false),
     );
     if (body == null || running) return const SizedBox.shrink();
-    final found = subsToCheck(
-      body,
-      ref.watch(suggestedSubInputsProvider),
-    );
+    // Nothing until the settings are read: with a part of them a line would say
+    // what is not so.
+    if (!ref.watch(planSettingsReadProvider).hasValue) {
+      return const SizedBox.shrink();
+    }
+    final found = subsToCheck(body, ref.watch(suggestedSubInputsProvider));
     if (found.isEmpty) return const SizedBox.shrink();
     final l10n = context.l10n;
     return Container(

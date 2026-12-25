@@ -59,11 +59,15 @@ List<SubLengthNote> subLengthNotes(
 
 /// What [row]'s length calls for a line about: its fit, else the limit or the
 /// gap behind it when it is still the suggested one.
-Object? _about(SubLengthRow row) =>
-    row.suggested.fitOf(row.seconds) ??
-    (row.seconds == row.suggested.seconds
-        ? row.suggested.limit ?? row.suggested.missing?.gap
-        : null);
+Object? _about(SubLengthRow row) {
+  final (:filterName, :seconds, :suggested) = row;
+  return suggested.fitOf(seconds) ??
+      (suggested.isFallback(seconds)
+          ? suggested.missing!.gap
+          : seconds == suggested.seconds
+          ? suggested.limit
+          : null);
+}
 
 String _text(AppLocalizations l10n, SubLengthRow row, int filters) {
   final sub = subLengthText(row.seconds);

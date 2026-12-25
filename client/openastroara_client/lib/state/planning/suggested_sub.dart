@@ -11,8 +11,10 @@ import '../../util/optimal_sub_local.dart';
 import '../settings/camera_electronics_state.dart';
 import '../settings/filter_set_state.dart';
 import '../settings/imaging_defaults_state.dart';
+import '../settings/loaded_section.dart';
 import '../settings/optics_settings_state.dart';
 import '../settings/site_settings_state.dart';
+import '../ws/ws_providers.dart' show serverLinkUpProvider;
 import 'planning_prefs_state.dart';
 import 'sky_model_calibration_state.dart';
 
@@ -24,7 +26,14 @@ enum SubLengthFit { tooShort, tooLong }
 /// recommendation needs.
 @immutable
 class SuggestedSub {
-  const SuggestedSub._(this.seconds, {this.limit, this.missing, this.result});
+  const SuggestedSub._(
+    this.seconds, {
+    this.limit,
+    this.missing,
+    this.result,
+    this._cameraLoaded = true,
+    this._defaultLoaded = true,
+  });
 
   final double seconds;
 
@@ -38,14 +47,27 @@ class SuggestedSub {
   /// The figures behind the recommendation; null without one.
   final OptimalSubResult? result;
 
+  /// False: the figures are those of a generic camera, for want of the rig's.
+  final bool _cameraLoaded;
+
+  /// False: the default exposure is not known either, and [seconds] only stands
+  /// in for it.
+  final bool _defaultLoaded;
+
   bool get recommended => missing == null;
+
+  /// Whether [used] is the default exposure, taken for want of a
+  /// recommendation.
+  bool isFallback(double used) =>
+      missing != null && _defaultLoaded && used == seconds;
 
   /// How [used] stands to the useful range, from the read-noise floor to the
   /// saturation ceiling. A length Ara's own limits gave is never outside it;
-  /// null inside the range, and without a recommendation.
+  /// null inside the range, without a recommendation, and while the camera is
+  /// not loaded: another one has another range.
   SubLengthFit? fitOf(double used) {
     final r = result;
-    if (r == null) return null;
+    if (r == null || !_cameraLoaded) return null;
     if (used < math.min(r.floorSec, seconds)) return SubLengthFit.tooShort;
     if (used > math.max(r.ceilingSec, seconds)) return SubLengthFit.tooLong;
     return null;
@@ -75,19 +97,35 @@ class SuggestedSubInputs {
   final double noiseTolerancePct;
   final SkyModelCalibration? calibration;
 
+  /// Whether a step that names no filter has a known one all the same: the rig
+  /// has only one, or none to name.
+  bool get oneFilter => switch (filterSet) {
+    null => false,
+    final set => set.filters.length <= 1,
+  };
+
   /// The sub for [filterName] on a target; without a position the stars are
-  /// left out of it. No name is the filter that is on the camera: the set's
-  /// first, as a rig that cannot change filters has its own there.
-  SuggestedSub of({String filterName = '', double? raDeg, double? decDeg}) {
-    final set = filterSet ?? const FilterSetSettings();
+  /// left out of it. No name is the filter that is on the camera: for a new
+  /// plan the set's first, as a rig that cannot change filters has its own
+  /// there. For a step already [inSequence] it is not known on a rig with
+  /// several ([oneFilter]): a broadband one then, named in the result's assumed
+  /// defaults.
+  SuggestedSub of({
+    String filterName = '',
+    double? raDeg,
+    double? decDeg,
+    bool inSequence = false,
+  }) {
     final outcome = resolveOptimalSubLocal(
       optics: optics,
       electronics: electronics,
       site: site,
-      filterSet: set,
+      filterSet: filterSet,
       filterName: filterName.isNotEmpty
           ? filterName
-          : set.filters.firstOrNull?.name,
+          : inSequence && !oneFilter
+          ? null
+          : filterSet?.filters.firstOrNull?.name,
       raDeg: raDeg,
       decDeg: decDeg,
       noiseTolerancePct: noiseTolerancePct,
@@ -95,13 +133,22 @@ class SuggestedSubInputs {
     );
     switch (outcome) {
       case LocalOptimalSubUnavailable():
-        return SuggestedSub._(defaultSeconds ?? 60, missing: outcome);
+        return SuggestedSub._(
+          defaultSeconds ?? 60,
+          missing: outcome,
+          defaultLoaded: defaultSeconds != null,
+        );
       case LocalOptimalSubSuccess(:final result):
         final sub = plannedSub(
           recommendedSec: result.recommendedSec,
           ceilingSec: result.ceilingSec,
         );
-        return SuggestedSub._(sub.seconds, limit: sub.limit, result: result);
+        return SuggestedSub._(
+          sub.seconds,
+          limit: sub.limit,
+          result: result,
+          cameraLoaded: electronics != null,
+        );
     }
   }
 
@@ -168,13 +215,41 @@ final suggestedSubInputsProvider = Provider<SuggestedSubInputs>((ref) {
 });
 
 /// Reads from the rig what [suggestedSubInputsProvider] works from and is not
-/// in yet; the caller loads the filter set and the imaging defaults, which a
-/// plan needs anyway. A section that is in stays as it is: the live sync keeps
-/// it fresh, and a new site object ranks the whole sky again. A rig that does
-/// not answer leaves them out.
+/// in yet, but for the filter set and the imaging defaults ([loadPlanSettings]
+/// has them too). A section that is in stays as it is: the live sync keeps it
+/// fresh, and a new site object ranks the whole sky again. A rig that does not
+/// answer leaves them out.
 Future<void> loadSuggestedSubInputs(ProviderContainer container) => Future.wait([
   container.read(opticsSettingsProvider.notifier).rigCopy(),
   container.read(cameraElectronicsProvider.notifier).rigCopy(),
   container.read(siteSettingsProvider.notifier).rigCopy(),
   container.read(skyModelCalibrationProvider.future),
 ]);
+
+/// [loadSuggestedSubInputs], with the filter set and the imaging defaults: all
+/// that [suggestedSubInputsProvider] works from.
+Future<void> loadPlanSettings(ProviderContainer container) => Future.wait([
+  container.read(imagingDefaultsProvider.notifier).rigCopy(),
+  container.read(filterSetProvider.notifier).rigCopy(),
+  loadSuggestedSubInputs(container),
+]);
+
+/// [loadPlanSettings] for a screen that says something about a sequence's subs
+/// and is there without a plan being made (the Run tab): nothing else has read
+/// those settings then. It has a value once they are in, or once the rig did
+/// not answer. Again when the link comes back, and when another rig or profile
+/// put them back to not loaded.
+final planSettingsReadProvider = FutureProvider.autoDispose<void>((ref) async {
+  ref.watch(serverLinkUpProvider);
+  // The other sections load themselves again after a reset.
+  void again(LoadedSection<Object?>? was, LoadedSection<Object?> now) {
+    if (now.source == SectionSource.notLoaded &&
+        was?.source != SectionSource.notLoaded) {
+      ref.invalidateSelf();
+    }
+  }
+
+  ref.listen(filterSetProvider, again);
+  ref.listen(cameraElectronicsProvider, again);
+  await loadPlanSettings(ref.container);
+});

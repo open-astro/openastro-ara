@@ -1259,11 +1259,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// them here: the defaults, the filters, and what the subs are worked out
   /// from. Still none when the rig does not answer (ADR 0015).
   Future<List<FilterPlanStep>> _loadRows() async {
-    await Future.wait([
-      ref.read(imagingDefaultsProvider.notifier).rigCopy(),
-      ref.read(filterSetProvider.notifier).rigCopy(),
-      loadSuggestedSubInputs(ref.container),
-    ]);
+    await loadPlanSettings(ref.container);
     return ref.read(simpleRunPlanProvider);
   }
 
