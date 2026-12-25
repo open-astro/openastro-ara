@@ -104,9 +104,27 @@ FakeSectionRig _rig() => FakeSectionRig({
   },
 });
 
-class _NoSkyModel extends SkyModelCalibrationNotifier {
+/// Answers after the settings did.
+class _SlowSkyModel extends SkyModelCalibrationNotifier {
+  _SlowSkyModel(this.k);
+  final double k;
   @override
-  Future<SkyModelCalibration?> build() async => null;
+  Future<SkyModelCalibration?> build() async {
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    return SkyModelCalibration(
+      fittedUtc: DateTime.utc(2026),
+      framesConsidered: 9,
+      filters: [
+        SkyModelFilterCalibration(
+          kind: 'ha',
+          bin: 1,
+          k: k,
+          frameCount: 9,
+          passed: true,
+        ),
+      ],
+    );
+  }
 }
 
 void main() {
@@ -196,11 +214,15 @@ void main() {
   });
 
   testWidgets('no line is false while the settings come in, and it is there without another page having read them', (tester) async {
-    Future<Set<String>> lines(Map<String, dynamic> body, FakeSectionRig rig) async {
+    Future<Set<String>> lines(
+      Map<String, dynamic> body,
+      FakeSectionRig rig, {
+      double skyK = 1,
+    }) async {
       final c = ProviderContainer(
         overrides: [
           profileApiProvider.overrideWithValue(rig.api()),
-          skyModelCalibrationProvider.overrideWith(_NoSkyModel.new),
+          skyModelCalibrationProvider.overrideWith(() => _SlowSkyModel(skyK)),
           sequenceRunStateProvider.overrideWith(() => _RunState(null)),
         ],
       );
@@ -236,6 +258,11 @@ void main() {
     });
     // In range for this camera; short for a generic one, which has more noise.
     expect(await lines(_body(l: 30, ha: 130), _rig()), isEmpty);
+    // The rig measured twice as much sky as the model has, so less is enough.
+    expect(await lines(_body(l: 30, ha: 80), _rig(), skyK: 2), isEmpty);
+    expect(await lines(_body(l: 30, ha: 80), _rig()), {
+      'Ha: 80 s is short for this sky and adds noise.',
+    });
     for (final section in ['camera-electronics', 'filter-set']) {
       expect(
         await lines(_body(l: 5, ha: 5), _rig()..failGet.add(section)),
