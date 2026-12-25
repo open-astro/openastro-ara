@@ -144,7 +144,6 @@ import '../../state/notifications/rig_notices_state.dart';
 import '../../widgets/imaging/diagnostic_panel.dart';
 import '../../widgets/imaging/fault_panel.dart';
 import '../../widgets/notifications/notification_center.dart';
-import '../../state/focus/guide_focus_state.dart' show guideFocusProvider;
 import '../../state/settings/phd2_settings_state.dart'
     show Phd2Settings, phd2SettingsProvider;
 import 'simple_message_pills.dart'
@@ -2506,27 +2505,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                             right: railGap,
                             bottom: betweenBottom,
                             child: IgnorePointer(
-                              child: Center(
-                                child: Text(
-                                  !guidePreview
-                                      ? context.l10n.shellTapShutter
-                                      : ref.watch(
-                                          guideFocusProvider.select(
-                                            (g) => g.status.active,
-                                          ),
-                                        )
-                                      ? context.l10n.guideFocusStarting
-                                      : context.l10n.previewGuideEmpty,
-                                  // Two lines in a narrow window.
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    letterSpacing: 2,
-                                    // Dim but solid: 8:1 on a dark sky.
-                                    color: AraColors.textSecondary,
-                                  ),
-                                ),
-                              ),
+                              child: Center(child: _ShutterHint(shown)),
                             ),
                           ),
                         // The message pills, top-left under the strip (under the
@@ -3230,6 +3209,34 @@ Widget simpleArtCredit(
   );
 }
 
+
+/// The words in the middle before the first picture ([SimpleScreen.hint]). By
+/// itself, so that what a routine reports rebuilds only them.
+class _ShutterHint extends ConsumerWidget {
+  const _ShutterHint(this.mode);
+
+  final SimpleModeScreen mode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final words = SimpleScreen.of(mode).hint(context, ref);
+    if (words == null) return const SizedBox.shrink();
+    return Text(
+      words,
+      key: const Key('simple-shutter-hint'),
+      // More than one line in a narrow window.
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        fontSize: 20,
+        letterSpacing: 2,
+        // Five lines have room on a small phone at 2x text.
+        height: 1.2,
+        // Dim but solid: 8:1 on a dark sky.
+        color: AraColors.textSecondary,
+      ),
+    );
+  }
+}
 
 /// The foot of the full picture: the picture's own [caption], over what a tap
 /// does. [stop] is the size of a STOP that stands at its right end.

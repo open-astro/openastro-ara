@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
+import '../../state/guider/guider_state.dart';
 import '../../state/simple_preflight_state.dart';
 import '../../state/simple_messages_state.dart';
 import 'companion_portrait_shell.dart' show simpleSideways;
@@ -31,6 +33,14 @@ class SimpleGuideScreen extends SimpleScreen {
 
   @override
   Widget get shutter => const SimpleGuideShutter();
+
+  @override
+  String? hint(BuildContext context, WidgetRef ref) =>
+      ref.watch(simpleGuiderPendingProvider) ??
+          ref.watch(guiderStatusProvider).value?.isBusy ??
+          false
+      ? null
+      : context.l10n.guideTapShutterShort;
 
   @override
   String caption(BuildContext context, WidgetRef ref) => simpleGuideSummary(ref);

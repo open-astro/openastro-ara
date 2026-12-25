@@ -992,6 +992,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get polarStart => 'Start Polar Alignment';
 
   @override
+  String get polarTapShutter => 'Tap the shutter to start Polar align';
+
+  @override
   String get polarStop => 'Stop';
 
   @override
@@ -1756,6 +1759,9 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get planPickTargetFirst => 'Pick a target first';
+
+  @override
+  String get planTapShutter => 'Tap the shutter to start the plan';
 
   @override
   String get planStartImaging => 'Start imaging';
@@ -2951,6 +2957,21 @@ class AppLocalizationsPt extends AppLocalizations {
   String get focusStopBahtinov => 'Stop the Bahtinov readout';
 
   @override
+  String get focusTapShutter => 'Tap the shutter to start Autofocus';
+
+  @override
+  String get focusTapShutterBahtinov =>
+      'Tap the shutter to start the Bahtinov readout';
+
+  @override
+  String get focusTapShutterOffsets =>
+      'Tap the shutter to calibrate the focus offsets';
+
+  @override
+  String get focusTapShutterGuide =>
+      'Tap the shutter to start the guide camera\'s live focus';
+
+  @override
   String focusWeakFitShort(String r2) {
     return 'Weak curve fit (R² $r2): run again if the sky has settled.';
   }
@@ -3166,6 +3187,9 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get guideTapShutter =>
       'Tap the shutter to start guiding. It calibrates first when needed.';
+
+  @override
+  String get guideTapShutterShort => 'Tap the shutter to start guiding';
 
   @override
   String get guideConnectFirst =>
@@ -5216,6 +5240,21 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get calibrationShutterStop => 'Stop calibration';
+
+  @override
+  String get calibrationTapShutterFlats => 'Tap the shutter to take the flats';
+
+  @override
+  String get calibrationTapShutterDarks =>
+      'Tap the shutter to take the darks and bias you need';
+
+  @override
+  String get calibrationTapShutterGuideDarks =>
+      'Tap the shutter to take the guide camera\'s darks';
+
+  @override
+  String get calibrationTapShutterGuideDefects =>
+      'Tap the shutter to map the guide camera\'s bad pixels';
 
   @override
   String get calibrationNothingMissing => 'Nothing missing.';
@@ -12080,6 +12119,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get polarStart => 'Iniciar alinhamento polar';
 
   @override
+  String get polarTapShutter =>
+      'Toque no obturador para iniciar o alinhamento polar';
+
+  @override
   String get polarStop => 'Parar';
 
   @override
@@ -12849,6 +12892,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get planPickTargetFirst => 'Escolha um alvo primeiro';
+
+  @override
+  String get planTapShutter => 'Toque no obturador para iniciar o plano';
 
   @override
   String get planStartImaging => 'Começar a fotografar';
@@ -14049,6 +14095,22 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get focusStopBahtinov => 'Parar a leitura de Bahtinov';
 
   @override
+  String get focusTapShutter =>
+      'Toque no obturador para iniciar o foco automático';
+
+  @override
+  String get focusTapShutterBahtinov =>
+      'Toque no obturador para iniciar a leitura de Bahtinov';
+
+  @override
+  String get focusTapShutterOffsets =>
+      'Toque no obturador para calibrar os offsets de foco';
+
+  @override
+  String get focusTapShutterGuide =>
+      'Toque no obturador para iniciar o foco ao vivo da câmera de guia';
+
+  @override
   String focusWeakFitShort(String r2) {
     return 'Ajuste da curva fraco (R² $r2): rode de novo se o céu estabilizou.';
   }
@@ -14266,6 +14328,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get guideTapShutter =>
       'Toque no obturador para iniciar a guiagem. Ele calibra antes, quando preciso.';
+
+  @override
+  String get guideTapShutterShort =>
+      'Toque no obturador para iniciar a guiagem';
 
   @override
   String get guideConnectFirst =>
@@ -16322,6 +16388,22 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get calibrationShutterStop => 'Parar calibração';
+
+  @override
+  String get calibrationTapShutterFlats =>
+      'Toque no obturador para fazer os flats';
+
+  @override
+  String get calibrationTapShutterDarks =>
+      'Toque no obturador para fazer os darks e bias que faltam';
+
+  @override
+  String get calibrationTapShutterGuideDarks =>
+      'Toque no obturador para fazer os darks da câmera de guia';
+
+  @override
+  String get calibrationTapShutterGuideDefects =>
+      'Toque no obturador para mapear pixels ruins da guia';
 
   @override
   String get calibrationNothingMissing => 'Nada faltando.';

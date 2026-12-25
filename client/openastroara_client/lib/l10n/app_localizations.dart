@@ -1746,6 +1746,12 @@ abstract class AppLocalizations {
   /// **'Start Polar Alignment'**
   String get polarStart;
 
+  /// Polar align: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to start Polar align'**
+  String get polarTapShutter;
+
   /// Polar align shutter button's spoken label while the routine runs
   ///
   /// In en, this message translates to:
@@ -2364,7 +2370,7 @@ abstract class AppLocalizations {
   /// **'Discard'**
   String get shellDiscard;
 
-  /// Over the full picture on a sideways phone, whose controls are hidden
+  /// Over the full picture, whose controls are hidden
   ///
   /// In en, this message translates to:
   /// **'Tap the picture for the controls'**
@@ -3107,6 +3113,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pick a target first'**
   String get planPickTargetFirst;
+
+  /// Plan with a target: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to start the plan'**
+  String get planTapShutter;
 
   /// Shutter screen-reader label: start the run
   ///
@@ -5070,6 +5082,30 @@ abstract class AppLocalizations {
   /// **'Stop the Bahtinov readout'**
   String get focusStopBahtinov;
 
+  /// Focus on Auto: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to start Autofocus'**
+  String get focusTapShutter;
+
+  /// Focus on Manual: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to start the Bahtinov readout'**
+  String get focusTapShutterBahtinov;
+
+  /// Focus on Offsets: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to calibrate the focus offsets'**
+  String get focusTapShutterOffsets;
+
+  /// Focus on the guide camera: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to start the guide camera\'s live focus'**
+  String get focusTapShutterGuide;
+
   /// Simple Focus panel: a finished autofocus whose curve fit was weak, short form
   ///
   /// In en, this message translates to:
@@ -5435,6 +5471,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap the shutter to start guiding. It calibrates first when needed.'**
   String get guideTapShutter;
+
+  /// Guider: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to start guiding'**
+  String get guideTapShutterShort;
 
   /// Guide panel hint with no guider: the Camera (Guide) row connects it
   ///
@@ -8849,6 +8891,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stop calibration'**
   String get calibrationShutterStop;
+
+  /// Calibration, Flats: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to take the flats'**
+  String get calibrationTapShutterFlats;
+
+  /// Calibration, Darks & bias: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to take the darks and bias you need'**
+  String get calibrationTapShutterDarks;
+
+  /// Calibration, Guide Camera: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to take the guide camera\'s darks'**
+  String get calibrationTapShutterGuideDarks;
+
+  /// Calibration, Guide Camera with its darks built: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to map the guide camera\'s bad pixels'**
+  String get calibrationTapShutterGuideDefects;
 
   /// Calibration shutter: why it is off when every set is covered
   ///

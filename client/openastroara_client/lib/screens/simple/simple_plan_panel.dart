@@ -709,6 +709,28 @@ Future<bool> simpleAskPolarAlign(WidgetRef ref) {
   return answer.future;
 }
 
+/// The object picked in the sky, with no plan yet, is one the shutter starts.
+bool _pickStarts(PlanetariumSelection? pick, {required bool typing}) =>
+    pick != null && !pick.belowHorizon && !typing;
+
+/// Before the first picture, what [SimpleRunShutter] starts. None while the
+/// plan runs, or waits for its target to rise.
+String? simplePlanHint(BuildContext context, WidgetRef ref) {
+  final l10n = context.l10n;
+  final run = ref.watch(simpleRunProvider);
+  final starts = _pickStarts(
+    ref.watch(planetariumSelectionProvider),
+    typing: ref.watch(simpleCoordinatesFormProvider) != null,
+  );
+  final info = ref.watch(sequenceRunStateProvider).value;
+  if (run.busy) return null;
+  return switch (simpleRunPhase(run, info)) {
+    SimpleRunPhase.none => starts ? l10n.planTapShutter : l10n.planPickTargetFirst,
+    SimpleRunPhase.ready when !run.waiting(DateTime.now()) => l10n.planTapShutter,
+    _ => null,
+  };
+}
+
 class SimpleRunShutter extends ConsumerStatefulWidget {
   const SimpleRunShutter({super.key});
 
@@ -725,12 +747,10 @@ class _SimpleRunShutterState extends ConsumerState<SimpleRunShutter> {
     super.dispose();
   }
 
-  bool _pickable() {
-    final sel = ref.read(planetariumSelectionProvider);
-    return sel != null &&
-        !sel.belowHorizon &&
-        ref.read(simpleCoordinatesFormProvider) == null;
-  }
+  bool _pickable() => _pickStarts(
+    ref.read(planetariumSelectionProvider),
+    typing: ref.read(simpleCoordinatesFormProvider) != null,
+  );
 
   /// Starts once the polar alignment question, if any, says to.
   Future<void> _asked(Future<bool> Function() start) async {
