@@ -1185,6 +1185,7 @@
   "clientLogSaved": "{path} salvo",
   "clientLogSaveAction": "salvar o log",
   "storageEjected": "Ejetado. Já pode desconectar o disco.",
+  "storageEjectedInternal": "Ejetado. Escolha um disco antes de salvar mais quadros.",
   "storageEjectBusy": "O disco está ocupado. Aguarde o fim das gravações e tente de novo.",
   "storageEjectFailed": "Falha ao ejetar: {reason}",
   "storageEjectAction": "ejetar o disco",

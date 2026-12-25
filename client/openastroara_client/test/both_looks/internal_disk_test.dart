@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart';
+import 'package:openastroara/state/simple_messages_state.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
@@ -170,6 +171,27 @@ void main() {
         await closeLook(tester, container);
       },
     );
+
+    testWidgets('${look.title}: ejecting the internal disk does not say to unplug it', (
+      tester,
+    ) async {
+      final rig = _rig([_root, _data('emmc', mount: '/media/openastroara')]);
+      final container = await showLook(tester, look, rig);
+      expect(await follow(tester, look, _storage(look)), isNull);
+      await _press(tester, find.text('Eject'));
+      expect(rig.sent['/api/v1/storage/eject'], {'uuid': 'DATA-0005'});
+      const says = 'Ejected. Choose a disk before you save more frames.';
+      if (look == Look.full) {
+        expect(find.text(says), findsOneWidget);
+      } else {
+        // An upright phone shows no result over an open page.
+        expect(
+          container.read(simpleMessagesProvider).map((m) => m.title),
+          contains(says),
+        );
+      }
+      await closeLook(tester, container);
+    });
 
     for (final (media, reminds) in [('sd', true), ('unknown', true), ('emmc', false)]) {
       testWidgets(

@@ -4274,6 +4274,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get storageEjected => 'Ejected — safe to unplug the drive.';
 
   @override
+  String get storageEjectedInternal =>
+      'Ejected. Choose a disk before you save more frames.';
+
+  @override
   String get storageEjectBusy =>
       'The drive is busy — wait for writes to finish and try again.';
 
@@ -15412,6 +15416,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get storageEjected => 'Ejetado. Já pode desconectar o disco.';
+
+  @override
+  String get storageEjectedInternal =>
+      'Ejetado. Escolha um disco antes de salvar mais quadros.';
 
   @override
   String get storageEjectBusy =>

@@ -128,6 +128,15 @@ void main() {
     expect(lines.last, contains('Eject it before unplugging'));
   });
 
+  test('a copy to the internal disk never speaks of unplugging', () {
+    for (final s in const [
+      StorageCopyStatus(state: 'done', filesCopied: 1, targetReleased: true),
+      StorageCopyStatus(state: 'done', filesCopied: 1, errorCode: 'release_failed'),
+    ]) {
+      expect(copySummary(_en, s, toInternal: true), ['Copied 1 file (0 B).']);
+    }
+  });
+
   test('failures read in the user\'s terms', () {
     expect(copyFailureMessage(_en, 'not_enough_space', null, bytesToCopy: 5000000000),
         'The drive doesn\'t have room for 5.0 GB.');

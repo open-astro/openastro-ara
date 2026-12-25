@@ -42,6 +42,7 @@ StorageDevice _internal({
   String? mount,
   String? media = 'emmc',
   String level = 'os_disk_data',
+  bool store = false,
 }) => StorageDevice.fromJson({
   'path': '/dev/mmcblk0p5',
   'uuid': format == null ? null : 'DATA',
@@ -52,7 +53,7 @@ StorageDevice _internal({
   'mount_point': mount,
   'removable': false,
   'is_system_disk': level != 'none',
-  'is_ara_store': false,
+  'is_ara_store': store,
   'system_disk_level': level,
   'media_kind': media,
 });
@@ -201,6 +202,18 @@ void main() {
   );
 
   testWidgets(
+    'the internal partition that frames go to now is not greyed out',
+    (tester) async {
+      await _pump(
+        tester,
+        () => [_internal(mount: '/media/openastroara', store: true)],
+      );
+      expect(find.text('In use'), findsOneWidget);
+      expect(tester.widget<ListTile>(_row).enabled, isTrue);
+    },
+  );
+
+  testWidgets(
     'an internal partition with no label is called Internal storage, not its path or its chip',
     (tester) async {
       await _pump(tester, () => [_internal(label: null, model: 'NV2 500G')]);
@@ -248,9 +261,12 @@ void main() {
     expect(_use, findsOneWidget);
   });
 
+  // A phone gets the dialog too: Simple's All settings opens Standard's page.
   for (final (where, inline, size) in [
     ('a phone', true, const Size(320, 1400)),
     ("Standard's smallest window", false, const Size(1280, 668)),
+    ('the dialog on an upright phone', false, const Size(390, 844)),
+    ('the dialog on a sideways phone', false, const Size(844, 390)),
   ]) {
     testWidgets('the SD card question fits $where at 2x text', (tester) async {
       tester.view.physicalSize = size;
@@ -267,6 +283,10 @@ void main() {
       await _tap(tester, _use);
       expect(tester.takeException(), isNull);
       expect(tester.getSize(_ask).height, greaterThanOrEqualTo(44));
+      // Both answers can be reached and pressed.
+      await _tap(tester, find.text('Cancel'));
+      expect(_ask, findsNothing);
+      await _tap(tester, _use);
       await tester.ensureVisible(_ask);
       await tester.pumpAndSettle();
       await tester.tap(_ask);

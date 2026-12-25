@@ -109,8 +109,9 @@ List<String> copySummary(AppLocalizations l, StorageCopyStatus s,
     lines.add('${_files(s.filesFailed)} could not be copied'
         '${s.firstFailure == null ? '.' : ' (first: ${s.firstFailure}).'}');
   }
+  if (toInternal) return lines;
   if (s.targetReleased) {
-    if (!toInternal) lines.add('Safe to unplug the drive.');
+    lines.add('Safe to unplug the drive.');
   } else if (s.errorCode == 'release_failed') {
     lines.add('The drive is still connected. Eject it before unplugging.');
   }

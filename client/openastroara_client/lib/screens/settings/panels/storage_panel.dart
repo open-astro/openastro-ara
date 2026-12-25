@@ -660,7 +660,9 @@ class _EjectButtonState extends ConsumerState<StorageEjectButton> {
       ref.invalidate(storageDevicesProvider);
       notify(
         outcome.success
-            ? l10n.storageEjected
+            ? store.first.isInternal
+                  ? l10n.storageEjectedInternal
+                  : l10n.storageEjected
             : outcome.code == 'device_busy'
             ? l10n.storageEjectBusy
             : l10n.storageEjectFailed(outcome.detail ?? outcome.code),

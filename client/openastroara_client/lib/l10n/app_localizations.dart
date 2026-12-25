@@ -7206,6 +7206,12 @@ abstract class AppLocalizations {
   /// **'Ejected — safe to unplug the drive.'**
   String get storageEjected;
 
+  /// Eject result for a partition of the disk the server runs from: nobody unplugs that one
+  ///
+  /// In en, this message translates to:
+  /// **'Ejected. Choose a disk before you save more frames.'**
+  String get storageEjectedInternal;
+
   /// Eject result
   ///
   /// In en, this message translates to:

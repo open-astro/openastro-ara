@@ -311,63 +311,54 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                // Inline, the Settings page does the scrolling.
-                physics: _inline ? const NeverScrollableScrollPhysics() : null,
-                itemCount: disks.length,
-                itemBuilder: (_, i) {
-                  final d = disks[i];
-                  final selected =
-                      identical(d, _selected) ||
-                      (_selected != null && d.path == _selected!.path);
-                  // Another disk can be erased first; the internal one is
-                  // used as it is or not at all, and its line says why.
-                  final usable = d.canErase || d.selectable;
-                  return ListTile(
-                    enabled: usable,
-                    selected: selected,
-                    // Inline it sits on Simple Mode's tiles: the theme blue reads at 2:1.
-                    selectedColor: _inline ? AraColors.linkText : null,
-                    selectedTileColor: _inline
-                        ? AraColors.selectionTint
-                        : AraColors.textSecondary.withValues(alpha: 0.12),
-                    // A check too: the tint alone barely shows in Night mode.
-                    leading: Icon(
-                      selected
-                          ? Icons.check_circle
-                          : d.removable && !d.isInternal
-                          ? Icons.usb
-                          : Icons.storage,
-                      size: 28,
-                    ),
-                    title: Text(d.friendlyName(l10n)),
-                    subtitle: Text(
-                      d.detailLine(l10n),
-                      style: usable
-                          ? null
-                          : const TextStyle(color: AraColors.textSecondary),
-                    ),
-                    trailing: d.isAraStore
-                        ? Text(
-                            l10n.storageDiskInUse,
-                            style: theme.textTheme.bodySmall,
-                          )
-                        : null,
-                    onTap: _busy
-                        ? null
-                        : () => setState(() {
-                            _selected = d;
-                            _confirm.clear();
-                            _error = null;
-                            _eraseAnyway = false;
-                            _askingWear = false;
-                          }),
-                  );
-                },
-              ),
-            ),
+            ...disks.map((d) {
+              final selected =
+                  identical(d, _selected) ||
+                  (_selected != null && d.path == _selected!.path);
+              // Another disk can be erased first; the internal one is
+              // used as it is or not at all, and its line says why.
+              final usable = d.canErase || d.selectable;
+              return ListTile(
+                enabled: usable,
+                selected: selected,
+                // Inline it sits on Simple Mode's tiles: the theme blue reads at 2:1.
+                selectedColor: _inline ? AraColors.linkText : null,
+                selectedTileColor: _inline
+                    ? AraColors.selectionTint
+                    : AraColors.textSecondary.withValues(alpha: 0.12),
+                // A check too: the tint alone barely shows in Night mode.
+                leading: Icon(
+                  selected
+                      ? Icons.check_circle
+                      : d.removable && !d.isInternal
+                      ? Icons.usb
+                      : Icons.storage,
+                  size: 28,
+                ),
+                title: Text(d.friendlyName(l10n)),
+                subtitle: Text(
+                  d.detailLine(l10n),
+                  style: usable
+                      ? null
+                      : const TextStyle(color: AraColors.textSecondary),
+                ),
+                trailing: d.isAraStore
+                    ? Text(
+                        l10n.storageDiskInUse,
+                        style: theme.textTheme.bodySmall,
+                      )
+                    : null,
+                onTap: _busy
+                    ? null
+                    : () => setState(() {
+                        _selected = d;
+                        _confirm.clear();
+                        _error = null;
+                        _eraseAnyway = false;
+                        _askingWear = false;
+                      }),
+              );
+            }),
             if (picked != null && picked.isInternal && !picked.wearsOut) ...[
               const SizedBox(height: 12),
               Text(l10n.storageInternalNote, style: theme.textTheme.bodySmall),
@@ -547,8 +538,14 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
     final title = l10n.storageDiskChooseTitle;
     if (!_inline) {
       return AlertDialog(
+        scrollable: true, // large letters on a small phone
+        clipBehavior: Clip.antiAlias, // the scrolled rows, to its corners
         title: Text(title),
-        content: SizedBox(width: 520, child: body),
+        content: SizedBox(
+          width: 520,
+          // Its own ink: the picked row's tint would show under the buttons.
+          child: Material(type: MaterialType.transparency, child: body),
+        ),
         actions: asking ? null : actions,
       );
     }

@@ -5215,6 +5215,10 @@
   "@storageEjected": {
     "description": "Eject result"
   },
+  "storageEjectedInternal": "Ejected. Choose a disk before you save more frames.",
+  "@storageEjectedInternal": {
+    "description": "Eject result for a partition of the disk the server runs from: nobody unplugs that one"
+  },
   "storageEjectBusy": "The drive is busy — wait for writes to finish and try again.",
   "@storageEjectBusy": {
     "description": "Eject result"
