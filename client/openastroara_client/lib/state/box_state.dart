@@ -392,6 +392,11 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
   void _fail(FoundBox box, BoxTrouble trouble) {
     if (!ref.mounted) return;
     final was = state[box.host];
+    // What stops it after AlpacaBridge was updated came too late for a refusal
+    // that changed nothing.
+    if (was != null && was.running && was.bridgeFirst && !was.updatingBridge) {
+      trouble = BoxTrouble(trouble.problem, words: trouble.words, failed: true);
+    }
     _set(
       BoxSetup(
         box,
@@ -465,7 +470,7 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
           update.state == BoxInstallerState.succeeded
               ? BoxProblem.bridgeTooOld
               : BoxProblem.bridgeUpdateFailed,
-          failed: update.state != BoxInstallerState.succeeded,
+          failed: true,
         );
       });
 

@@ -218,6 +218,25 @@ void main() {
     expect(_key('setup-box-wifi'), findsOneWidget, reason: 'the SBC needs a way to the internet');
   });
 
+  testWidgets('a refusal after AlpacaBridge was updated does not read as if nothing was changed', (tester) async {
+    for (final (knowsSuite, reason) in [
+      (false, 'AlpacaBridge on this SBC can’t install Ara yet, and there is no newer one to download. Try again later.'),
+      (true, 'The download server does not have Ara for this SBC yet. Try again later.'),
+    ]) {
+      final box = FakeBox(knowsSuite: false, newerBridge: true)..blocked = 'not_on_server';
+      await _open(tester, box);
+      await _tap(tester, 'setup-box-start');
+      box
+        ..knowsSuite = knowsSuite
+        ..updater = 'succeeded';
+      await _settle(tester, 2);
+      expect(find.text(reason), findsOneWidget);
+      expect(find.text('The set-up did not finish'), findsOneWidget, reason: reason);
+      expect(find.text('Ara is not installed yet'), findsNothing, reason: reason);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('leaving the page and coming back shows the running install again', (tester) async {
     final box = FakeBox();
     await _open(tester, box);
