@@ -3948,6 +3948,40 @@ class AppLocalizationsPt extends AppLocalizations {
       'This server can\'t read exFAT drives. Erase the drive as ext4 and ARA can use it.';
 
   @override
+  String get storageInternalBit => 'internal disk';
+
+  @override
+  String storageInternalUnusable(String reason) {
+    return 'can\'t be used ($reason): Ara never erases the internal disk';
+  }
+
+  @override
+  String get storageInternalNote =>
+      'This is the server\'s internal disk. Ara never erases it.';
+
+  @override
+  String get storageInternalAskTitle => 'Save frames to internal storage?';
+
+  @override
+  String get storageInternalAskBody =>
+      'The server runs from this disk, so saving frames to it all night is unusual.';
+
+  @override
+  String get storageInternalAskUnknown =>
+      'Ara can\'t tell what kind of disk this is, so it treats it as an SD card.';
+
+  @override
+  String get storageInternalUse => 'Use Anyway';
+
+  @override
+  String get storageInternalNow =>
+      'Frames are going to the server\'s internal storage.';
+
+  @override
+  String get storageInternalWear =>
+      'Sustained imaging wears out SD cards — choose an external drive and it will be reconnected automatically after every restart.';
+
+  @override
   String storageConfigureFailed(String name) {
     return 'Could not use $name.';
   }
@@ -15050,6 +15084,41 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get storageConfigureExfatUnsupported =>
       'Este servidor não consegue ler discos exFAT. Apague o disco como ext4 para o ARA poder usá-lo.';
+
+  @override
+  String get storageInternalBit => 'disco interno';
+
+  @override
+  String storageInternalUnusable(String reason) {
+    return 'não pode ser usado ($reason): o Ara nunca apaga o disco interno';
+  }
+
+  @override
+  String get storageInternalNote =>
+      'Este é o disco interno do servidor. O Ara nunca o apaga.';
+
+  @override
+  String get storageInternalAskTitle =>
+      'Salvar os quadros no armazenamento interno?';
+
+  @override
+  String get storageInternalAskBody =>
+      'O servidor roda a partir deste disco, então não é comum salvar quadros nele a noite toda.';
+
+  @override
+  String get storageInternalAskUnknown =>
+      'O Ara não consegue saber que tipo de disco é este, então o trata como um cartão SD.';
+
+  @override
+  String get storageInternalUse => 'Usar mesmo assim';
+
+  @override
+  String get storageInternalNow =>
+      'Os quadros estão indo para o armazenamento interno do servidor.';
+
+  @override
+  String get storageInternalWear =>
+      'Fotografar por muito tempo desgasta cartões SD. Escolha um disco externo: ele será reconectado automaticamente depois de cada reinício.';
 
   @override
   String storageConfigureFailed(String name) {

@@ -54,8 +54,12 @@ String storageConfigureMessage(
   'mkfs_failed' => l.storageConfigureMkfsFailed,
   'mount_failed' => l.storageConfigureMountFailed,
   'exfat_unsupported' => l.storageConfigureExfatUnsupported,
-  _ => outcome.detail ?? l.storageConfigureFailed(device.friendlyName),
+  _ => outcome.detail ?? l.storageConfigureFailed(device.friendlyName(l)),
 };
+
+/// While frames go to the server's own disk: the one reminder both looks show.
+String storageInternalReminder(AppLocalizations l) =>
+    '${l.storageInternalNow} ${l.storageInternalWear}';
 
 /// The list and its erase step: a dialog's content on its own, or laid out in
 /// place when the host passes [onClose] (Simple Mode has no popups).
@@ -83,6 +87,9 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
   bool _busy = false;
   String? _error;
 
+  /// Use Disk was pressed on a disk that frames wear out; its question is open.
+  bool _askingWear = false;
+
   @override
   void dispose() {
     _confirm.dispose();
@@ -91,9 +98,10 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
 
   /// An unsupported filesystem forces the erase; a mountable drive can also
   /// be erased DELIBERATELY (the ext4 → exFAT migration path).
-  bool get _mustErase => _selected != null && !_selected!.isMountable;
+  bool get _mayErase => _selected?.canErase ?? false;
+  bool get _mustErase => _mayErase && !_selected!.isMountable;
   bool _eraseAnyway = false;
-  bool get _needsErase => _mustErase || (_selected != null && _eraseAnyway);
+  bool get _needsErase => _mustErase || (_mayErase && _eraseAnyway);
 
   /// Format choice for the erase path. exFAT is the default — the drive
   /// plugs straight into Windows/macOS at home (the §29 field workflow);
@@ -125,13 +133,21 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
     return label.isEmpty ? _confirm.text == 'ERASE' : _confirm.text == label;
   }
 
-  Future<void> _useDisk() async {
+  Future<void> _useDisk({bool wearAccepted = false}) async {
     final device = _selected;
     final server = ref.read(activeServerProvider);
     if (device == null || server == null) {
       return;
     }
+    if (device.wearsOut && !wearAccepted) {
+      setState(() {
+        _askingWear = true;
+        _error = null;
+      });
+      return;
+    }
     setState(() {
+      _askingWear = false;
       _busy = true;
       _error = null;
     });
@@ -164,7 +180,9 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
           unawaited(ref.read(storageSettingsProvider.notifier).load(profile));
         }
         final notify = userNotifier(context);
-        final done = context.l10n.storageDiskNowUsed(device.friendlyName);
+        final done = context.l10n.storageDiskNowUsed(
+          device.friendlyName(context.l10n),
+        );
         _close();
         notify(done);
         return;
@@ -243,6 +261,8 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
     final theme = Theme.of(context);
     final l10n = context.l10n;
     final async = ref.watch(storageDevicesProvider);
+    // The question takes the place of the buttons.
+    var asking = false;
     final body = async.when(
       loading: () => const SizedBox(
         height: 140,
@@ -258,7 +278,9 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
         ),
       ),
       data: (all) {
-        final disks = all.where((d) => !d.isSystemDisk).toList();
+        final disks = all
+            .where((d) => d.systemDiskLevel != SystemDiskLevel.osPartition)
+            .toList();
         // A rescan hands out fresh device objects — re-point the
         // selection at its current record so the erase/label logic never
         // reads pre-rescan state. A disk that vanished deselects.
@@ -272,6 +294,8 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
             }
           }
         }
+        final picked = _selected;
+        asking = _askingWear && picked != null && picked.wearsOut;
         if (disks.isEmpty) {
           return SizedBox(
             height: 140,
@@ -298,7 +322,11 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
                   final selected =
                       identical(d, _selected) ||
                       (_selected != null && d.path == _selected!.path);
+                  // Another disk can be erased first; the internal one is
+                  // used as it is or not at all, and its line says why.
+                  final usable = d.canErase || d.selectable;
                   return ListTile(
+                    enabled: usable,
                     selected: selected,
                     // Inline it sits on Simple Mode's tiles: the theme blue reads at 2:1.
                     selectedColor: _inline ? AraColors.linkText : null,
@@ -309,13 +337,18 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
                     leading: Icon(
                       selected
                           ? Icons.check_circle
-                          : d.removable
+                          : d.removable && !d.isInternal
                           ? Icons.usb
                           : Icons.storage,
                       size: 28,
                     ),
-                    title: Text(d.friendlyName),
-                    subtitle: Text(d.detailLine(l10n)),
+                    title: Text(d.friendlyName(l10n)),
+                    subtitle: Text(
+                      d.detailLine(l10n),
+                      style: usable
+                          ? null
+                          : const TextStyle(color: AraColors.textSecondary),
+                    ),
                     trailing: d.isAraStore
                         ? Text(
                             l10n.storageDiskInUse,
@@ -329,14 +362,38 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
                             _confirm.clear();
                             _error = null;
                             _eraseAnyway = false;
+                            _askingWear = false;
                           }),
                   );
                 },
               ),
             ),
+            if (picked != null && picked.isInternal && !picked.wearsOut) ...[
+              const SizedBox(height: 12),
+              Text(l10n.storageInternalNote, style: theme.textTheme.bodySmall),
+            ],
+            if (asking) ...[
+              const SizedBox(height: 12),
+              InlineConfirm(
+                id: 'storage-internal-ask',
+                title: l10n.storageInternalAskTitle,
+                body: Text(
+                  [
+                    l10n.storageInternalAskBody,
+                    if (picked!.media == StorageMedia.unknown)
+                      l10n.storageInternalAskUnknown,
+                    l10n.storageInternalWear,
+                  ].join(' '),
+                ),
+                confirmLabel: l10n.storageInternalUse,
+                cancelLabel: l10n.planCancel,
+                onConfirm: () => _useDisk(wearAccepted: true),
+                onCancel: () => setState(() => _askingWear = false),
+              ),
+            ],
             // A mountable drive offers the deliberate reformat path —
             // how an existing ext4 store becomes a take-home exFAT one.
-            if (_selected != null && !_mustErase) ...[
+            if (_mayErase && !_mustErase) ...[
               const Divider(height: 24),
               SwitchListTile(
                 dense: !_inline,
@@ -492,7 +549,7 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
       return AlertDialog(
         title: Text(title),
         content: SizedBox(width: 520, child: body),
-        actions: actions,
+        actions: asking ? null : actions,
       );
     }
     return InlineAttention(
@@ -506,11 +563,12 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
           children: [
             Text(title, style: theme.textTheme.titleSmall),
             body,
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: AraSpace.s8,
-              children: actions,
-            ),
+            if (!asking)
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: AraSpace.s8,
+                children: actions,
+              ),
           ],
         ),
       ),

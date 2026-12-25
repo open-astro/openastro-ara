@@ -6300,7 +6300,7 @@ abstract class AppLocalizations {
   /// **'Frames are saved to'**
   String get shellStorageSavedTo;
 
-  /// Simple Mode Settings › Rig › Storage block: name when no external disk is the store
+  /// Storage page and disk chooser: name when no external disk is the store, and of a partition of the server's own disk that has no label
   ///
   /// In en, this message translates to:
   /// **'Internal storage'**
@@ -6665,6 +6665,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This server can\'t read exFAT drives. Erase the drive as ext4 and ARA can use it.'**
   String get storageConfigureExfatUnsupported;
+
+  /// Disk detail line: a partition of the disk the server runs from
+  ///
+  /// In en, this message translates to:
+  /// **'internal disk'**
+  String get storageInternalBit;
+
+  /// Disk detail line: a partition of the disk the server runs from, in a format Ara does not write; the reason is that format ("ntfs") or "not formatted"
+  ///
+  /// In en, this message translates to:
+  /// **'can\'t be used ({reason}): Ara never erases the internal disk'**
+  String storageInternalUnusable(String reason);
+
+  /// Disk chooser: under the list when an eMMC or NVMe partition of the disk the server runs from is picked
+  ///
+  /// In en, this message translates to:
+  /// **'This is the server\'s internal disk. Ara never erases it.'**
+  String get storageInternalNote;
+
+  /// Disk chooser: the question before frames go to a partition of the disk the server runs from, when that is an SD card or of unknown kind
+  ///
+  /// In en, this message translates to:
+  /// **'Save frames to internal storage?'**
+  String get storageInternalAskTitle;
+
+  /// Disk chooser, that question's first sentence
+  ///
+  /// In en, this message translates to:
+  /// **'The server runs from this disk, so saving frames to it all night is unusual.'**
+  String get storageInternalAskBody;
+
+  /// Disk chooser, that question's second sentence when the kind of disk is unknown; storageInternalWear follows
+  ///
+  /// In en, this message translates to:
+  /// **'Ara can\'t tell what kind of disk this is, so it treats it as an SD card.'**
+  String get storageInternalAskUnknown;
+
+  /// Disk chooser, that question's yes
+  ///
+  /// In en, this message translates to:
+  /// **'Use Anyway'**
+  String get storageInternalUse;
+
+  /// Storage page: frames are saved to the disk the server runs from; storageInternalWear follows
+  ///
+  /// In en, this message translates to:
+  /// **'Frames are going to the server\'s internal storage.'**
+  String get storageInternalNow;
+
+  /// Storage page and disk chooser: why the disk the server runs from is no place for frames when it is an SD card
+  ///
+  /// In en, this message translates to:
+  /// **'Sustained imaging wears out SD cards — choose an external drive and it will be reconnected automatically after every restart.'**
+  String get storageInternalWear;
 
   /// Use Disk failed
   ///

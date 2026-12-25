@@ -54,6 +54,30 @@ void main() {
     expect(copyTargets([_store, _other, _ntfs, _root]), [_other]);
   });
 
+  test('a partition of the internal disk is a copy target, one the system uses is not', () {
+    StorageDevice internal(String level, String? mount) => StorageDevice.fromJson({
+          'path': '/dev/mmcblk0p5',
+          'uuid': 'DATA',
+          'file_system': 'ext4',
+          'mount_point': mount,
+          'is_system_disk': true,
+          'system_disk_level': level,
+          'media_kind': 'emmc',
+        });
+    final free = internal('os_disk_data', null);
+    // Where a copy that was cut short left it: the next one goes on from there.
+    final left = internal('os_disk_data', '/media/openastroara-copy');
+    expect(
+      copyTargets([
+        free,
+        left,
+        internal('os_disk_data', '/home'),
+        internal('os_partition', null),
+      ]),
+      [free, left],
+    );
+  });
+
   test('status reads the server JSON', () {
     final s = StorageCopyStatus.fromJson({
       'state': 'copying',

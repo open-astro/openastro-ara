@@ -412,9 +412,8 @@ class _DestinationCard extends ConsumerWidget {
         .where((d) => d.isAraStore)
         .cast<StorageDevice?>()
         .firstWhere((_) => true, orElse: () => null);
-    final onSystemDisk =
-        devices.asData?.value.any((d) => d.isSystemDisk && d.isAraStore) ??
-        false;
+    // With no store, frames go to a folder on the server's own disk.
+    final wearing = current?.wearsOut ?? space.asData?.value != null;
 
     final free = space.asData?.value?.freeBytes;
     final total = space.asData?.value?.totalBytes;
@@ -425,12 +424,10 @@ class _DestinationCard extends ConsumerWidget {
     // Name it the way the user labelled it, not /dev/sdb1. friendlyName owns
     // the label→model→path fallback (including empty strings) — one place.
     final title =
-        current?.friendlyName ??
-        (onSystemDisk
-            ? 'Internal storage'
-            : (space.asData?.value?.isFallback ?? false)
+        current?.friendlyName(context.l10n) ??
+        ((space.asData?.value?.isFallback ?? false)
             ? 'Server default folder'
-            : 'Internal storage');
+            : context.l10n.shellStorageInternal);
 
     final subtitle = space.when(
       loading: () => 'Reading…',
@@ -462,7 +459,11 @@ class _DestinationCard extends ConsumerWidget {
             final what = Row(
             children: [
               Icon(
-                current != null ? Icons.usb : Icons.sd_card,
+                current == null
+                    ? Icons.sd_card
+                    : current.isInternal
+                    ? Icons.storage
+                    : Icons.usb,
                 size: 32,
                 color: AraColors.textSecondary,
               ),
@@ -538,7 +539,7 @@ class _DestinationCard extends ConsumerWidget {
             const SizedBox(height: 12),
             const _CopyRow(),
           ],
-          if (current == null && !(space.asData?.value == null)) ...[
+          if (wearing) ...[
             const SizedBox(height: 14),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -551,10 +552,7 @@ class _DestinationCard extends ConsumerWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Frames are going to the server\'s internal storage. '
-                    'Sustained imaging wears out SD cards — choose an external '
-                    'drive and it will be reconnected automatically after every '
-                    'restart.',
+                    storageInternalReminder(context.l10n),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: AraColors.textSecondary,
                     ),

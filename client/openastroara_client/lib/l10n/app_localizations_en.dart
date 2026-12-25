@@ -3948,6 +3948,40 @@ class AppLocalizationsEn extends AppLocalizations {
       'This server can\'t read exFAT drives. Erase the drive as ext4 and ARA can use it.';
 
   @override
+  String get storageInternalBit => 'internal disk';
+
+  @override
+  String storageInternalUnusable(String reason) {
+    return 'can\'t be used ($reason): Ara never erases the internal disk';
+  }
+
+  @override
+  String get storageInternalNote =>
+      'This is the server\'s internal disk. Ara never erases it.';
+
+  @override
+  String get storageInternalAskTitle => 'Save frames to internal storage?';
+
+  @override
+  String get storageInternalAskBody =>
+      'The server runs from this disk, so saving frames to it all night is unusual.';
+
+  @override
+  String get storageInternalAskUnknown =>
+      'Ara can\'t tell what kind of disk this is, so it treats it as an SD card.';
+
+  @override
+  String get storageInternalUse => 'Use Anyway';
+
+  @override
+  String get storageInternalNow =>
+      'Frames are going to the server\'s internal storage.';
+
+  @override
+  String get storageInternalWear =>
+      'Sustained imaging wears out SD cards — choose an external drive and it will be reconnected automatically after every restart.';
+
+  @override
   String storageConfigureFailed(String name) {
     return 'Could not use $name.';
   }
