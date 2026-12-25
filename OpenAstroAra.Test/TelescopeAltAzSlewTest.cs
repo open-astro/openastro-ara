@@ -46,9 +46,19 @@ namespace OpenAstroAra.Test {
         private static TopocentricCoordinates At(double azimuth, double altitude, double latitude = Latitude) =>
             new(Angle.ByDegree(azimuth), Angle.ByDegree(altitude), Angle.ByDegree(latitude), Angle.ByDegree(0), 0);
 
+        /// <summary>The conversion runs in the SOFA library, which a box with no C compiler does not have.</summary>
+        internal static void RequireAstrometryNatives() {
+            try {
+                _ = At(azimuth: 90, altitude: 75).Transform(Epoch.JNOW);
+            } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or TypeInitializationException) {
+                Assert.Ignore("SOFA/NOVAS natives not present/loadable — install a C compiler (cc) and build again; dotnet build stages them.");
+            }
+        }
+
         [TestCase(EquatorialCoordinateType.Topocentric)]
         [TestCase(EquatorialCoordinateType.J2000)]
         public async Task The_mount_gets_the_RA_and_Dec_of_that_altitude_and_azimuth_now(EquatorialCoordinateType mountSystem) {
+            RequireAstrometryNatives();
             using var rig = await FakeMountRig.ConnectAsync(Site(), configure: f => f.CoordinateSystem = mountSystem);
 
             var arrived = await ((ITelescopeMediator)rig.Service).SlewToTopocentricCoordinates(At(azimuth: 90, altitude: 75), MoveAsker.Session, CancellationToken.None);
@@ -66,6 +76,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task An_altitude_under_the_horizon_limit_is_refused_and_nothing_moves() {
+            RequireAstrometryNatives();
             using var rig = await FakeMountRig.ConnectAsync(Site(lowestAltitudeDeg: 20));
 
             await Assert.ThrowsAsync<TargetBelowHorizonException>(() =>
