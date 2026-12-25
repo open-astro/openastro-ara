@@ -298,8 +298,8 @@ void main() {
     await _tap(tester, 'simple-run-filters');
     expect(find.text('Suggested: R 50 s'), findsOneWidget);
     expect(
-      find.text('R: 1 s is short for this sky and adds noise.'),
-      findsOneWidget,
+      tester.widget<Text>(_key('simple-run-sub-note-1')).data,
+      'R: 1 s is short for this sky and adds noise.',
     );
     await _tap(tester, 'simple-run-use-suggested');
     expect(subs(), suggested);
