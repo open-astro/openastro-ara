@@ -17,7 +17,7 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
 using System;
-using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Linq;
 using System.Text.Json;
@@ -33,22 +33,19 @@ namespace OpenAstroAra.Test {
     /// the events must so wait for the event too. The waits for a run's state do that with
     /// <see cref="ToldAsync(SequencerService, Guid)"/>.
     /// </summary>
-    internal sealed class RunEventLog(IWsBroadcaster? to = null) : IWsBroadcaster {
+    internal sealed class RunEventLog(IWsBroadcaster to) : IWsBroadcaster {
         private static readonly TimeSpan Soon = TimeSpan.FromSeconds(10);
 
-        private readonly List<WsEvent> _lifecycle = new();
+        // By sequence: the flats after a night are a run of their own.
+        private readonly ConcurrentDictionary<Guid, WsEvent> _last = new();
 
-        public long CurrentSequence => to?.CurrentSequence ?? 0;
+        public long CurrentSequence => to.CurrentSequence;
 
         public async Task PublishAsync(WsEvent eventType, JsonElement payload, CancellationToken ct) {
-            if (to is not null) {
-                await to.PublishAsync(eventType, payload, ct);
-            }
+            await to.PublishAsync(eventType, payload, ct);
             // After it: what the test records is there when the wait ends.
             if (IsLifecycle(eventType)) {
-                lock (_lifecycle) {
-                    _lifecycle.Add(eventType);
-                }
+                _last[Guid.Parse(payload.GetProperty("sequence_id").GetString()!)] = eventType;
             }
         }
 
@@ -59,10 +56,7 @@ namespace OpenAstroAra.Test {
             while (true) {
                 // The state again each time: a paused run can go on meanwhile.
                 var state = (await sequencer.GetRunStateAsync(sequenceId, CancellationToken.None))?.State;
-                WsEvent? last;
-                lock (_lifecycle) {
-                    last = _lifecycle.Count == 0 ? null : _lifecycle[^1];
-                }
+                WsEvent? last = _last.TryGetValue(sequenceId, out var e) ? e : null;
                 if (Tells(last, state)) {
                     return;
                 }
