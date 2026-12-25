@@ -52,38 +52,39 @@ void main() {
   Widget curve(TargetTrack track, DateTime now) =>
       NightCurve(track: track, nowUtc: now, width: 100, height: 101);
 
-  testWidgets('the curve draws the height over the horizon, with a bar and a dot for now', (
-    tester,
-  ) async {
-    await _pump(tester, curve(_track(-6, 6), _at(-3)));
-    expect(
-      find.descendant(
-        of: find.byType(NightCurve),
-        matching: find.byType(CustomPaint),
-      ),
-      paints
-        // The time above the horizon, filled down to it.
-        ..path(
-          color: AraColors.border,
-          includes: const [Offset(50, 3), Offset(25, 48), Offset(50, 90)],
-          excludes: const [Offset(25, 44), Offset(50, 93)],
-        )
-        ..line(
-          p1: const Offset(0, 91),
-          p2: const Offset(100, 91),
-          color: AraColors.textTertiary,
-        )
-        ..path(color: AraColors.textSecondary, style: PaintingStyle.stroke)
-        ..line(color: AraColors.textPrimary)
-        ..something((method, arguments) {
-          if (method != #drawCircle) return false;
-          final at = arguments[0] as Offset;
-          expect(at.dx, closeTo(25, 0.1));
-          expect(at.dy, closeTo(46, 0.2));
-          return true;
-        }),
-    );
-  });
+  testWidgets(
+    'the curve draws the height over the horizon, with a bar and a dot for now',
+    (tester) async {
+      await _pump(tester, curve(_track(-6, 6), _at(-3)));
+      expect(
+        find.descendant(
+          of: find.byType(NightCurve),
+          matching: find.byType(CustomPaint),
+        ),
+        paints
+          // The time above the horizon, filled down to it.
+          ..path(
+            color: AraColors.border,
+            includes: const [Offset(50, 3), Offset(25, 48), Offset(50, 90)],
+            excludes: const [Offset(25, 44), Offset(50, 93)],
+          )
+          ..line(
+            p1: const Offset(0, 91),
+            p2: const Offset(100, 91),
+            color: AraColors.textTertiary,
+          )
+          ..path(color: AraColors.textSecondary, style: PaintingStyle.stroke)
+          ..line(color: AraColors.textPrimary)
+          ..something((method, arguments) {
+            if (method != #drawCircle) return false;
+            final at = arguments[0] as Offset;
+            expect(at.dx, closeTo(25, 0.1));
+            expect(at.dy, closeTo(46, 0.2));
+            return true;
+          }),
+      );
+    },
+  );
 
   testWidgets('a target under the horizon is drawn under its line', (
     tester,
@@ -124,32 +125,33 @@ void main() {
     }
   });
 
-  testWidgets('a screen reader hears when it is highest, where, and which way it goes', (
-    tester,
-  ) async {
-    String said() => tester.getSemantics(find.byType(NightCurve)).label;
-    await _pump(tester, curve(_track(-6, -1), _at(-3)));
-    expect(
-      said(),
-      'Highest tonight at ${_hhmm(_at(-1))}: 75°, east. Rising now',
-    );
-    await _pump(tester, curve(_track(1, 6), _at(3)));
-    expect(
-      said(),
-      'Highest tonight at ${_hhmm(_at(1))}: 75°, west. Sinking now',
-    );
-    await _pump(tester, curve(_track(1, 6), _at(-3)));
-    expect(said(), 'Highest tonight at ${_hhmm(_at(1))}: 75°, west');
-    await _pump(
-      tester,
-      curve(_track(1, 6), _at(3)),
-      locale: const Locale('pt', 'BR'),
-    );
-    expect(
-      said(),
-      'Mais alto esta noite às ${_hhmm(_at(1))}: 75°, oeste. Descendo agora',
-    );
-  });
+  testWidgets(
+    'a screen reader hears when it is highest, where, and which way it goes',
+    (tester) async {
+      String said() => tester.getSemantics(find.byType(NightCurve)).label;
+      await _pump(tester, curve(_track(-6, -1), _at(-3)));
+      expect(
+        said(),
+        'Highest tonight at ${_hhmm(_at(-1))}: 75°, east. Rising now',
+      );
+      await _pump(tester, curve(_track(1, 6), _at(3)));
+      expect(
+        said(),
+        'Highest tonight at ${_hhmm(_at(1))}: 75°, west. Sinking now',
+      );
+      await _pump(tester, curve(_track(1, 6), _at(-3)));
+      expect(said(), 'Highest tonight at ${_hhmm(_at(1))}: 75°, west');
+      await _pump(
+        tester,
+        curve(_track(1, 6), _at(3)),
+        locale: const Locale('pt', 'BR'),
+      );
+      expect(
+        said(),
+        'Mais alto esta noite às ${_hhmm(_at(1))}: 75°, oeste. Descendo agora',
+      );
+    },
+  );
 
   testWidgets('it grows with the text, to twice its height', (tester) async {
     for (final (text, height) in [(1.0, 24.0), (1.5, 36.0), (3.0, 48.0)]) {

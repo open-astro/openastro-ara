@@ -94,9 +94,7 @@ class NightCurvePainter extends CustomPainter {
     // A pixel at the top, or a curve at 90° would lose half its stroke.
     double y(double altitude) =>
         1 +
-        (size.height - 1) *
-            (90 - altitude.clamp(-_below, 90)) /
-            (90 + _below);
+        (size.height - 1) * (90 - altitude.clamp(-_below, 90)) / (90 + _below);
     final horizon = y(0);
     final line = [
       for (final (i, s) in samples.indexed)
