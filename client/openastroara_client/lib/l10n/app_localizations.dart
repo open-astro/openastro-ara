@@ -11729,7 +11729,7 @@ abstract class AppLocalizations {
   /// **'Main camera'**
   String get polarKnobCameraMain;
 
-  /// Settings > Imaging > Polar align (#2082): how many frames are averaged at each of the three points, with its accepted range
+  /// Settings > Imaging > Polar align (#2082): how many frames are averaged at each point of a measurement, with its accepted range
   ///
   /// In en, this message translates to:
   /// **'Frames per point (1 to 5)'**

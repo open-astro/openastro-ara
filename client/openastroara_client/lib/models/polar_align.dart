@@ -707,7 +707,7 @@ class PolarAlignSettings {
   /// solves ([PolarAlignCameras]).
   final String camera;
 
-  /// #2082 frames averaged at each of a measurement's three points (1–5).
+  /// #2082 frames averaged at each point of a measurement (1–5).
   final int framesPerPoint;
 
   /// #2081 the way a run turns the RA axis (NINA's EastDirection): true

@@ -583,7 +583,7 @@ public sealed record Phd2SettingsDto(
 /// verify measurement's alike): two RA turns of half of it each, or three of a third for a check of four points; <c>CoarseExposureSeconds</c> the main-camera exposure (every measurement with
 /// <c>Camera</c> = <c>main</c>);
 /// <c>Camera</c> the camera of the measurement and its live loop (<see cref="PolarAlignCameras"/>, #2082);
-/// <c>FramesPerPoint</c> the frames averaged at each of the measurement's three points (1–5, #2082);
+/// <c>FramesPerPoint</c> the frames averaged at each point of a measurement (1–5, #2082);
 /// <c>EastDirection</c> the way a run's RA turns go (null = by hemisphere, <see cref="PolarAlignEastDirection"/>);
 /// <c>LoopCadenceMs</c> is the live loop's target period (capture+solve time is inside it).
 /// <c>LoopMode</c> is <c>"loop"</c> (re-shoot continuously) or <c>"single"</c> (the adjust phase

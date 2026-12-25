@@ -961,7 +961,7 @@ public sealed record GuiderAlpacaDiscoveryDto(IReadOnlyList<string> Servers);
 
 /// <summary>The two measurements of one run (<see cref="PolarAlignStateDto.Stage"/>). <c>align</c>: three points with two
 /// timed RA-motor turns, the three-point axis fit, then the live adjust loop, until Done. <c>verify</c>: from Done on —
-/// the mount goes Home, the three-point measurement is made again and gives its verdict, and the mount goes Home again
+/// the mount goes Home, the axis is measured afresh over the same turn (four points where a fourth fits, else three) and gives its verdict, and the mount goes Home again
 /// (a mount that cannot find Home turns back the way it came instead). Both measure with the profile's
 /// <c>polar_align.camera</c>.</summary>
 public static class PolarAlignStages {
@@ -969,8 +969,8 @@ public static class PolarAlignStages {
     public const string Verify = "verify";
 }
 
-/// <summary>The verify measurement's three-point result: the axis error against the apparent pole, the
-/// cone half-angle the three pointings sat at (how far the camera looks off the RA axis), how far the solved turns
+/// <summary>The verify measurement's result, from four points or three: the axis error against the apparent pole, the
+/// cone half-angle the solved pointings sat at (how far the camera looks off the RA axis), how far the solved turns
 /// disagreed with the turns the RA motor was told, the run's adjust readout at Done for comparison
 /// (<c>FineErrorArcmin</c>; <c>FineDeltaArcmin</c> is the distance between the two measured axes — alt
 /// and az both — so a readout of the same size on the other side of the pole still reads as a disagreement), the verdict band
@@ -1006,9 +1006,10 @@ public sealed record PolarAlignCheckResultDto(
 
 public sealed record PolarAlignStateDto(
     // §45 engine states: seeding (3-point axis measurement: two RA-motor turns), adjusting (live loop, error
-    // fields populated — reached through seeding), paused (5 consecutive failed solves — still retrying), homing (from
-    // Done on: the mount is stopped and goes Home, before the verify measurement and again after it), checking (the
-    // verify measurement's three solves), checked (terminal: CheckResult populated; the mount is back Home, or back where
+    // fields populated — reached through seeding), paused (5 consecutive failed solves — still retrying), homing (the
+    // mount is stopped and goes Home: with stage align for Measure again, before the axis is measured afresh; with stage
+    // verify from Done on, before the verify measurement and again after it), checking (the verify measurement's solves,
+    // CheckSolvesTotal of them: four or three), checked (terminal: CheckResult populated; the mount is back Home, or back where
     // the run started on a mount that cannot find Home), failed (fatal routine error; see the polar_align.error WS event).
     string State,    // "idle" | "seeding" | "adjusting" | "paused" | "homing" | "checking" | "checked" | "stopped" | "failed"
     double? CurrentErrorArcmin,
@@ -1139,7 +1140,7 @@ public sealed record PolarAlignPrecisionRequestDto(int? Count = null);
 public static class PolarAlignReadoutCautions {
     /// <summary>The camera sits nearly square to the mount axis, due east or west of it (|cos ψ| under 0.2): the live readout
     /// amplifies solve noise in altitude five times or more, and near ψ = ±90° it reads a turn of the altitude knob
-    /// short or even the wrong way, and the azimuth wrong with it. The verify measurement (a fresh three-point measurement)
+    /// short or even the wrong way, and the azimuth wrong with it. The verify measurement (the axis measured afresh)
     /// is the number to trust.</summary>
     public const string AltitudeWeak = "altitude_weak";
 

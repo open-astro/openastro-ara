@@ -19,7 +19,7 @@ using System.Globalization;
 namespace OpenAstroAra.Server.Services {
 
     /// <summary>
-    /// How far a measurement turns RA (<c>polar_align.turn_spread_deg</c>, the total spread of its three points). On the rig
+    /// How far a measurement turns RA (<c>polar_align.turn_spread_deg</c>, the total spread of its points). On the rig
     /// (2026-12-16, HAE29C, guide camera at 6.45″/px) a 20° spread left the verify's azimuth at ± 0.79′ (1σ) against
     /// ± 0.23′ in altitude: three points close together fix the circle's centre poorly. The fit's σ falls about as the
     /// square of the spread, so 60° (the default) is about nine times surer than NINA's 20°.

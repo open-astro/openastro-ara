@@ -38,7 +38,7 @@ namespace OpenAstroAra.Server.Services {
     /// turns the mount's RA motor (<see cref="IMountMotionControl"/>), and does the <see cref="PolarAlignGeometry"/> math.
     ///
     /// <para><b>One run</b>: Home → Start → the three-point measurement → the live adjust loop → Done → the mount goes
-    /// Home → the verify measurement (the three-point measurement again, with a verdict) → the mount goes Home →
+    /// Home → the verify measurement (the axis afresh from four points or three, with a verdict) → the mount goes Home →
     /// <c>checked</c>. Every run starts from the mount's Home position (tube at the pole, counterweights down), where two
     /// 10° RA turns are safe on any equatorial mount: a mount that can find Home by itself and is not there is refused
     /// (<c>polar-align-not-home</c>); one that cannot is set to its home position by its user, makes no Home trip, and is

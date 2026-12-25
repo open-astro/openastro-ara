@@ -1597,7 +1597,7 @@ const List<Setting> settingsRegistry = [
     id: 'img.polar.frames_per_point',
     tier: SettingTier.advanced,
     label: 'Frames per point',
-    description: 'How many frames Polar align takes at each of the three points of a measurement, with the mount still, and averages. A point whose solves scatter more than 3″ is retaken once; if it is still scattered, the result is marked noisy. 1 to 5, 3 by default.',
+    description: 'How many frames Polar align takes at each point of a measurement, with the mount still, and averages. A point whose solves scatter more than 3″ is retaken once; if it is still scattered, the result is marked noisy. 1 to 5, 3 by default.',
     keywords: ['polar', 'alignment', 'frames', 'average', 'scatter', 'noisy', 'solves'],
     path: ['Settings', 'Imaging', 'Polar align'],
     type: SettingType.intRange(min: 1, max: 5),

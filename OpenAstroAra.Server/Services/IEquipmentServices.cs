@@ -578,7 +578,7 @@ public interface IPolarAlignService {
     bool IsMovingMount => false;
     /// <summary>Done: the user is satisfied with the adjust loop's readout. Answers at once; the run then carries on by
     /// itself. The achieved error is logged with outcome <c>complete</c> (§45.13), the mount is stopped and goes Home
-    /// (state <c>homing</c>), the alignment is verified with a second three-point measurement (<c>checking</c>), and the
+    /// (state <c>homing</c>), the alignment is verified with a second measurement, of four points or three (<c>checking</c>), and the
     /// mount goes Home again (<c>homing</c>, then the terminal <c>checked</c>). A mount that cannot find Home makes no
     /// Home trip: the verify measurement turns it back to where the run started. Acts only while the run adjusts
     /// (<c>adjusting</c> or <c>paused</c>); at any other moment, and with no run active, it is a no-op accept.</summary>

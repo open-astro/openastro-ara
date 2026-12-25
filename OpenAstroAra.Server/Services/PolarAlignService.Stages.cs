@@ -240,7 +240,7 @@ namespace OpenAstroAra.Server.Services {
 
         // ── verify ───────────────────────────────────────────────────────────────────────────
 
-        /// <summary>The verify measurement: the three-point measurement again, with a verdict beside the adjust loop's
+        /// <summary>The verify measurement: the axis afresh, from four points or three, with a verdict beside the adjust loop's
         /// last readout (<paramref name="adjustReadout"/>).</summary>
         /// <param name="mainCamera">The main camera when the profile's <c>polar_align.camera</c> is <c>main</c>; null = the
         /// guide camera.</param>

@@ -8688,7 +8688,7 @@
   },
   "polarKnobFramesPerPoint": "Frames per point (1 to 5)",
   "@polarKnobFramesPerPoint": {
-    "description": "Settings > Imaging > Polar align (#2082): how many frames are averaged at each of the three points, with its accepted range"
+    "description": "Settings > Imaging > Polar align (#2082): how many frames are averaged at each point of a measurement, with its accepted range"
   },
   "polarKnobFramesPerPointHint": "Averaged; a point scattered over 3″ is retaken once",
   "@polarKnobFramesPerPointHint": {
