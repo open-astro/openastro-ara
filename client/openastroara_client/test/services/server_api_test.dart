@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -54,6 +55,36 @@ void main() {
     dio.httpClientAdapter = adapter;
     return ServerApi(server, dio: dio);
   }
+
+  test('whether the rig may be updated is one clear yes, or a no that says why', () async {
+    Future<RigUse> use(int status, Object? body) =>
+        apiWith(_CannedAdapter(status, body)).use();
+    expect(await use(200, {'busy': false, 'reason': null}), RigUse.free);
+    expect(await use(200, {'busy': true, 'reason': 'tracking'}), RigUse.tracking);
+    expect(await use(200, {'busy': true, 'reason': 'exposure'}), RigUse.busy);
+    expect(await use(200, {'busy': true, 'reason': 'other'}), RigUse.busyOther);
+    // One from before it could say, one that fails, and one that says nothing.
+    expect(await use(404, {'busy': false}), RigUse.unclear);
+    expect(await use(503, {'busy': false}), RigUse.unclear);
+    expect(await use(200, {'busy': 'no'}), RigUse.unclear);
+    expect(await use(200, null), RigUse.unclear);
+  });
+
+  test('a port where nobody listens is no Ara Server, one that stays silent may be', () async {
+    final free = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = free.port;
+    await free.close();
+    final nobody = ServerApi(AraServer(hostname: '127.0.0.1', port: port));
+    expect(await nobody.use(), RigUse.nobody);
+
+    final silent = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(silent.close);
+    silent.listen((socket) => socket.destroy());
+    final hangsUp = ServerApi(
+      AraServer(hostname: '127.0.0.1', port: silent.port),
+    );
+    expect(await hangsUp.use(), RigUse.unclear);
+  });
 
   // #2066 — the ladder's worst case is 17 rungs (EmergencyStopService's RungTimeout comment).
   test('Emergency Stop waits longer than the ladder can take: 17 rungs at 10 s each', () async {

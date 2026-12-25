@@ -41,7 +41,7 @@ void main() {
     await server.close(force: true);
   });
 
-  test('the stored status of an SBC without Ara reads as contract v1 has it', () async {
+  test('the stored status of an SBC without Ara reads as the contract has it', () async {
     final suite = (await api.suite())!;
     expect(suite.installed, {'alpacabridge'});
     expect(suite.missing, {SuiteStatus.server, SuiteStatus.guider});
@@ -58,12 +58,13 @@ void main() {
     expect(suite.wantsSetUp, isTrue);
   });
 
-  test('the stored status of an install that runs, and of one that failed, read as contract v1 has them', () async {
+  test('the stored status of an install that runs, and of one that failed, read as the contract has them', () async {
     box.sample = suiteSample('running');
     final runs = (await api.suite())!;
     expect(runs.running, isTrue);
-    expect(runs.step, SuiteStep.download);
+    expect(runs.step, SuiteStep.install);
     expect(runs.failure, isNull);
+    expect(runs.wantsSetUp, isNull, reason: 'a part that is being replaced reads as not installed');
 
     box.sample = suiteSample('failed');
     final failed = (await api.suite())!;
@@ -72,6 +73,90 @@ void main() {
     expect(failed.failure!.problem, BoxProblem.startFailed);
     expect(failed.missing, isEmpty);
     expect(failed.wantsSetUp, isNull, reason: 'it is installed, and may be a rig by now');
+  });
+
+  test('the stored status of a rig says what is newer, what is not, and how the last update ended', () async {
+    box.sample = suiteSample('update_available');
+    final newer = (await api.suite())!;
+    expect(newer.contract, 2);
+    expect(newer.parts[SuiteStatus.server]!.newer, isTrue);
+    expect(newer.parts[SuiteStatus.guider]!.newer, isFalse);
+    expect(newer.wantsUpdate, isTrue);
+    expect(newer.upToDate, isFalse);
+    expect(newer.wantsSetUp, isFalse);
+
+    box.sample = suiteSample('up_to_date');
+    final same = (await api.suite())!;
+    expect((same.wantsUpdate, same.upToDate), (false, true));
+
+    box.sample = suiteSample('succeeded');
+    final forgot = (await api.suite())!;
+    expect(forgot.state, BoxInstallerState.succeeded);
+    expect(forgot.upToDate, isFalse, reason: 'AlpacaBridge restarted and has not looked again');
+    expect(forgot.startedAt, DateTime.utc(2026, 12, 25, 16, 36, 8));
+
+    box.sample = suiteSample('put_back');
+    final back = (await api.suite())!;
+    expect(back.putBack, PutBack.done);
+    expect(back.failure!.problem, BoxProblem.startFailed);
+
+    box.sample = suiteSample('blocked');
+    expect((await api.suite())!.blocked!.problem, BoxProblem.tracking);
+  });
+
+  test('nobody says up to date before a good look at the download server', () async {
+    Future<SuiteStatus> with_(void Function(Map<String, dynamic> value) change) async {
+      final value = suiteSample('up_to_date');
+      change(value);
+      box.sample = value;
+      return (await api.suite())!;
+    }
+
+    void lacksGuider(Map<String, dynamic> v) =>
+        ((v['Packages'] as List).last as Map)['LatestVersion'] = null;
+
+    expect((await with_((v) => v['CheckedAt'] = null)).upToDate, isFalse);
+    expect((await with_((v) => v['CheckErrorCode'] = 'no_internet')).upToDate, isFalse);
+    expect((await with_((v) => v['CheckInProgress'] = true)).upToDate, isFalse);
+    expect((await with_((v) => v.remove('ContractVersion'))).upToDate, isFalse);
+    final lacks = await with_(lacksGuider);
+    expect(lacks.upToDate, isFalse);
+    expect(lacks.notOnServer, {SuiteStatus.guider});
+    expect((await with_((v) {
+      lacksGuider(v);
+      v['CheckErrorCode'] = 'no_internet';
+    })).notOnServer, isEmpty, reason: 'it was not asked');
+  });
+
+  test('a part that somebody built by hand reads as newer than the released one', () async {
+    box
+      ..serverInstalled = true
+      ..guiderInstalled = true
+      ..handBuilt.add(SuiteStatus.server)
+      ..versions[SuiteStatus.server] = '0.9.2~git12';
+    final suite = (await api.suite())!;
+    expect(suite.parts[SuiteStatus.server]!.ahead, isTrue);
+    expect(suite.parts[SuiteStatus.guider]!.ahead, isFalse);
+    expect(suite.wantsUpdate, isFalse);
+  });
+
+  test('another Alpaca server at the address of a rig is not taken for ours', () async {
+    expect(await api.ours(), isTrue);
+    await server.close(force: true);
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      request.response
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode({
+          'Value': {'ServerName': 'Simulator', 'Manufacturer': 'Somebody else'},
+          'ErrorNumber': 0,
+          'ErrorMessage': '',
+        }));
+      await request.response.close();
+    });
+    final other = BoxApi('127.0.0.1', port: server.port);
+    addTearDown(other.close);
+    expect(await other.ours(), isFalse);
   });
 
   test('an AlpacaBridge from before the suite reads as too old, one that starts as silent', () async {

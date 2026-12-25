@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../models/server.dart';
+import 'server_discovery_service.dart' show ServerDiscoveryService;
 
 /// Thin wrapper around `dio` for the handshake portion of the first-run flow.
 /// The full typed API client lands in a Phase 11 follow-up (openapi-generator
@@ -35,6 +36,32 @@ class ServerApi {
       apiVersion: data['api'] as String? ?? data['api_version'] as String? ?? 'unknown',
       uuid: data['server_uuid_saved'] == true ? data['server_uuid'] as String? : null,
     );
+  }
+
+  /// Whether the rig may be updated now (`GET /api/v1/server/busy`, record
+  /// 0025). Never throws: whatever is no clear yes or no is an answer too.
+  Future<RigUse> use() async {
+    try {
+      final res = await _dio.get<dynamic>(
+        '/api/v1/server/busy',
+        options: Options(validateStatus: (_) => true),
+      );
+      return switch (res.data) {
+        {'busy': false} when res.statusCode == 200 => RigUse.free,
+        {'busy': true, 'reason': 'tracking'} when res.statusCode == 200 =>
+          RigUse.tracking,
+        // Also the first minute after AlpacaBridge started again: Ara Server
+        // can't tell yet what its equipment does.
+        {'busy': true, 'reason': 'other'} when res.statusCode == 200 =>
+          RigUse.busyOther,
+        {'busy': true} when res.statusCode == 200 => RigUse.busy,
+        _ => RigUse.unclear,
+      };
+    } on DioException catch (e) {
+      return ServerDiscoveryService.isRefused(e.error)
+          ? RigUse.nobody
+          : RigUse.unclear;
+    }
   }
 
   /// §27 — claim the single-client control slot (`POST /api/v1/server/connect`).
@@ -111,6 +138,22 @@ class ServerApi {
       rethrow;
     }
   }
+}
+
+/// What Ara Server says to "may this rig be updated now?" ([ServerApi.use]).
+enum RigUse {
+  free,
+  tracking,
+
+  /// [busyOther]: for a reason without a name of its own.
+  busy,
+  busyOther,
+
+  /// Nobody listens on its port: no Ara Server, or one that is still starting.
+  nobody,
+
+  /// No answer, or one that is neither yes nor no.
+  unclear,
 }
 
 /// Outcome of a §27 [ServerApi.connectClient] claim.
