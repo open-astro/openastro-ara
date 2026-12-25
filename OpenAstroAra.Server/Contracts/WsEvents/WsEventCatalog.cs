@@ -140,7 +140,7 @@ public static class WsEventCatalog {
     // darks belong to the previous camera and should be rebuilt. Payload: {reason: "guide_camera_changed"}.
     public static readonly WsEvent GuiderDarkLibraryInvalidated = new("guider.dark_library.invalidated");
     // §45 polar alignment — the routine lifecycle (started/stopped) plus the engine's live stream:
-    // progress per solved iteration ({iteration, altitude/azimuth/total_error_arcmin, zone, solved, readout_caution?}),
+    // progress per solved iteration ({iteration, altitude/azimuth/total_error_arcmin, zone?, solved, readout_caution?}),
     // frame_started when a capture begins ({frame_id, exposure_seconds}), frame_complete per capture
     // ({frame_id, solved, consecutive_solve_failures, exposure_seconds, capture_ms, solve_ms?, ra_deg?,
     // dec_deg?}), paused when

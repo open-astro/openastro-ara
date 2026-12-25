@@ -71,19 +71,23 @@ namespace OpenAstroAra.Test {
             ws.Events.Where(e => e.Type == WsEventCatalog.PolarAlignProgress).Select(e => e.Payload).ToArray();
 
         /// <summary>A run from here whose mount slips under the knobs once it adjusts, up to the message and
-        /// <paramref name="photosAfter"/> photos more.</summary>
+        /// <paramref name="photosAfter"/> photos more. <paramref name="before"/> runs on the service first.</summary>
         private static async Task<(PolarAlignService Svc, FakeGemMount Mount, WsRecorder Ws, ShakenCamera Camera, InMemoryProfileStore Store)> ShiftedRunAsync(
-                IPolarAlignmentLog? log = null, int photosAfter = 6) {
+                IPolarAlignmentLog? log = null, int photosAfter = 6, CapturingLogger? logger = null, Func<PolarAlignService, Task>? before = null) {
             var mount = GemHere(-1.0, 10.0);
             var ws = new WsRecorder();
             var store = TenDegreeStore();
             var camera = new ShakenCamera(mount);
             mount.EventCount = () => ws.Events.Count;
-            var svc = NewServiceOn(NewFake(), camera, mount, ws, store, log: log);
+            var svc = NewServiceOn(NewFake(), camera, mount, ws, store, log: log, logger: logger);
             svc.AxisRateDegPerSec = 30.0;
+            if (before is not null) {
+                await before(svc).ConfigureAwait(false);
+            }
+            var (mark, photos) = (ws.Events.Count, Progress(ws).Length);
             await svc.StartFromAsync(PolarAlignStartModes.Here, null, CancellationToken.None).ConfigureAwait(false);
-            Assert.That((await PollStateAsync(svc, 0, "adjusting", "failed").ConfigureAwait(false)).State, Is.EqualTo("adjusting"), ErrorReason(ws) + " " + mount.Describe());
-            await ws.WhenCountAsync(WsEventCatalog.PolarAlignProgress, 7).WaitAsync(SignalTimeout).ConfigureAwait(false);
+            Assert.That((await PollStateAsync(svc, mark, "adjusting", "failed").ConfigureAwait(false)).State, Is.EqualTo("adjusting"), ErrorReason(ws) + " " + mount.Describe());
+            await ws.WhenCountAsync(WsEventCatalog.PolarAlignProgress, photos + 7).WaitAsync(SignalTimeout).ConfigureAwait(false);
             camera.Live = SlippedUnderTheKnobs;
             await ws.WhenAsync(events => events.Count(e => e.Type == WsEventCatalog.PolarAlignProgress && SaysShifted(e.Payload)) > photosAfter)
                 .WaitAsync(SignalTimeout).ConfigureAwait(false);
@@ -161,6 +165,34 @@ namespace OpenAstroAra.Test {
             Assert.That(log.Rows.Single().FinalErrorArcmin, Is.Null);
         }
 
+        [Test]
+        public async Task A_number_that_counts_no_more_counts_nowhere_during_the_run_and_after_its_Stop() {
+            double? earlier = null;
+            var (svc, _, ws, _, _) = await ShiftedRunAsync(before: async s => {
+                // Tonight's first run ends on a good number.
+                await s.StartFromAsync(PolarAlignStartModes.Here, null, CancellationToken.None).ConfigureAwait(false);
+                await PollStateAsync(s, 0, "adjusting", "failed").ConfigureAwait(false);
+                await s.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+                earlier = (await s.GetStatusAsync(CancellationToken.None).ConfigureAwait(false)).LastResult?.ErrorArcmin;
+            }).ConfigureAwait(false);
+            using var _svc = svc;
+            Assert.That(earlier, Is.Not.Null.And.LessThan(10.0));
+
+            Assert.That(Progress(ws).Select(p => p.GetProperty("zone").ValueKind == JsonValueKind.Null), Is.EqualTo(Progress(ws).Select(SaysShifted)),
+                "it is in no zone, and every number before it is in one");
+            var during = await svc.GetStatusAsync(CancellationToken.None).ConfigureAwait(false);
+            Assert.That((during.CurrentErrorArcmin is null, during.LastResult), Is.EqualTo((false, (PolarAlignLastResultDto?)null)),
+                "the number stays in view, and the first run's no longer says where the mount is");
+
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+
+            var after = await svc.GetStatusAsync(CancellationToken.None).ConfigureAwait(false);
+            Assert.That((after.State, after.ReadoutCaution, after.LastResult), Is.EqualTo(("stopped", PolarAlignReadoutCautions.MountShifted, (PolarAlignLastResultDto?)null)),
+                "an app that connects now learns why there is no number");
+            Assert.That((after.CurrentErrorArcmin, after.AltitudeAdjustmentArcmin, after.AzimuthAdjustmentArcmin, after.CurrentSigmaArcmin),
+                Is.EqualTo(((double?)null, (double?)null, (double?)null, (double?)null)));
+        }
+
         // ── Measure again ────────────────────────────────────────────────────────────────────
 
         private static readonly double[] MeasuredBackAndMeasured = { -10.0, -10.0, 10.0, 10.0, -10.0, -10.0 };
@@ -201,6 +233,59 @@ namespace OpenAstroAra.Test {
             Assert.That(mount.TruePose.DecAxisDeg, Is.EqualTo(ended.DecAxisDeg).Within(1e-6));
             Assert.That(ws.Events.Skip(mark).Where(e => e.Type == WsEventCatalog.PolarAlignProgress).Select(e => SaysShifted(e.Payload)), Has.All.False);
             Assert.That(mount.Tracking, Is.False, "the knobs are turned with tracking off again");
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        [Test]
+        public async Task A_second_tap_or_a_Done_as_the_run_takes_the_first_tap_asks_for_nothing_more() {
+            var logger = new CapturingLogger();
+            var (svc, mount, ws, camera, _) = await ShiftedRunAsync(logger: logger).ConfigureAwait(false);
+            using var _svc = svc;
+            camera.Live = null;
+            var second = new List<Task<OperationAcceptedDto>>();
+            logger.OnEntry = id => {
+                if (id == MeasureAgainTaken) {
+                    second.Add(svc.MeasureAgainAsync("second", CancellationToken.None));
+                    _ = svc.CompleteAsync(null, CancellationToken.None);
+                }
+            };
+
+            await MeasureAgainToAdjustingAsync(svc, ws, mount, photos: 8).ConfigureAwait(false);
+
+            Assert.That(second, Has.Count.EqualTo(1), "one measurement");
+            Assert.That((await second[0].ConfigureAwait(false)).IdempotencyKey, Is.EqualTo("second"), "a repeated tap is no error");
+            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(MeasuredBackAndMeasured).Within(RealTimeTurnToleranceDeg), mount.Describe());
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        /// <summary>The log entry of a run that has taken the user's Measure again.</summary>
+        private const int MeasureAgainTaken = 4601;
+
+        [Test]
+        public async Task Measure_again_from_here_leaves_room_for_turns_back_that_end_a_little_short() {
+            // The start that leaves the full turn east half a degree over the horizon's margin.
+            var store = TenDegreeStore();
+            var (site, settings) = (store.GetSiteSettings(), store.GetPolarAlignSettings());
+            bool FullTurnEastFits(double haHours) => PolarAlignService.PlanFromHere(haHours, 10.0, PierSide.pierWest, AlignmentMode.GermanPolar, site,
+                az => HorizonGuard.HorizonLimitDeg(store, site, az), clearanceLimitDeg: null, settings, measurements: 2).Plan is { East: true, Note: null };
+            var edge = -1.0;
+            while (FullTurnEastFits(edge - 0.01)) {
+                edge -= 0.01;
+            }
+            var mount = GemHere(edge + (0.5 / 15.0), 10.0, new ManualMountClock { AutoAdvance = true });
+            var ws = new WsRecorder();
+            using var svc = NewHereService(mount, ws, store);
+            await svc.StartFromAsync(PolarAlignStartModes.Here, null, CancellationToken.None).ConfigureAwait(false);
+            Assert.That((await PollStateAsync(svc, 0, "adjusting", "failed").ConfigureAwait(false)).State, Is.EqualTo("adjusting"), ErrorReason(ws) + " " + mount.Describe());
+            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(HalvesOfTheSweep).Within(TrueTurnToleranceDeg), "the full turn east. " + mount.Describe());
+
+            mount.RaMotorSign = 0.96; // each turn 0.4° short: the way back ends 0.8° east of where the run began
+            await svc.MeasureAgainAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await ws.WhenAsync(events => events.Count(e => e.Type == WsEventCatalog.PolarAlignProgress && e.Payload.GetProperty("iteration").GetInt32() == 0) == 2
+                || events.Any(e => e.Type == WsEventCatalog.PolarAlignError)).WaitAsync(SignalTimeout).ConfigureAwait(false);
+
+            Assert.That((await svc.GetStatusAsync(CancellationToken.None).ConfigureAwait(false)).State, Is.EqualTo("adjusting"), ErrorReason(ws) + " " + mount.Describe());
+            Assert.That(RaTurns(mount), Has.Length.EqualTo(6), "back, and measured again. " + mount.Describe());
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
         }
 

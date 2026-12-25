@@ -193,11 +193,12 @@ class PolarAlignLive {
   /// the guider has no picture of it to show.
   bool get usesMainCamera => camera == PolarAlignCameras.main;
 
-  /// More than the knobs moved: the numbers on screen count no more, and only
-  /// Measure again brings good ones.
-  bool get shifted =>
-      readoutCaution == PolarAlignReadoutCautions.mountShifted &&
-      (phase == PolarAlignStates.adjusting || phase == PolarAlignStates.paused);
+  /// More than the knobs moved: the run's numbers count no more, on any screen
+  /// and after the run's end too.
+  bool get spoiled => readoutCaution == PolarAlignReadoutCautions.mountShifted;
+
+  /// [spoiled] in a run that goes on: only Measure again brings good numbers.
+  bool get shifted => spoiled && (phase == PolarAlignStates.adjusting || phase == PolarAlignStates.paused);
 
   /// True between a frame's `frame_started` and its `frame_complete`.
   bool get frameInProgress => frameStartedAt != null;
@@ -390,6 +391,8 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
         azSigmaArcmin: result?.azSigmaArcmin,
         clearSigma: result != null && result.totalSigmaArcmin == null,
         zone: polarAlignZone(result?.totalErrorArcmin),
+        // The check measured afresh: a caution was the live readout's.
+        clearReadoutCaution: result != null,
         clearFrameInProgress: true,
         // A new stage measures afresh: the adjust loop's readout (and its
         // green) must not stand for the verify stage before its verdict. Nor
@@ -417,6 +420,7 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
         // daemon) shows none rather than an earlier fit's.
         clearSigma: _num(event.payload, 'total_sigma_arcmin') == null,
         zone: polarAlignZone(_num(event.payload, 'total_error_arcmin')),
+        clearReadoutCaution: true,
         clearFrameInProgress: true,
         precision: PolarAlignPrecision.tryParse(event.payload['precision']),
       );

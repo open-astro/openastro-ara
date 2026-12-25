@@ -487,6 +487,34 @@ void main() {
       expect(read.shifted, isTrue, reason: 'an app opened after it');
     });
 
+    test("a spoiled run stays spoiled after its end, until a check or a new run", () {
+      const spoiled = PolarAlignLive(
+        phase: PolarAlignStates.adjusting,
+        stage: PolarAlignStages.align,
+        totalErrorArcmin: 2.3,
+        zone: 'green',
+        readoutCaution: PolarAlignReadoutCautions.mountShifted,
+      );
+      for (final end in [
+        _event(PolarAlignWsEvents.stopped),
+        _event(PolarAlignWsEvents.error, {'reason': 'internal_error'}),
+      ]) {
+        final ended = foldPolarAlignEvent(spoiled, end)!;
+        expect((ended.spoiled, ended.shifted), (true, false), reason: end.type);
+        expect(foldPolarAlignEvent(ended, _event(PolarAlignWsEvents.started, {'state': 'seeding'}))!.spoiled, isFalse);
+      }
+      const result = {'altitude_error_arcmin': 1.0, 'azimuth_error_arcmin': 2.0, 'total_error_arcmin': 2.2};
+      expect(
+        foldPolarAlignEvent(
+          spoiled,
+          _event(PolarAlignWsEvents.stage, {'stage': 'verify', 'state': 'homing', 'check_result': result}),
+        )!.spoiled,
+        isFalse,
+        reason: 'the event in which the check began was missed',
+      );
+      expect(foldPolarAlignEvent(spoiled, _event(PolarAlignWsEvents.checked, result))!.spoiled, isFalse);
+    });
+
     test('the status says how many solves the check takes, and whether the mount turned cleanly', () {
       const result = {'altitude_error_arcmin': 1.0, 'azimuth_error_arcmin': 2.0, 'total_error_arcmin': 2.2};
       final four = liveFromStatus(PolarAlignStatus.fromJson(const {

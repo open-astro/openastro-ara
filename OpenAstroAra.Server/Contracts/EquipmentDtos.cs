@@ -1027,13 +1027,14 @@ public sealed record PolarAlignStateDto(
     PolarAlignCheckResultDto? CheckResult = null,
     // #1565 — the last routine to stop or finish with an error reading, kept in memory per
     // daemon boot (like the autofocus run tracker); null until one has. A new run does not clear it: it describes
-    // the last finished one.
+    // the last finished one. A run whose mount shifts (PolarAlignReadoutCautions.MountShifted) does.
     PolarAlignLastResultDto? LastResult = null,
     // #1971 — what the Polar Aligner is doing in this run; null when the rig has none, when Ara cannot
     // drive the one it has, or before the run's first measurement.
     PolarAlignCorrectionDto? Correction = null,
     // #2072 — a caution on the live readout (PolarAlignReadoutCautions), also on each polar_align.progress event; null when
-    // the readout is sound, before the first seed, and outside adjusting/paused.
+    // the readout is sound, before the first seed, and outside adjusting/paused. mount_shifted stays after a Stop or a
+    // failure too, where the errors are null: it says why.
     string? ReadoutCaution = null,
     // #2082 — the camera this run measures with (PolarAlignCameras); null before the first run.
     string? Camera = null,

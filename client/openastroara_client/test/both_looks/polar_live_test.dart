@@ -86,6 +86,8 @@ Future<void> _reading(
       'azimuth_error_arcmin': 0.0,
       'total_sigma_arcmin': 0.3,
       'live_samples': i,
+      // As the rig says it: a number that something else has spoiled is in none.
+      'zone': caution == 'mount_shifted' ? null : polarAlignZone(total),
       'readout_caution': ?caution,
     });
   await settle(tester);
@@ -154,6 +156,46 @@ void main() {
         await _reading(tester, link, 0, 4.4);
         expect(notice, findsNothing);
         expect(find.textContaining('4.4′', findRichText: true), findsWidgets);
+        await closeLook(tester, c);
+      },
+    );
+
+    testWidgets(
+      '${look.title}: a number the shifted mount has spoiled leaves Polar align not done, after Stop and a new connection too',
+      (tester) async {
+        final link = RigLink();
+        final rig = _rig();
+        final c = await showLook(tester, look, rig, socket: link.call);
+        if (look == Look.full) {
+          await tester.tap(find.text('Checklist').hitTestable());
+          await settle(tester);
+        }
+        // Full's Checklist says it in words, Simple's menu with a tick.
+        bool done() => switch (look) {
+          Look.full => find.textContaining('from the pole').evaluate().isNotEmpty,
+          _ => c.read(doneTonightProvider).contains(SimpleModeScreen.polarAlign),
+        };
+        await _run(tester, link);
+        expect(done(), isTrue, reason: 'a good number');
+
+        // The rig gives an earlier result up in the same moment.
+        await _reading(tester, link, 1, 2.3, caution: 'mount_shifted');
+        expect(done(), isFalse);
+        link.send('polar_align.stopped');
+        await settle(tester);
+        expect(done(), isFalse);
+
+        rig.answers[_status] = {'state': 'stopped', 'readout_caution': 'mount_shifted'};
+        link.drop();
+        await settle(tester);
+        link.comeBack();
+        await tester.pump(const Duration(seconds: 15));
+        await settle(tester);
+        expect(c.read(polarAlignLiveProvider).totalErrorArcmin, isNull, reason: 'read from the rig');
+        expect(done(), isFalse);
+        if (look == Look.full) expect(find.text('Not aligned this session'), findsOneWidget);
+        await _open(tester, look);
+        expect(find.textContaining('2.3′', findRichText: true), findsNothing);
         await closeLook(tester, c);
       },
     );

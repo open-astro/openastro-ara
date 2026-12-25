@@ -23,14 +23,14 @@ namespace OpenAstroAra.Server.Services {
     /// §45.8 — the live readout stops counting as good when something besides the two knobs moved
     /// (<see cref="PolarAlignShiftWatch"/>). On 2026-12-25 a tester's RA axis turned about 5.5′ during a big knob turn; the
     /// readout, which takes the axis for still, said 2.3′ at Done and the check 29′. From then on the readout's caution is
-    /// <see cref="PolarAlignReadoutCautions.MountShifted"/>, it is never steady, it is not stored as a result nor compared with
-    /// the check, and a Polar Aligner's motors are held. Nothing moves the mount: the user's hands are on the knobs. The
+    /// <see cref="PolarAlignReadoutCautions.MountShifted"/>, it is never steady and in no zone, it is not stored as a result
+    /// (nor does an older one stand) nor compared with the check, and a Polar Aligner's motors are held. Nothing moves the mount: the user's hands are on the knobs. The
     /// user taps Measure again (PolarAlignService.MeasureAgain.cs), or Done: the check measures afresh and stays the final word.
     /// </summary>
     public sealed partial class PolarAlignService {
 
         // The current readout can no longer be trusted: something besides the knobs moved. From the photo that showed it until the
-        // next measurement begins. Guarded by _gate.
+        // next measurement begins, a run that ends meanwhile included. Guarded by _gate.
         private bool _mountShifted;
 
         /// <summary>The seed photo as the live photos are told apart from it: where the camera stood when the mount stopped
@@ -85,6 +85,8 @@ namespace OpenAstroAra.Server.Services {
                         if (_generation == gen) {
                             _mountShifted = true;
                             _readoutCaution = PolarAlignReadoutCautions.MountShifted;
+                            // The mount no longer stands as an earlier run left it: that result is not tonight's any more.
+                            _lastResult = null;
                         }
                     }
                 }

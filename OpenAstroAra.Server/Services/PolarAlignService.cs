@@ -226,14 +226,18 @@ namespace OpenAstroAra.Server.Services {
             var assistant = ReadAssistantRecord();
             lock (_gate) {
                 var sigma = ReadoutSigmaLocked();
-                var total = _altErrorArcmin is double alt && _azErrorArcmin is double az
+                var live = _state is "adjusting" or "paused";
+                // A run that ended on a readout something besides the knobs has spoiled has no number to give; the caution
+                // stays and says why.
+                var (altError, azError) = _mountShifted && !live ? (null, null) : (_altErrorArcmin, _azErrorArcmin);
+                var total = altError is double alt && azError is double az
                     ? (double?)Math.Sqrt(alt * alt + az * az)
                     : null;
                 return Task.FromResult(new PolarAlignStateDto(
                     State: _state,
                     CurrentErrorArcmin: total,
-                    AzimuthAdjustmentArcmin: _azErrorArcmin,
-                    AltitudeAdjustmentArcmin: _altErrorArcmin,
+                    AzimuthAdjustmentArcmin: azError,
+                    AltitudeAdjustmentArcmin: altError,
                     FramesCaptured: _framesCaptured,
                     LastFrameId: _lastFrameId,
                     WaitingForCapture: _waitingForCapture,
@@ -243,8 +247,9 @@ namespace OpenAstroAra.Server.Services {
                     CheckResult: _checkResult,
                     LastResult: _lastResult,
                     Correction: _aligner,
-                    // #2072 — the caution describes a live readout: shown only while one runs.
-                    ReadoutCaution: _state is "adjusting" or "paused" ? _readoutCaution : null,
+                    // #2072 — the caution describes a live readout: shown only while one runs, or when it is why the run
+                    // ended without a number.
+                    ReadoutCaution: live || _mountShifted ? _readoutCaution : null,
                     Camera: _camera,
                     MeasurementNoisy: _measurementNoisy,
                     // #2072 — the readout's 1σ, beside each error, at the 0.01′ polar_align.progress gives it: the fit's, with
@@ -267,7 +272,7 @@ namespace OpenAstroAra.Server.Services {
 
         // Caller holds _gate. Records the run's final error when it has one (a stop before the first solve has none),
         // rounded as the check's total is, so the two never read 0.99 and 0.9902 for one measurement.
-        // A readout that something besides the knobs has spoiled (_mountShifted) is no result: the last one stands.
+        // A readout that something besides the knobs has spoiled (_mountShifted) is no result.
         private void RecordLastResultLocked() {
             if (!_mountShifted && _altErrorArcmin is double alt && _azErrorArcmin is double az) {
                 _lastResult = new PolarAlignLastResultDto(Math.Round(Math.Sqrt(alt * alt + az * az), 2), DateTimeOffset.UtcNow);
@@ -1902,7 +1907,8 @@ namespace OpenAstroAra.Server.Services {
                 ["altitude_sigma_arcmin"] = sigma is null ? null : Math.Round(sigma.AltSigmaArcmin, 2),
                 ["azimuth_sigma_arcmin"] = sigma is null ? null : Math.Round(sigma.AzSigmaArcmin, 2),
                 ["total_sigma_arcmin"] = sigma is null ? null : Math.Round(sigma.TotalSigmaArcmin, 2),
-                ["zone"] = total < 10.0 ? "green" : total < 60.0 ? "yellow" : "red",
+                // A number that something besides the knobs has spoiled is in no zone: it counts for nothing.
+                ["zone"] = caution == PolarAlignReadoutCautions.MountShifted ? null : total < 10.0 ? "green" : total < 60.0 ? "yellow" : "red",
                 ["solved"] = solved,
                 // The live readout: how many readings it rests on, their noise, and whether it is steady.
                 ["live_samples"] = liveSamples,
