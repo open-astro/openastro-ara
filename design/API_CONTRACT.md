@@ -3107,3 +3107,24 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Compatibility:** additive. A client reads a missing field as false (an older daemon) and goes by the name, as above.
 
 **Spec ref:** `OpenAstroAra.Server/ServerIdentityFile.cs`, `client/openastroara_client/lib/services/last_rig_service.dart`; tests `ServerIdentityFileTest`, `CompositionRootSmokeTest`, `BackupRestoreTest`, `BugReportWholeRigTest`, `last_rig_service_test.dart`.
+
+---
+
+## 2026-12-25 — Polar Align says when the mount shifted, measures again on request, and checks with a fourth point
+
+**Endpoint(s) or area:** new `POST /api/v1/equipment/polaralign/remeasure`; `GET /api/v1/equipment/polaralign/status` (`PolarAlignStateDto`), `polar_align.progress`, `polar_align.stage`, `polar_align.checked` and `polar_align.correction`.
+
+**Decision:**
+- `readout_caution` gains `mount_shifted`: more than the knobs moved (the RA axis, the tripod or the camera in its holder), so the live numbers count no more. It stands on the status and on each `polar_align.progress` until the axis is measured again. The numbers are still sent. While it stands, the run's end stores no result from them, and `check_result` has no adjust readout to compare with.
+- `POST /polaralign/remeasure` answers 202 while the run adjusts: the mount goes back to where the run began and the `align` measurement is taken again, in the same run. The stage event says `align` with `homing` or `seeding`; `homing` is new in that stage. A second call while it goes there is a 202 that does nothing. Outside the adjust phase it is a 409 Problem. A run from here with no safe turn left answers the refusal `polar-align-not-safe-here` with its `risks`, as Start does, and goes on adjusting.
+- The correction's `cause` gains `mount_shifted`. `POST /polaralign/correction/resume` is a 409 while the readout carries the caution; the motors start again with the new measurement.
+- `check_result` and `polar_align.checked` gain `misfit_arcsec` (number, null with three points) and `turn_not_clean` (bool). The σ holds the misfit.
+- The status gains `check_solves_total` (3 or 4), which the stage events already had. It is 4 where the check has room for a fourth point.
+
+**Reasoning:** the live readout is worked out from the pointing alone, which cannot tell a knob turn from a turn of the RA axis; the position angle of the same solve can. Three points always lie on one circle, so a mount that gave way during the check could not be seen; four do not.
+
+**Compatibility:** additive. An older app ignores `mount_shifted` and shows the number as before, and already reads `check_solves_total` from the stage events. A newer app never gets the caution from an older daemon, so it never offers the route there.
+
+**Spec ref:** `OpenAstroAra.Server/openapi.yaml#/paths/~1api~1v1~1equipment~1polaralign~1remeasure`; `Services/PolarAlignShiftWatch.cs`, `Services/PolarAlignService.Shift.cs`, `Services/PolarAlignService.MeasureAgain.cs`, `Services/PolarAlignService.FourthPoint.cs`, `Contracts/EquipmentDtos.cs`; client `lib/state/polar_align/polar_align_state.dart`, `lib/widgets/imaging/polar_flow.dart`; tests `PolarAlignShiftWatchTest`, `PolarAlignFourPointFitTest`, `PolarAlignServiceTest.Shift.cs`, `PolarAlignServiceTest.FourthPoint.cs`; playbook §45.8, §45.11, §45.19.
+
+**Related:** ADR 0022, ADR 0024, #2048, #2072.

@@ -140,7 +140,7 @@ public static class WsEventCatalog {
     // darks belong to the previous camera and should be rebuilt. Payload: {reason: "guide_camera_changed"}.
     public static readonly WsEvent GuiderDarkLibraryInvalidated = new("guider.dark_library.invalidated");
     // §45 polar alignment — the routine lifecycle (started/stopped) plus the engine's live stream:
-    // progress per solved iteration ({iteration, altitude/azimuth/total_error_arcmin, zone, solved}),
+    // progress per solved iteration ({iteration, altitude/azimuth/total_error_arcmin, zone, solved, readout_caution?}),
     // frame_started when a capture begins ({frame_id, exposure_seconds}), frame_complete per capture
     // ({frame_id, solved, consecutive_solve_failures, exposure_seconds, capture_ms, solve_ms?, ra_deg?,
     // dec_deg?}), paused when
@@ -155,8 +155,8 @@ public static class WsEventCatalog {
     public static readonly WsEvent PolarAlignError = new("polar_align.error");
     // Stages: stage on every chain state change ({stage, state, check_solves_done, check_solves_total, check_result once
     // known}); after Done the chain is homing, checking, homing on a mount that finds Home (checking alone on one that does
-    // not). checked is terminal, sent once the mount is back Home (the PolarAlignCheckResultDto fields). needs_home was
-    // retired by #2048.
+    // not). Measure again goes through homing (on a mount that finds Home) and seeding with the stage still align. checked is
+    // terminal, sent once the mount is back Home (the PolarAlignCheckResultDto fields). needs_home was retired by #2048.
     // started and progress also carry {stage}.
     public static readonly WsEvent PolarAlignStage = new("polar_align.stage");
     public static readonly WsEvent PolarAlignChecked = new("polar_align.checked");
