@@ -322,22 +322,28 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   // The picked object's card, where the sky page keeps clear of it; 0 without one.
   final _slimPickKey = GlobalKey();
   double _slimPickHeight = 0;
+  // The foot of the full picture; 0 while the controls show.
+  final _footKey = GlobalKey();
+  double _footHeight = 0;
 
   void _measure() => WidgetsBinding.instance.addPostFrameCallback((_) {
     final row = _simplePreflightRowKey.currentContext?.size?.height;
     final deckH = _deckKey.currentContext?.size?.height ?? 0;
     final slimPick = _slimPickKey.currentContext?.size?.height ?? 0;
     final messages = _messagesKey.currentContext?.size?.height ?? 0;
+    final foot = _footKey.currentContext?.size?.height ?? 0;
     if (!mounted) return;
     if ((row != null && row != _simplePreflightRowHeight) ||
         deckH != _deckHeight ||
         slimPick != _slimPickHeight ||
-        messages != _messagesHeight) {
+        messages != _messagesHeight ||
+        foot != _footHeight) {
       setState(() {
         _simplePreflightRowHeight = row ?? _simplePreflightRowHeight;
         _deckHeight = deckH;
         _slimPickHeight = slimPick;
         _messagesHeight = messages;
+        _footHeight = foot;
       });
     }
   });
@@ -1820,6 +1826,16 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     final railWidth = kSideBarWidth * simpleRailScale(context);
     // Stop grows with the bars, so its label fits at the user's text size.
     final stopSize = kSimpleStopSize * simpleRailScale(context);
+    // Where the deck or the bar has it; the full picture keeps it there.
+    final stopRight = side
+        ? (railWidth - stopSize) / 2
+        : column + CompanionDeck.sidePadding;
+    final stopFoot = side
+        ? AraSpace.s8
+        : kSimpleInset + CompanionDeck.padding;
+    final barStop = panels
+        ? CompanionStop(key: _stopKey)
+        : SizedBox.square(dimension: stopSize);
     // The bottom row (guiding, histogram) grows with the text like the
     // bars, so its two lines of labels fit at the user's size.
     final bottomRow = kSimpleBarHeight * simpleRailScale(context);
@@ -2150,7 +2166,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
               : panels
               ? railTop
               : kSimpleInset),
-      bottom: typingBottom ?? (panels ? aboveRow : kSimpleInset),
+      bottom:
+          typingBottom ??
+          (panels ? aboveRow : stopFoot + _footHeight + AraSpace.s8),
       child: Center(
         child: SimpleRigCard(
           // Keeps its open address field when typing brings it to the front.
@@ -2390,21 +2408,21 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                     ),
                                     // A caption over the frame (the Live
                                     // Stack readout), only with a screen frame.
+                                    // The full picture has it over its foot.
                                     if (screenFrame != null &&
-                                        frameCaption != null)
+                                        frameCaption != null &&
+                                        !_clean)
                                       Align(
                                         alignment: Alignment.bottomCenter,
                                         child: Padding(
                                           // Above the bottom row and the
                                           // deck.
                                           padding: EdgeInsets.only(
-                                            bottom: _clean
-                                                ? kSimpleInset
-                                                : aboveRow,
+                                            bottom: aboveRow,
                                           ),
                                           child: IgnorePointer(
                                             child: SimpleStarTaps(
-                                              on: !_clean && _device == null,
+                                              on: _device == null,
                                               child: frameCaption,
                                             ),
                                           ),
@@ -2639,7 +2657,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                       preflight: pilot != null,
                                       chipLabel: _deckChipLabel(shown, pilot != null),
                                       settingsOpen: _popover == _Popover.settings && !modeCovered,
-                                      stop: CompanionStop(key: _stopKey),
+                                      stop: barStop,
                                       sky: _sky,
                                       menuOpen: _popover == _Popover.modes,
                                       onMenu: () => _toggle(_Popover.modes),
@@ -2674,10 +2692,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                         (modePopover == _Popover.settings ||
                                             _adding) &&
                                         !modeCovered,
-                                    // The full picture has it meanwhile.
-                                    stop: panels
-                                        ? CompanionStop(key: _stopKey)
-                                        : SizedBox.square(dimension: stopSize),
+                                    stop: barStop,
                                     sky: _sky,
                                     menuOpen: _popover == _Popover.modes,
                                     onMenu: () => _toggle(_Popover.modes),
@@ -3133,30 +3148,26 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                           rigCard,
                         // Above an open window or panel once opened.
                         messagesOpen ? messagePills : emptyPillSlot,
-                        // The full picture keeps STOP where the bar has it.
-                        if (side && !panels) ...[
+                        // The full picture keeps STOP where the deck or the bar
+                        // has it, and says how to bring them back.
+                        if (!panels) ...[
                           Positioned(
-                            right: (railWidth - stopSize) / 2,
-                            bottom: AraSpace.s8,
+                            right: stopRight,
+                            bottom: stopFoot,
                             child: OverSky(child: CompanionStop(key: _stopKey)),
                           ),
                           Positioned(
-                            left: 0,
+                            left: column,
                             right: railGap,
-                            bottom: AraSpace.s8,
+                            bottom: stopFoot,
                             child: IgnorePointer(
-                              child: Center(
-                                child: SimplePanel(
-                                  key: const Key('simple-show-controls'),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: AraSpace.s16,
-                                    vertical: AraSpace.s8,
-                                  ),
-                                  child: Text(
-                                    context.l10n.shellTapForControls,
-                                    style: kSimpleText,
-                                  ),
-                                ),
+                              child: _FullPictureFoot(
+                                key: _footKey,
+                                caption: screenFrame == null
+                                    ? null
+                                    : frameCaption,
+                                // Upright STOP stands beside the hint.
+                                stop: side ? null : stopSize,
                               ),
                             ),
                           ),
@@ -3219,6 +3230,56 @@ Widget simpleArtCredit(
   );
 }
 
+
+/// The foot of the full picture: the picture's own [caption], over what a tap
+/// does. [stop] is the size of a STOP that stands at its right end.
+class _FullPictureFoot extends StatelessWidget {
+  const _FullPictureFoot({
+    super.key,
+    required this.caption,
+    required this.stop,
+  });
+
+  final Widget? caption;
+  final double? stop;
+
+  @override
+  Widget build(BuildContext context) {
+    final hint = SimplePanel(
+      key: const Key('simple-show-controls'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AraSpace.s16,
+        vertical: AraSpace.s8,
+      ),
+      child: Text(
+        context.l10n.shellTapForControls,
+        textAlign: TextAlign.center,
+        style: kSimpleText,
+      ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: AraSpace.s8,
+      children: [
+        // A tap picks no star here, so a caption that says it does is none.
+        if (caption case final caption?)
+          SimpleStarTaps(on: false, child: caption),
+        if (stop case final stop?)
+          Padding(
+            padding: EdgeInsets.only(
+              right: CompanionDeck.sidePadding + stop + AraSpace.s8,
+            ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: stop),
+              child: Center(child: hint),
+            ),
+          )
+        else
+          hint,
+      ],
+    );
+  }
+}
 
 /// Fades the panels out for the immersive view (220 ms, instant with reduced
 /// motion) and stops them taking taps while hidden.

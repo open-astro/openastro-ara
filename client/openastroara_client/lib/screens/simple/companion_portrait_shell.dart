@@ -79,7 +79,8 @@ const double _kMiddle = 64;
 /// chip and the 60 px STOP. Every other mode and page is in the menu
 /// ([CompanionMenu]). Where large text leaves no room for that row with 8 px
 /// between its targets, the shutter and STOP take a row of their own, so no
-/// label is cut short and no target touches the next.
+/// label is cut short and no target touches the next. STOP has the bottom right
+/// corner in either, also where a caption makes the shutter higher.
 class CompanionDeck extends ConsumerWidget {
   const CompanionDeck({
     super.key,
@@ -96,7 +97,7 @@ class CompanionDeck extends ConsumerWidget {
   });
 
   /// The panel's insets: the Settings veil leaves out Stop, which sits in the
-  /// corner they make.
+  /// corner they make, and the full picture has it there too.
   static const double padding = AraSpace.s8;
   static const double sidePadding = AraSpace.s8;
 
@@ -149,6 +150,7 @@ class CompanionDeck extends ConsumerWidget {
       width: width,
     );
     final shutter = SimpleScreen.of(mode).shutter;
+    final stopRoom = SizedBox.square(dimension: stopSize);
     return SimplePanel(
       padding: const EdgeInsets.symmetric(
         vertical: padding,
@@ -157,13 +159,19 @@ class CompanionDeck extends ConsumerWidget {
       child: LayoutBuilder(
         key: const Key('companion-deck'),
         builder: (context, box) {
+          Widget withStop(Widget rows) => Stack(
+            children: [
+              rows,
+              Positioned(right: 0, bottom: 0, child: stop),
+            ],
+          );
           // The shutter is centred, so both sides get the same room. Each
           // target keeps 8 px from the next: a slip lands on no other.
           final side = (box.maxWidth - _kMiddle * scale) / 2 - 2 * AraSpace.s8;
           if (side >= (_kMenuNarrow + _kNarrow) * scale &&
               side >= _kNarrow * scale + stopSize) {
             final menu = math.min(_kMenuWide * scale, side - _kNarrow * scale);
-            return Row(
+            return withStop(Row(
               children: [
                 Expanded(
                   child: Row(
@@ -182,14 +190,14 @@ class CompanionDeck extends ConsumerWidget {
                       const Spacer(),
                       chip(math.min(_kWide * scale, side - stopSize)),
                       const Spacer(),
-                      stop,
+                      stopRoom,
                     ],
                   ),
                 ),
               ],
-            );
+            ));
           }
-          return Column(
+          return withStop(Column(
             mainAxisSize: MainAxisSize.min,
             spacing: AraSpace.s8,
             children: [
@@ -203,10 +211,10 @@ class CompanionDeck extends ConsumerWidget {
               ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [shutter, stop],
+                children: [shutter, stopRoom],
               ),
             ],
-          );
+          ));
         },
       ),
     );
