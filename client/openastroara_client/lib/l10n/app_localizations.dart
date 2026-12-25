@@ -12461,6 +12461,42 @@ abstract class AppLocalizations {
   /// **'{shown} of {total} Targets'**
   String bestCount(int shown, int total);
 
+  /// Filter control label: the sides of the sky a Target must stand on tonight, picked as chips N to NW
+  ///
+  /// In en, this message translates to:
+  /// **'Direction'**
+  String get bestDirection;
+
+  /// Under the direction chips: which Targets a picked direction keeps
+  ///
+  /// In en, this message translates to:
+  /// **'Stands there for an hour or more tonight.'**
+  String get bestDirectionNote;
+
+  /// Screen reader words for a Target's small height curve; direction is a compassWord
+  ///
+  /// In en, this message translates to:
+  /// **'Highest tonight at {time}: {deg}°, {direction}'**
+  String bestCurve(String time, int deg, String direction);
+
+  /// Screen reader words after bestCurve: the Target climbs at this moment
+  ///
+  /// In en, this message translates to:
+  /// **'Rising now'**
+  String get bestCurveRising;
+
+  /// Screen reader words after bestCurve: the Target goes down at this moment
+  ///
+  /// In en, this message translates to:
+  /// **'Sinking now'**
+  String get bestCurveSinking;
+
+  /// A compass point as a whole word, for a screen reader (deviceCompass has the letters)
+  ///
+  /// In en, this message translates to:
+  /// **'{point, select, n{north} ne{northeast} e{east} se{southeast} s{south} sw{southwest} w{west} other{northwest}}'**
+  String compassWord(String point);
+
   /// Note under the controls
   ///
   /// In en, this message translates to:

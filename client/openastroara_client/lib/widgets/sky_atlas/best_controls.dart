@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/l10n.dart';
 import '../../screens/simple/phone_sheet.dart' show PhoneLook;
 import '../../screens/simple/simple_shell.dart' show SimpleSegments;
+import '../../util/sky_tonight.dart' show CompassPoint;
 import '../../util/tonight_sky_local.dart' show oneRowPerTarget;
 import '../../state/sky_atlas/tonight_sky_state.dart';
 import '../../state/sky_atlas/tonights_best_list_state.dart';
@@ -13,6 +14,24 @@ import '../../theme/ara_metrics.dart';
 /// A minute of the day as a clock time.
 String bestMinute(int m) =>
     '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
+
+/// The eight sides of the sky, clockwise from north, for either look to lay out.
+/// Letters on the chip, the whole word for a screen reader.
+List<BestChip> bestDirectionChips(
+  AppLocalizations l10n,
+  BestChoices choices,
+  TonightsBestChoicesNotifier n,
+) => [
+  for (final d in CompassPoint.values)
+    BestChip(
+      key: Key('best-direction-${d.name}'),
+      group: l10n.bestDirection,
+      label: l10n.deviceCompass(d.name),
+      spoken: l10n.compassWord(d.name),
+      selected: choices.directions.contains(d),
+      onTap: () => n.toggleDirection(d),
+    ),
+];
 
 /// Sort and the filters of Tonight's Best, folded, in the full UI's Planning
 /// panel. Simple Mode's page sets the same choices from its own sheets.
@@ -34,6 +53,7 @@ class BestControls extends ConsumerWidget {
       (BestType.planetary, l10n.bestTypePlanetary, 'planetary'),
       (BestType.other, l10n.bestTypeOther, 'other'),
     ];
+    final directions = bestDirectionChips(l10n, choices, n);
     // Each group only as wide as its segments need (the full width when they
     // need more), so the Wrap can put groups side by side.
     Widget group(String label, Widget child) => Column(
@@ -181,6 +201,27 @@ class BestControls extends ConsumerWidget {
             ),
           ),
         ),
+        group(
+          l10n.bestDirection,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AraSpace.s8,
+            children: [
+              for (final half in [
+                directions.sublist(0, 4),
+                directions.sublist(4),
+              ])
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: AraSpace.s8,
+                  children: [
+                    for (final chip in half) SizedBox(width: 60, child: chip),
+                  ],
+                ),
+            ],
+          ),
+        ),
+        Text(l10n.bestDirectionNote, style: kSimpleCaption),
         Text(l10n.bestKept, style: kSimpleCaption),
       ],
     );
@@ -238,6 +279,7 @@ class BestChip extends StatelessWidget {
     super.key,
     required this.label,
     this.group,
+    this.spoken,
     required this.selected,
     required this.onTap,
   });
@@ -246,6 +288,9 @@ class BestChip extends StatelessWidget {
 
   /// Read with it: what the row chooses, where it chooses one.
   final String? group;
+
+  /// Read in place of [label], where that is only letters.
+  final String? spoken;
   final bool selected;
   final VoidCallback onTap;
 
@@ -270,6 +315,7 @@ class BestChip extends StatelessWidget {
             heightFactor: 1,
             child: Text(
               label,
+              semanticsLabel: spoken,
               textAlign: TextAlign.center,
               maxLines: PhoneLook.of(context) ? 2 : 1,
               style: kSimpleText.copyWith(

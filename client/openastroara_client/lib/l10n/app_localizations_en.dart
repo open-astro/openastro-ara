@@ -7452,6 +7452,38 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get bestDirection => 'Direction';
+
+  @override
+  String get bestDirectionNote => 'Stands there for an hour or more tonight.';
+
+  @override
+  String bestCurve(String time, int deg, String direction) {
+    return 'Highest tonight at $time: $deg°, $direction';
+  }
+
+  @override
+  String get bestCurveRising => 'Rising now';
+
+  @override
+  String get bestCurveSinking => 'Sinking now';
+
+  @override
+  String compassWord(String point) {
+    String _temp0 = intl.Intl.selectLogic(point, {
+      'n': 'north',
+      'ne': 'northeast',
+      'e': 'east',
+      'se': 'southeast',
+      's': 'south',
+      'sw': 'southwest',
+      'w': 'west',
+      'other': 'northwest',
+    });
+    return '$_temp0';
+  }
+
+  @override
   String get bestKept => 'Sort and filters are kept on this device.';
 
   @override
