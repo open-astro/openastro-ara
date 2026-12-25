@@ -188,6 +188,19 @@ void main() {
       expect(client.lastChoice, 'later');
     });
 
+    testWidgets('the question says that sky flats start by themselves and move the telescope', (tester) async {
+      final (conn, _) = await pumpListener(tester);
+
+      emitPrompt(conn);
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        find.textContaining('Sky flats start by themselves at morning twilight. The telescope moves then.'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('"Not tonight" posts later without remember', (tester) async {
       final (conn, client) = await pumpListener(tester);
 

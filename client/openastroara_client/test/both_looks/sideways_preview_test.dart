@@ -270,6 +270,18 @@ void main() {
     await closeLook(tester, shell);
   });
 
+  for (final size in [_sideways, _upright]) {
+    testWidgets('on a phone ${size.width > size.height ? 'sideways' : 'upright'} Twilight sky says under the choice that the telescope will move', (tester) async {
+      final shell = await _phone(tester, FakeRig(_night({'L': 30, 'OIII': 0})), size: size);
+      await _calibration(tester);
+      final note = find.textContaining('The telescope moves then');
+      expect(note, findsNothing, reason: 'a panel moves nothing');
+      await _tap(tester, 'simple-calibration-light-sky');
+      expect(note.hitTestable(), findsOneWidget, reason: 'in view without a scroll');
+      await closeLook(tester, shell);
+    });
+  }
+
   testWidgets('on a phone sideways Calibration stops its own run, whose progress it shows', (tester) async {
     final rig = FakeRig(_night({'L': 30, 'OIII': 0}));
     final shell = await _phone(tester, rig, overrides: [

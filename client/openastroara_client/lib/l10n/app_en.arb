@@ -6709,6 +6709,30 @@
   "@calibrationLightSkyNote": {
     "description": "Calibration panel, Flats: twilight sky flats"
   },
+  "calibrationSkyMoves": "The telescope moves then: it points {altitude}° up, toward the {direction}. If the mount is parked, unpark it first.",
+  "@calibrationSkyMoves": {
+    "description": "At every place that offers twilight sky flats, after a sentence that says when they start: the telescope will move, and where it will point. {direction} is a whole word from compassWord. Ara never unparks the mount for flats",
+    "placeholders": {
+      "altitude": {
+        "type": "int"
+      },
+      "direction": {
+        "type": "String"
+      }
+    }
+  },
+  "calibrationSkyMovesUnread": "The telescope moves then. If the mount is parked, unpark it first.",
+  "@calibrationSkyMovesUnread": {
+    "description": "As calibrationSkyMoves, while the place in the settings is not read from the rig yet"
+  },
+  "calibrationAfterRunQuestion": "When this sequence completes, Ara can take matching flats from tonight's session: every filter at tonight's focus, gain and offset. Panel flats start by themselves at the end (light your panel when notified). Sky flats start by themselves at morning twilight.",
+  "@calibrationAfterRunQuestion": {
+    "description": "Standard's question at the start of a run, 'Capture calibration frames tonight?'. calibrationSkyMoves follows it"
+  },
+  "calibrationAfterRunAbout": "When a sequence completes, Ara can take matching flats from that night's own session: every filter at the night's focus, gain and offset. \"Ask\" asks once at each sequence start. Panel flats start by themselves when the run ends (light your panel when notified). Sky flats start by themselves at morning twilight.",
+  "@calibrationAfterRunAbout": {
+    "description": "Settings, Calibration: what the setting 'Capture calibration after a sequence' does. calibrationSkyMoves follows it"
+  },
   "calibrationLightPrompt": "Put the screen or light box over the scope, then press Resume to take the flats.",
   "@calibrationLightPrompt": {
     "description": "The calibration run's first step with no flat panel: the question its pill asks before the flats"

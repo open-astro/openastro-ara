@@ -32,7 +32,7 @@ lib/screens/settings/panels/profile_active_panel.dart 9
 lib/screens/settings/panels/profile_wizard_panel.dart 4
 lib/screens/settings/panels/safety_policies_panel.dart 43
 lib/screens/settings/panels/safety_site_panel.dart 26
-lib/screens/settings/panels/session_calibration_panel.dart 18
+lib/screens/settings/panels/session_calibration_panel.dart 12
 lib/screens/settings/panels/session_filenames_panel.dart 44
 lib/screens/settings/panels/session_notifications_panel.dart 18
 lib/screens/settings/panels/session_stats_panel.dart 19
@@ -54,7 +54,7 @@ lib/state/diagnostics/diagnostics_state.dart 1
 lib/state/sequencer/create_imaging_run.dart 7
 lib/state/settings/settings_nav.dart 41
 lib/state/settings/settings_search.dart 25
-lib/widgets/auto_flats_prompt_listener.dart 10
+lib/widgets/auto_flats_prompt_listener.dart 5
 lib/widgets/backup/backup_restore_modal.dart 27
 lib/widgets/backup_stream_chip.dart 2
 lib/widgets/command_palette.dart 14

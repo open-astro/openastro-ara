@@ -118,6 +118,19 @@ void main() {
   );
 
   testWidgets(
+    'Calibration: the setting says that sky flats move the telescope, and where it will point',
+    (tester) async {
+      await pumpOnRig(tester, const SessionCalibrationPanel());
+      expect(
+        find.textContaining(
+          'Sky flats start by themselves at morning twilight. The telescope moves then: it points 75° up, toward the east.',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'Calibration: Save sends the edit made on the rig copy (ADR 0015)',
     (tester) async {
       final section = await pumpOnRig(tester, const SessionCalibrationPanel());

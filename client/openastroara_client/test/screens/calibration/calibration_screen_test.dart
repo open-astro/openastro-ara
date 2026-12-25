@@ -16,6 +16,7 @@ import 'package:openastroara/state/settings/imaging_defaults_state.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/services/sequence_api.dart';
+import 'package:openastroara/state/settings/safety_policies_state.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart' show clockProvider;
 
 import '../../support/fake_section_rig.dart';
@@ -218,6 +219,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.flatsFlavor, 'sky');
     expect(fake.flatsFrameCount, 20);
+  });
+
+  testWidgets('Standard flats: Twilight sky says that the telescope will move, and where it will point', (tester) async {
+    final fake = _FakeCalibrationClient(sessions: [_session()]);
+    final container = await _pump(tester, fake);
+    container.read(safetyPoliciesProvider.notifier)
+      ..setSkyFlatTargetAzimuth(270)
+      ..setSkyFlatTargetAltitude(60);
+    await tester.tap(find.text('Capture Flats'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('The telescope moves'), findsNothing, reason: 'panel flats move nothing');
+
+    await tester.tap(find.text('Twilight sky'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const Key('flats-light-note'))).data,
+        endsWith('The telescope moves then: it points 60° up, toward the west. If the mount is parked, unpark it first.'));
   });
 
   testWidgets('Standard flats: Panel or screen with no panel says so, and the run asks for the screen first', (tester) async {

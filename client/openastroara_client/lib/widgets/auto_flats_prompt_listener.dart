@@ -4,10 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../state/sequencer/sequence_list_state.dart';
+import '../state/settings/safety_policies_state.dart';
 import '../state/simple_messages_state.dart';
 import '../state/simple_mode_state.dart';
 import '../state/ws/ws_providers.dart';
 import '../util/friendly_error.dart';
+import '../util/sky_flats_note.dart';
 import '../l10n/l10n.dart';
 
 /// §48 "capture calibration tonight?" surfacing. Wraps the app shell's body
@@ -113,16 +115,18 @@ class _AutoFlatsPromptListenerState
 /// The §48.1 prompt. Choices map to the daemon's wire tokens; "remember"
 /// persists the pick as the profile's calibration capture default ("not
 /// tonight" persists as "never" per §48.2).
-class _AutoFlatsPromptDialog extends StatefulWidget {
+class _AutoFlatsPromptDialog extends ConsumerStatefulWidget {
   final Future<void> Function(String choice, bool remember) onAnswer;
 
   const _AutoFlatsPromptDialog({required this.onAnswer});
 
   @override
-  State<_AutoFlatsPromptDialog> createState() => _AutoFlatsPromptDialogState();
+  ConsumerState<_AutoFlatsPromptDialog> createState() =>
+      _AutoFlatsPromptDialogState();
 }
 
-class _AutoFlatsPromptDialogState extends State<_AutoFlatsPromptDialog> {
+class _AutoFlatsPromptDialogState
+    extends ConsumerState<_AutoFlatsPromptDialog> {
   bool _remember = false;
 
   void _answer(String choice) {
@@ -138,12 +142,9 @@ class _AutoFlatsPromptDialogState extends State<_AutoFlatsPromptDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'When this sequence completes, Ara can generate matching flats '
-            'from tonight\'s session — every filter replaying tonight\'s '
-            'focus, gain, and offset. Panel flats start automatically at the '
-            'end (light your panel when notified); sky flats are prepared '
-            'ready to run at twilight.',
+          Text(
+            '${context.l10n.calibrationAfterRunQuestion} '
+            '${skyFlatsMove(context.l10n, ref.watch(safetyPoliciesProvider).value)}',
           ),
           const SizedBox(height: 12),
           CheckboxListTile(

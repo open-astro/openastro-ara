@@ -9252,6 +9252,30 @@ abstract class AppLocalizations {
   /// **'The flats wait for twilight and use the sky.'**
   String get calibrationLightSkyNote;
 
+  /// At every place that offers twilight sky flats, after a sentence that says when they start: the telescope will move, and where it will point. {direction} is a whole word from compassWord. Ara never unparks the mount for flats
+  ///
+  /// In en, this message translates to:
+  /// **'The telescope moves then: it points {altitude}° up, toward the {direction}. If the mount is parked, unpark it first.'**
+  String calibrationSkyMoves(int altitude, String direction);
+
+  /// As calibrationSkyMoves, while the place in the settings is not read from the rig yet
+  ///
+  /// In en, this message translates to:
+  /// **'The telescope moves then. If the mount is parked, unpark it first.'**
+  String get calibrationSkyMovesUnread;
+
+  /// Standard's question at the start of a run, 'Capture calibration frames tonight?'. calibrationSkyMoves follows it
+  ///
+  /// In en, this message translates to:
+  /// **'When this sequence completes, Ara can take matching flats from tonight\'s session: every filter at tonight\'s focus, gain and offset. Panel flats start by themselves at the end (light your panel when notified). Sky flats start by themselves at morning twilight.'**
+  String get calibrationAfterRunQuestion;
+
+  /// Settings, Calibration: what the setting 'Capture calibration after a sequence' does. calibrationSkyMoves follows it
+  ///
+  /// In en, this message translates to:
+  /// **'When a sequence completes, Ara can take matching flats from that night\'s own session: every filter at the night\'s focus, gain and offset. \"Ask\" asks once at each sequence start. Panel flats start by themselves when the run ends (light your panel when notified). Sky flats start by themselves at morning twilight.'**
+  String get calibrationAfterRunAbout;
+
   /// The calibration run's first step with no flat panel: the question its pill asks before the flats
   ///
   /// In en, this message translates to:
