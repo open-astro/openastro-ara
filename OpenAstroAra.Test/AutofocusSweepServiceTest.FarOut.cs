@@ -278,6 +278,48 @@ namespace OpenAstroAra.Test {
         public void A_field_is_crowded_by_the_stars_full_resolution_finds_in_it(int stars, int side, bool expected) =>
             Assert.That(AutofocusSweepService.Crowded(stars, side, side), Is.EqualTo(expected));
 
+        // Steps from focus, HFR and binned HFR of a rendered field at a long focal length: 4.75 px in focus.
+        private static readonly (int Offset, double Hfr, double Binned)[] BigStars =
+            [(0, 4.75, 6.27), (32, 5.08, 6.91), (64, 6.01, 8.24), (96, 7.22, 10.27), (128, 9.98, 12.70), (160, 12.9, 15.18), (320, 25.0, 27.0)];
+
+        private static SkyRead BigStarSky(double offset) {
+            var at = Math.Min(Math.Abs(offset), BigStars[^1].Offset);
+            var i = 1;
+            while (BigStars[i].Offset < at) {
+                i++;
+            }
+            var (a, b) = (BigStars[i - 1], BigStars[i]);
+            var t = (at - a.Offset) / (b.Offset - a.Offset);
+            return new SkyRead(a.Hfr + t * (b.Hfr - a.Hfr), 60, a.Binned + t * (b.Binned - a.Binned));
+        }
+
+        [TestCase(6)]
+        [TestCase(18)]
+        [TestCase(-30)]
+        public async Task Smart_focus_confirms_focus_on_a_telescope_with_big_stars(int start) {
+            // The limit is 12.5 px. The check shots, a half-width of 123 steps out, read about as much.
+            var samples = Enumerable.Range(-7, 15).Select(i => BigStarSky(i * 26).Hfr is var hfr
+                ? FocusCalibrationSampleDto.From(RigFocus + i * 26, new FocusFeatureVector(60, hfr, hfr * 2, 0.9, 8, hfr * 2, 0, hfr * 2, 0, 0)) : null!).ToList();
+            var run = await RunRig(RigFocus + start, stepSize: 50, auto: true, sky: (shot, _) => BigStarSky(shot.Optics - RigFocus),
+                calibration: new FocusCalibrationDto(samples, DateTimeOffset.UnixEpoch, null, "L", CurveHalfWidthSteps: 123, InFocusHfr: 4.75, InFocusBinnedHfr: 6.27));
+
+            Assert.That((run.Ok, run.Fallbacks.Count), Is.EqualTo((true, 0)), run.Why);
+            Assert.That(run.Shots, Has.Count.LessThanOrEqualTo(5));
+            Assert.That(run.Optics, Is.EqualTo(RigFocus).Within(15), "an eighth of the half-width");
+        }
+
+        [TestCase(4.25, 1.7, Description = "the check shots read small stars on a blurred frame")]
+        [TestCase(double.PositiveInfinity, 2.6, Description = "the binned frame shows nothing at the centre, so that may be far out too")]
+        public async Task A_check_shot_far_out_of_focus_does_not_confirm_focus(double centreBinned, double sideHfr) {
+            var run = await RunRig(RigFocus, calibration: StoredCalibration(RigFocus), stepSize: 50, auto: true, sky: (shot, index) => index switch {
+                0 => new SkyRead(1.2, 60, centreBinned),
+                1 or 2 => new SkyRead(sideHfr, 60, 20.0),
+                _ => RigSky(shot.Optics, RigFocus),
+            });
+
+            Assert.That(run.Fallbacks.Single(), Is.EqualTo("bracket_failed"));
+        }
+
         [TestCase(null, null, null, 8.54, Description = "nothing known")]
         [TestCase(null, null, 5.0, 12.81, Description = "a rig never measured, by the sharpest reading of this run")]
         [TestCase(null, 1.2, 5.0, 8.35, Description = "an older calibration, by its in-focus HFR")]

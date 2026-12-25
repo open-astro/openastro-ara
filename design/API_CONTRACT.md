@@ -1540,7 +1540,8 @@ numbers and do not count `probes`.
 
 **Addendum 2026-12-25:** a Smart shot is also judged on its 8× software-binned frame. When that reads more than
 twice what the rig reads in focus, the shot does not count, whatever its full-resolution HFR and star count say:
-`fallback_classic` with the existing reason `outside_calibrated_range`, or `bracket_failed` for a bracket shot. No
+`fallback_classic` with the existing reason `outside_calibrated_range`, or `bracket_failed` for a bracket shot (which
+still counts when it also reads 1.5 times its centre at full resolution, and the centre has a binned reading). No
 longer frame is taken of such a field. In a very dense field (more than one full-resolution star per 4000 pixels) the
 stars run together in the bins, so the binned reading refuses neither a shot nor a sweep there. The stored
 calibration (`FocusCalibrationDto`) gains the optional `in_focus_binned_hfr`, the lowest binned HFR of the sweep that recorded it, or null when binning lost the stars of a

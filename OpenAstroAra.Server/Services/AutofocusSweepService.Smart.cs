@@ -40,7 +40,8 @@ namespace OpenAstroAra.Server.Services;
 ///  * Shot 1 has &lt; <see cref="SmartMinStars"/> stars, or its features predict no magnitude
 ///    (starless / more defocused than anything calibrated) → `autofocus.fallback_classic` + Classic.
 ///  * Any shot whose binned reading is far out of focus (<see cref="FarOutLimit(double?)"/>) counts as one that
-///    cannot be trusted, whatever its star count and HFR.
+///    cannot be trusted, whatever its star count and HFR. Only a bracket shot still counts when its HFR is that of a
+///    blurred shot too.
 ///  * Shot 1 reads in focus: bracket it, shots 2-3 at ± the calibration's half-width. Neither side clearly
 ///    worse, one side flat, or the parabola's vertex outside the bracket → `bracket_failed` + Classic.
 ///    Otherwise shot 4 at the vertex when it sits off the centre, then shot 5, a confirmation frame at the
@@ -175,10 +176,16 @@ public sealed partial class AutofocusSweepService {
                     return await FallBackAsync($"no room for a ±{bracket}-step bracket inside the focuser travel [{travel.Min}, {travel.Max}]",
                         "bracket_failed", startPosition, restore: false).ConfigureAwait(false);
                 }
+                // A side lies a half-width out on purpose, and where the stars are big in focus that reads over the
+                // limit. It counts when full resolution shows the blur too: the stars it finds far out are small. Not
+                // beside a centre without a binned reading, which can be far out itself.
+                SmartShot Side(SmartShot side) => side with {
+                    FarOut = side.FarOut && !(double.IsFinite(shot1.Binned) && side.Hfr >= FineGateRatio * shot1.Hfr),
+                };
                 var minusPosition = await _focuser.MoveFocuser(minusTarget, token).ConfigureAwait(false);
                 // Shot 1 was in focus, so both sides are near it whatever they read: too few stars there means
                 // a short exposure (seven brackets were refused for it on 2026-12-21).
-                var minus = await TakeSmartShotAsync(2, minusPosition, settings, progress, token, double.PositiveInfinity).ConfigureAwait(false);
+                var minus = Side(await TakeSmartShotAsync(2, minusPosition, settings, progress, token, double.PositiveInfinity).ConfigureAwait(false));
                 // The + side is entered from above as well, through an overshoot of at least one bracket (and
                 // never less than the backlash overshoot, BracketMoves), so it is a
                 // downward move like every other sample and backlash cannot shorten it. Compensating an upward
@@ -187,14 +194,14 @@ public sealed partial class AutofocusSweepService {
                 // steps short (1.27 where the downward sweep read 1.8), and the bracket saw "no clear rise".
                 await _focuser.MoveFocuser(overshoot, token).ConfigureAwait(false);
                 var plusPosition = await _focuser.MoveFocuser(plusTarget, token).ConfigureAwait(false);
-                var plus = await TakeSmartShotAsync(3, plusPosition, settings, progress, token, double.PositiveInfinity).ConfigureAwait(false);
+                var plus = Side(await TakeSmartShotAsync(3, plusPosition, settings, progress, token, double.PositiveInfinity).ConfigureAwait(false));
                 var finalShots = 3;
                 // HFR shifts a few percent with the exposure, so the shots taken at a shorter one than the
                 // run ended up with are taken again: the three must compare like with like.
                 if (plus.Trustworthy && minus.Trustworthy) {
                     if (minus.Exposure < _exposure) {
                         await _focuser.MoveFocuser(minusPosition, token).ConfigureAwait(false);
-                        minus = await TakeSmartShotAsync(2, minusPosition, settings, progress, token).ConfigureAwait(false);
+                        minus = Side(await TakeSmartShotAsync(2, minusPosition, settings, progress, token).ConfigureAwait(false));
                         _tracker?.ShotRepeated(minusPosition, useNew: true);
                         finalShots++;
                     }

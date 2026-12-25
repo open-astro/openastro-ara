@@ -53,7 +53,8 @@ public sealed partial class AutofocusSweepService {
     /// in-focus HFR through <see cref="BinnedHfrOf"/>, or for a rig never measured <paramref name="sharpest"/>, the best
     /// this run saw. A fixed number would not do: simulated crowded fields and long focal lengths read 6 to 8 px in focus.
     /// On the 2026-12-25 V the limit is reached 85 steps out, about two half-widths: past the outer probes of a sweep sized
-    /// from the V (<see cref="HalfWidthSweepFactor"/>), so no shot the calibration covers is refused.
+    /// from the V (<see cref="HalfWidthSweepFactor"/>). Where the stars are big in focus it is reached at one half-width, so the
+    /// check shots of Smart Focus may read over it.
     /// </summary>
     private double FarOutLimit(double? sharpest = null) => FarOutLimit(_profiles.GetFocusCalibration(), sharpest);
 
