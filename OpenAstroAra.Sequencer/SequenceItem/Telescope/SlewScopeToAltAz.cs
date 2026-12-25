@@ -14,8 +14,8 @@
 
 using Newtonsoft.Json;
 using OpenAstroAra.Astrometry;
-using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Enums;
+using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
