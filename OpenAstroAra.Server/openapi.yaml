@@ -2832,6 +2832,58 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/equipment/guider/logs:
+    get:
+      tags:
+        - Equipment
+      summary: 'The guide logs that the guider keeps on the rig, newest first. Empty when it keeps none here; a folder that cannot be read is a 500, never an empty list.'
+      operationId: ListGuiderLogs
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GuiderLogDto'
+        '500':
+          description: Internal Server Error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  '/api/v1/equipment/guider/logs/{name}':
+    get:
+      tags:
+        - Equipment
+      summary: 'One guide log as text, up to what the guider wrote when it was asked for; gzip where the client accepts it. The name must be one of the list''s.'
+      operationId: GetGuiderLog
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            text/plain:
+              schema:
+                type: string
+        '404':
+          description: Not Found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Internal Server Error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/autofocus/calibration:
     get:
       tags:
@@ -13662,6 +13714,24 @@ components:
             - number
             - string
           format: double
+    GuiderLogDto:
+      required:
+        - name
+        - size_bytes
+        - modified_utc
+      type: object
+      properties:
+        name:
+          type: string
+        size_bytes:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int64
+        modified_utc:
+          type: string
+          format: date-time
     GuiderNotAppliedDto:
       required:
         - setting
