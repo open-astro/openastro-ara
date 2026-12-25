@@ -3091,3 +3091,19 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Endpoints/ServerUpdateEndpoints.cs`, `Services/ServerUpdateService.cs` (`PushedUpdateSetting`), `Program.cs` (`IsSwitchedOn`), `packaging/debian/etc/openastroara/server.env.example`; tests `ServerUpdateEndpointsTest`, `CompositionRootSmokeTest`; playbook §33.3.
 
 **Related:** #1122, #1167.
+
+---
+
+## 2026-12-24 — The server id stays the same across restarts, and `/server/info` says if it is saved
+
+**Endpoint(s) or area:** `GET /api/v1/server/info` (`ServerInfoDto`) gains `server_uuid_saved` (bool). `server_uuid` keeps its shape and changes its meaning: it was new at every start, and is now the same after a restart or an update.
+
+**Decision:** the id is kept in `server.uuid` in the data folder. `server_uuid_saved` is true only when the next start on this machine gives the same id. It is false when the id could not be written, or when the file is there but cannot be read; the file is then left alone and the id lasts until the next start. It is also false while the board does not show the serial number that the file knows. A damaged file gets a new id. The app remembers an id only when the field is true; without one it finds the rig by its name. An app that remembered a saved id and then reads another one (the file cannot be read, or the daemon went back to an older version) waits for one tap, and goes by the name after it. A backup does not carry the id.
+
+**A copy on a second machine:** the file also holds a hash of the board's serial number and one of `/etc/machine-id`. An id whose board is another board is replaced by a new one, so a copied card or data folder never gives two rigs one id. Where no serial number can be compared (a PC), `/etc/machine-id` decides; it tells a copied data folder, not a copied disk. A card moved to a new board gets a new id too. A copied card or disk also brings the hostname, and needs its own: only the iOS browse and the network search read the id, the other mDNS path goes by the name, and the iOS browse lists one rig per name. The hashes stay in the file: no endpoint, backup or bug report has them.
+
+**Reasoning:** the app matches its last rig on the id where it can read it. An id that will change at the next start must not be remembered, and the app cannot tell the two kinds apart by the value.
+
+**Compatibility:** additive. A client reads a missing field as false (an older daemon) and goes by the name, as above.
+
+**Spec ref:** `OpenAstroAra.Server/ServerIdentityFile.cs`, `client/openastroara_client/lib/services/last_rig_service.dart`; tests `ServerIdentityFileTest`, `CompositionRootSmokeTest`, `BackupRestoreTest`, `BugReportWholeRigTest`, `last_rig_service_test.dart`.

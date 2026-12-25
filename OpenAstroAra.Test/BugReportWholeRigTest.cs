@@ -157,6 +157,21 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task The_server_id_file_and_its_machine_marks_are_not_in_the_bundle() {
+            const string mark = "board:8076ce2ffba436df";
+            Write(Path.Combine(_profileDir, OpenAstroAra.Server.ServerIdentityFile.FileName), $"{Guid.NewGuid()}\n{mark}\n");
+            Write(Path.Combine(_profileDir, "profile.json"), "{\"name\":\"rig\"}");
+            using var svc = Service();
+            SeedLastNight(old: DateTime.UtcNow.AddDays(-8));
+
+            var prep = await svc.PrepareAsync(null, CancellationToken.None, BugReportSharingMode.Full, DateTimeOffset.UtcNow.AddDays(-1));
+
+            using var zip = await OpenAsync(svc, prep.PreparationId);
+            Assert.That(zip.GetEntry("profile.json"), Is.Not.Null, "the bundle did read the data folder");
+            Assert.That(zip.Entries.Select(e => Read(zip, e.FullName)), Has.None.Contains(mark));
+        }
+
+        [Test]
         public async Task The_journal_is_read_since_the_range_for_each_unit_and_the_kernel() {
             using var svc = Service();
             var since = DateTimeOffset.UtcNow.AddHours(-20);
