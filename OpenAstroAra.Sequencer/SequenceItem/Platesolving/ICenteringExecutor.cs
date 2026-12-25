@@ -56,6 +56,14 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
         /// </summary>
         Task<CenteringResult> CenterAndRotateAsync(Coordinates target, double positionAngleDeg,
             IProgress<ApplicationStatus> progress, CancellationToken token);
+
+        /// <summary>
+        /// Centre again where the mount stands, after an autofocus for blurred stars: as <see cref="CenterAsync"/>, or as
+        /// <see cref="CenterAndRotateAsync"/> when <paramref name="positionAngleDeg"/> is given, but without the opening slew.
+        /// Only for a mount that has just slewed to <paramref name="target"/>.
+        /// </summary>
+        Task<CenteringResult> CenterAgainAsync(Coordinates target, double? positionAngleDeg,
+            IProgress<ApplicationStatus> progress, CancellationToken token);
     }
 
     /// <summary>The step of a Center &amp; Rotate that failed.</summary>

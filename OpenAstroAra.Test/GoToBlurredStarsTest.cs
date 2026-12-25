@@ -19,6 +19,7 @@ using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Equipment.Equipment.MyDome;
+using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
@@ -44,14 +45,20 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Test {
 
     /// <summary>A plan's go-to whose pictures have blurred stars: on a tester's night it solved the same blurred pictures
-    /// for minutes, then said that the mount did not reach the target. It focuses once, or pauses at once and says why.</summary>
+    /// for minutes, then said that the mount did not reach the target. It focuses once and centers where the mount stands, or
+    /// pauses at once and says why. "go to" is a try with its slew, "center" one without.</summary>
     [TestFixture]
     public class GoToBlurredStarsTest {
 
         private const string BlurredText = "The stars are too blurred to match the picture to the sky.";
         private static readonly string[] OneTry = ["go to"];
-        private static readonly string[] FocusBetweenTwoTries = ["go to", "focus", "go to"];
+        private static readonly string[] FocusBetweenTwoTries = ["go to", "focus", "center"];
+        private static readonly string[] FocusAfterTheSecondTry = ["go to", "go to", "focus", "center"];
+        private static readonly string[] FocusAfterResume = ["go to", "go to", "go to", "focus", "center"];
+        private static readonly string[] FocusAgainAfterResume = ["go to", "focus", "center", "go to", "focus", "center"];
+        private static readonly string[] FailedFocusAgainAfterResume = ["go to", "focus", "go to", "focus", "center"];
         private static readonly string[] TryAndFocus = ["go to", "focus"];
+        private static readonly string[] FocusThenSlew = ["go to", "focus", "go to"];
 
         private static InputCoordinates Somewhere() => new(new Coordinates(Angle.ByHours(5.27), Angle.ByDegree(34.36), Epoch.J2000));
 
@@ -85,6 +92,8 @@ namespace OpenAstroAra.Test {
                 var next = new Queue<CenteringResult>(tries);
                 Centering.Setup(c => c.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync(() => { Calls.Add("go to"); return next.Dequeue(); });
+                Centering.Setup(c => c.CenterAgainAsync(It.IsAny<Coordinates>(), It.IsAny<double?>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(() => { Calls.Add("center"); return next.Dequeue(); });
                 Autofocus.SetupGet(a => a.CurrentFocus).Returns(new FocusPlace(1000, null));
                 Autofocus.Setup(a => a.RunAutofocusAsync(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                     .Callback(() => Calls.Add("focus")).ReturnsAsync(true);
@@ -107,6 +116,18 @@ namespace OpenAstroAra.Test {
                 await stop.CancelAsync();
                 await EndAsync(run);
                 return Said.All[^1];
+            }
+
+            /// <summary>Runs to the end; once the run waits at its first pause <paramref name="meanwhile"/> happens and the user presses Resume.</summary>
+            public async Task RunWithOneResumeAsync(Action? meanwhile = null) {
+                var waits = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                Gate.PauseEntered += (_, _) => waits.TrySetResult();
+                var run = Root.Run(Said, CancellationToken.None);
+                await waits.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                meanwhile?.Invoke();
+                Gate.Resume();
+                await run.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.That(Gate.IsPauseRequested, Is.False, "paused a second time");
             }
 
             public async Task UntilPausedAsync() {
@@ -172,7 +193,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(night.Calls, Is.EqualTo(FocusBetweenTwoTries));
             Assert.That(night.Gate.IsPauseRequested, Is.False);
-            Assert.That(night.Said.All, Does.Contain("The stars are blurred. Running autofocus, then going to the target again"));
+            Assert.That(night.Said.All, Does.Contain("The stars are blurred. Running autofocus, then centering again"));
         }
 
         [Test]
@@ -192,6 +213,87 @@ namespace OpenAstroAra.Test {
 
             Assert.That(await night.RunUntilPausedAsync(), Does.Contain("could not be matched to the sky"));
             Assert.That(night.Calls, Is.EqualTo(FocusBetweenTwoTries), "no more slews than before");
+        }
+
+        // Before this rule a go-to slewed twice before the first pause, and once for each Resume.
+        [TestCase(FrameStars.HardlyAny)]
+        [TestCase(FrameStars.Usable)]
+        public async Task Blurred_stars_on_the_second_try_are_focused_without_a_third_slew(FrameStars first) {
+            var night = new Night(Failed(first), Failed(FrameStars.Blurred), Failed(FrameStars.Blurred)).WithAutofocusInThePlan();
+            night.Target.Add(night.SlewAndCenter());
+
+            Assert.That(await night.RunUntilPausedAsync(), Does.Contain("Autofocus did not help"));
+            Assert.That(night.Calls, Is.EqualTo(FocusAfterTheSecondTry));
+        }
+
+        [Test]
+        public async Task Blurred_stars_first_seen_after_Resume_are_focused_within_its_one_slew() {
+            var night = new Night(Failed(FrameStars.HardlyAny), Failed(FrameStars.HardlyAny), Failed(FrameStars.Blurred), CenteringResult.Ok).WithAutofocusInThePlan();
+            night.Target.Add(night.SlewAndCenter());
+
+            await night.RunWithOneResumeAsync();
+
+            Assert.That(night.Calls, Is.EqualTo(FocusAfterResume));
+        }
+
+        [Test]
+        public async Task Resume_brings_another_autofocus_after_one_that_did_not_help() {
+            var night = new Night(Failed(FrameStars.Blurred), Failed(FrameStars.Blurred), Failed(FrameStars.Blurred), CenteringResult.Ok).WithAutofocusInThePlan();
+            night.Target.Add(night.SlewAndCenter());
+
+            await night.RunWithOneResumeAsync();
+
+            Assert.That(night.Calls, Is.EqualTo(FocusAgainAfterResume));
+        }
+
+        // The pause asks the user to check the focuser: once it is repaired, Resume must use it.
+        [Test]
+        public async Task Resume_brings_another_autofocus_after_one_that_failed() {
+            var night = new Night(Failed(FrameStars.Blurred), Failed(FrameStars.Blurred), CenteringResult.Ok).WithAutofocusInThePlan();
+            var repaired = false;
+            night.Autofocus.Setup(a => a.RunAutofocusAsync(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => night.Calls.Add("focus")).ReturnsAsync(() => repaired);
+            night.Target.Add(night.SlewAndCenter());
+
+            await night.RunWithOneResumeAsync(() => repaired = true);
+
+            Assert.That(night.Calls, Is.EqualTo(FailedFocusAgainAfterResume));
+            Assert.That(night.Said.All, Has.None.Contains("did not help"), "no autofocus had worked yet");
+        }
+
+        // A safety pause (it parks the mount) or a tracking stop: Resume needs a slew and may focus again.
+        [TestCase(PauseKind.User)]
+        [TestCase(PauseKind.AwaitingUser)]
+        public async Task An_autofocus_that_a_pause_cut_short_runs_again_after_Resume(PauseKind pause) {
+            var night = new Night(Failed(FrameStars.Blurred), Failed(FrameStars.Blurred), CenteringResult.Ok).WithAutofocusInThePlan();
+            var cut = false;
+            night.Autofocus.Setup(a => a.RunAutofocusAsync(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(() => {
+                    night.Calls.Add("focus");
+                    if (cut) { return Task.FromResult(true); }
+                    cut = true;
+                    night.Gate.RequestPause(pause);
+                    throw new OperationCanceledException();
+                });
+            night.Target.Add(night.SlewAndCenter());
+
+            await night.RunWithOneResumeAsync();
+
+            Assert.That(night.Calls, Is.EqualTo(FailedFocusAgainAfterResume));
+            Assert.That(night.Said.All, Has.None.Contains("Press Resume"), "the pause was not the go-to's");
+        }
+
+        // The mount did its part: the camera or the solver is what the user has to look at.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_missing_camera_or_solver_does_not_blame_the_mount(bool camera) {
+            var night = new Night();
+            night.Centering.Setup(c => c.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(camera ? new CameraUnavailableException("The camera is not connected.") : new PlateSolverConfigurationException("No plate solver is set up."));
+            night.Target.Add(night.SlewAndCenter());
+
+            Assert.That(await night.RunUntilPausedAsync(), Is.EqualTo("The target is not centered. "
+                + (camera ? "The camera is not connected." : "No plate solver is set up.") + " Press Resume to try again"));
         }
 
         [TestCase(false)]
@@ -262,7 +364,30 @@ namespace OpenAstroAra.Test {
             night.Gate.Resume();
             await run.WaitAsync(TimeSpan.FromSeconds(10));
 
-            Assert.That(night.Calls, Is.EqualTo(FocusBetweenTwoTries));
+            Assert.That(night.Calls, Is.EqualTo(FocusThenSlew), "a park may have moved the mount meanwhile");
+        }
+
+        [Test]
+        public async Task A_pause_that_came_during_the_go_to_holds_the_autofocus_too() {
+            var night = new Night(CenteringResult.Ok).WithAutofocusInThePlan();
+            var paused = false;
+            night.Centering.Setup(c => c.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => {
+                    night.Calls.Add("go to");
+                    if (!paused) { night.Gate.RequestPause(PauseKind.AwaitingUser); }
+                    paused = true;
+                    return Failed(FrameStars.Blurred);
+                });
+            night.Target.Add(night.SlewAndCenter());
+
+            var run = night.Root.Run(night.Said, CancellationToken.None);
+            await night.UntilPausedAsync();
+            await Task.Delay(200);
+            Assert.That(night.Calls, Is.EqualTo(OneTry), "the focuser must not move under a pause");
+            night.Gate.Resume();
+            await run.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That(night.Calls, Is.EqualTo(FocusAfterTheSecondTry));
         }
 
         [Test]
@@ -313,6 +438,22 @@ namespace OpenAstroAra.Test {
             await night.Root.Run(night.Said, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
 
             Assert.That(night.Calls, Is.EqualTo(FocusBetweenTwoTries));
+        }
+
+        [TestCase(true, 137.5)]
+        [TestCase(false, null)]
+        public async Task Center_and_rotate_keeps_its_angle_after_the_autofocus(bool rotator, double? angle) {
+            var night = new Night(CenteringResult.Ok).WithAutofocusInThePlan();
+            night.Centering.Setup(c => c.CenterAndRotateAsync(It.IsAny<Coordinates>(), It.IsAny<double>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new CenteringResult(CenteringStep.Rotate, FrameStars.Blurred));
+            night.Centering.Setup(c => c.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Failed(FrameStars.Blurred));
+            var turns = Mock.Of<IRotatorMediator>(r => r.GetInfo() == new RotatorInfo { Connected = rotator });
+            night.Target.Add(new CenterAndRotate(night.Centering.Object, turns, night.Autofocus.Object) { Coordinates = Somewhere(), PositionAngle = 137.5 });
+
+            await night.Root.Run(night.Said, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+
+            night.Centering.Verify(c => c.CenterAgainAsync(It.IsAny<Coordinates>(), angle, It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Test]
@@ -394,16 +535,18 @@ namespace OpenAstroAra.Test {
                 .ReturnsAsync(() => { frames++; return Mock.Of<IRenderedImage>(i => i.RawImageData == blurred); });
             night.Mount.Setup(m => m.GetCurrentPosition()).Returns(Somewhere().Coordinates);
             var dome = Mock.Of<IDomeMediator>(d => d.GetInfo() == new DomeInfo { Connected = false });
+            async Task<CenteringResult> Center(Coordinates target, IProgress<ApplicationStatus> progress, CancellationToken token) {
+                var centering = new CenteringSolver(solver, solver, imaging.Object, night.Mount.Object, Mock.Of<IFilterWheelMediator>(), dome, Mock.Of<IDomeFollower>());
+                var result = await centering.Center(new CaptureSequence(), new CenterSolveParameter {
+                    Asker = MoveAsker.Center, Coordinates = target, Threshold = 1, Attempts = 5, SearchRadius = 30, FocalLength = 544, PixelSize = 3.76, Binning = 1,
+                    StarCheck = StarCheck.StopWhenBlurred,
+                }, null, progress, token);
+                return result.Success ? CenteringResult.Ok : new CenteringResult(CenteringStep.Centre, result.Stars);
+            }
             night.Centering.Setup(c => c.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .Returns<Coordinates, IProgress<ApplicationStatus>, CancellationToken>(async (target, progress, token) => {
-                    slews++;
-                    var centering = new CenteringSolver(solver, solver, imaging.Object, night.Mount.Object, Mock.Of<IFilterWheelMediator>(), dome, Mock.Of<IDomeFollower>());
-                    var result = await centering.Center(new CaptureSequence(), new CenterSolveParameter {
-                        Asker = MoveAsker.Center, Coordinates = target, Threshold = 1, Attempts = 5, SearchRadius = 30, FocalLength = 544, PixelSize = 3.76, Binning = 1,
-                        StarCheck = StarCheck.StopWhenBlurred,
-                    }, null, progress, token);
-                    return result.Success ? CenteringResult.Ok : new CenteringResult(CenteringStep.Centre, result.Stars);
-                });
+                .Returns<Coordinates, IProgress<ApplicationStatus>, CancellationToken>((target, progress, token) => { slews++; return Center(target, progress, token); });
+            night.Centering.Setup(c => c.CenterAgainAsync(It.IsAny<Coordinates>(), It.IsAny<double?>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns<Coordinates, double?, IProgress<ApplicationStatus>, CancellationToken>((target, _, progress, token) => Center(target, progress, token));
             night.Autofocus.Setup(a => a.RunAutofocusAsync(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .Callback(() => { night.Calls.Add("focus"); focused = true; }).ReturnsAsync(true);
             return (night, solver, () => frames, () => slews);
@@ -428,7 +571,7 @@ namespace OpenAstroAra.Test {
 
             await night.Root.Run(night.Said, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 
-            Assert.That((frames(), slews(), night.Gate.IsPauseRequested), Is.EqualTo((2, 2, false)));
+            Assert.That((frames(), slews(), night.Gate.IsPauseRequested), Is.EqualTo((2, 1, false)));
         }
     }
 }

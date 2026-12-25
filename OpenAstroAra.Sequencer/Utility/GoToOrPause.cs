@@ -41,12 +41,14 @@ namespace OpenAstroAra.Sequencer.Utility {
     /// every target it plans, and one passing fault must not cost the target. A step set to stop the run or to jump to its
     /// end keeps that, and a target under the horizon limit is skipped (<see cref="SequenceItem.SequenceItem"/>).
     /// When the pictures are blurred the same try cannot work either: one autofocus takes its place, if the plan uses
-    /// autofocus and a focuser is connected; otherwise the run pauses at once.
+    /// autofocus and a focuser is connected; otherwise the run pauses at once. After that autofocus the step centers where
+    /// the mount stands, so blurred stars never add a slew. Each Resume brings one slew and, when needed, one autofocus.
     /// </summary>
     internal static class GoToOrPause {
 
+        /// <param name="goTo">The go-to. True = the mount stands at the target already: center there, without the opening slew.</param>
         /// <param name="autofocus">Runs the one autofocus when the stars are blurred; null = none on this daemon.</param>
-        public static Task RunAsync(ISequenceItem step, Func<Task> goTo, IProgress<ApplicationStatus>? progress, CancellationToken token, IAutofocusExecutor? autofocus = null) {
+        public static Task RunAsync(ISequenceItem step, Func<bool, Task> goTo, IProgress<ApplicationStatus>? progress, CancellationToken token, IAutofocusExecutor? autofocus = null) {
             var skips = step.ErrorBehavior == InstructionErrorBehavior.SkipInstructionSetOnError;
             var gate = skips || step.ErrorBehavior == InstructionErrorBehavior.ContinueOnError ? ItemUtility.GetPauseGate(step.Parent) : null;
             return RunAsync(gate, skips || ItemUtility.GetTargetBlock(step) is not null, goTo, progress, token, PlanFocuses(step.Parent) ? autofocus : null);
@@ -54,16 +56,17 @@ namespace OpenAstroAra.Sequencer.Utility {
 
         /// <param name="gate">The run's pause gate; null = a failure is thrown to the caller at once.</param>
         /// <param name="endsBelowHorizon">Whether the caller ends the target when it is under the horizon limit.</param>
+        /// <param name="goTo">The go-to. True = the mount stands at the target already: center there, without the opening slew.</param>
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "Whatever stopped the go-to (mount, camera, solver), the run must not image from where it is: retried, then paused with its message. The run's own cancellation is rethrown.")]
-        public static async Task RunAsync(PauseGate? gate, bool endsBelowHorizon, Func<Task> goTo, IProgress<ApplicationStatus>? progress, CancellationToken token, IAutofocusExecutor? autofocus = null) {
+        public static async Task RunAsync(PauseGate? gate, bool endsBelowHorizon, Func<bool, Task> goTo, IProgress<ApplicationStatus>? progress, CancellationToken token, IAutofocusExecutor? autofocus = null) {
             var retried = false;
-            var focused = false;
+            var focused = false; // an autofocus worked since the last slew, so the next try needs none
             while (true) {
                 string reason;
                 var what = "The mount did not reach the target.";
                 try {
-                    await goTo();
+                    await goTo(focused);
                     return;
                 } catch (OperationCanceledException) when (token.IsCancellationRequested) {
                     throw;
@@ -83,7 +86,7 @@ namespace OpenAstroAra.Sequencer.Utility {
                     reason = ex.Message;
                     if (ex is RotatorRangeException) {
                         what = "The camera was not turned for this target.";
-                    } else if (ex is CenteringFailedException { MountRefused: false }) {
+                    } else if (ex is CenteringFailedException { MountRefused: false } or PlateSolverConfigurationException or CameraUnavailableException) {
                         what = "The target is not centered.";
                     }
                     if (ex is CenteringFailedException { Stars: FrameStars.Blurred }) {
@@ -91,12 +94,17 @@ namespace OpenAstroAra.Sequencer.Utility {
                         if (focused) {
                             reason = $"{FrameStarsJudge.Cause(FrameStars.Blurred)} Autofocus did not help. Check the focuser and the sky.";
                         } else if (autofocus?.CurrentFocus is not null) {
-                            focused = true;
-                            var focusFailure = await FocusAsync(autofocus, progress, token);
-                            if (focusFailure is null || gate.IsPauseRequested) {
-                                // A pause that came meanwhile (a safety park stops the autofocus too) holds the next slew.
+                            var focusFailure = gate.IsPauseRequested ? null : await FocusAsync(autofocus, progress, token);
+                            retried = true;
+                            if (gate.IsPauseRequested) {
+                                // A hold for the user that came meanwhile (a tracking stop) holds what comes next, and the mount
+                                // may stand elsewhere after it: Resume starts over with a slew, as below. (A person's Pause and
+                                // a safety pause cancel the token instead: the whole step runs again.)
                                 await gate.WaitWhilePausedAsync(token);
-                                retried = true;
+                                continue;
+                            }
+                            if (focusFailure is null) {
+                                focused = true;
                                 continue;
                             }
                             reason = focusFailure;
@@ -113,8 +121,9 @@ namespace OpenAstroAra.Sequencer.Utility {
                 });
                 gate.RequestPause(PauseKind.AwaitingUser);
                 await gate.WaitWhilePausedAsync(token);
-                // One try per Resume: Resume re-centers by itself too, and a third mount fault in a row parks the rig.
+                // One slew per Resume: Resume re-centers by itself too, and a third mount fault in a row parks the rig.
                 retried = true;
+                focused = false;
                 Logger.Info("Go to target: resumed — trying again");
             }
         }
@@ -124,7 +133,7 @@ namespace OpenAstroAra.Sequencer.Utility {
             Justification = "Whatever stopped the autofocus, the run pauses with a reason, as for the go-to itself. The run's own cancellation is rethrown.")]
         private static async Task<string?> FocusAsync(IAutofocusExecutor autofocus, IProgress<ApplicationStatus>? progress, CancellationToken token) {
             Logger.Warning("Go to target: the stars are blurred — running autofocus once before trying again");
-            progress?.Report(new ApplicationStatus() { Status = "The stars are blurred. Running autofocus, then going to the target again" });
+            progress?.Report(new ApplicationStatus() { Status = "The stars are blurred. Running autofocus, then centering again" });
             string? why;
             try {
                 if (await autofocus.RunAutofocusAsync(progress ?? new Progress<ApplicationStatus>(), token)) {

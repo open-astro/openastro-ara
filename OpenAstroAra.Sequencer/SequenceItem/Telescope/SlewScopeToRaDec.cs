@@ -107,24 +107,26 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
             }
 
             var stoppedGuiding = false;
-            await GoToOrPause.RunAsync(this, async () => {
+            await GoToOrPause.RunAsync(this, async atTarget => {
                 if (telescopeMediator.GetInfo().AtPark) {
                     throw new SequenceEntityFailedException(Loc.Instance["LblTelescopeParkedWarning"]);
                 }
                 stoppedGuiding |= await guiderMediator.StopGuiding(token);
-                await GoToTarget(progress, token);
+                await GoToTarget(atTarget, progress, token);
             }, progress, token, autofocusExecutor);
             if (stoppedGuiding) {
                 await Guider.StartGuiding.RestartAfterSlew(guiderMediator, Parent, progress, token);
             }
         }
 
-        private async Task GoToTarget(IProgress<ApplicationStatus> progress, CancellationToken token) {
+        private async Task GoToTarget(bool atTarget, IProgress<ApplicationStatus> progress, CancellationToken token) {
             // #1446 — Settings → Plate Solving → "Center target after slew" makes the step centre on its
             // target (slew, plate-solve, sync, re-slew) instead of trusting the mount's pointing model.
             // Prototype construction has no executor and keeps the blind slew.
             if (centeringExecutor is not null && CentersAfterSlew) {
-                var centered = await centeringExecutor.CenterAsync(Coordinates.Coordinates, progress, token);
+                var centered = atTarget
+                    ? await centeringExecutor.CenterAgainAsync(Coordinates.Coordinates, null, progress, token)
+                    : await centeringExecutor.CenterAsync(Coordinates.Coordinates, progress, token);
                 if (!centered.Success) {
                     // Same rule as Center and Rotate: an off-target field would quietly ruin every frame after it.
                     throw CenteringFailedException.For(centered);

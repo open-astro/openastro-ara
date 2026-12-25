@@ -264,7 +264,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
             var block = ItemUtility.GetTargetBlockFrom(context);
             try {
                 await GoToOrPause.RunAsync(ItemUtility.GetPauseGate(context), endsBelowHorizon: block is not null,
-                    () => RecenterAsync(centeringExecutor, target, progress, token), progress, token,
+                    atTarget => RecenterAsync(centeringExecutor, target, atTarget, progress, token), progress, token,
                     GoToOrPause.PlanFocuses(context) ? autofocusExecutor : null);
             } catch (TargetBelowHorizonException) when (block is not null) {
                 Logger.Error($"Center after drift: the target is below the horizon limit, so the rest of {block.Name} is skipped.");
@@ -273,8 +273,9 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
             }
         }
 
-        private async Task RecenterAsync(ICenteringExecutor executor, Coordinates target, IProgress<ApplicationStatus>? progress, CancellationToken token) {
-            var centered = await executor.CenterAsync(target, progress ?? new Progress<ApplicationStatus>(), token);
+        private async Task RecenterAsync(ICenteringExecutor executor, Coordinates target, bool atTarget, IProgress<ApplicationStatus>? progress, CancellationToken token) {
+            progress ??= new Progress<ApplicationStatus>();
+            var centered = atTarget ? await executor.CenterAgainAsync(target, null, progress, token) : await executor.CenterAsync(target, progress, token);
             // The generation bump orphans a solve still running for the frame taken BEFORE this
             // re-centre (AfterExposures = 1 starts one on the same boundary that fired); landing late
             // it would write the old drift back and buy a second, needless re-centre.

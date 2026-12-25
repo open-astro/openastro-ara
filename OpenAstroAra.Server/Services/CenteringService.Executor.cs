@@ -43,20 +43,8 @@ public sealed partial class CenteringService : ICenteringExecutor {
     private const int MaxRotationMoves = 10;
 
     /// <inheritdoc/>
-    public async Task<CenteringResult> CenterAsync(Coordinates target, IProgress<ApplicationStatus> progress, CancellationToken token) {
-        ArgumentNullException.ThrowIfNull(target);
-        using var stoppable = Stoppable(token);
-        token = stoppable.Token;
-        await _centeringGate.WaitAsync(token);
-        try {
-            if (!await SlewToTargetAsync(target, token)) {
-                return CenteringResult.Failed(CenteringStep.Slew);
-            }
-            return await CentreForSequenceAsync(target, progress, token);
-        } finally {
-            _centeringGate.Release();
-        }
-    }
+    public Task<CenteringResult> CenterAsync(Coordinates target, IProgress<ApplicationStatus> progress, CancellationToken token) =>
+        GoToForSequenceAsync(target, slewFirst: true, positionAngleDeg: null, progress, token);
 
     private async Task<CenteringResult> CentreForSequenceAsync(Coordinates target, IProgress<ApplicationStatus> progress, CancellationToken token) {
         var result = await CenterCoreAsync(target, StarCheck.StopWhenBlurred, options: null, solveProgress: null, progress, token);
@@ -71,24 +59,36 @@ public sealed partial class CenteringService : ICenteringExecutor {
     }
 
     /// <inheritdoc/>
-    public async Task<CenteringResult> CenterAndRotateAsync(Coordinates target, double positionAngleDeg,
+    public Task<CenteringResult> CenterAndRotateAsync(Coordinates target, double positionAngleDeg,
+            IProgress<ApplicationStatus> progress, CancellationToken token) =>
+        GoToForSequenceAsync(target, slewFirst: true, positionAngleDeg, progress, token);
+
+    /// <inheritdoc/>
+    public Task<CenteringResult> CenterAgainAsync(Coordinates target, double? positionAngleDeg,
+            IProgress<ApplicationStatus> progress, CancellationToken token) =>
+        GoToForSequenceAsync(target, slewFirst: false, positionAngleDeg, progress, token);
+
+    private async Task<CenteringResult> GoToForSequenceAsync(Coordinates target, bool slewFirst, double? positionAngleDeg,
             IProgress<ApplicationStatus> progress, CancellationToken token) {
         ArgumentNullException.ThrowIfNull(target);
-        var rotator = rotatorMediator ?? throw new PlateSolverConfigurationException(
-            "Cannot rotate: no rotator mediator is wired into the centering service.");
+        if (positionAngleDeg is not null && rotatorMediator is null) {
+            throw new PlateSolverConfigurationException("Cannot rotate: no rotator mediator is wired into the centering service.");
+        }
         using var stoppable = Stoppable(token);
         token = stoppable.Token;
         await _centeringGate.WaitAsync(token);
         try {
-            if (!await SlewToTargetAsync(target, token)) {
+            if (slewFirst && !await SlewToTargetAsync(target, token)) {
                 return CenteringResult.Failed(CenteringStep.Slew);
             }
-            // NINA's rotate-first order (Center&Rotate): settle the position angle before the
-            // centre — a rotator move shifts the field centre on off-axis rigs, so rotating
-            // after centring would immediately un-centre what the loop just converged.
-            var rotated = await RotateToPositionAngleAsync(rotator, positionAngleDeg, token);
-            if (!rotated.Success) {
-                return rotated;
+            if (positionAngleDeg is { } angle) {
+                // NINA's rotate-first order (Center&Rotate): settle the position angle before the
+                // centre — a rotator move shifts the field centre on off-axis rigs, so rotating
+                // after centring would immediately un-centre what the loop just converged.
+                var rotated = await RotateToPositionAngleAsync(rotatorMediator!, angle, token);
+                if (!rotated.Success) {
+                    return rotated;
+                }
             }
             return await CentreForSequenceAsync(target, progress, token);
         } finally {

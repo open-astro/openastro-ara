@@ -95,15 +95,17 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
             }
             var target = Coordinates?.Coordinates
                 ?? throw new SequenceEntityFailedException("Center-and-rotate has no target coordinates.");
-            await GoToOrPause.RunAsync(this, () => GoToTarget(centeringExecutor, target, progress, token), progress, token, autofocusExecutor);
+            await GoToOrPause.RunAsync(this, atTarget => GoToTarget(centeringExecutor, target, atTarget, progress, token), progress, token, autofocusExecutor);
         }
 
-        private async Task GoToTarget(ICenteringExecutor centeringExecutor, Coordinates target, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        private async Task GoToTarget(ICenteringExecutor centeringExecutor, Coordinates target, bool atTarget, IProgress<ApplicationStatus> progress, CancellationToken token) {
             if (rotatorMediator?.GetInfo()?.Connected == true) {
                 // §38 rotation fidelity — the executor rotates to the plan's position angle
                 // (solve → sync → folded relative move, rotate-first like NINA) then centres.
                 Logger.Info($"Center-and-rotate: rotating to position angle {PositionAngle}° then centering on {target}");
-                var result = await centeringExecutor.CenterAndRotateAsync(target, PositionAngle, progress, token);
+                var result = atTarget
+                    ? await centeringExecutor.CenterAgainAsync(target, PositionAngle, progress, token)
+                    : await centeringExecutor.CenterAndRotateAsync(target, PositionAngle, progress, token);
                 if (!result.Success) {
                     // A mis-rotated or un-centred target would quietly ruin every subsequent frame.
                     throw CenteringFailedException.For(result);
@@ -113,7 +115,9 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
             // No rotator — the common case, and the only case NINA itself skips rotation in:
             // the position angle stays in the plan but is deliberately not applied.
             Logger.Info($"Center-and-rotate: centering on {target} (position angle {PositionAngle}° preserved; no rotator connected, rotation skipped — matches NINA without a rotator)");
-            var centred = await centeringExecutor.CenterAsync(target, progress, token);
+            var centred = atTarget
+                ? await centeringExecutor.CenterAgainAsync(target, null, progress, token)
+                : await centeringExecutor.CenterAsync(target, progress, token);
             if (!centred.Success) {
                 // An un-centred target would quietly ruin every subsequent frame.
                 throw CenteringFailedException.For(centred);
