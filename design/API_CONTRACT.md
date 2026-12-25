@@ -1503,8 +1503,8 @@ clear rise, or a bracket shot with too few stars falls back to the classic sweep
 `fallback_classic` reason `bracket_failed`. The run record carries the bracket's three `smart` probes.
 
 The bracket runs backlash-consistently: the − side first (moving down, the direction every calibration
-sample was approached from), then the + side, then the centre re-entered from above through the sweep's
-one-step overshoot, so the focuser rests on the same side of its backlash as the calibration's best. A
+sample was approached from), then the + side, then the centre re-entered from above through the run's
+overshoot (addendum 2026-12-25 below), so the focuser rests on the same side of its backlash as the calibration's best. A
 confirmation frame is then taken at the centre (`final_hfr` / `final_stars` / the picture are measured
 there, as for the sweep). The run record's `fit` is the V fitted through the run's own shots (see
 "Same day, the drawn V" above). Only when those points will not fit does it carry the calibration's
@@ -1549,6 +1549,9 @@ probe next to focus. Without it the limit is estimated from `in_focus_hfr`, and 
 estimate. A classic sweep whose binned readings stay above that limit with no minimum of their own, or that
 still fall at one end, is not a success: the search goes on from there, within the same limit of two more sweeps.
 Readings just over the limit that fall towards probes whose stars binning lost, most of the sweep, do not count.
+Every landing from above, in a Smart run too, overshoots by at least the half-width of the sweep until a verified
+backlash is stored; then by one sweep step or 1.5 times the backlash, whichever is more (§59.7). The coarse search and
+the return to the start after a failed or cancelled run land from above too.
 The `reason` of `autofocus.failed` and of the run record is now plain words for the user to act on; the fit numbers
 (`usable`, `inRange`, `R²`) it used to carry are in the daemon log. No new event or reason code.
 

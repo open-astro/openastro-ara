@@ -510,10 +510,11 @@ namespace OpenAstroAra.Test {
             Assert.That(run.Optics, Is.EqualTo(8).Within(5));
         }
 
-        [Test]
-        public async Task Focus_beyond_the_end_of_the_travel_is_blamed_on_the_travel() {
+        [TestCase(100)]
+        [TestCase(0, Description = "the start is the end: it has a neighbour on one side only")]
+        public async Task Focus_beyond_the_end_of_the_travel_is_blamed_on_the_travel(int start) {
             // Focus 120 steps below the focuser's zero: every reading is far out and the best one sits at 0.
-            var run = await RunRig(100, focus: -120, travel: (0, 5000), calibration: new FocusCalibrationDto([], DateTimeOffset.UnixEpoch, null, null, InFocusHfr: 1.2));
+            var run = await RunRig(start, focus: -120, travel: (0, 5000), calibration: new FocusCalibrationDto([], DateTimeOffset.UnixEpoch, null, null, InFocusHfr: 1.2));
 
             Assert.That((run.Ok, run.AtLimit), Is.EqualTo((false, true)));
             Assert.That(run.Why, Is.EqualTo("the sharpest position is at the end of the focuser's travel (0) and focus is beyond it — re-zero the focuser or move the camera in or out by hand"));
