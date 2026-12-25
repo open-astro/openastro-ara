@@ -19,7 +19,9 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
+using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Equipment.Equipment.MyCamera;
+using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
@@ -38,6 +40,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -58,6 +61,7 @@ namespace OpenAstroAra.Test {
         private static readonly Dictionary<string, string[]> Placeholders = new() {
             ["area_containers"] = [],
             ["connector_plugin"] = ["ReconnectOnDownloadFailure"],
+            ["shared_values"] = [],
             ["smart_exposure"] = [],
             ["target_block"] = [],
             ["unsupported"] = ["ExampleInstruction", "Conditional", "", "LoopWhileExample"],
@@ -106,9 +110,9 @@ namespace OpenAstroAra.Test {
         private static string Uploaded(string file) =>
             File.ReadAllText(SequenceV2Spec.RepoFile($"OpenAstroAra.Test/fixtures/nina-import/{file}.json"));
 
-        /// <summary>Sends <paramref name="file"/>'s upload as the client does; the id of the stored sequence.</summary>
-        private async Task<Guid> UploadAsync(string file) {
-            using var content = new StringContent($$"""{ "name": "{{file}}", "body": {{Uploaded(file)}} }""", Encoding.UTF8, "application/json");
+        /// <summary>Sends <paramref name="body"/> as the client does; the id of the stored sequence.</summary>
+        private async Task<Guid> UploadAsync(string body) {
+            using var content = new StringContent($$"""{ "name": "Imported", "body": {{body}} }""", Encoding.UTF8, "application/json");
             using var created = await http.PostAsync(new Uri("/api/v1/sequences", UriKind.Relative), content);
             var answer = await created.Content.ReadAsStringAsync();
             Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.Created), answer);
@@ -144,7 +148,7 @@ namespace OpenAstroAra.Test {
         [TestCaseSource(nameof(Files))]
         public async Task An_imported_NINA_file_is_stored_saved_again_and_read_by_the_engine(string file) {
             RequireAstrometryNatives();
-            var id = await UploadAsync(file);
+            var id = await UploadAsync(Uploaded(file));
 
             using var saved = new StringContent($$"""{ "body": {{Uploaded(file)}} }""", Encoding.UTF8, "application/json");
             using var patched = await http.PatchAsync(new Uri($"/api/v1/sequences/{id}", UriKind.Relative), saved);
@@ -160,6 +164,25 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task An_imported_NINA_file_runs_from_its_start_area_to_its_end_area() {
             RequireAstrometryNatives();
+            Assert.That(await RunAsync(Uploaded("area_containers")),
+                Is.EqualTo("cool to -10, unpark, slew to 05:35:17 -05° 23' 28\", 60 s 1x1 LIGHT of M42, warm, park, Completed"));
+        }
+
+        [Test]
+        public async Task An_imported_target_keeps_the_filters_and_binning_it_shared_with_a_target_the_user_deletes() {
+            RequireAstrometryNatives();
+            var body = JsonNode.Parse(Uploaded("shared_values"))!;
+            const string second = "filter Ha, 240 s 2x2 LIGHT of M33, filter L, 30 s 1x1 LIGHT of M33, park, Completed";
+            Assert.That(await RunAsync(body.ToJsonString()),
+                Is.EqualTo("filter Ha, 300 s 2x2 LIGHT of M31, filter L, 60 s 1x1 LIGHT of M31, " + second));
+
+            body["Items"]!["$values"]![1]!["Items"]!["$values"]!.AsArray().RemoveAt(0);
+            Assert.That(await RunAsync(body.ToJsonString()), Is.EqualTo(second));
+        }
+
+        /// <summary>Uploads <paramref name="body"/> and runs it with simulated gear: what the gear was told, and how the run
+        /// ended.</summary>
+        private async Task<string> RunAsync(string body) {
             var done = new ConcurrentQueue<string>();
             var camera = new Mock<ICameraMediator>();
             camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = true, CanSetTemperature = true });
@@ -175,12 +198,24 @@ namespace OpenAstroAra.Test {
                 .Callback((Coordinates to, MoveAsker _, CancellationToken _) => done.Enqueue($"slew to {to.RAString} {to.DecString}")).ReturnsAsync(true);
             mount.Setup(m => m.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
                 .Callback(() => done.Enqueue("park")).ReturnsAsync(true);
+            var wheel = new Mock<IFilterWheelMediator>();
+            wheel.Setup(w => w.GetInfo()).Returns(new FilterWheelInfo { Connected = true });
+            wheel.Setup(w => w.ChangeFilter(It.IsAny<FilterInfo>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Callback((FilterInfo to, IProgress<ApplicationStatus>? _, CancellationToken _) => done.Enqueue($"filter {to.Name}"))
+                .ReturnsAsync((FilterInfo to, IProgress<ApplicationStatus>? _, CancellationToken _) => to);
+            var profile = new HeadlessProfileService();
+            string[] slots = ["L", "R", "Ha"];
+            foreach (var (slot, name) in slots.Index()) {
+                profile.ActiveProfile.FilterWheelSettings.FilterWheelFilters.Add(new FilterInfo(name, 0, (short)slot));
+            }
             var imaging = new Mock<IImagingMediator>();
             imaging.Setup(i => i.CaptureImage(It.IsAny<CaptureSequence>(), It.IsAny<CancellationToken>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<string>()))
-                .Callback((CaptureSequence shot, CancellationToken _, IProgress<ApplicationStatus>? _, string target) => done.Enqueue($"{shot.ExposureTime} s {shot.ImageType} of {target}"))
+                .Callback((CaptureSequence shot, CancellationToken _, IProgress<ApplicationStatus>? _, string target) =>
+                    done.Enqueue($"{shot.ExposureTime} s {shot.Binning.X}x{shot.Binning.Y} {shot.ImageType} of {target}"))
                 .ReturnsAsync(Mock.Of<IExposureData>());
-            var factory = HeadlessSequencerFactory.WithDefaults(cameraMediator: camera.Object, telescopeMediator: mount.Object, imagingMediator: imaging.Object);
-            var id = await UploadAsync("area_containers");
+            var factory = HeadlessSequencerFactory.WithDefaults(cameraMediator: camera.Object, telescopeMediator: mount.Object,
+                filterWheelMediator: wheel.Object, imagingMediator: imaging.Object, profileService: profile);
+            var id = await UploadAsync(body);
             var sequencer = new SequencerService(new SequenceBodyDeserializer(factory), sequencesResolver: () => sequences);
 
             await sequencer.StartAsync(id, new SequenceStartRequestDto(DryRun: false, StartFromInstructionIndex: null, ContinueOnRecoverableErrors: false), null, CancellationToken.None);
@@ -189,9 +224,7 @@ namespace OpenAstroAra.Test {
                 await Task.Delay(20);
                 run = await sequencer.GetRunStateAsync(id, CancellationToken.None);
             }
-
-            Assert.That(string.Join(", ", done), Is.EqualTo("cool to -10, unpark, slew to 05:35:17 -05° 23' 28\", 60 s LIGHT of M42, warm, park"));
-            Assert.That(run!.State, Is.EqualTo(SequenceRunState.Completed));
+            return string.Join(", ", done.Append($"{run?.State}"));
         }
     }
 }

@@ -2,10 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/models/sequence/condition_catalog.dart';
+import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/instruction_catalog.dart';
 import 'package:openastroara/models/sequence/nina_dom.dart';
 import 'package:openastroara/models/sequence/node_display.dart';
 import 'package:openastroara/models/sequence/slew_target_body.dart';
+import 'package:openastroara/models/sequence/trigger_catalog.dart';
 import 'package:openastroara/util/nina_import.dart';
 
 /// What an import uploads. `OpenAstroAra.Test/fixtures/nina-import/` holds the
@@ -94,31 +97,186 @@ void main() {
     expect((body['Items'] as List).single, {r'$type': takeExposureType});
   });
 
-  test('a sequence shared from Ara is uploaded as written', () {
-    final shared = {
-      'schemaVersion': sequenceSchemaVersion,
-      r'$type': sequentialContainerType,
-      'Items': {r'$values': <Object?>[]},
+  test('steps that share a filter or a binning each have their own in the editor', () {
+    final body = ninaSequenceToUpload(_nina('shared_values')).body;
+    List<Object?> plan(Map<String, dynamic> body, NodePath target) => [
+      for (final step in childrenOf(nodeAt(body, target)!))
+        filterInfoName(step['Filter']) ?? (step['Binning'] as Map)['X'],
+    ];
+    const both = ['Ha', 2, 'L', 1];
+    expect(plan(body, [1, 0]), both);
+    expect(plan(body, [1, 1]), both, reason: 'the file only names them here');
+    expect(plan(removeAt(body, [1, 0]), [1, 0]), both);
+    final changed = setField(body, [1, 0, 0], 'Filter', buildFilterInfo('R'));
+    expect(plan(changed, [1, 1]), both);
+  });
+
+  test('a shared value is found where the file has it in full, a plugin step included', () {
+    const dawn = 'NINA.Sequencer.Utility.DateTimeProvider.NauticalDawnProvider';
+    const until = 'NINA.Sequencer.Conditions.TimeCondition, NINA.Sequencer';
+    final body = ninaSequenceToUpload({
+      r'$type': 'NINA.Sequencer.Container.SequentialContainer, NINA.Sequencer',
+      'Conditions': [
+        {
+          r'$type': until,
+          'SelectedProvider': {r'$id': '8', r'$type': '$dawn, NINA.Sequencer'},
+        },
+        {
+          r'$type': until,
+          'SelectedProvider': {r'$ref': '8'},
+        },
+      ],
+      'Items': [
+        {
+          r'$type': 'NINA.Plugin.Example.IfInstruction, NINA.Plugin.Example',
+          'Then': {
+            r'$id': '9',
+            r'$type': 'NINA.Core.Model.Equipment.FilterInfo, NINA.Core',
+            '_name': 'Ha',
+          },
+        },
+        {
+          r'$type': 'NINA.Sequencer.SequenceItem.FilterWheel.SwitchFilter, NINA.Sequencer',
+          'Filter': {r'$ref': '9'},
+        },
+      ],
+    }).body;
+    expect(filterInfoName(childrenOf(body)[1]['Filter']), 'Ha');
+    expect(conditionsOf(body).map((c) => timeProviderLabel(c['SelectedProvider'])), [
+      'Nautical Dawn',
+      'Nautical Dawn',
+    ]);
+  });
+
+  test('a link to another step stays a link', () {
+    final plugin = {
+      r'$type': 'NINA.Plugin.Example.RepeatInstruction, NINA.Plugin.Example',
+      'Step': {r'$ref': '2'},
+      'Parent': {r'$ref': '1'},
     };
+    final body = ninaSequenceToUpload({
+      r'$id': '1',
+      r'$type': 'NINA.Sequencer.Container.SequentialContainer, NINA.Sequencer',
+      'Items': [
+        {
+          r'$id': '2',
+          r'$type': 'NINA.Sequencer.SequenceItem.Telescope.ParkScope, NINA.Sequencer',
+          'Parent': {r'$ref': '1'},
+        },
+        plugin,
+      ],
+    }).body;
+    expect(childrenOf(body)[1], plugin);
+  });
+
+  test('a step of the Connector plugin gets the name Ara has for it', () {
+    final body = ninaSequenceToUpload(_nina('connector_plugin')).body;
+    final reconnect = triggerForType(triggersOf(body)[0][r'$type'] as String);
+    expect(reconnect?.fields.map((f) => f.key), ['SelectedDevice']);
+    expect(
+      childrenOf(body)[1][r'$type'],
+      'OpenAstroAra.Sequencer.SequenceItem.Connect.ConnectEquipment, OpenAstroAra.Sequencer',
+    );
+  });
+
+  test('a sequence shared from Ara is uploaded as written', () {
+    final shared = buildImagingRunBody(
+      raDeg: 83.8,
+      decDeg: -5.4,
+      targetName: 'M42',
+      exposureSeconds: 60,
+      frameCount: 10,
+      filterPlan: const [
+        FilterPlanStep(filterName: 'Ha', exposureSeconds: 300, frameCount: 5),
+        FilterPlanStep(filterName: 'L', exposureSeconds: 60, frameCount: 5),
+      ],
+      coolToC: -10,
+      warmAtEnd: true,
+      autofocusEveryNExposures: 20,
+      positionAngleDeg: 30,
+      startGuiding: true,
+      ditherEveryNExposures: 3,
+      stopAtDawn: 'Nautical Dawn',
+      parkAtEnd: true,
+      flatsAfter: true,
+    );
     final t = ninaSequenceToUpload(shared);
     expect(t.body, shared);
     expect(t.warnings, isEmpty);
   });
 
-  test('a file in a format the daemon does not store is refused', () {
+  // A plan that an earlier Ara imported has NINA's areas, plugin steps and
+  // shared values under Ara's names, in the stored format.
+  Map<String, dynamic> shared(String name) => {
+    'schemaVersion': sequenceSchemaVersion,
+    ...jsonDecode(
+          jsonEncode(
+            _nina(name),
+          ).replaceAll('NINA.Sequencer', 'OpenAstroAra.Sequencer'),
+        )
+        as Map<String, dynamic>,
+  };
+
+  for (final name in ['area_containers', 'shared_values']) {
+    test('$name shared from Ara is uploaded like the NINA file itself', () {
+      expect(
+        jsonEncode(
+          ninaSequenceToUpload(shared(name)).body,
+        ).replaceAll('OpenAstroAra.Sequencer', 'NINA.Sequencer'),
+        jsonEncode({
+          'schemaVersion': sequenceSchemaVersion,
+          ...ninaSequenceToUpload(_nina(name)).body,
+        }).replaceAll('OpenAstroAra.Sequencer', 'NINA.Sequencer'),
+      );
+    });
+  }
+
+  test('a shared sequence names the steps Ara cannot run', () {
     expect(
-      () => ninaSequenceToUpload({
+      ninaSequenceToUpload(shared('unsupported')).warnings.first,
+      startsWith('"NINA.Plugin.Example.'),
+    );
+  });
+
+  test('a shared sequence with a filter that is gone is no reason to refuse it', () {
+    final body = ninaSequenceToUpload({
+      'schemaVersion': sequenceSchemaVersion,
+      r'$type': sequentialContainerType,
+      'Items': [
+        {
+          r'$type': switchFilterType,
+          'Filter': {r'$ref': '5'},
+        },
+      ],
+    }).body;
+    expect(childrenOf(body).single, {
+      r'$type': switchFilterType,
+      'Filter': null,
+    });
+  });
+
+  test('a file in a format the daemon does not store is refused', () {
+    for (final file in [
+      {
         'schemaVersion': schemaVersion,
         'root': {'kind': 'root'},
-      }),
-      throwsA(
-        isA<NinaImportRefused>().having(
-          (e) => e.refusal,
-          'refusal',
-          NinaRefusal.notNina,
+      },
+      {
+        'schemaVersion': 'openastroara-sequence-v9',
+        r'$type': sequentialContainerType,
+      },
+    ]) {
+      expect(
+        () => ninaSequenceToUpload(file),
+        throwsA(
+          isA<NinaImportRefused>().having(
+            (e) => e.refusal,
+            'refusal',
+            NinaRefusal.notNina,
+          ),
         ),
-      ),
-    );
+      );
+    }
   });
 
   test('what the daemon has no class for is kept as found, with its warning', () {
