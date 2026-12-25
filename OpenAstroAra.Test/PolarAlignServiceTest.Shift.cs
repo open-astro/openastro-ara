@@ -347,6 +347,33 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task Measure_again_during_a_runs_first_measurement_is_refused_and_measures_nothing_more() {
+            var logger = new CapturingLogger();
+            var mount = GemHere(-1.0, 10.0);
+            var ws = new WsRecorder();
+            using var svc = NewServiceOn(NewFake(), new ShakenCamera(mount), mount, ws, TenDegreeStore(), logger: logger);
+            svc.AxisRateDegPerSec = 30.0;
+            Task<OperationAcceptedDto>? early = null;
+            logger.OnEntry = id => {
+                if (id == StageBegun) {
+                    early ??= svc.MeasureAgainAsync(null, CancellationToken.None);
+                }
+            };
+
+            await svc.StartFromAsync(PolarAlignStartModes.Here, null, CancellationToken.None).ConfigureAwait(false);
+            await PollStateAsync(svc, 0, "adjusting", "failed").ConfigureAwait(false);
+
+            Assert.That(early, Is.Not.Null, "tapped as the first measurement began");
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => early!);
+            Assert.That(refused!.Message, Does.Contain("not in the adjust phase"));
+            Assert.That(RaTurns(mount), Has.Length.EqualTo(2), "one measurement. " + mount.Describe());
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        /// <summary>The log entry of a stage that begins.</summary>
+        private const int StageBegun = 4534;
+
+        [Test]
         public async Task Measure_again_with_no_safe_turn_left_is_refused_and_the_run_goes_on_adjusting() {
             var (svc, mount, ws, _, store) = await ShiftedRunAsync().ConfigureAwait(false);
             using var _svc = svc;

@@ -452,7 +452,8 @@ void main() {
       const before = PolarAlignLive(
         phase: PolarAlignStates.adjusting,
         stage: PolarAlignStages.align,
-        totalErrorArcmin: 9,
+        totalErrorArcmin: 2.3,
+        zone: 'green',
       );
       expect(before.shifted, isFalse);
       final shifted = foldPolarAlignEvent(
@@ -461,11 +462,12 @@ void main() {
           'iteration': 14,
           'stage': 'align',
           'total_error_arcmin': 2.3,
-          'zone': 'green',
+          'zone': null,
           'readout_caution': 'mount_shifted',
         }),
       )!;
       expect(shifted.shifted, isTrue);
+      expect(shifted.zone, isNull, reason: 'an earlier green does not stay');
       expect(shifted.copyWith(phase: PolarAlignStates.paused).shifted, isTrue, reason: 'a photo that did not solve');
 
       final again = foldPolarAlignEvent(

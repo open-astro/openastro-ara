@@ -50,14 +50,14 @@ namespace OpenAstroAra.Server.Services {
             RunEnd end;
             RunPlan plan;
             lock (_gate) {
-                if (MeasuringTheAxisLocked()) {
+                if (MeasuringAgainLocked()) {
                     return Accepted(Operation, idempotencyKey); // a repeated tap
                 }
                 (end, plan) = AdjustingRunLocked();
             }
             var next = await PlanMeasureAgainAsync(plan, ct).ConfigureAwait(false);
             lock (_gate) {
-                if (ReferenceEquals(_liveRun?.End, end) && MeasuringTheAxisLocked()) {
+                if (ReferenceEquals(_liveRun?.End, end) && MeasuringAgainLocked()) {
                     return Accepted(Operation, idempotencyKey); // the run took another tap meanwhile
                 }
                 if (!ReferenceEquals(AdjustingRunLocked().End, end)) {
@@ -68,8 +68,9 @@ namespace OpenAstroAra.Server.Services {
             return Accepted(Operation, idempotencyKey);
         }
 
-        // Caller holds _gate.
-        private bool MeasuringTheAxisLocked() => _active && _stage == PolarAlignStages.Align && _state is "seeding" or "homing";
+        // Caller holds _gate. A run on its first measurement has not adjusted yet: a tap there is refused, not a repeated one.
+        private bool MeasuringAgainLocked() =>
+            _active && _stage == PolarAlignStages.Align && _state is "seeding" or "homing" && _liveRun?.End.Plan is { Aligns: > 1 };
 
         /// <summary>The run task, once its adjust loop ended: takes the tap and leaves the adjust phase in one step, so a second
         /// tap finds the run measuring and asks for nothing more. The plan of the measurement the user asked for; null when it
@@ -81,6 +82,7 @@ namespace OpenAstroAra.Server.Services {
                 next = end.TakeMeasureAgain();
                 if (next is not null && _generation == gen) {
                     BeginMeasurementLocked(PolarAlignStages.Align, state);
+                    end.Plan = next; // with the state, so a second tap finds the run measuring again
                 }
             }
             if (next is null) {

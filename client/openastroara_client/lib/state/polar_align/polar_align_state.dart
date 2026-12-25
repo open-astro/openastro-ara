@@ -217,6 +217,7 @@ class PolarAlignLive {
     double? altSigmaArcmin,
     double? azSigmaArcmin,
     String? zone,
+    bool clearZone = false,
     int? consecutiveSolveFailures,
     String? errorReason,
     String? errorMessage,
@@ -258,7 +259,7 @@ class PolarAlignLive {
         totalSigmaArcmin: clearReadout || clearSigma ? null : totalSigmaArcmin ?? this.totalSigmaArcmin,
         altSigmaArcmin: clearReadout || clearSigma ? null : altSigmaArcmin ?? this.altSigmaArcmin,
         azSigmaArcmin: clearReadout || clearSigma ? null : azSigmaArcmin ?? this.azSigmaArcmin,
-        zone: clearReadout ? null : zone ?? this.zone,
+        zone: clearReadout || clearZone ? null : zone ?? this.zone,
         consecutiveSolveFailures:
             consecutiveSolveFailures ?? this.consecutiveSolveFailures,
         errorReason: errorReason ?? this.errorReason,
@@ -444,6 +445,8 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
         // daemon) shows none rather than an earlier fit's.
         clearSigma: _num(event.payload, 'total_sigma_arcmin') == null,
         zone: event.payload['zone'] is String ? event.payload['zone'] as String : current.zone,
+        // A number that counts no more has no zone, so an earlier green does not stay.
+        clearZone: _str(event.payload, 'readout_caution') == PolarAlignReadoutCautions.mountShifted,
         consecutiveSolveFailures: 0,
         // Every progress event says the readout's caution afresh (absent = sound).
         readoutCaution: _str(event.payload, 'readout_caution'),
