@@ -37,6 +37,11 @@ abstract final class PolarAlignReadoutCautions {
   /// reads the altitude bolt poorly, so the verdict after Done is the number
   /// to trust.
   static const altitudeWeak = 'altitude_weak';
+
+  /// The camera's roll says that more than the knobs moved: the mount slipped,
+  /// the tripod leans or the camera turned in its holder. The readout counts
+  /// no more until the axis is measured again.
+  static const mountShifted = 'mount_shifted';
 }
 
 /// #2082 the camera a measurement uses (`polar_align.camera`, the status's
@@ -88,6 +93,10 @@ class PolarAlignCheckResult {
   final double? altSigmaArcmin;
   final double? azSigmaArcmin;
 
+  /// The check's points do not lie on one clean circle: something gave way
+  /// while the mount turned, and the σ holds it.
+  final bool turnNotClean;
+
   const PolarAlignCheckResult({
     required this.altErrorArcmin,
     required this.azErrorArcmin,
@@ -97,6 +106,7 @@ class PolarAlignCheckResult {
     this.totalSigmaArcmin,
     this.altSigmaArcmin,
     this.azSigmaArcmin,
+    this.turnNotClean = false,
   });
 
   factory PolarAlignCheckResult.fromJson(Map<String, dynamic> json) =>
@@ -109,6 +119,7 @@ class PolarAlignCheckResult {
         totalSigmaArcmin: (json['total_sigma_arcmin'] as num?)?.toDouble(),
         altSigmaArcmin: (json['altitude_sigma_arcmin'] as num?)?.toDouble(),
         azSigmaArcmin: (json['azimuth_sigma_arcmin'] as num?)?.toDouble(),
+        turnNotClean: json['turn_not_clean'] == true,
       );
 }
 
@@ -369,11 +380,13 @@ abstract final class PolarAlignerCauses {
   static const stopConfirmed = 'stop_confirmed';
   static const travelLimit = 'travel_limit';
   static const moveLimit = 'move_limit';
+  // The readout the motors followed counts no more: they start again with Measure again.
+  static const mountShifted = 'mount_shifted';
 
   static const all = [
     wrongDirection, wrongScale, deviceFault, notCalibrated, deviceRefused, diverging,
     timeout, linkLost, mountTracking, mountSlewing, stoppedByUser,
-    stopNotConfirmed, stopConfirmed, travelLimit, moveLimit,
+    stopNotConfirmed, stopConfirmed, travelLimit, moveLimit, mountShifted,
   ];
 }
 
@@ -528,8 +541,12 @@ class PolarAlignStatus {
   /// [PolarAlignStages]; null when idle before any run.
   final String? stage;
 
-  /// Verify stage: solves done so far (0–3).
+  /// Verify stage: solves done so far.
   final int checkSolvesDone;
+
+  /// Verify stage: solves the rig takes: 4, or 3 where a fourth has no room
+  /// and from an older daemon.
+  final int checkSolvesTotal;
 
   /// Non-null as soon as the verify verdict exists: already while the mount
   /// returns Home, before `checked`.
@@ -598,6 +615,7 @@ class PolarAlignStatus {
     this.lastFrame,
     this.stage,
     this.checkSolvesDone = 0,
+    this.checkSolvesTotal = 3,
     this.checkResult,
     this.lastResult,
     this.correction,
@@ -631,6 +649,7 @@ class PolarAlignStatus {
             : null,
         stage: json['stage'] is String ? json['stage'] as String : null,
         checkSolvesDone: (json['check_solves_done'] as num?)?.toInt() ?? 0,
+        checkSolvesTotal: (json['check_solves_total'] as num?)?.toInt() ?? 3,
         checkResult: json['check_result'] is Map<String, dynamic>
             ? PolarAlignCheckResult.fromJson(json['check_result'] as Map<String, dynamic>)
             : null,

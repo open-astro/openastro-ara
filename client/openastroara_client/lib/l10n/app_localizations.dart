@@ -11646,6 +11646,42 @@ abstract class AppLocalizations {
   /// **'Noisy measurement: the solves at one point scattered more than 3″, even after a retake. Check focus and seeing, or take more frames per point.'**
   String get polarNoisyMeasurement;
 
+  /// Polar align, while the bolts are turned: heading of the notice that the live numbers count no more, because more than the bolts moved. The cause is not known: a slipped mount, a leaning tripod or a camera that turned in its holder
+  ///
+  /// In en, this message translates to:
+  /// **'The mount or the camera shifted while the bolts were turned'**
+  String get polarShiftTitle;
+
+  /// Polar align: what may have happened and what to do, under polarShiftTitle, over the Measure again button
+  ///
+  /// In en, this message translates to:
+  /// **'The mount may have slipped, the tripod may lean, or the camera may have turned in its holder. These numbers no longer count. Take your hands off the mount, then measure again. The mount will move.'**
+  String get polarShiftBody;
+
+  /// Polar align: button under polarShiftBody; the mount goes back to where the run began and measures the axis afresh
+  ///
+  /// In en, this message translates to:
+  /// **'Measure again'**
+  String get polarMeasureAgain;
+
+  /// Polar align: error message tail after "Couldn't " when Measure again fails; lower-case, no period
+  ///
+  /// In en, this message translates to:
+  /// **'measure again'**
+  String get polarActionMeasureAgain;
+
+  /// Polar align result: the four points of the check do not lie on one circle. Names the button polarAdjustAgain
+  ///
+  /// In en, this message translates to:
+  /// **'The mount did not turn cleanly during this check, so its result is less sure. Check that nothing is loose, then tap Adjust again to measure again.'**
+  String get polarTurnNotClean;
+
+  /// Polar Aligner stop cause mount_shifted. Names the button polarMeasureAgain
+  ///
+  /// In en, this message translates to:
+  /// **'The mount or the camera shifted, so Ara stopped the motors. They start again after Measure again.'**
+  String get polarAlignerStopMountShifted;
+
   /// Polar align readout (#2072): an error with its 1σ uncertainty, e.g. '+0.2′ ± 1.1′'
   ///
   /// In en, this message translates to:

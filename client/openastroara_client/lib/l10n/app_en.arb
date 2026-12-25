@@ -8616,6 +8616,30 @@
   "@polarNoisyMeasurement": {
     "description": "Polar align (#2082): caution under the readout or the check's verdict when a point's frames stayed scattered after their retake"
   },
+  "polarShiftTitle": "The mount or the camera shifted while the bolts were turned",
+  "@polarShiftTitle": {
+    "description": "Polar align, while the bolts are turned: heading of the notice that the live numbers count no more, because more than the bolts moved. The cause is not known: a slipped mount, a leaning tripod or a camera that turned in its holder"
+  },
+  "polarShiftBody": "The mount may have slipped, the tripod may lean, or the camera may have turned in its holder. These numbers no longer count. Take your hands off the mount, then measure again. The mount will move.",
+  "@polarShiftBody": {
+    "description": "Polar align: what may have happened and what to do, under polarShiftTitle, over the Measure again button"
+  },
+  "polarMeasureAgain": "Measure again",
+  "@polarMeasureAgain": {
+    "description": "Polar align: button under polarShiftBody; the mount goes back to where the run began and measures the axis afresh"
+  },
+  "polarActionMeasureAgain": "measure again",
+  "@polarActionMeasureAgain": {
+    "description": "Polar align: error message tail after \"Couldn't \" when Measure again fails; lower-case, no period"
+  },
+  "polarTurnNotClean": "The mount did not turn cleanly during this check, so its result is less sure. Check that nothing is loose, then tap Adjust again to measure again.",
+  "@polarTurnNotClean": {
+    "description": "Polar align result: the four points of the check do not lie on one circle. Names the button polarAdjustAgain"
+  },
+  "polarAlignerStopMountShifted": "The mount or the camera shifted, so Ara stopped the motors. They start again after Measure again.",
+  "@polarAlignerStopMountShifted": {
+    "description": "Polar Aligner stop cause mount_shifted. Names the button polarMeasureAgain"
+  },
   "polarErrorWithSigma": "{value} ± {sigma}",
   "@polarErrorWithSigma": {
     "description": "Polar align readout (#2072): an error with its 1σ uncertainty, e.g. '+0.2′ ± 1.1′'",

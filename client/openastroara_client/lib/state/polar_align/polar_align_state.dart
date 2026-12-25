@@ -81,7 +81,7 @@ class PolarAlignLive {
   /// null when the rig has not said.
   final int? measuringPoint;
 
-  /// Verify stage: solves done so far (0–3).
+  /// Verify stage: solves done so far.
   final int checkSolvesDone;
 
   /// Verify stage: solves the daemon takes (`check_solves_total`); 3 unless it says otherwise.
@@ -192,6 +192,12 @@ class PolarAlignLive {
   /// #2082 the run shoots the main camera (the profile's `polar_align.camera`):
   /// the guider has no picture of it to show.
   bool get usesMainCamera => camera == PolarAlignCameras.main;
+
+  /// More than the knobs moved: the numbers on screen count no more, and only
+  /// Measure again brings good ones.
+  bool get shifted =>
+      readoutCaution == PolarAlignReadoutCautions.mountShifted &&
+      (phase == PolarAlignStates.adjusting || phase == PolarAlignStates.paused);
 
   /// True between a frame's `frame_started` and its `frame_complete`.
   bool get frameInProgress => frameStartedAt != null;
@@ -386,8 +392,12 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
         zone: polarAlignZone(result?.totalErrorArcmin),
         clearFrameInProgress: true,
         // A new stage measures afresh: the adjust loop's readout (and its
-        // green) must not stand for the verify stage before its verdict.
-        clearReadout: result == null && nextStage != current.stage,
+        // green) must not stand for the verify stage before its verdict. Nor
+        // must it stand while Measure again takes the first stage afresh.
+        clearReadout: result == null &&
+            (nextStage != current.stage ||
+                (nextStage == PolarAlignStages.align &&
+                    event.payload['state'] != PolarAlignStates.adjusting)),
         precision: PolarAlignPrecision.tryParse(event.payload['precision']),
         turnSpreadDeg: _num(event.payload, 'turn_spread_deg'),
         turnSpreadNote: _str(event.payload, 'turn_spread_note'),
@@ -617,6 +627,7 @@ PolarAlignLive liveFromStatus(PolarAlignStatus status) => PolarAlignLive(
       stage: status.stage,
       measuringPoint: status.state == PolarAlignStates.seeding ? polarMeasuringPoint(status.lastFrameId) : null,
       checkSolvesDone: status.checkSolvesDone,
+      checkSolvesTotal: status.checkSolvesTotal,
       checkResult: status.checkResult,
       correction: status.correction,
       readoutCaution: status.readoutCaution,

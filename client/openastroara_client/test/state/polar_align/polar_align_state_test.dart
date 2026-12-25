@@ -448,6 +448,60 @@ void main() {
       expect(liveFromStatus(PolarAlignStatus.fromJson(const {'state': 'adjusting'})).readoutCaution, isNull);
     });
 
+    test('a shifted readout counts no more until Measure again starts the first stage afresh', () {
+      const before = PolarAlignLive(
+        phase: PolarAlignStates.adjusting,
+        stage: PolarAlignStages.align,
+        totalErrorArcmin: 9,
+      );
+      expect(before.shifted, isFalse);
+      final shifted = foldPolarAlignEvent(
+        before,
+        _event(PolarAlignWsEvents.progress, {
+          'iteration': 14,
+          'stage': 'align',
+          'total_error_arcmin': 2.3,
+          'zone': 'green',
+          'readout_caution': 'mount_shifted',
+        }),
+      )!;
+      expect(shifted.shifted, isTrue);
+      expect(shifted.copyWith(phase: PolarAlignStates.paused).shifted, isTrue, reason: 'a photo that did not solve');
+
+      final again = foldPolarAlignEvent(
+        shifted,
+        _event(PolarAlignWsEvents.stage, {'stage': 'align', 'state': 'homing'}),
+      )!;
+      expect(again.shifted, isFalse);
+      expect(again.totalErrorArcmin, isNull, reason: 'the number that counts no more is gone');
+      expect(again.zone, isNull);
+
+      final read = liveFromStatus(
+        PolarAlignStatus.fromJson(const {
+          'state': 'adjusting',
+          'stage': 'align',
+          'current_error_arcmin': 2.3,
+          'readout_caution': 'mount_shifted',
+        }),
+      );
+      expect(read.shifted, isTrue, reason: 'an app opened after it');
+    });
+
+    test('the status says how many solves the check takes, and whether the mount turned cleanly', () {
+      const result = {'altitude_error_arcmin': 1.0, 'azimuth_error_arcmin': 2.0, 'total_error_arcmin': 2.2};
+      final four = liveFromStatus(PolarAlignStatus.fromJson(const {
+        'state': 'checking',
+        'stage': 'verify',
+        'check_solves_done': 3,
+        'check_solves_total': 4,
+      }));
+      expect((four.checkSolvesDone, four.checkSolvesTotal), (3, 4));
+      expect(liveFromStatus(PolarAlignStatus.fromJson(const {'state': 'checking'})).checkSolvesTotal, 3,
+          reason: 'an older rig');
+      expect(PolarAlignCheckResult.fromJson(const {...result, 'turn_not_clean': true}).turnNotClean, isTrue);
+      expect(PolarAlignCheckResult.fromJson(result).turnNotClean, isFalse);
+    });
+
     test('the status snapshot hydrates stage, solves and the check result', () {
       final live = liveFromStatus(PolarAlignStatus.fromJson(const {
         'state': 'checked',

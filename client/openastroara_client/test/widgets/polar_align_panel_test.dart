@@ -65,6 +65,8 @@ class _FakePolarAlignClient implements PolarAlignClient {
   Future<void> complete() async => calls.add('complete');
   @override
   Future<void> requestCapture() async => calls.add('capture');
+  @override
+  Future<void> measureAgain() async => calls.add('measureAgain');
   Uint8List? frame;
   @override
   Future<Uint8List?> getLiveFrame() async {
@@ -366,6 +368,64 @@ void main() {
       expect(find.byKey(const Key('polar-align-readout-caution')), findsOneWidget);
       expect(find.text(_en.polarReadoutCautionAltitudeWeak), findsOneWidget);
     });
+
+    for (final (name, size) in [
+      ('a desktop window', const Size(1400, 1000)),
+      ('a laptop window', const Size(1280, 640)),
+      ('a narrow window', const Size(600, 1400)),
+    ]) {
+      testWidgets('$name: a shifted readout shows no rating, says what may have happened and offers Measure again', (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        // A number that would be rated well, seen settled, from a run that began far off.
+        const live = PolarAlignLive(
+          phase: PolarAlignStates.adjusting,
+          stage: PolarAlignStages.align,
+          azErrorArcmin: 0.3,
+          altErrorArcmin: -0.4,
+          totalErrorArcmin: 0.5,
+          totalSigmaArcmin: 1.9,
+          initialErrorArcmin: 700,
+          liveSamples: 5,
+          steady: true,
+          measurementNoisy: true,
+        );
+        final api = _FakePolarAlignClient();
+        await tester.pumpWidget(_harness(api, live));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('polar-align-shifted')), findsNothing);
+        final said = [
+          find.byKey(const Key('polar-align-initial-error')),
+          find.byKey(const Key('polar-align-noisy')),
+          find.byKey(const Key('polar-align-unconfirmed')),
+          find.text(_en.paSteady),
+          find.text('Good'),
+        ];
+        for (final f in said) {
+          expect(f, findsOneWidget);
+        }
+
+        final notifier = ProviderScope.containerOf(tester.element(find.byType(PolarAlignPanel)))
+            .read(polarAlignLiveProvider.notifier) as _StubLiveNotifier;
+        notifier.set(live.copyWith(readoutCaution: PolarAlignReadoutCautions.mountShifted));
+        await tester.pumpAndSettle();
+        expect(find.text(_en.polarShiftTitle), findsOneWidget);
+        expect(find.text(_en.polarShiftBody), findsOneWidget);
+        for (final f in said) {
+          expect(f, findsNothing);
+        }
+        expect(find.byKey(const Key('polar-align-meaning')), findsNothing);
+        final total = tester.widget<Text>(find.byKey(const Key('polar-align-total')));
+        expect(total.style!.color, AraColors.textSecondary, reason: 'no zone colour');
+        expect(find.byKey(const Key('polar-align-done')), findsOneWidget, reason: 'the check has the last word');
+        api.calls.clear();
+        await tester.ensureVisible(find.byKey(const Key('polar-align-measure-again')));
+        await tester.tap(find.byKey(const Key('polar-align-measure-again')));
+        await tester.pumpAndSettle();
+        expect(api.calls, ['measureAgain'], reason: 'one tap, and only then');
+      });
+    }
 
     testWidgets('adjusting explains the error in arcseconds and plain English', (tester) async {
       // A tall window: a short one drops this card for the one-row readout.
