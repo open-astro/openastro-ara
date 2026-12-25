@@ -35,7 +35,8 @@ The calls are the ones under `/management/v1/` for the description, the clock, t
 - The app now depends on a second API. The two repositories hold the same sample answers in their tests, and neither changes the contract alone.
 - AlpacaBridge's management routes have no login, as Ara Server's have none ([0005](0005-trusted-lan-single-client.md)). A device on the same network can start the installation. It can start only the packages that AlpacaBridge itself names.
 - An SBC whose AlpacaBridge is older than the suite routes needs two steps: its own update, then the installation.
-- The app cannot tell an SBC with an old AlpacaBridge and a stopped Ara Server from a new one. It says so by offering the set-up, which then finds everything installed.
+- An SBC with an old AlpacaBridge, or one on which an installation once broke off, cannot say whether it is new or a rig whose Ara Server is down. So the app never offers a rig of the running session as new; it knows that rig by its address, or by the name of the SBC's own Wi-Fi. A person who has used a rig before is offered such an SBC only when they ask for a new one, and only after it has answered for 30 seconds without an Ara Server.
+- After a restart of the app, a person who asks for a new SBC can still be offered their own rig while its Ara Server is down. The page says before Start that AlpacaBridge restarts and that the equipment is disconnected; the set-up then finds everything installed. This stays, because it is also the way to an SBC whose card was written anew.
 
 ## How to reverse
 
