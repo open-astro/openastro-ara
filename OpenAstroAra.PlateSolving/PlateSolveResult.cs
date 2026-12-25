@@ -63,6 +63,10 @@ namespace OpenAstroAra.PlateSolving {
 
         public bool Success { get; set; }
 
+        /// <summary>What the stars of the frame looked like when it did not solve and the caller asked
+        /// (<see cref="CaptureSolverParameter.StarCheck"/>).</summary>
+        public FrameStars Stars { get; set; }
+
         private Separation? separation;
 
         public Separation? Separation {

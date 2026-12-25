@@ -227,6 +227,7 @@ namespace OpenAstroAra.PlateSolving {
             this.Radius = result.Radius;
             this.Separation = result.Separation;
             this.Success = result.Success;
+            this.Stars = result.Stars;
 
             this.StartTime = startTime;
             this.EndTime = endTime;
