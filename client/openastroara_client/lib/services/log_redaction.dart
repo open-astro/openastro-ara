@@ -9,8 +9,9 @@
 ///
 /// `everything: true` is for the log beside a bundle the user asked to redact
 /// (§54.5): user names in paths, private addresses and computer names go too,
-/// by the same patterns and placeholders as the daemon's `BugReportRedactor`,
-/// so the ZIP and the file beside it keep the same promise. Change both.
+/// by the same patterns and placeholders as the daemon's `BugReportRedactor`
+/// (which has more, for what only the rig's own logs hold), so the ZIP and the
+/// file beside it keep the same promise. Change both.
 class LogRedaction {
   LogRedaction._();
 
@@ -68,31 +69,37 @@ class LogRedaction {
 
   static const _octet = r'(?:25[0-5]|2[0-4]\d|[01]?\d?\d)';
 
+  static const _versionWord =
+      r'(?:(?<!\b(?:con|di|in|re))versions?|(?<!-)\bv(?:er)?\.?)';
+
   /// The RFC 1918 ranges; a public address is one the user chose to publish.
-  /// `10.x` right after a version word is a version.
+  /// Only `10.x` can be a version instead: with a fifth part, or right after a
+  /// version word (not "conversion", not the option in `curl -v`) unless a
+  /// port follows it.
   static final RegExp _privateIp = RegExp(
-    r'''(?<!\d|\d\.)(?:(?<!(?:versions?|\bv(?:er)?\.?)["'\s:=]{0,4})10\.'''
+    r'(?<!\d)(?:(?<!\d\.)(?:(?<!'
+    '$_versionWord'
+    r'''["'\s:=]{0,4})|(?=[\d.]+:\d))10(?:\.'''
     '$_octet'
-    r'|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.'
+    r'){3}(?!\.?\d)|(?:192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.'
     '$_octet'
-    r'\.'
-    '$_octet'
-    r'(?!\.?\d)',
+    r'){2}(?!\d))',
     caseSensitive: false,
   );
 
-  /// Every label of a `.local` or `.lan` name; the suffix stays.
+  /// Every label of a LAN name (`.local`, `.lan`, …); the suffix stays.
   static final RegExp _lanHost = RegExp(
-    r'\b(?:[a-z0-9][a-z0-9-]{0,62}\.)+(local|lan)\b',
+    r'\b(?:[a-z0-9][a-z0-9-]{0,62}\.)+(local|lan|localdomain|home\.arpa|fritz\.box)\b',
     caseSensitive: false,
   );
 
   /// A name without a dot is a LAN name too, but reads like any other word:
   /// only where a host must stand, in a URL, in Dart's socket errors
-  /// (`Failed host lookup: 'name'`, `address = name, port = 5555`) and in the
-  /// daemon's (`Connection refused (name:port)`).
+  /// (`Failed host lookup: 'name'`, `address = name, port = 5555`,
+  /// `host: name, port: 5555`) and in the daemon's (`Connection refused
+  /// (name:port)`, `the guider at name:port`).
   static final RegExp _bareHost = RegExp(
-    r'''((?:https?|wss?)://|Failed host lookup: '|\baddress = )(?!localhost\b)[\w-]+(?=[:/\s"'\\?#,;)\]]|\.?(?:\s|$))|(\()(?!localhost\b)[a-z][\w-]*(?=:\d{3,5}\))''',
+    r'''((?:https?|wss?)://|Failed host lookup: '|\baddress = |\bhost: (?=[\w-]+(?:, port: |:\d)))(?!localhost\b)[\w-]+(?=[:/\s"'\\?#,;)\]]|\.?(?:\s|$))|(\()(?!localhost\b)[a-z][\w-]*(?=:\d{3,5}\))|(\b(?:at|to|from|on|by|host|server|camera|started:|skipped:) )(?!localhost\b)(?=[\d.-]*[a-z_])[\w.-]+(?=:\d{2,5}\b)''',
     caseSensitive: false,
   );
 
@@ -116,7 +123,7 @@ class LogRedaction {
         .replaceAllMapped(_windowsUser, (m) => '${m[1]}$userPlaceholder')
         .replaceAll(_privateIp, ipPlaceholder)
         .replaceAllMapped(_lanHost, (m) => '$hostPlaceholder.${m[1]}')
-        .replaceAllMapped(_bareHost, (m) => '${m[1] ?? m[2]}$hostPlaceholder');
+        .replaceAllMapped(_bareHost, (m) => '${m[1] ?? m[2] ?? m[3]}$hostPlaceholder');
   }
 
   /// Redacts a whole text, including private-key blocks that span lines.

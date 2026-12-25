@@ -110,6 +110,11 @@ void main() {
         'via 172.16.4.2.': 'via [REDACTED-IP].',
         'bridge version 192.168.0.10': 'bridge version [REDACTED-IP]',
         'connecting to...10.0.0.7:11111': 'connecting to...[REDACTED-IP]:11111',
+        'server version: 10.0.0.7:5555': 'server version: [REDACTED-IP]:5555',
+        'curl -v 10.0.0.7': 'curl -v [REDACTED-IP]',
+        'conversion 10.0.0.7': 'conversion [REDACTED-IP]',
+        'IP 192.168.0.10.5555 > 172.16.4.2.80':
+            'IP [REDACTED-IP].5555 > [REDACTED-IP].80',
       });
       keeps([
         'driver version 10.1.2.3 loaded',
@@ -119,6 +124,7 @@ void main() {
         'build 3.10.2.1.4',
         'range 10.300.2.1',
         'range 192.168.0.256',
+        '{"DriverVersion":"10.1.2.3"}',
         'dns 192.0.2.8',
         'outside 172.32.0.1',
       ]);
@@ -134,6 +140,15 @@ void main() {
             "Failed host lookup: '[REDACTED-HOST]'",
         'Connection refused, address = observatory, port = 5555':
             'Connection refused, address = [REDACTED-HOST], port = 5555',
+        'SocketException: Connection timed out, host: observatory, port: 5555':
+            'SocketException: Connection timed out, host: [REDACTED-HOST], port: 5555',
+        'HTTP connection timed out after 0:00:10.000000, host: observatory, port: 5555':
+            'HTTP connection timed out after 0:00:10.000000, host: [REDACTED-HOST], port: 5555',
+        'host: observatory:5555': 'host: [REDACTED-HOST]:5555',
+        'Lost the link to the guider at observatory:4400. It runs on another machine':
+            'Lost the link to the guider at [REDACTED-HOST]:4400. It runs on another machine',
+        'GET http://observatory.fritz.box:11111/':
+            'GET http://[REDACTED-HOST].fritz.box:11111/',
         'Connection refused (observatory:11111)':
             'Connection refused ([REDACTED-HOST]:11111)',
         'ws://observatory/api/v1/ws closed':
@@ -143,6 +158,9 @@ void main() {
       });
       keeps([
         'http://localhost:5555/, address = localhost, port = 5555',
+        'Connection timed out, host: localhost, port: 5555',
+        'done at 22:00:01, guider at localhost:4400, api at 8.8.8.8:443',
+        'no such host: unknown error',
         'GET https://example.org/x',
       ]);
     });
