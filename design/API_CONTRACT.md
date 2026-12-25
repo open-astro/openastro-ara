@@ -3129,3 +3129,22 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Services/RigBusy.cs`, `Services/RigOccupancy.cs` (`RegisterGuidingStep`, `RegisterGuideDarks`), `Services/TelescopeService.cs` (`SlewWhileHoldingAsync`, `MotionReading`), `Services/GuiderService.DarkLibrary.cs` (`CalibrationBuildRunning`); tests `ServerBusyEndpointTest`, `RigBusyTest`, `RigOccupancyTest`, `EquipmentEndpointsSlewTest`, `GuiderServiceDarkLibraryProgressTest`.
 
 **Related:** ADR 0025, ADR 0026
+
+---
+
+## 2026-12-25 — End Night: `warm_minutes_left`, and the warm-up ends at the outside temperature (#1901)
+
+**Endpoint(s) or area:** `GET /api/v1/end-night/status` (and the answer to start and cancel) gains the optional field `warm_minutes_left` (integer or null). The step `warm_cooler` can end sooner. `end_night.progress` keeps its payload.
+
+**Decision:**
+- `warm_minutes_left` is how many minutes the ramp to +10 °C still takes at the profile's cooling rate, and never more than what is left of the limit of 30 minutes. It is null while no warm-up runs. It is an upper bound: on a night colder than +10 °C the warm-up ends sooner.
+- The daemon sends one `end_night.progress` with `step` null and `state` `running` after each step of the ramp, which is once a minute. As before, a client that hears an event about the action itself reads the status again, and finds the new value there.
+- `warm_cooler` is `done` once the sensor is as warm as the night: the set-point is 2 °C or more above the sensor, and the sensor got no warmer (by 0.5 °C) for two minutes with the cooler at 1 % power or less. The `detail` sentence then names both temperatures. Without a power reading this counts only after the sensor has warmed at all. A failed reading ends nothing. The unattended shutdown (§58.12) uses the same warm-up.
+
+**Reasoning:** a cooler can only cool. On a cold night the set-point climbed on to +10 °C for many minutes after the sensor had reached the outside temperature. The minutes are not in the event, so its declared payload stays as it is.
+
+**Compatibility:** additive. A daemon without the field leaves it out, and a client then shows no time.
+
+**Spec ref:** `OpenAstroAra.Server/Services/ShutdownLadder.cs` (`AsWarmAsTheNight`, `WarmCoolerAsync`), `Services/EndNightService.cs`, `Contracts/EndNightDtos.cs`; tests `EndNightServiceTest`.
+
+**Related:** #1901, #1187, #1210

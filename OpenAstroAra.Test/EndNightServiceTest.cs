@@ -1064,6 +1064,44 @@ namespace OpenAstroAra.Test {
             Assert.That(StepState(status, EndNightStepIds.WarmCooler), Is.EqualTo(EndNightStepStates.Done));
         }
 
+        // The status that a client reads on each event about the action itself, while the camera warms and after it.
+        private List<int?> MinutesLeftAtEvents(Func<EndNightService> sut) {
+            var left = new List<int?>();
+            ws.Setup(w => w.PublishAsync(It.IsAny<WsEvent>(), It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
+                .Callback<WsEvent, JsonElement, CancellationToken>((_, p, _) => {
+                    if (p.GetProperty("step").ValueKind == JsonValueKind.Null) lock (left) left.Add(sut().GetStatus().WarmMinutesLeft);
+                }).Returns(Task.CompletedTask);
+            return left;
+        }
+
+        [Test]
+        public async Task The_status_says_how_long_the_warm_up_still_takes() {
+            var sut = CreateSUT(); // from -10 °C to +10 °C in four steps of 5 °C
+            var left = MinutesLeftAtEvents(() => sut);
+            Assert.That(sut.GetStatus().WarmMinutesLeft, Is.Null);
+            sut.Start(shutDownHost: true, EndNightMountChoices.Leave);
+            await FinishedAsync(sut);
+
+            Assert.That(left, Is.EqualTo(new int?[] { null, 3, 2, 1, null }), "the start, one event a minute of the warm-up, the end");
+            Assert.That(sut.GetStatus().WarmMinutesLeft, Is.Null);
+        }
+
+        [Test]
+        public async Task The_time_left_is_never_longer_than_the_warm_up_may_take() {
+            profiles.Setup(p => p.GetImagingDefaults()).Returns(new ImagingDefaultsDto(
+                ExposureSeconds: 60, Gain: 100, Offset: 10, Bin: 1, FrameKind: "light",
+                CoolerTargetC: -10, CoolerRampCPerMin: 0.1, WarmupAtSessionEnd: false));
+            var sut = CreateSUT(warmTimeScale: 60); // the cap of 5 s is 5 minutes then, and the ramp would take 200
+            sut.Start(shutDownHost: true, EndNightMountChoices.Leave);
+            await WaitUntilAsync(() => sut.GetStatus().WarmMinutesLeft is not null, "the warm-up began");
+            var first = sut.GetStatus().WarmMinutesLeft;
+            sut.Cancel();
+            await FinishedAsync(sut);
+
+            Assert.That(first, Is.InRange(1, 5));
+            Assert.That(sut.GetStatus().WarmMinutesLeft, Is.Null, "a cancelled warm-up takes no more time");
+        }
+
         // ─── the endpoint wiring ───
 
         [Test]

@@ -384,12 +384,13 @@ public sealed partial class ShutdownLadder {
     /// In both cases the caller leaves the camera connected. A refused ramp step switches the cooler off early and
     /// answers <see cref="LadderOutcome.CutShort"/>, and so does a camera that Ara lost contact with.
     /// </summary>
+    /// <param name="minutesLeft">Told after each ramp step how many minutes the ramp still takes at most.</param>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort by design: a fault in one step must not stop the rest of the shutdown.")]
-    public async Task<LadderStep> WarmCoolerAsync(CancellationToken abandon) {
+    public async Task<LadderStep> WarmCoolerAsync(CancellationToken abandon, Action<int>? minutesLeft = null) {
         if (_camera is null) return new(LadderOutcome.Skipped, string.Empty);
         try {
-            return await WarmAsync(_camera, abandon).ConfigureAwait(false);
+            return await WarmAsync(_camera, minutesLeft, abandon).ConfigureAwait(false);
         } catch (Exception ex) {
             LogStepFailed("camera", ex);
             return new(LadderOutcome.Failed, "Camera warm-up/disconnect FAILED. ");
@@ -452,7 +453,7 @@ public sealed partial class ShutdownLadder {
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A ramp step that throws (interlock refusal, driver rejection) is logged and cuts the ramp short so the final cooler-off still runs; the profile read is best-effort.")]
-    private async Task<LadderStep> WarmAsync(ICameraService camera, CancellationToken abandon) {
+    private async Task<LadderStep> WarmAsync(ICameraService camera, Action<int>? minutesLeft, CancellationToken abandon) {
         var dto = await camera.GetAsync(CancellationToken.None).ConfigureAwait(false);
         if (dto is { State: EquipmentConnectionState.Error or EquipmentConnectionState.Connecting }) {
             return new(LadderOutcome.CutShort, "Ara has no contact with the camera: it was not warmed up and may still be cold. ");
@@ -501,6 +502,8 @@ public sealed partial class ShutdownLadder {
                 break;
             }
             if (setpoint >= WarmTargetC) break;
+            var untilCap = (WarmHardCap - (DateTimeOffset.UtcNow - started)).TotalMinutes * WarmTimeScale;
+            minutesLeft?.Invoke(Math.Max(1, (int)Math.Ceiling(Math.Min((WarmTargetC - setpoint) / stepC, untilCap))));
             try {
                 await Task.Delay(stepSleep, abandon).ConfigureAwait(false);
             } catch (OperationCanceledException) {
