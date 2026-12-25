@@ -279,6 +279,8 @@ between the two repositories, so change none of them here alone:
   old tags from NINA; the next rule keeps them out, whatever their name is.
 - `VERSION` of the tagged commit says that version, in its own spelling
   (`1.0.0~beta1` for `v1.0.0-beta.1`). It is also the version of the package.
+- The version is newer than every version that is on apt or was taken off it. Betas
+  count apart from stable releases. So once `1.1.0` is out, a tag `v1.0.2` is ignored.
 - The commit is on `stable/X.Y`. For a stable release `master` will do too.
 - The job "Publish the GitHub Release" of `release.yml` passed for that tag and
   commit.
