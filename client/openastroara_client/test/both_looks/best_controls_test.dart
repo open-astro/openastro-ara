@@ -48,11 +48,14 @@ WidgetTesterCallback _apartFromEquipmentChips(WidgetTesterCallback body) =>
       }
     };
 
-/// Tonight's Best with [_rank]'s targets in it.
+/// Tonight's Best with [_rank]'s targets in it, or with [wholeSky] and, once a
+/// direction is picked, [inDirections].
 Future<ProviderContainer> _list(
   WidgetTester tester,
   Look look, {
   Size? size,
+  List<TonightSkyObject>? wholeSky,
+  List<TonightSkyObject>? inDirections,
 }) async {
   final c = await showLook(
     tester,
@@ -61,14 +64,16 @@ Future<ProviderContainer> _list(
     size: size,
     clock: () => _now,
     overrides: [
-      tonightsBestProvider.overrideWith((ref) async => _rank(30)),
+      tonightsBestProvider.overrideWith((ref) async => wholeSky ?? _rank(30)),
       // The app's own ranks in an isolate, which the fake clock never ends.
       tonightsBestInDirectionsProvider.overrideWith(
-        (ref) async => bestInDirections(
-          _rank(0),
-          ref.watch(tonightsBestShownChoicesProvider),
-          _now,
-        ),
+        (ref) async =>
+            inDirections ??
+            bestInDirections(
+              _rank(0),
+              ref.watch(tonightsBestShownChoicesProvider),
+              _now,
+            ),
       ),
     ],
   );
@@ -296,6 +301,66 @@ void main() {
       await closeLook(tester, c);
     }));
   }
+
+  // The whole sky's best 30 may hold nothing on the side that was picked: what
+  // the page says must come from the best of that side.
+  for (final look in [Look.phone, Look.full]) {
+    testWidgets('${look.title}: with nothing up yet on the picked side, the page says when the next one is', (
+      tester,
+    ) async {
+      const east = BestChoices(
+        show: BestShow.upNow,
+        directions: {CompassPoint.e},
+      );
+      final all = _rank(0);
+      final later = [
+        for (final o in all)
+          if (standsIn(o, east, _now) &&
+              windowStateFor(o, _now) == TonightWindowState.upcoming)
+            o,
+      ];
+      expect(later, isNotEmpty);
+      final c = await _list(
+        tester,
+        look,
+        wholeSky: [
+          for (final o in all)
+            if (!standsIn(o, east, _now)) o,
+        ].take(30).toList(),
+        inDirections: later,
+      );
+      c.read(tonightsBestChoicesProvider.notifier).toggleDirection(CompassPoint.e);
+      await settle(tester);
+      await settle(tester);
+      expect(c.read(tonightsBestListProvider).value, isEmpty);
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      expect(find.textContaining(l10n.bestNotUpTitle), findsOneWidget);
+      expect(find.textContaining(l10n.bestNoMatchBody), findsNothing);
+      await closeLook(tester, c);
+    });
+  }
+
+  testWidgets('Standard counts the Targets of the picked side, not of the whole sky', (
+    tester,
+  ) async {
+    const south = BestChoices(
+      show: BestShow.upNow,
+      directions: {CompassPoint.s},
+    );
+    final there = bestInDirections(_rank(0), south, _now).take(7).toList();
+    final c = await _list(tester, Look.full, inDirections: there);
+    c.read(tonightsBestChoicesProvider.notifier).toggleDirection(CompassPoint.s);
+    await settle(tester);
+    await settle(tester);
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final shown = c.read(tonightsBestListProvider).value!.length;
+    expect(shown, greaterThan(0));
+    expect(
+      find.textContaining(l10n.bestCount(shown, oneRowPerTarget(there).length)),
+      findsOneWidget,
+    );
+    await closeLook(tester, c);
+  });
 
   test('the words under the directions name the hours that count', () {
     final l10n = lookupAppLocalizations(const Locale('en'));
