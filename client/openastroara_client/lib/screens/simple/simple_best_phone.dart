@@ -11,7 +11,9 @@ import '../../state/sky_atlas/tonights_best_list_state.dart';
 import '../../state/ws/ws_providers.dart' show serverLinkUpProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
+import '../../util/sky_tonight.dart' show CompassPoint;
 import '../../widgets/sky_atlas/best_controls.dart';
+import '../../widgets/sky_atlas/night_curve.dart';
 import '../../widgets/sky_atlas/optimal_sub_calculator_dialog.dart';
 import '../../widgets/sky_atlas/target_why.dart';
 import 'phone_banner.dart';
@@ -549,6 +551,7 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
   /// How many filters are on; Up now is not one of the sheet's.
   static int _filtersOn(BestChoices c) => [
     c.types.isNotEmpty,
+    c.directions.isNotEmpty,
     c.fitsField,
     c.minPeakAltDeg != 0,
     c.windowFromMin != null,
@@ -591,6 +594,11 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
       if (sort) l10n.bestSortedBy(_sortWords(context, c.sort).$1),
       for (final t in BestType.values)
         if (c.types.contains(t)) _typeWord(context, t),
+      if (c.directions.isNotEmpty)
+        [
+          for (final d in CompassPoint.values)
+            if (c.directions.contains(d)) l10n.deviceCompass(d.name),
+        ].join(', '),
       if (c.fitsField) l10n.bestFitsOn,
       if (c.minPeakAltDeg != 0) l10n.bestAbove(c.minPeakAltDeg),
       if (c.windowFromMin != null) _hours(context, c),
@@ -661,6 +669,16 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
             ],
           ),
         ),
+      ],
+    );
+    final direction = PhoneGroup(
+      head: sideways ? null : l10n.bestDirection,
+      rows: [
+        PhoneCell(
+          padding: const EdgeInsets.all(AraSpace.s8),
+          child: BestDirections(choices: choices, onTap: n.toggleDirection),
+        ),
+        PhoneNote(bestDirectionNote(l10n, choices)),
       ],
     );
     final field = <Widget>[
@@ -743,30 +761,38 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
         ),
         children: sideways
             ? [
-                PhoneSplit(
-                  leftFlex: 10,
-                  rightFlex: 11,
-                  left: [types],
-                  right: [
-                    PhoneGroup(
-                      rows: [
-                        ...field,
-                        PhoneCell(
-                          padding: const EdgeInsets.fromLTRB(14, 0, 3, 0),
-                          child: SideRow(
-                            label: l10n.bestAboveShort,
-                            control: peak(expand: false),
-                          ),
+                PhoneLines(
+                  gap: AraSpace.s8,
+                  children: [
+                    PhoneSplit(
+                      leftFlex: 10,
+                      rightFlex: 11,
+                      left: [types],
+                      right: [
+                        PhoneGroup(
+                          rows: [
+                            ...field,
+                            PhoneCell(
+                              padding: const EdgeInsets.fromLTRB(14, 0, 3, 0),
+                              child: SideRow(
+                                label: l10n.bestAboveShort,
+                                control: peak(expand: false),
+                              ),
+                            ),
+                            ...hours,
+                          ],
                         ),
-                        ...hours,
                       ],
                     ),
+                    // Under both columns: the eight in one row.
+                    direction,
                     PhoneNote(l10n.bestKept),
                   ],
                 ),
               ]
             : [
                 types,
+                direction,
                 PhoneGroup(head: l10n.bestField, rows: field),
                 PhoneGroup(
                   head: l10n.bestPeak,
@@ -910,6 +936,7 @@ class _Row extends ConsumerWidget {
       if (row.collected) l10n.bestCollected,
     ];
     final large = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final night = row.night;
     final right = Column(
       crossAxisAlignment: large
           ? CrossAxisAlignment.start
@@ -922,6 +949,17 @@ class _Row extends ConsumerWidget {
           style: kPhoneText.copyWith(fontWeight: FontWeight.w600),
         ),
         Text(l10n.bestHoursLeft(_h(o.hoursLeft)), style: kSimpleCaption),
+        if (night != null)
+          Padding(
+            padding: const EdgeInsets.only(top: AraSpace.s4),
+            child: NightCurve(
+              key: Key('best-curve-${o.id}'),
+              track: night,
+              nowUtc: ref.watch(clockProvider)().toUtc(),
+              // Under the name at large text, where it has the whole width.
+              width: large ? double.infinity : 84,
+            ),
+          ),
       ],
     );
     final words = Column(

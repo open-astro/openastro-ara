@@ -82,7 +82,7 @@ class TonightsBestScreen extends ConsumerWidget {
           onAction: onSearch,
         ),
       (_, AsyncData(:final value)) when value.isEmpty => switch (onlyNotUpYet(
-        ranked,
+        ref.watch(tonightsBestRankedProvider).value ?? const [],
         choices,
         nowUtc: ref.read(clockProvider)().toUtc(),
       )) {
