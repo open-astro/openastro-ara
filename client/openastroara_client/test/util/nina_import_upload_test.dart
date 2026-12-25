@@ -62,6 +62,44 @@ void main() {
     expect(file, _nina('target_block'), reason: 'the file itself is left alone');
   });
 
+  test('a plan that was run before starts from zero, shared from Ara or not', () {
+    Map<String, dynamic> file(String namespace) => {
+      r'$type': '$namespace.Container.SequentialContainer, $namespace',
+      'Conditions': [
+        {
+          r'$type': '$namespace.Conditions.LoopCondition, $namespace',
+          'CompletedIterations': 20,
+          'Iterations': 20,
+        },
+      ],
+      'Items': [
+        {
+          r'$type': '$namespace.SequenceItem.Imaging.TakeExposure, $namespace',
+          'ExposureCount': 7,
+          'ExposureTime': 300.0,
+        },
+        // A plugin's own setting is not a count of ours.
+        {
+          r'$type': 'NINA.Plugin.Example.Burst, NINA.Plugin.Example',
+          'ExposureCount': 12,
+        },
+      ],
+    };
+    for (final body in [
+      ninaSequenceToUpload(file('NINA.Sequencer')).body,
+      ninaSequenceToUpload({
+        ...file('OpenAstroAra.Sequencer'),
+        'schemaVersion': sequenceSchemaVersion,
+      }).body,
+    ]) {
+      final loop = conditionsOf(body).single;
+      expect((loop['CompletedIterations'], loop['Iterations']), (0, 20));
+      final [shot, burst] = childrenOf(body);
+      expect((shot['ExposureCount'], shot['ExposureTime']), (0, 300.0));
+      expect(burst['ExposureCount'], 12);
+    }
+  });
+
   test('the editor opens an import with its areas, target and steps by name', () {
     final body = ninaSequenceToUpload(_nina('area_containers')).body;
     expect(_labels(body), [

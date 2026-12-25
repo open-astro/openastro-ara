@@ -238,10 +238,10 @@ void main() {
       expect(t.warnings, isEmpty);
     });
 
-    test('keeps the condition counters and the trigger fields', () {
+    test('starts the loop count from zero and keeps the trigger fields', () {
       final loop = _ofKind(t, 'loop-iterations').single;
       expect(loop['iterations'], 5);
-      expect(loop['completedIterations'], 2);
+      expect(loop['completedIterations'], 0, reason: 'the file says 2');
       final focus = _ofKind(t, 'autofocus-after-exposures').single;
       expect(focus['afterExposures'], 10);
       expect(_kinds(focus['run']), ['run-autofocus']);

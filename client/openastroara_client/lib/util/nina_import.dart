@@ -49,12 +49,13 @@ const String schemaVersion = 'openastroara-sequence-v2';
 /// [sequenceSchemaVersion] (a sequence Ara shared) takes the same way: it may
 /// hold what an earlier import left in it.
 ///
-/// Every property stays as found, but for three things. The `$type` names of
+/// Every property stays as found, but for four things. The `$type` names of
 /// NINA's sequencer change to the names the editor and the daemon know. An
 /// area container becomes a sequential one, because the daemon does not
 /// register its class and would skip everything inside. A value that the file
 /// writes once and then names by `$ref` (a filter, a binning) is written out
-/// at each use, because the editor reads and changes one step at a time.
+/// at each use, because the editor reads and changes one step at a time. The
+/// counts of a run that is over start again from zero ([_runCounters]).
 NinaImportTranslation ninaSequenceToUpload(Map<String, dynamic> file) {
   final version = file['schemaVersion'];
   if (version != null && version != sequenceSchemaVersion) {
@@ -69,6 +70,10 @@ NinaImportTranslation ninaSequenceToUpload(Map<String, dynamic> file) {
     warnings: translateNinaSequence(checked).warnings,
   );
 }
+
+/// What the engine counts during a run. NINA saves the counts with the file,
+/// and a loop that says it is finished takes no frames.
+const _runCounters = {'CompletedIterations', 'ExposureCount'};
 
 /// Makes the body of [ninaSequenceToUpload].
 class _Upload {
@@ -92,6 +97,7 @@ class _Upload {
         key as String: switch (value) {
           String type when key == r'$type' => _araType(type),
           {r'$ref': _} when key == 'Parent' => value,
+          num _ when _runCounters.contains(key) && _isStep(m) => 0,
           _ => of(value, copy: copy),
         },
   };
@@ -107,6 +113,13 @@ class _Upload {
     return copied;
   }
 }
+
+/// Whether [m] is a node of the sequencer. A plugin may use a counter's name
+/// for a setting.
+bool _isStep(Map m) => switch (m[r'$type']) {
+  String type => _araType(type).startsWith('OpenAstroAra.Sequencer.'),
+  _ => false,
+};
 
 /// The name of [type] in Ara's sequencer; a type of another namespace stays.
 String _araType(String type) {
@@ -417,6 +430,8 @@ class _Mapper {
           if (sequenceV2Providers[cls] case final p?) out[name] = p;
         case 'binning' || 'filter':
           out[name] = nested(name, v);
+        case 'completedIterations' || 'exposureCount':
+          out[name] = 0; // [_runCounters]
         default:
           out[name] = field(name, v);
       }
