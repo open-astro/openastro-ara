@@ -1272,6 +1272,28 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task The_sky_flats_notice_says_the_telescope_will_move_and_that_a_parked_mount_holds_it() {
+            var flatsId = Guid.NewGuid();
+            var sessionId = Guid.NewGuid();
+            var calibration = new Mock<ICalibrationService>();
+            calibration.Setup(c => c.GenerateMatchingFlatsAsync(sessionId, It.IsAny<MatchingFlatsRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new GeneratedFlatSequenceDto(sessionId, flatsId, "Flats — tonight", 30, OneFilterToShoot));
+            var said = new List<NotificationDto>();
+            var notifications = new Mock<INotificationService>();
+            notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
+                .Callback<NotificationDto, CancellationToken>((n, _) => { lock (said) { said.Add(n); } }).Returns(Task.CompletedTask);
+            var svc = BuildService(flatsId, BuildBody(c => c.Items.Add(new Annotation { Name = "one" })), new RecordingWsBroadcaster(),
+                calibration: calibration.Object, notifications: notifications.Object);
+
+            await svc.ExecuteAutoFlatsAsync(Guid.NewGuid(), sessionId, "sky_at_twilight");
+            await WaitForTerminalAsync(svc, flatsId);
+
+            NotificationDto notice;
+            lock (said) { notice = said.Single(n => n.Title == "Twilight sky flats armed"); }
+            Assert.That(notice.Message, Does.Contain("the telescope moves to the sky-flat position").And.Contain("does not unpark"));
+        }
+
+        [Test]
         public async Task An_aborted_run_never_triggers_end_of_session_flats() {
             var id = Guid.NewGuid();
             var sessionId = Guid.NewGuid();

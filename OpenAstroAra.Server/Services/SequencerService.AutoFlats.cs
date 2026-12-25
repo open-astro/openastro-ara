@@ -167,7 +167,8 @@ public sealed partial class SequencerService : IAutoFlatsService {
             if (skyFlavor) {
                 await NotifyAutoFlatsQuietlyAsync("Twilight sky flats armed",
                     $"Your sequence completed and \"{generated.GeneratedSequenceName}\" is running — it waits for morning twilight, "
-                    + $"slews to the sky-flat position, then captures {generated.TotalFlatFrames} matching flats, adapting exposure as the sky brightens.").ConfigureAwait(false);
+                    + $"then the telescope moves to the sky-flat position and takes {generated.TotalFlatFrames} matching flats, adapting exposure as the sky brightens. "
+                    + "If the mount is parked, unpark it before then: Ara does not unpark it by itself, and the run would pause.").ConfigureAwait(false);
             } else {
                 await NotifyAutoFlatsQuietlyAsync("End-of-session flats started",
                     $"Your sequence completed and \"{generated.GeneratedSequenceName}\" is now capturing {generated.TotalFlatFrames} matching flats — "
