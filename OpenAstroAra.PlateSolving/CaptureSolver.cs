@@ -90,6 +90,15 @@ namespace OpenAstroAra.PlateSolving {
                         Logger.Warning($"Restoring filter after plate-solve capture failed: {ex.Message}");
                     }
 
+                    if (!plateSolveResult.Success
+                            && (parameter.StarCheck == StarCheck.StopWhenBlurred || (parameter.StarCheck == StarCheck.NameTheCause && remainingAttempts <= 0))) {
+                        plateSolveResult.Stars = await Task.Run(() => FrameStarsJudge.Judge(renderedImage.RawImageData, parameter, ct), CancellationToken.None);
+                        if (parameter.StarCheck == StarCheck.StopWhenBlurred && plateSolveResult.Stars == FrameStars.Blurred) {
+                            Logger.Warning("Plate solve: the stars are blurred, so the same exposure is not tried again");
+                            return plateSolveResult;
+                        }
+                    }
+
                     if (!plateSolveResult.Success && remainingAttempts > 0) {
                         // Say why it waits: a bare "Waiting 01:15" read like the plan had stalled.
                         await CoreUtil.Wait(parameter.ReattemptDelay, true, progress, "No plate solve, trying again in", ct);
