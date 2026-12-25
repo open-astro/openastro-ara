@@ -707,7 +707,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
     // lost". (Pairing reconnecting=false / the daemon's silent reconnect-abandonment — guider#66 — with an
     // ARA-side watchdog is a tracked follow-up.)
     private void OnEquipmentFault(object? sender, EquipmentFaultEventArgs e) {
-        // Outside _gate: another service's reading. A run the user paused counts too.
+        // Outside _gate: another service's reading. A run the user paused counts too; no sequencer to ask counts as a run.
         var hasRun = _sequencerResolver?.Invoke()?.HasUnfinishedRun != false;
         lock (_gate) {
             if (ReferenceEquals(sender, _guider) && _state == EquipmentConnectionState.Connected
@@ -717,7 +717,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 // guiding restarts (after the camera is back) before the runs resume, as for a link loss.
                 // Guided or calibrated by hand, with no run: no run needs that guiding back.
                 var guided = hasRun && GuidingOnLocked();
-                _loopFrameSinceDrop = null; // a repeat drop too: frames from before it prove nothing
+                _loopFrameSinceDrop = null; // each drop counts its own frames, a repeat drop too: earlier ones prove nothing
                 if (_cameraFault is null) {
                     _cameraFault = PublishFaultLocked(EquipmentFaultKind.Disconnected, "equipment_disconnected", f => {
                         if (guided) {

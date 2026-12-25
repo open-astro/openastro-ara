@@ -610,6 +610,30 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_second_camera_drop_does_not_count_a_frame_from_the_first() {
+            using var rig = new Rig();
+            await using var fake = await DroppedWithNoRunAsync(rig).ConfigureAwait(false);
+            var guider = rig.Service.RequireConnectedGuider();
+            int Drops() { lock (rig.Faults) { return rig.Faults.Count(f => f.Details == "equipment_disconnected"); } }
+            int Ended() { lock (rig.Recovered) { return rig.Recovered.Count(f => f.Details == "equipment_disconnected"); } }
+
+            await fake.BroadcastAsync(PhdEvents.LoopingExposures(1)).ConfigureAwait(false);
+            await fake.BroadcastAsync(PhdEvents.LoopingExposures(2)).ConfigureAwait(false);
+            Assert.That(await WaitUntilAsync(() => Ended() == 1).ConfigureAwait(false), Is.True, "precondition: the first drop is over");
+            await fake.BroadcastAsync(PhdEvents.EquipmentDisconnected()).ConfigureAwait(false);
+            await fake.BroadcastAsync(PhdEvents.LoopingExposuresStopped()).ConfigureAwait(false);
+            Assert.That(await WaitUntilAsync(() => Drops() == 2 && guider.AppState?.State == "Stopped").ConfigureAwait(false), Is.True, "precondition: the second drop");
+
+            await fake.BroadcastAsync(PhdEvents.LoopingExposures(2)).ConfigureAwait(false); // a star search: the last picture again
+            Assert.That(await WaitUntilAsync(() => guider.AppState?.State == "Looping").ConfigureAwait(false), Is.True, "precondition: Ara read the event");
+            await Task.Delay(200).ConfigureAwait(false);
+            Assert.That(Ended(), Is.EqualTo(1), "one old picture is taken for a working camera");
+
+            await fake.BroadcastAsync(PhdEvents.LoopingExposures(3)).ConfigureAwait(false);
+            Assert.That(await WaitUntilAsync(() => Ended() == 2).ConfigureAwait(false), Is.True, "two different frames since this drop end it");
+        }
+
+        [Test]
         public async Task A_run_started_after_a_camera_drop_while_guiding_by_hand_resumes_without_a_guiding_start() {
             // The drop stopped guiding no run asked for. The run started since then has its own guiding steps.
             using var rig = new Rig();
