@@ -1804,7 +1804,11 @@ namespace OpenAstroAra.Test {
                 c.Items.Add(new Annotation { Name = "after-skip" });
             }), ws);
             await svc.StartAsync(id, StartReq, null, CancellationToken.None);
-            await WaitForStateAsync(svc, id, SequenceRunState.Running);
+            // One skip only, so the wait must be there to be skipped. The run reads Running before its first
+            // step starts, and the step reads RUNNING before the root holds it as a running item. Its own
+            // progress comes from inside the wait, after both.
+            await Poll.UntilAsync(async () => (await svc.GetRunStateAsync(id, CancellationToken.None))?.CurrentInstructionProgress is not null,
+                TimeSpan.FromSeconds(10), "the hour-long wait to report its progress", TimeSpan.FromMilliseconds(20));
 
             var skipped = await svc.SkipActiveRunsAsync(CancellationToken.None);
             Assert.That(skipped, Is.EqualTo(1));
@@ -2402,15 +2406,18 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task The_unconfirmed_flip_flag_stays_up_under_a_tracking_hold() {
             // The hold keeps the status reason (SetMeridianReason), but the mount will still be flipped after it.
+            var flipping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var held = new TaskCompletionSource();
             var (svc, id) = FlipRun(async (p, token) => {
+                flipping.TrySetResult();
                 await held.Task;
                 p.Report(UnconfirmedWait("Passing meridian — 00:09:35", 576));
                 await Task.Delay(Timeout.Infinite, token);
                 return true;
             });
             await svc.StartAsync(id, StartReq, null, CancellationToken.None);
-            await WaitForStateAsync(svc, id, SequenceRunState.Running);
+            // Inside the flip, not only Running: a hold before it pauses the run at its first step, and no flip starts.
+            await flipping.Task.WaitAsync(TimeSpan.FromSeconds(10));
             await svc.HoldRunsForUserAsync(new[] { id }, SequencerService.TrackingLostReasonCode, "The mount stopped tracking.", CancellationToken.None);
             held.SetResult();
 
