@@ -78,13 +78,18 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
         null => log.name,
       };
 
-  void _open(GuideLogBook book, GuiderLogFile log, [Phd2LogSession? session]) {
-    final newest =
-        log == book.logs.first &&
-        (session == null || session == book.sessions.first);
+  /// The rig's last session is the one that the page follows by itself.
+  void _openSession(GuideLogBook book, Phd2LogSession session) {
+    final last =
+        book.log == book.logs.first && session == book.sessions.first;
     final pick = ref.read(guideStatsPickProvider.notifier);
-    newest ? pick.open() : pick.open(log: log.name, session: session?.beganAt);
+    last
+        ? pick.open()
+        : pick.open(log: book.log!.name, session: session.beganAt);
   }
+
+  void _openLog(String name) =>
+      ref.read(guideStatsPickProvider.notifier).open(log: name);
 
   @override
   Widget build(BuildContext context) {
@@ -168,12 +173,17 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
                   title: l10n.phoneSessions,
                   columns: 2,
                   onClose: () => setState(() => _picking = false),
-                  child: _sessions(l10n, book, view, loading: other),
+                  child: _sessions(
+                    l10n,
+                    book,
+                    view,
+                    loading: other && logs.isLoading,
+                  ),
                 ),
           child: nothing && logs.isLoading
               ? const _Middle(child: AdaptiveProgressIndicator())
               : nothing && logs.hasError
-              ? _failed(l10n, logs.error!)
+              ? _failed(l10n, logs.error!, book)
               : _page(l10n, book, view, error: logs.error),
         ),
       ),
@@ -181,7 +191,11 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
   }
 
   /// Not read, and nothing to show instead.
-  Widget _failed(AppLocalizations l10n, Object error) => _Middle(
+  Widget _failed(
+    AppLocalizations l10n,
+    Object error,
+    GuideLogBook? book,
+  ) => _Middle(
     child: Column(
       mainAxisSize: MainAxisSize.min,
       spacing: AraSpace.s16,
@@ -197,6 +211,8 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
           onPressed: () => ref.invalidate(guideLogsProvider),
           child: Text(l10n.bestRetry),
         ),
+        // The way back to a log that does come; Simple's is in the bar.
+        if (book != null && !phonePageOf(context)) _menus(l10n, book, null),
       ],
     ),
   );
@@ -526,7 +542,7 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
                 l10n.guideStatsFrames(s.frames.length),
                 s == view?.session,
                 () {
-                  _open(book, book.log!, s);
+                  _openSession(book, s);
                   setState(() => _picking = false);
                 },
               ),
@@ -543,7 +559,7 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
               log.name == book.log?.name,
               // The list stays, for the log's sessions at its top.
               () {
-                _open(book, log);
+                _openLog(log.name);
                 if (_sheet.hasClients) _sheet.jumpTo(0);
               },
             ),
@@ -572,8 +588,7 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
               items: [
                 for (final log in book.logs) (log.name, _logName(book, log)),
               ],
-              onPick: (name) =>
-                  _open(book, book.logs.firstWhere((l) => l.name == name)),
+              onPick: _openLog,
             ),
             if (book.sessions.isNotEmpty)
               _Menu<DateTime>(
@@ -584,9 +599,8 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
                   for (final s in book.sessions)
                     (s.beganAt, '${_clock(s.beganAt)} · ${_length(s)}'),
                 ],
-                onPick: (began) => _open(
+                onPick: (began) => _openSession(
                   book,
-                  book.log!,
                   book.sessions.firstWhere((s) => s.beganAt == began),
                 ),
               ),

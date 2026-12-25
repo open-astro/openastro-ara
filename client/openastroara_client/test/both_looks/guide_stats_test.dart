@@ -362,4 +362,33 @@ void main() {
       }
     }
   });
+
+  testWidgets('a log that does not come can be left for another', (
+    tester,
+  ) async {
+    for (final look in [Look.phone, Look.full]) {
+      final rig = _rig()..answers.remove('$_logs/$_oldName');
+      await _page(tester, look, rig, () async {
+        Future<void> log(int i) async {
+          if (look == Look.full) {
+            await _tap(tester, 'guide-stats-log');
+            await tester.tap(find.byType(DropdownMenuItem<String>).hitTestable().at(i));
+          } else {
+            if (_key('phone-sheet').evaluate().isEmpty) {
+              await _tap(tester, 'guide-stats-sessions');
+            }
+            await _tap(tester, 'guide-stats-log-$i');
+          }
+          await settle(tester);
+        }
+
+        await log(1);
+        expect(_key('guide-stats-error'), findsOneWidget);
+        expect(_key('guide-stats-numbers'), findsNothing);
+        await log(0);
+        expect(_key('guide-stats-error'), findsNothing);
+        expect(_text(tester, 'guide-stats-used'), '56 of 60 frames used');
+      });
+    }
+  });
 }
