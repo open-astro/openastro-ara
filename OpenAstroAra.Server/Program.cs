@@ -1509,6 +1509,9 @@ public partial class Program {
 
         var app = builder.Build();
 
+        // Before the hosted services start (mDNS advertises the id) and before a request can ask for it.
+        ServerIdentity.Initialize(profileDir, app.Logger);
+
         // #1174 — the ported device layers' Notifier toasts land in the §46 inbox from here on.
         var inboxBridge = new NotifierInboxBridge(
             app.Services.GetRequiredService<INotificationService>(),
@@ -1615,6 +1618,7 @@ public partial class Program {
         // fallback that can't run under AOT and breaks Development mode.
         app.MapGet("/api/v1/server/info", () => Results.Ok(new OpenAstroAra.Server.Contracts.ServerInfoDto(
             ServerUuid: ServerIdentity.Uuid,
+            ServerUuidSaved: ServerIdentity.UuidSaved,
             Nickname: ServerIdentity.Nickname,
             Version: ServerIdentity.Version,
             Api: "v1",

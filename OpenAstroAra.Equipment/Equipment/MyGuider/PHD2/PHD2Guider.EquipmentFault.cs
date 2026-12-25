@@ -40,6 +40,13 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             EquipmentReconnected?.Invoke(this, new EquipmentReconnectedEventArgs(deviceType));
     }
 
+    /// <summary><see cref="LoopFrame"/> is the frame's number in the guider's loop, or null for a calibration step (always
+    /// a new picture). A star search on a stopped loop sends its last picture again, with the same number: only a second,
+    /// different number proves the camera sends pictures.</summary>
+    public sealed class GuiderFrameEventArgs(int? loopFrame) : EventArgs {
+        public int? LoopFrame { get; } = loopFrame;
+    }
+
     /// <summary>A daemon-reported device reconnect (#1191) — the device named in an earlier
     /// <see cref="EquipmentFaultEventArgs"/> is back.</summary>
     public sealed class EquipmentReconnectedEventArgs(string deviceType) : EventArgs {
