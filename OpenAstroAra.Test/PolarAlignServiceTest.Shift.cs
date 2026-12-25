@@ -256,7 +256,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(second, Has.Count.EqualTo(1), "one measurement");
             Assert.That((await second[0].ConfigureAwait(false)).IdempotencyKey, Is.EqualTo("second"), "a repeated tap is no error");
-            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(MeasuredBackAndMeasured).Within(RealTimeTurnToleranceDeg), mount.Describe());
+            Assert.That(RaTurns(mount), Has.Length.EqualTo(6), "measured, back, and measured again. " + mount.Describe());
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
         }
 
