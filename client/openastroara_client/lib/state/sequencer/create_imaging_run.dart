@@ -50,6 +50,12 @@ class ImagingRunResult {
       ImagingRunResult('', appended: false, cancelled: true);
 }
 
+/// The sequence a target had to join can't take it: its run is ending, the
+/// blocks that close the night have started. Nothing was made.
+class RunEndingException implements Exception {
+  const RunEndingException();
+}
+
 /// §36 — the ONE feedback surface for [createImagingRun]'s outcome. The three
 /// planning call sites (target action bar, Tonight's Sky row, framing overlay)
 /// each used to rebuild these SnackBars and had already drifted: only the
@@ -153,6 +159,10 @@ Future<ImagingRunResult?> createImagingRun(
   double? exposureSeconds,
   int? frameCount,
   bool appendToOpen = true,
+  // Simple Mode: the queue the target joins, whatever is open. When that can't
+  // take it nothing else is made or opened, since the queue may still run:
+  // [RunEndingException], or the error of a rig that could not be read.
+  String? onlyTo,
   // Simple Mode: every target centres, whatever Settings → Plate Solving says.
   bool alwaysCenter = false,
   // Simple Mode: the plan's own gain (seeded from the camera's); null = the
@@ -199,6 +209,7 @@ Future<ImagingRunResult?> createImagingRun(
       exposureOverride: exposureSeconds,
       frameCountOverride: frameCount,
       appendToOpen: appendToOpen,
+      onlyTo: onlyTo,
       alwaysCenter: alwaysCenter,
       gainOverride: gain,
       stopAtDawn: stopAtDawn,
@@ -230,6 +241,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
   double? exposureOverride,
   int? frameCountOverride,
   bool appendToOpen = true,
+  String? onlyTo,
   // Simple Mode: every target centres, whatever Settings → Plate Solving says.
   bool alwaysCenter = false,
   int? gainOverride,
@@ -244,6 +256,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
   String? description,
 }) async {
   final api = container.read(sequenceApiProvider);
+  if (api == null && onlyTo != null) return null;
 
   // Resolve the target list once: a mosaic becomes N named panels, anything
   // else a single panel at the given coordinates — every path below (offline
@@ -459,7 +472,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
       ? math.max(1, ((af.everyNHours * 3600.0) / exposureSeconds).ceil())
       : null;
 
-  final selectedId = container.read(selectedSequenceIdProvider);
+  final selectedId = onlyTo ?? container.read(selectedSequenceIdProvider);
   // A selected local draft can't take a daemon-side append — fall through to
   // creating a fresh sequence on the daemon instead.
   if (appendToOpen && selectedId != null && !isDraftSequenceId(selectedId)) {
@@ -513,7 +526,13 @@ Future<ImagingRunResult?> _createImagingRunPinned(
     // failed updateSequence rethrows instead: the daemon may have applied the
     // append before the response was lost, and creating then would duplicate
     // the target across two sequences.
-    final newBody = await _prepareAppend(container, api, selectedId, blocks);
+    final newBody = await _prepareAppend(
+      container,
+      api,
+      selectedId,
+      blocks,
+      orThrow: onlyTo != null,
+    );
     if (newBody != null) {
       final detail = await api.updateSequence(selectedId, body: newBody);
       _syncAfterBodyChange(container, selectedId, detail);
@@ -524,6 +543,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
       return ImagingRunResult(selectedId, appended: true);
     }
   }
+  if (onlyTo != null) throw const RunEndingException();
 
   var body = buildImagingRunBody(
     raDeg: panels.first.raDeg,
@@ -770,7 +790,7 @@ Future<ImagingRunResult?> _tryLiveAppend(
       // run ended/wound down — compose path. 422: the slot is locked (the
       // steps or blocks that close the night already started, so nothing can
       // join this run) — fall through, where the still-active run makes it a
-      // fresh sequence.
+      // fresh sequence, or with `onlyTo` a [RunEndingException].
       final code = e.response?.statusCode;
       if (code == 409 || code == 422) return null;
       rethrow;
@@ -789,14 +809,16 @@ Future<ImagingRunResult?> _tryLiveAppend(
 /// and graft [targetBlock] onto it. Null = "fall back to creating a fresh
 /// run" — the sequence is actively running (a file edit would silently not
 /// join the live run), its root isn't a container, or a read failed (a create
-/// is about to retry the same transport anyway). Deliberately does NOT cover
-/// the PATCH itself — see the call site.
+/// is about to retry the same transport anyway). With [orThrow] no create
+/// follows, so a failed read throws. Deliberately does NOT cover the PATCH
+/// itself — see the call site.
 Future<Map<String, dynamic>?> _prepareAppend(
   ProviderContainer container,
   SequenceClient api,
   String id,
-  List<Map<String, dynamic>> targetBlocks,
-) async {
+  List<Map<String, dynamic>> targetBlocks, {
+  required bool orThrow,
+}) async {
   try {
     final runState = await api.getRunState(id);
     if (runState?.state?.isActive ?? false) return null;
@@ -808,6 +830,7 @@ Future<Map<String, dynamic>?> _prepareAppend(
   } on ArgumentError {
     return null; // non-container root (e.g. an exotic import) — create fresh
   } catch (e) {
+    if (orThrow) rethrow;
     debugPrint('[planning] append-to-sequence failed, creating a new run: $e');
     return null;
   }

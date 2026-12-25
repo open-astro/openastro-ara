@@ -1,20 +1,24 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/models/sequence/draft_sequence.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/nina_dom.dart'
     show childrenOf, withChildren;
 import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/services/draft_sequence_service.dart';
 import 'package:openastroara/services/sequence_api.dart';
+import 'package:openastroara/state/sequencer/draft_sequences_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
 
 import '../support/imaging_sections.dart';
 
-/// A target picked in Simple Mode while its queue runs (#1185): it goes in
+/// A target added in Simple Mode while its queue runs (#1185): it goes in
 /// before the Calibration block, and when that block has already started it is
-/// refused in words and leaves nothing on the rig.
+/// refused in words, leaves nothing on the rig, and Plan still shows the run.
 
 const _m31 = PlanetariumSelection(
   name: 'M31',
@@ -37,16 +41,31 @@ const _running = SequenceRunStateInfo(
   state: SequenceRunState.running,
 );
 
-class _RunState extends SequenceRunStateNotifier {
-  @override
-  Future<SequenceRunStateInfo?> build() async => _running;
-}
+const _steps = [
+  FilterPlanStep(filterName: '', exposureSeconds: 120, frameCount: 30),
+];
 
-/// A queue that holds only its Calibration block.
+const _waiting = SimpleTarget(
+  name: 'M31',
+  steps: _steps,
+  raDeg: 10.65,
+  decDeg: 41.27,
+);
+
+const _mosaic = SimpleMosaic(
+  name: 'M31',
+  raDeg: 10.65,
+  decDeg: 41.27,
+  rotationDeg: 0,
+  panels: [(raDeg: 10, decDeg: 41.27), (raDeg: 11.3, decDeg: 41.27)],
+);
+
+/// A queue that runs and holds only its Calibration block.
 class _Queue extends SimpleRunNotifier {
   @override
   SimpleRun build() => const SimpleRun(
     sequenceId: 'queue',
+    started: true,
     targets: [
       SimpleTarget(
         name: kCalibrationBlockName,
@@ -65,7 +84,10 @@ class _Seq implements SequenceClient {
   _Seq({required this.started});
 
   /// How many of the queue's blocks have started.
-  final int started;
+  int started;
+
+  /// The link to the rig is down.
+  bool down = false;
   final calls = <String>[];
   final bodies = <String, Map<String, dynamic>>{
     'queue': calibrationQueueBody(calibrationBlockFrom(const {})),
@@ -76,7 +98,15 @@ class _Seq implements SequenceClient {
   ];
 
   @override
-  Future<SequenceRunStateInfo?> getRunState(String id) async => _running;
+  Future<SequenceRunStateInfo?> getRunState(String id) async {
+    if (down) {
+      throw DioException.connectionError(
+        requestOptions: RequestOptions(path: '/run'),
+        reason: 'no route',
+      );
+    }
+    return id == 'queue' ? _running : null;
+  }
 
   @override
   Future<SequenceDetail> getSequenceDetail(String id) async =>
@@ -120,6 +150,15 @@ class _Seq implements SequenceClient {
     return SequenceDetail(id: id, body: bodies[id]!);
   }
 
+  /// The block goes, and the run comes to the next one, which starts.
+  @override
+  Future<SequenceDetail> removeRunItem(String id, List<int> path) async {
+    final body = bodies[id]!;
+    bodies[id] = withChildren(body, childrenOf(body)..removeAt(path.single));
+    started = path.single + 1;
+    return SequenceDetail(id: id, body: bodies[id]!);
+  }
+
   @override
   Future<String> create(
     String name,
@@ -127,6 +166,7 @@ class _Seq implements SequenceClient {
     String? description,
     String? idempotencyKey,
   }) async {
+    await getRunState(name); // the link, as every call
     bodies['second'] = body;
     return 'second';
   }
@@ -143,23 +183,51 @@ class _Seq implements SequenceClient {
       throw UnimplementedError('${invocation.memberName}');
 }
 
+class _Drafts extends DraftSequenceService {
+  final _saved = <DraftSequence>[];
+
+  @override
+  Future<List<DraftSequence>> loadAll() async => [..._saved];
+  @override
+  Future<void> save(DraftSequence draft) async => _saved.add(draft);
+}
+
 Future<ProviderContainer> _rig(_Seq seq) async {
   final c = ProviderContainer(
     overrides: [
       ...imagingSectionsFromRig(),
       sequenceApiProvider.overrideWith((ref) => seq),
       planetariumSelectionProvider.overrideWith(_Sel.new),
-      sequenceRunStateProvider.overrideWith(_RunState.new),
       simpleRunProvider.overrideWith(_Queue.new),
+      draftSequenceServiceProvider.overrideWithValue(_Drafts()),
     ],
   );
   addTearDown(c.dispose);
+  c.read(selectedSequenceIdProvider.notifier).select('queue');
+  // The real one: it follows the sequence that is open.
   c.listen(sequenceRunStateProvider, (_, _) {});
   await c.read(sequenceRunStateProvider.future);
-  c.read(simpleRunPlanProvider.notifier).load(const [
-    FilterPlanStep(filterName: '', exposureSeconds: 120, frameCount: 30),
-  ]);
+  c.read(simpleRunPlanProvider.notifier).load(_steps);
   return c;
+}
+
+const _ending = "The run is ending; this target can't join it.";
+
+/// The refused target left nothing on the rig, and the queue that runs is still
+/// the one Plan shows: the shutter offers Pause, and Stop reaches it.
+Future<void> _expectQueueStillShown(ProviderContainer c, _Seq seq) async {
+  expect(seq.bodies.keys, ['queue'], reason: 'no second sequence');
+  expect(seq.blocks, [kCalibrationBlockName]);
+  expect(await c.read(draftSequencesProvider.future), isEmpty);
+  expect(c.read(selectedSequenceIdProvider), 'queue');
+  expect(
+    simpleRunPhase(
+      c.read(simpleRunProvider),
+      await c.read(sequenceRunStateProvider.future),
+    ),
+    SimpleRunPhase.imaging,
+  );
+  expect(c.read(simpleRunProvider).busy, isFalse);
 }
 
 void main() {
@@ -175,15 +243,58 @@ void main() {
     ]);
   });
 
-  test('a target added after the Calibration block started is refused in words and leaves nothing on the rig', () async {
+  test('a target added after the Calibration block started is refused in words, and Plan still shows the run', () async {
     final seq = _Seq(started: 1);
     final c = await _rig(seq);
     expect(await c.read(simpleRunProvider.notifier).create(), isFalse);
+    expect(c.read(simpleRunProvider).error, _ending);
+    await _expectQueueStillShown(c, seq);
+  });
+
+  test('a mosaic added after the Calibration block started is refused in words, and Plan still shows the run', () async {
+    final seq = _Seq(started: 1);
+    final c = await _rig(seq);
     expect(
-      c.read(simpleRunProvider).error,
-      "The run is ending; this target can't join it.",
+      await c.read(simpleRunProvider.notifier).addMosaic(_mosaic),
+      isFalse,
     );
-    expect(seq.blocks, [kCalibrationBlockName]);
-    expect(seq.bodies.keys, ['queue'], reason: 'no second sequence');
+    expect(c.read(simpleRunProvider).error, _ending);
+    await _expectQueueStillShown(c, seq);
+  });
+
+  test('Undo of a removed target after the Calibration block started is refused in words, and Plan still shows the run', () async {
+    final seq = _Seq(started: 1);
+    final c = await _rig(seq);
+    expect(
+      await c.read(simpleRunProvider.notifier).restore(_waiting, 0),
+      isFalse,
+    );
+    expect(c.read(simpleMessagesProvider).map((m) => m.title), [_ending]);
+    await _expectQueueStillShown(c, seq);
+  });
+
+  test('an edit that the Calibration block overtakes is refused in words, and Plan still shows the run', () async {
+    final seq = _Seq(started: 0);
+    final c = await _rig(seq);
+    final run = c.read(simpleRunProvider.notifier);
+    expect(await run.create(), isTrue);
+    expect(await run.edit(0, _steps), isFalse);
+    expect(c.read(simpleMessagesProvider).map((m) => m.title), [_ending]);
+    expect(c.read(simpleRunProvider).targets.map((t) => t.name), [
+      kCalibrationBlockName,
+    ]);
+    await _expectQueueStillShown(c, seq);
+  });
+
+  test('a target added while the rig does not answer makes no draft, and Plan still shows the run', () async {
+    final seq = _Seq(started: 0);
+    final c = await _rig(seq);
+    seq.down = true;
+    expect(await c.read(simpleRunProvider.notifier).create(), isFalse);
+    expect(
+      c.read(simpleMessagesProvider).single.title,
+      startsWith("Couldn't create the plan"),
+    );
+    await _expectQueueStillShown(c, seq);
   });
 }

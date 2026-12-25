@@ -1239,6 +1239,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         jumpToRun: false,
         alwaysCenter: true,
         appendToOpen: queue != null,
+        onlyTo: queue,
         filterPlan: steps.first.filterName.isEmpty ? null : steps,
         exposureSeconds: steps.first.exposureSeconds,
         frameCount: steps.first.frameCount,
@@ -1254,20 +1255,6 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       );
       if (r == null || r.draft) {
         _fail(l10nFor(ref.read(appLocaleProvider)).planRigUnreachable);
-        return false;
-      }
-      if (queue != null && r.sequenceId != queue) {
-        // The daemon refused the append (the run is winding down) and a
-        // second sequence was made: don't leave it behind.
-        try {
-          await ref
-              .read(sequenceApiProvider)
-              ?.deleteSequence(r.sequenceId);
-        } catch (_) {}
-        state = state.copyWith(
-          busy: false,
-          error: l10nFor(ref.read(appLocaleProvider)).planRunEnding,
-        );
         return false;
       }
       final target = SimpleTarget(
@@ -1312,6 +1299,12 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       }
       if (flats == SimpleTargetFlats.endOfNight) await _syncEndFlats();
       return true;
+    } on RunEndingException {
+      state = state.copyWith(
+        busy: false,
+        error: l10nFor(ref.read(appLocaleProvider)).planRunEnding,
+      );
+      return false;
     } catch (e) {
       _fail(_why(e, (l) => l.planActionCreate));
       return false;
@@ -1376,6 +1369,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         jumpToRun: false,
         alwaysCenter: true,
         appendToOpen: queue != null,
+        onlyTo: queue,
         filterPlan: steps.first.filterName.isEmpty ? null : steps,
         exposureSeconds: steps.first.exposureSeconds,
         frameCount: steps.first.frameCount,
@@ -1391,13 +1385,6 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       );
       if (r == null || r.draft) {
         _fail(l.planRigUnreachable);
-        return false;
-      }
-      if (queue != null && r.sequenceId != queue) {
-        try {
-          await ref.read(sequenceApiProvider)?.deleteSequence(r.sequenceId);
-        } catch (_) {}
-        state = state.copyWith(busy: false, error: l.planRunEnding);
         return false;
       }
       final panels = [
@@ -1448,6 +1435,9 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
             origin: SimpleStatusOrigin.plan,
           );
       return true;
+    } on RunEndingException {
+      state = state.copyWith(busy: false, error: l.planRunEnding);
+      return false;
     } catch (e) {
       _fail(_why(e, (l) => l.planActionCreate));
       return false;
@@ -1516,7 +1506,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         targetName: t.name,
         jumpToRun: false,
         alwaysCenter: true,
-        appendToOpen: true,
+        onlyTo: id,
         filterPlan: steps.first.filterName.isEmpty ? null : steps,
         exposureSeconds: steps.first.exposureSeconds,
         frameCount: steps.first.frameCount,
@@ -1528,7 +1518,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         flatsAtNightEnd: t.flats == SimpleTargetFlats.endOfNight,
         guiding: t.guide,
       );
-      if (r == null || r.draft || r.sequenceId != id) {
+      if (r == null) {
         throw StateError("the rig didn't take the edited plan");
       }
       if (next != null) await _moveBefore(id, t.name, next);
@@ -1613,7 +1603,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         targetName: t.name,
         jumpToRun: false,
         alwaysCenter: true,
-        appendToOpen: true,
+        onlyTo: id,
         filterPlan: t.steps.first.filterName.isEmpty ? null : t.steps,
         exposureSeconds: t.steps.first.exposureSeconds,
         frameCount: t.steps.first.frameCount,
@@ -1624,7 +1614,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         flatsAtNightEnd: t.flats == SimpleTargetFlats.endOfNight,
         guiding: t.guide,
       );
-      if (r == null || r.draft || r.sequenceId != id) {
+      if (r == null) {
         throw StateError("the rig didn't take it back");
       }
       final at2 = at.clamp(0, state.targets.length);
@@ -2188,6 +2178,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   // [action] is picked from the app's locale, so the whole line reads in it.
   String _why(Object e, String Function(AppLocalizations l) action) {
     final l = l10nFor(ref.read(appLocaleProvider));
+    if (e is RunEndingException) return l.planRunEnding;
     // ADR 0022 — a refusal the app knows (Start for a plan that moves a mount
     // whose position is unverified) is worded by the app, in its language.
     final refusal = e is DioException ? Refusal.fromDio(e) : null;
