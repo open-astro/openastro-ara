@@ -206,9 +206,16 @@ class _SetupBoxScreenState extends ConsumerState<SetupBoxScreen> {
       [
         Text(setup.box.label, style: look.heading),
         Text(l10n.boxInstalls, style: look.body),
-        part(SuiteStatus.server, l10n.boxServerPart, l10n.boxServerHint),
-        part(SuiteStatus.guider, l10n.boxGuiderPart, l10n.boxGuiderHint),
-        if (setup.bridgeFirst) _line(look, l10n.boxBridgeFirst),
+        if (setup.parts.contains(SuiteStatus.server))
+          part(SuiteStatus.server, l10n.boxServerPart, l10n.boxServerHint),
+        if (setup.parts.contains(SuiteStatus.guider))
+          part(SuiteStatus.guider, l10n.boxGuiderPart, l10n.boxGuiderHint),
+        if (setup.bridgeFirst)
+          _Hint(
+            look: look,
+            icon: Icons.warning_amber_rounded,
+            text: l10n.boxBridgeFirst,
+          ),
       ],
       [
         _Hint(look: look, icon: Icons.cable, text: l10n.boxCable),
@@ -246,6 +253,15 @@ class _SetupBoxScreenState extends ConsumerState<SetupBoxScreen> {
         : setup.step == null
         ? 1
         : setup.step!.index + 1;
+    final parts = switch ((
+      setup.parts.contains(SuiteStatus.server),
+      setup.parts.contains(SuiteStatus.guider),
+    )) {
+      (true, true) => 'both',
+      (true, false) => 'server',
+      (false, true) => 'guider',
+      (false, false) => 'none',
+    };
     final steps = [
       l10n.boxStepBridge,
       l10n.boxStepCheck,
@@ -264,8 +280,8 @@ class _SetupBoxScreenState extends ConsumerState<SetupBoxScreen> {
             setup.updatingBridge
                 ? l10n.boxPartOne
                 : setup.bridgeFirst
-                ? l10n.boxPartTwo
-                : l10n.boxInstalling,
+                ? l10n.boxPartTwo(parts)
+                : l10n.boxInstalling(parts),
             key: const Key('setup-box-part'),
             style: look.body,
           ),
@@ -355,6 +371,7 @@ String boxProblemWords(AppLocalizations l10n, BoxTrouble trouble) =>
       BoxProblem.noAnswer => l10n.boxProblemNoAnswer,
       BoxProblem.bridgeTooOld => l10n.boxProblemBridgeOld,
       BoxProblem.bridgeUpdateFailed => l10n.boxProblemBridgeUpdate,
+      BoxProblem.bridgeRefused => l10n.boxProblemBridgeRefused,
       BoxProblem.cannotInstall => l10n.boxProblemCannot,
       BoxProblem.araSilent ||
       BoxProblem.nothingMissing => l10n.boxProblemSilent,

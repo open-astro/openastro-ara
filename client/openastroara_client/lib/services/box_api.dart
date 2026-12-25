@@ -29,6 +29,9 @@ enum BoxProblem {
   bridgeTooOld(null),
   bridgeUpdateFailed(null),
 
+  /// It refuses its own update now: the rig is in use, or it updates already.
+  bridgeRefused(null),
+
   /// AlpacaBridge was not installed as a package, so it cannot install.
   cannotInstall(null),
 
@@ -85,6 +88,8 @@ enum SuiteStep { check, download, prepare, install, start, verify }
 Map<String, dynamic> _map(Object? value) =>
     value is Map ? value.cast<String, dynamic>() : const {};
 
+List<Object?> _list(Object? value) => value is List ? value : const [];
+
 String? _text(Object? value) =>
     value is String && value.isNotEmpty ? value : null;
 
@@ -94,15 +99,15 @@ String? _text(Object? value) =>
 class SuiteStatus {
   SuiteStatus(Map<String, dynamic> value)
     : installed = {
-        for (final p in value['Packages'] as List? ?? const [])
+        for (final p in _list(value['Packages']))
           if (_text(_map(p)['InstalledVersion']) != null) '${_map(p)['Name']}',
       },
       latest = {
-        for (final p in value['Packages'] as List? ?? const [])
+        for (final p in _list(value['Packages']))
           '${_map(p)['Name']}': ?_text(_map(p)['LatestVersion']),
       },
       missing = {
-        for (final name in value['Missing'] as List? ?? const []) '$name',
+        for (final name in _list(value['Missing'])) '$name',
       },
       checking = value['CheckInProgress'] == true,
       checkError = _text(value['CheckError']),
@@ -140,11 +145,14 @@ class SuiteStatus {
 
   bool get running => state == BoxInstallerState.running;
 
-  /// Ara Server is not on this box, or an install of it runs or broke off.
-  bool get wantsSetUp =>
-      !installed.contains(server) ||
-      running ||
-      state == BoxInstallerState.failed;
+  /// Whether Ara Server is still to come: it is not on this box, or an install
+  /// runs. Null when the box can't say: it has Ara Server after an install that
+  /// broke off, and may be a working rig by now.
+  bool? get wantsSetUp => !installed.contains(server) || running
+      ? true
+      : state == BoxInstallerState.failed
+      ? null
+      : false;
 }
 
 /// What `update/status` says about AlpacaBridge itself.
@@ -222,6 +230,9 @@ class BoxApi implements BoxClient {
 
   /// `NotImplemented`: the helper that installs is not on this box.
   static const _notImplemented = 0x400;
+
+  /// `InvalidOperation`: not now.
+  static const _invalidOperation = 0x40B;
 
   /// The `Value` of an answer, or a [_Refused] when the box says no.
   Future<Object?> _ask(
@@ -361,7 +372,9 @@ class BoxApi implements BoxClient {
       await _ask('update/install', write: true, wait: _checkTime);
     } on _Refused catch (no) {
       if ((await bridge()).running) return; // another app was first
-      throw no.asTrouble();
+      throw no.number == _invalidOperation
+          ? const BoxTrouble(BoxProblem.bridgeRefused)
+          : no.asTrouble();
     }
   }
 

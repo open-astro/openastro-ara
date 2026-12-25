@@ -157,7 +157,11 @@ void main() {
   });
 
   group('only our own AlpacaBridge', () {
-    Future<BridgeHost?> ask(Object? value, {int status = 200}) async {
+    Future<BridgeHost?> ask(
+      Object? value, {
+      int status = 200,
+      String host = '127.0.0.1',
+    }) async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((request) {
         expect(request.uri.path, '/management/v1/description');
@@ -168,7 +172,7 @@ void main() {
       });
       try {
         return await ServerDiscoveryService.probeBridgeForTest(
-          '127.0.0.1',
+          host,
           server.port,
         );
       } finally {
@@ -187,6 +191,10 @@ void main() {
 
     test('is taken from its description, with its address', () async {
       expect((await ask(ours))?.host, '127.0.0.1');
+    });
+
+    test('is kept by its address when it was asked by name', () async {
+      expect((await ask(ours, host: 'localhost'))?.host, '127.0.0.1');
     });
 
     test('another Alpaca server on the same port is left alone', () async {

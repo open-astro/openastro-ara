@@ -11,14 +11,23 @@ import '../theme/ara_metrics.dart';
 import 'page_with_stop.dart' show AraPageRoute;
 
 /// Where a person picks or adds a rig: a row for each new SBC on the network,
-/// with Set up, and for each whose set-up runs. With none, the quiet way to one
-/// ([quiet]), for a person who already has a rig.
+/// with Set up, and for each whose set-up runs. Under them the quiet way to
+/// another one ([quiet]), which searches the whole network.
 class NewBoxRows extends ConsumerWidget {
-  const NewBoxRows({super.key, this.overShell = false, this.quiet = true, this.onPick});
+  const NewBoxRows({
+    super.key,
+    this.overShell = false,
+    this.quiet = true,
+    this.beside,
+    this.onPick,
+  });
 
   /// The set-up page covers a shell, so it brings that look's Emergency Stop.
   final bool overShell;
   final bool quiet;
+
+  /// Another quiet button, on the same line as this one where there is room.
+  final Widget? beside;
 
   /// Null: opens the set-up page.
   final ValueChanged<FoundBox>? onPick;
@@ -45,17 +54,6 @@ class NewBoxRows extends ConsumerWidget {
       for (final box in ref.watch(newBoxesProvider))
         if (!running.containsKey(box.host)) box,
     ];
-    if (boxes.isEmpty) {
-      if (!quiet) return const SizedBox.shrink();
-      return Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton(
-          key: const Key('new-box-open'),
-          onPressed: () => _open(context),
-          child: Text(l10n.boxSetUpNew),
-        ),
-      );
-    }
 
     Widget row(FoundBox box) {
       final runs = running.containsKey(box.host);
@@ -92,20 +90,31 @@ class NewBoxRows extends ConsumerWidget {
       );
     }
 
-    if (simpleSideways(context, ref)) {
-      return PhoneGroup(rows: [for (final box in boxes) row(box)]);
-    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: AraSpace.s8,
       children: [
-        for (final box in boxes)
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: AraColors.tileFill,
-              borderRadius: BorderRadius.circular(AraRadius.simplePanel),
+        if (boxes.isNotEmpty && simpleSideways(context, ref))
+          PhoneGroup(rows: [for (final box in boxes) row(box)])
+        else
+          for (final box in boxes)
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: AraColors.tileFill,
+                borderRadius: BorderRadius.circular(AraRadius.simplePanel),
+              ),
+              child: row(box),
             ),
-            child: row(box),
+        if (quiet)
+          Wrap(
+            children: [
+              TextButton(
+                key: const Key('new-box-open'),
+                onPressed: () => _open(context),
+                child: Text(l10n.boxSetUpNew),
+              ),
+              ?beside,
+            ],
           ),
       ],
     );

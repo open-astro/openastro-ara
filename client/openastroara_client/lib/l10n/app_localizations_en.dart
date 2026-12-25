@@ -11073,7 +11073,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get boxGuiderHint => 'Keeps the mount on its star.';
 
   @override
-  String get boxBridgeFirst => 'AlpacaBridge on this SBC is updated first.';
+  String get boxBridgeFirst =>
+      'AlpacaBridge on this SBC is updated first. It restarts, so equipment connected to it is disconnected. Don’t start this during an exposure or a slew.';
 
   @override
   String get boxCable =>
@@ -11089,12 +11090,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get boxPartOne => 'Step 1 of 2: updating AlpacaBridge';
 
   @override
-  String get boxPartTwo =>
-      'Step 2 of 2: installing Ara Server with Ara Solver, and Ara Guider';
+  String boxPartTwo(String parts) {
+    String _temp0 = intl.Intl.selectLogic(parts, {
+      'server': 'Step 2 of 2: installing Ara Server with Ara Solver',
+      'guider': 'Step 2 of 2: installing Ara Guider',
+      'none': 'Step 2 of 2: waiting for Ara to answer',
+      'other':
+          'Step 2 of 2: installing Ara Server with Ara Solver, and Ara Guider',
+    });
+    return '$_temp0';
+  }
 
   @override
-  String get boxInstalling =>
-      'Installing Ara Server with Ara Solver, and Ara Guider';
+  String boxInstalling(String parts) {
+    String _temp0 = intl.Intl.selectLogic(parts, {
+      'server': 'Installing Ara Server with Ara Solver',
+      'guider': 'Installing Ara Guider',
+      'none': 'Ara is installed. Waiting for it to answer',
+      'other': 'Installing Ara Server with Ara Solver, and Ara Guider',
+    });
+    return '$_temp0';
+  }
 
   @override
   String get boxStepBridge => 'Update AlpacaBridge';
@@ -11212,6 +11228,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get boxProblemBridgeUpdate =>
       'AlpacaBridge could not be updated. Restart the SBC, then try again.';
+
+  @override
+  String get boxProblemBridgeRefused =>
+      'AlpacaBridge can’t be updated right now. The SBC is working with your equipment, or with another update. Wait until it has finished, stop the mount’s tracking, then try again.';
 
   @override
   String get boxProblemCannot =>

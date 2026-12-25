@@ -437,9 +437,9 @@ class ServerDiscoveryService {
   ///
   /// [sbcName] and the hosts already [known] are asked first. The rest of the
   /// subnet follows under the rig sweep's own rule: only where a rig sweep ran,
-  /// so mDNS came up empty, or when the person asked for it ([everyHost]). The
-  /// rig sweep never waits for this: it starts after one, hosts that refused
-  /// the rig's port first, and stands back between batches while another runs.
+  /// so mDNS came up empty, or when the person asked for it ([everyHost]). It
+  /// starts no batch while a rig sweep runs, and a rig sweep never waits for
+  /// it. Hosts that refused the rig's port come first.
   Stream<BridgeHost> discoverNewSbcs({
     Iterable<String> known = const [],
     bool everyHost = false,

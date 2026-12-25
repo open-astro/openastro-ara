@@ -131,6 +131,14 @@ void main() {
           await _tap(tester, 'simple-rig-bar-connect');
         }
         expect(find.textContaining('New SBC found'), findsNothing, reason: why);
+        if (size != null) {
+          // The card is as high as the phone allows: one line for both.
+          expect(
+            tester.getRect(find.byKey(const Key('simple-rig-card-address-open'))).top,
+            tester.getRect(find.byKey(const Key('new-box-open'))).top,
+            reason: why,
+          );
+        }
         await _tap(tester, 'new-box-open');
         expect(
           find.text('Looking for a new SBC on this network…'),

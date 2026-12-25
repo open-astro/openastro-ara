@@ -132,7 +132,13 @@ void main() {
   testWidgets('an old AlpacaBridge makes it two steps, said before Start and at each of them', (tester) async {
     final box = FakeBox(knowsSuite: false, newerBridge: true);
     await _open(tester, box);
-    expect(find.text('AlpacaBridge on this SBC is updated first.'), findsOneWidget);
+    expect(
+      find.text(
+        'AlpacaBridge on this SBC is updated first. It restarts, so equipment connected to it '
+        'is disconnected. Don’t start this during an exposure or a slew.',
+      ),
+      findsOneWidget,
+    );
     await _tap(tester, 'setup-box-start');
     expect(find.text('Step 1 of 2: updating AlpacaBridge'), findsOneWidget);
     expect(_key('setup-box-silent'), findsNothing);
@@ -149,6 +155,39 @@ void main() {
     await _settle(tester, 2);
     expect(find.text('Step 2 of 2: installing Ara Server with Ara Solver, and Ara Guider'), findsOneWidget);
     expect(_key('setup-box-silent'), findsNothing);
+  });
+
+  testWidgets('only the parts that the SBC lacks are named, before Start and while it runs', (tester) async {
+    for (final guider in [true, false]) {
+      final box = FakeBox()
+        ..guiderInstalled = guider
+        ..serverInstalled = !guider;
+      // One with Ara Server is only offered while an install broke off or runs.
+      if (!guider) box.installer = 'failed';
+      await _open(tester, box);
+      if (guider) {
+        expect(find.text('Ara Server with Ara Solver 0.9.0'), findsOneWidget);
+        expect(find.textContaining('Ara Guider'), findsNothing);
+        await _tap(tester, 'setup-box-start');
+      } else {
+        await _tap(tester, 'setup-box-again');
+      }
+      await _settle(tester, 2);
+      expect(
+        find.text(guider ? 'Installing Ara Server with Ara Solver' : 'Installing Ara Guider'),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('the way to another new SBC stays under the one that is offered', (tester) async {
+    await _open(tester, FakeBox());
+    await tester.pageBack();
+    await _settle(tester);
+    expect(_key('new-box-set-up-$_host'), findsOneWidget);
+    await _tap(tester, 'new-box-open');
+    expect(find.text('Looking for a new SBC on this network…'), findsOneWidget);
   });
 
   testWidgets('a package missing on the download server is said plainly, and nothing is changed', (tester) async {

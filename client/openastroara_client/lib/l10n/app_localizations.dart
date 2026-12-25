@@ -18147,7 +18147,7 @@ abstract class AppLocalizations {
   /// Set-up page: the SBC needs a newer AlpacaBridge before Ara can be installed
   ///
   /// In en, this message translates to:
-  /// **'AlpacaBridge on this SBC is updated first.'**
+  /// **'AlpacaBridge on this SBC is updated first. It restarts, so equipment connected to it is disconnected. Don’t start this during an exposure or a slew.'**
   String get boxBridgeFirst;
 
   /// Set-up page, before Start
@@ -18174,17 +18174,17 @@ abstract class AppLocalizations {
   /// **'Step 1 of 2: updating AlpacaBridge'**
   String get boxPartOne;
 
-  /// Set-up page, title while the second of two steps runs
+  /// Set-up page, title while the second of two steps runs. parts: what is missing on the SBC; none: all of it is there already
   ///
   /// In en, this message translates to:
-  /// **'Step 2 of 2: installing Ara Server with Ara Solver, and Ara Guider'**
-  String get boxPartTwo;
+  /// **'{parts, select, server{Step 2 of 2: installing Ara Server with Ara Solver} guider{Step 2 of 2: installing Ara Guider} none{Step 2 of 2: waiting for Ara to answer} other{Step 2 of 2: installing Ara Server with Ara Solver, and Ara Guider}}'**
+  String boxPartTwo(String parts);
 
-  /// Set-up page, title while the only step runs
+  /// Set-up page, title while the only step runs. parts: what is missing on the SBC; none: all of it is there already
   ///
   /// In en, this message translates to:
-  /// **'Installing Ara Server with Ara Solver, and Ara Guider'**
-  String get boxInstalling;
+  /// **'{parts, select, server{Installing Ara Server with Ara Solver} guider{Installing Ara Guider} none{Ara is installed. Waiting for it to answer} other{Installing Ara Server with Ara Solver, and Ara Guider}}'**
+  String boxInstalling(String parts);
 
   /// Set-up page, one line of the list of steps
   ///
@@ -18377,6 +18377,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'AlpacaBridge could not be updated. Restart the SBC, then try again.'**
   String get boxProblemBridgeUpdate;
+
+  /// Set-up page, the reason: AlpacaBridge refuses its own update for now
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge can’t be updated right now. The SBC is working with your equipment, or with another update. Wait until it has finished, stop the mount’s tracking, then try again.'**
+  String get boxProblemBridgeRefused;
 
   /// Set-up page, the reason: AlpacaBridge was not installed as a package
   ///

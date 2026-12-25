@@ -11073,7 +11073,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get boxGuiderHint => 'Keeps the mount on its star.';
 
   @override
-  String get boxBridgeFirst => 'AlpacaBridge on this SBC is updated first.';
+  String get boxBridgeFirst =>
+      'AlpacaBridge on this SBC is updated first. It restarts, so equipment connected to it is disconnected. Don’t start this during an exposure or a slew.';
 
   @override
   String get boxCable =>
@@ -11089,12 +11090,27 @@ class AppLocalizationsPt extends AppLocalizations {
   String get boxPartOne => 'Step 1 of 2: updating AlpacaBridge';
 
   @override
-  String get boxPartTwo =>
-      'Step 2 of 2: installing Ara Server with Ara Solver, and Ara Guider';
+  String boxPartTwo(String parts) {
+    String _temp0 = intl.Intl.selectLogic(parts, {
+      'server': 'Step 2 of 2: installing Ara Server with Ara Solver',
+      'guider': 'Step 2 of 2: installing Ara Guider',
+      'none': 'Step 2 of 2: waiting for Ara to answer',
+      'other':
+          'Step 2 of 2: installing Ara Server with Ara Solver, and Ara Guider',
+    });
+    return '$_temp0';
+  }
 
   @override
-  String get boxInstalling =>
-      'Installing Ara Server with Ara Solver, and Ara Guider';
+  String boxInstalling(String parts) {
+    String _temp0 = intl.Intl.selectLogic(parts, {
+      'server': 'Installing Ara Server with Ara Solver',
+      'guider': 'Installing Ara Guider',
+      'none': 'Ara is installed. Waiting for it to answer',
+      'other': 'Installing Ara Server with Ara Solver, and Ara Guider',
+    });
+    return '$_temp0';
+  }
 
   @override
   String get boxStepBridge => 'Update AlpacaBridge';
@@ -11212,6 +11228,10 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get boxProblemBridgeUpdate =>
       'AlpacaBridge could not be updated. Restart the SBC, then try again.';
+
+  @override
+  String get boxProblemBridgeRefused =>
+      'AlpacaBridge can’t be updated right now. The SBC is working with your equipment, or with another update. Wait until it has finished, stop the mount’s tracking, then try again.';
 
   @override
   String get boxProblemCannot =>
@@ -22395,7 +22415,8 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get boxGuiderHint => 'Mantém a montagem na estrela.';
 
   @override
-  String get boxBridgeFirst => 'O AlpacaBridge deste SBC é atualizado antes.';
+  String get boxBridgeFirst =>
+      'O AlpacaBridge deste SBC é atualizado antes. Ele reinicia, e o equipamento conectado a ele é desconectado. Não comece durante uma exposição ou um movimento da montagem.';
 
   @override
   String get boxCable =>
@@ -22411,12 +22432,27 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get boxPartOne => 'Etapa 1 de 2: atualizando o AlpacaBridge';
 
   @override
-  String get boxPartTwo =>
-      'Etapa 2 de 2: instalando o Ara Server com Ara Solver e o Ara Guider';
+  String boxPartTwo(String parts) {
+    String _temp0 = intl.Intl.selectLogic(parts, {
+      'server': 'Etapa 2 de 2: instalando o Ara Server com Ara Solver',
+      'guider': 'Etapa 2 de 2: instalando o Ara Guider',
+      'none': 'Etapa 2 de 2: esperando o Ara responder',
+      'other':
+          'Etapa 2 de 2: instalando o Ara Server com Ara Solver e o Ara Guider',
+    });
+    return '$_temp0';
+  }
 
   @override
-  String get boxInstalling =>
-      'Instalando o Ara Server com Ara Solver e o Ara Guider';
+  String boxInstalling(String parts) {
+    String _temp0 = intl.Intl.selectLogic(parts, {
+      'server': 'Instalando o Ara Server com Ara Solver',
+      'guider': 'Instalando o Ara Guider',
+      'none': 'O Ara está instalado. Esperando ele responder',
+      'other': 'Instalando o Ara Server com Ara Solver e o Ara Guider',
+    });
+    return '$_temp0';
+  }
 
   @override
   String get boxStepBridge => 'Atualizar o AlpacaBridge';
@@ -22534,6 +22570,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get boxProblemBridgeUpdate =>
       'Não foi possível atualizar o AlpacaBridge. Reinicie o SBC e tente de novo.';
+
+  @override
+  String get boxProblemBridgeRefused =>
+      'O AlpacaBridge não pode ser atualizado agora. O SBC está usando o seu equipamento ou fazendo outra atualização. Espere terminar, pare o rastreamento da montagem e tente de novo.';
 
   @override
   String get boxProblemCannot =>

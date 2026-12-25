@@ -71,7 +71,7 @@ void main() {
     expect(failed.step, SuiteStep.verify);
     expect(failed.failure!.problem, BoxProblem.startFailed);
     expect(failed.missing, isEmpty);
-    expect(failed.wantsSetUp, isTrue, reason: 'it is installed, and still no rig');
+    expect(failed.wantsSetUp, isNull, reason: 'it is installed, and may be a rig by now');
   });
 
   test('an AlpacaBridge from before the suite reads as too old, one that starts as silent', () async {
@@ -131,6 +131,25 @@ void main() {
       api.installSuite(),
       throwsA(isA<BoxTrouble>().having((t) => t.words, 'words', 'An exposure is running.')),
     );
+  });
+
+  test('an AlpacaBridge that refuses its own update now is said in our words, another reason in its own', () async {
+    Matcher trouble(BoxProblem problem, String? words) => throwsA(
+      isA<BoxTrouble>()
+          .having((t) => t.problem, 'problem', problem)
+          .having((t) => t.words, 'words', words),
+    );
+    box.updateRefusal = (0x40B, 'Mount is tracking.');
+    await expectLater(api.updateBridge(), trouble(BoxProblem.bridgeRefused, null));
+    box.updateRefusal = (0x500, 'systemd said no.');
+    await expectLater(api.updateBridge(), trouble(BoxProblem.unknown, 'systemd said no.'));
+  });
+
+  test('odd fields in a status read as unknown, never as an error', () async {
+    box.sample = {'Packages': {}, 'Missing': 'x', 'CheckedAt': 'y', 'Installer': 7};
+    final odd = (await api.suite())!;
+    expect(odd.installed, isEmpty);
+    expect(odd.state, BoxInstallerState.idle);
   });
 
   test('an install that another app started first is joined', () async {

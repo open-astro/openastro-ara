@@ -40,12 +40,22 @@ class FakeBox implements HttpClientAdapter {
 
   bool off = false;
 
+  /// Its addresses ([overrides] adds the first); nothing answers elsewhere.
+  final addresses = <String>{};
+
+  /// How long the next answers take. They still say how it was when asked.
+  Duration slow = Duration.zero;
+
   /// The answer to the next press of an install gets lost on the way.
   bool losesAnswer = false;
   bool serverInstalled = false;
+  bool guiderInstalled = false;
 
   /// Ara Server answers on its own port.
   bool rigUp = false;
+
+  /// Its answer is one that the app can't read.
+  bool rigIsOdd = false;
 
   String? blocked;
   String? blockedText;
@@ -53,6 +63,9 @@ class FakeBox implements HttpClientAdapter {
 
   /// The installer refuses a press with these words.
   String? refusal;
+
+  /// AlpacaBridge refuses its own update with this number and these words.
+  (int, String)? updateRefusal;
 
   String updater = 'idle';
   String installer = 'idle';
@@ -98,6 +111,8 @@ class FakeBox implements HttpClientAdapter {
         clockSet = (body as Map)['Epoch'] as int;
         clockOff = Duration.zero;
         return ok(clockSet);
+      case 'update/install' when updateRefusal != null:
+        return no(updateRefusal!.$1, updateRefusal!.$2);
       case 'update/status' || 'update/check' || 'update/install':
         if (sub == 'update/install') updater = 'running';
         return ok({
@@ -121,6 +136,13 @@ class FakeBox implements HttpClientAdapter {
         if (serverInstalled) {
           (value['Packages'] as List)[1]['InstalledVersion'] = '0.9.0';
         }
+        if (guiderInstalled) {
+          (value['Packages'] as List)[2]['InstalledVersion'] = '2.2.0';
+        }
+        value['Missing'] = [
+          if (!serverInstalled) 'openastroara-server',
+          if (!guiderInstalled) 'openastro-guider',
+        ];
         value['CheckError'] = checkError;
         value['CanInstall'] = blocked == null;
         value['BlockedCode'] = blocked;
@@ -149,13 +171,15 @@ class FakeBox implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    if (off) {
+    if (off ||
+        addresses.isNotEmpty && !addresses.contains(options.uri.host)) {
       throw DioException.connectionError(
         requestOptions: options,
         reason: 'the SBC is off',
       );
     }
     final (status, body) = answer(options.method, options.path, options.data);
+    if (slow > Duration.zero) await Future<void>.delayed(slow);
     if (losesAnswer && options.path.endsWith('/install')) {
       losesAnswer = false;
       throw DioException.receiveTimeout(
@@ -175,15 +199,18 @@ class FakeBox implements HttpClientAdapter {
   @override
   void close({bool force = false}) {}
 
-  /// A network on which only this box is, at [host].
+  /// A network on which only this box is, by its name at [host].
   ServerDiscoveryService network(String host) => ServerDiscoveryService(
     mdnsSource: () => const Stream<AraServer>.empty(),
     sweepSource: () => const Stream<AraServer>.empty(),
     localAddresses: () async => const ['192.0.2.5'],
-    sweepHosts: () async => const [],
-    probeBridge: (asked) async =>
-        !off && (asked == ServerDiscoveryService.sbcName || asked == host)
+    sweepHosts: () async => [...addresses],
+    probeBridge: (asked) async => off
+        ? null
+        : asked == ServerDiscoveryService.sbcName
         ? BridgeHost(host)
+        : addresses.contains(asked)
+        ? BridgeHost(asked)
         : null,
     probeHost: (asked) async => ProbeResult(
       answered: true,
@@ -191,7 +218,9 @@ class FakeBox implements HttpClientAdapter {
     ),
   );
 
-  Future<ServerInfo> rigInfo(AraServer at) async => rigUp
+  Future<ServerInfo> rigInfo(AraServer at) async => rigIsOdd
+      ? throw TypeError()
+      : rigUp
       ? const ServerInfo(
           name: 'openastro',
           version: '0.9.0',
@@ -201,9 +230,12 @@ class FakeBox implements HttpClientAdapter {
       : throw const SocketException('refused');
 
   /// For a container that meets this box at [host].
-  List<Object> overrides(String host) => [
-    discoveryServiceProvider.overrideWithValue(network(host)),
-    boxClientProvider.overrideWithValue(client),
-    newRigInfoProvider.overrideWithValue(rigInfo),
-  ];
+  List<Object> overrides(String host) {
+    addresses.add(host);
+    return [
+      discoveryServiceProvider.overrideWithValue(network(host)),
+      boxClientProvider.overrideWithValue(client),
+      newRigInfoProvider.overrideWithValue(rigInfo),
+    ];
+  }
 }

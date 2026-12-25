@@ -51,18 +51,23 @@ final newBoxesProvider =
 class NewBoxesNotifier extends Notifier<List<FoundBox>> {
   static const _every = Duration(seconds: 4);
 
-  /// How long an Ara Server may take to come up after its AlpacaBridge. A
-  /// person who has a rig is not offered that rig as new while it starts.
+  /// How long an Ara Server may take to come up after its AlpacaBridge.
   static const _startTime = Duration(seconds: 30);
 
-  final _found = <String, ({FoundBox? box, int round, int first})>{};
+  /// Every SBC that answers as no rig, by its address; without a [FoundBox]
+  /// it is not offered. `since`: the tick that first saw it.
+  final _found = <String, ({FoundBox? box, int round, int since})>{};
   StreamSubscription<BridgeHost>? _search;
   var _round = 0;
+  var _ticks = 0;
   var _everywhere = false;
 
   @override
   List<FoundBox> build() {
-    final timer = Timer.periodic(_every, (_) => _look());
+    final timer = Timer.periodic(_every, (_) {
+      _ticks++;
+      _look();
+    });
     ref.onDispose(() {
       timer.cancel();
       unawaited(_search?.cancel());
@@ -72,7 +77,7 @@ class NewBoxesNotifier extends Notifier<List<FoundBox>> {
   }
 
   /// The person asks for a new SBC ([on]): every address of the network is
-  /// asked, also where a rig answered, and every find counts at once.
+  /// asked, also where a rig answered.
   void lookEverywhere(bool on) {
     if (on == _everywhere) return;
     _everywhere = on;
@@ -111,23 +116,44 @@ class NewBoxesNotifier extends Notifier<List<FoundBox>> {
       final suite = await client.suite();
       final box = _found[host]?.box ?? FoundBox(host, name: await client.name());
       if (!ref.mounted) return;
-      final first = _found[host]?.first ?? _round;
-      // An AlpacaBridge that can't say what is installed may belong to a rig
-      // whose Ara Server is still starting.
-      final starting =
-          suite == null &&
-          !_everywhere &&
-          _every * (_round - first) < _startTime &&
-          await ref.read(lastRigProvider.future) != null;
+      final since = _found[host]?.since ?? _ticks;
+      final offered = suite?.wantsSetUp ?? await _mayBeNew(box, since);
       if (!ref.mounted) return;
-      _found[host] = (
-        box: (suite?.wantsSetUp ?? !starting) ? box : null,
-        round: _round,
-        first: first,
-      );
+      _found[host] = (box: offered ? box : null, round: _round, since: since);
       _tell();
     } on BoxTrouble {
       // It went away between two questions.
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Whether to offer [box] when it can't say itself that it is new: its
+  /// AlpacaBridge is too old to say, or an install once broke off on it. It may
+  /// then be a rig whose Ara Server is down. So a rig of this session is never
+  /// offered, and a person who has a rig has to ask for a new SBC.
+  Future<bool> _mayBeNew(FoundBox box, int since) async {
+    final rigs = ref.read(savedServersProvider).value ?? const <AraServer>[];
+    if (rigs.any((rig) => rig.hostname == box.host)) return false;
+    // The way back to a set-up that this person started.
+    if (ref.read(boxSetupsProvider)[box.host]?.trouble != null) return true;
+    if (rigs.isEmpty && await ref.read(lastRigProvider.future) == null) {
+      return true;
+    }
+    // The last rig may only be starting.
+    if (!_everywhere || _every * (_ticks - since) < _startTime) return false;
+    if (box.name == null || !ref.mounted) return true;
+    // A rig on the cable and on Wi-Fi at once has a second address.
+    final names = await Future.wait([
+      for (final rig in rigs) _nameAt(rig.hostname),
+    ]);
+    return !names.contains(box.name);
+  }
+
+  Future<String?> _nameAt(String host) async {
+    final client = ref.read(boxClientProvider)(host);
+    try {
+      return await client.name();
     } finally {
       client.close();
     }
@@ -178,6 +204,7 @@ class BoxSetup {
   /// The SBC does not answer right now; it may be starting again.
   final bool silent;
 
+  /// What the SBC says; while it installs, what it said before that.
   final SuiteStatus? suite;
   final BoxTrouble? trouble;
 
@@ -189,6 +216,10 @@ class BoxSetup {
   final ServerInfo? info;
 
   bool get running => stage == BoxStage.running;
+
+  /// The parts that get installed: both, as long as the SBC can't say.
+  Set<String> get parts =>
+      suite?.missing ?? const {SuiteStatus.server, SuiteStatus.guider};
 }
 
 /// The set-ups of this session, by the SBC's address. They run on when their
@@ -237,7 +268,7 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
   /// The set-up screen opened on [box]: read how it stands, and follow what
   /// already runs. Changes nothing on the SBC.
   Future<void> open(FoundBox box) async {
-    if (state[box.host]?.running ?? false) return;
+    if (state[box.host]?.stage case BoxStage.asking || BoxStage.running) return;
     _set(BoxSetup(box, BoxStage.asking));
     await _with(box, (client) async {
       var suite = await client.suite();
@@ -245,9 +276,14 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
         await _followBridge(box, client);
         suite = await client.suite();
       }
-      if (suite?.running ?? false) return _followInstall(box, client);
+      if (suite != null && suite.running) {
+        return _followInstall(box, client, before: suite);
+      }
       if (suite?.state == BoxInstallerState.failed) {
         throw suite!.failure ?? _brokeOff;
+      }
+      if (suite != null && suite.missing.isEmpty) {
+        return _meetRig(box, before: suite);
       }
       _set(
         BoxSetup(box, BoxStage.ready, bridgeFirst: suite == null, suite: suite),
@@ -261,11 +297,14 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
 
   /// Start: everything from the clock to a rig that answers.
   Future<void> start(FoundBox box) async {
-    if (state[box.host]?.running ?? false) return;
-    _set(BoxSetup(box, BoxStage.running));
+    final was = state[box.host];
+    if (was?.running ?? false) return;
+    _set(BoxSetup(box, BoxStage.running, suite: was?.suite));
     await _with(box, (client) async {
       var suite = await client.suite();
-      if (suite != null && suite.running) return _followInstall(box, client);
+      if (suite != null && suite.running) {
+        return _followInstall(box, client, before: suite);
+      }
       await _setClock(client);
       final bridgeFirst = suite == null;
       if (suite == null) {
@@ -279,6 +318,7 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
         );
         await _updateBridge(client);
         await _followBridge(box, client);
+        suite = await client.suite();
       }
       _set(
         BoxSetup(
@@ -286,6 +326,7 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
           BoxStage.running,
           bridgeFirst: bridgeFirst,
           step: SuiteStep.check,
+          suite: suite,
         ),
       );
       suite = await client.checkSuite();
@@ -299,7 +340,7 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
       }
       if (!suite.running) {
         if (suite.blocked?.problem == BoxProblem.nothingMissing) {
-          return _meetRig(box, bridgeFirst: bridgeFirst);
+          return _meetRig(box, bridgeFirst: bridgeFirst, before: suite);
         }
         if (suite.blocked case final no?) throw no;
         if (suite.checkError != null) {
@@ -308,7 +349,12 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
         if (!suite.canInstall) throw const BoxTrouble(BoxProblem.internal);
         await _press(client.installSuite);
       }
-      await _followInstall(box, client, bridgeFirst: bridgeFirst);
+      await _followInstall(
+        box,
+        client,
+        bridgeFirst: bridgeFirst,
+        before: suite,
+      );
     });
   }
 
@@ -322,20 +368,31 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
     try {
       await work(client);
     } on BoxTrouble catch (trouble) {
-      if (!ref.mounted) return;
-      final was = state[box.host];
-      _set(
-        BoxSetup(
-          box,
-          BoxStage.failed,
-          bridgeFirst: was?.bridgeFirst ?? false,
-          trouble: trouble,
-          unread: was?.stage == BoxStage.asking && !trouble.failed,
-        ),
-      );
+      _fail(box, trouble);
+      // An answer that nobody foresaw must not leave the page at a step.
+      // ignore: avoid_catches_without_on_clauses
+    } catch (e) {
+      debugPrint('Set-up of an SBC: $e');
+      final ran = ref.mounted && (state[box.host]?.running ?? false);
+      _fail(box, BoxTrouble(BoxProblem.internal, failed: ran));
     } finally {
       client.close();
     }
+  }
+
+  void _fail(FoundBox box, BoxTrouble trouble) {
+    if (!ref.mounted) return;
+    final was = state[box.host];
+    _set(
+      BoxSetup(
+        box,
+        BoxStage.failed,
+        bridgeFirst: was?.bridgeFirst ?? false,
+        suite: was?.suite,
+        trouble: trouble,
+        unread: was?.stage == BoxStage.asking && !trouble.failed,
+      ),
+    );
   }
 
   /// The download server's certificate and package list are dated: with a wrong
@@ -407,6 +464,7 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
     FoundBox box,
     BoxClient client, {
     bool bridgeFirst = false,
+    required SuiteStatus before,
   }) async {
     SuiteStatus? last;
     void show(bool silent) => _set(
@@ -416,6 +474,7 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
         bridgeFirst: bridgeFirst,
         step: last?.step ?? SuiteStep.check,
         silent: silent,
+        suite: before,
       ),
     );
     show(false);
@@ -429,7 +488,7 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
         _ => throw suite.failure ?? _brokeOff,
       };
     });
-    await _meetRig(box, bridgeFirst: bridgeFirst);
+    await _meetRig(box, bridgeFirst: bridgeFirst, before: before);
   }
 
   /// Asks again and again until [done], [show]ing in between whether the SBC
@@ -454,7 +513,11 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
     }
   }
 
-  Future<void> _meetRig(FoundBox box, {required bool bridgeFirst}) async {
+  Future<void> _meetRig(
+    FoundBox box, {
+    bool bridgeFirst = false,
+    required SuiteStatus before,
+  }) async {
     if (!ref.mounted) return;
     final ask = ref.read(newRigInfoProvider);
     _set(
@@ -463,6 +526,7 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
         BoxStage.running,
         bridgeFirst: bridgeFirst,
         step: SuiteStep.verify,
+        suite: before,
       ),
     );
     final at = AraServer(
