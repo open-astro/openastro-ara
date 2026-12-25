@@ -793,7 +793,8 @@ only opens a window: nothing happens before you press **Shut down** in it.
   button is lit meanwhile, and a press shows the steps again.
 - **The camera is warmed to +10 °C, or on a colder night only as far as the outside air allows.** Once
   the sensor gets no warmer and its cooler has nothing left to do, the rig switches the cooler off and
-  goes on.
+  goes on. Meanwhile the window shows the camera's temperature and about how long it still takes; on a
+  cold night it is done sooner than that.
 - **Cancel the shutdown** works until the computer goes down. The rig ends the step it is at and stops
   there. **Emergency Stop** is in the window too, and it ends the shutdown as well.
 - **If the mount does not get where you sent it, or does not confirm that its tracking is off, the
