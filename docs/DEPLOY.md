@@ -2,31 +2,31 @@
 
 This guide covers running `OpenAstroAra.Server` on a Raspberry Pi. Reference platform is **Raspberry Pi 4 (4 GB+) or Pi 5** on **64-bit Debian Trixie** or newer. Other ARM64 SBCs (Orange Pi 5, Rock Pi, etc.) running Trixie arm64 work best-effort. Bookworm is not supported: its glibc (2.36) is too old for the bundled astrometry libraries, so the package refuses to install there (`libc6 (>= 2.38)`) rather than installing and failing at boot.
 
-The Flutter client (`OpenAstroAra.Client`) runs on macOS, iOS, Android, Windows, and Linux desktops. A release has a ready-made package for the daemon ([RELEASES.md](RELEASES.md#what-a-release-contains)). There is no ready-made app yet: build the client yourself from the same release ([RUNNING.md](RUNNING.md)); the app warns when their versions differ.
+The Flutter client (`OpenAstroAra.Client`) runs on macOS, iOS, Android, Windows, and Linux desktops. Each release has a ready-made package for the daemon on apt ([RELEASES.md](RELEASES.md#the-package-and-the-apt-repository)). There is no ready-made app yet: build the client yourself from the same release ([RUNNING.md](RUNNING.md)); the app warns when their versions differ.
 
 ---
 
 ## Quick start
 
-Each Ara release has a ready-made server package for the rig's computer. It is
-free for everyone. **There is no release yet**: until the first one is out,
+Each Ara release has a ready-made server package for the rig's computer, on the
+[OpenAstro apt repository](https://apt.openastro.net). It is free for everyone.
+**There is no release yet**: until the first one is out,
 [build the package yourself](#build-the-package-yourself).
 
-The OpenAstro apt repository has no Ara release yet either, so you download the
-file and install it. **Do not run `apt install openastroara-server`**: the
-`0.0.0-dev` build that the repository still lists is an old test build.
-
 ```bash
-# 1. Open https://github.com/open-astro/openastro-ara/releases, pick a release and
-#    download these two files from its Assets. Copy both to the rig (or download
-#    them there):
-#      openastroara-server_<version>_arm64.deb
-#      openastroara-server_<version>_arm64.deb.sha256
+# 1. On the rig: add the OpenAstro apt repository, once. Skip this if you already
+#    installed AlpacaBridge from it.
+sudo apt install curl gpg
+curl -fsSL https://apt.openastro.net/repo/openastro-archive-keyring.gpg \
+    | sudo gpg --dearmor -o /usr/share/keyrings/openastro-archive-keyring.gpg
+echo "deb [arch=arm64 signed-by=/usr/share/keyrings/openastro-archive-keyring.gpg] https://apt.openastro.net trixie main" \
+    | sudo tee /etc/apt/sources.list.d/openastro.list
+#    To try betas too, write "trixie main beta" there in place of "trixie main".
 
-# 2. On the rig, in the folder with the two files: check the download, then install it
-#    (apt brings what it needs, such as libcfitsio10; the plate solver is inside)
-sha256sum -c openastroara-server_*_arm64.deb.sha256
-sudo apt install ./openastroara-server_*_arm64.deb
+# 2. Install Ara Server (apt brings what it needs, such as libcfitsio10; the plate
+#    solver is inside)
+sudo apt update
+sudo apt install openastroara-server
 
 # 3. Star database for the plate solver: download it from the app, not the shell.
 #    The setup wizard's review screen works out each camera's field of view and
@@ -53,9 +53,8 @@ curl http://$(hostname -s).local:5555/healthz   # expect "ok"
 That's it. The Flutter client auto-discovers the daemon via mDNS (`_openastroara._tcp.local`) on the same LAN.
 
 The package recommends the sibling packages the full experience expects — the AlpacaBridge
-equipment hub and the guider daemon. Those projects publish their own packages; apt installs
-them only when their repository is configured. Pass `--no-install-recommends` for a daemon-only
-install.
+equipment hub and the guider daemon. They are in the same apt repository, so apt installs them
+too. Pass `--no-install-recommends` for a daemon-only install.
 
 ### Build the package yourself
 
@@ -167,13 +166,12 @@ curl http://localhost:5555/api/v1/server/state | jq
 
 ## Updating
 
-The daemon does NOT auto-update, and the OpenAstro apt repository has no Ara release yet (only an
-old `0.0.0-dev` test build, which is not for use). To update, download the new release's package
-and install it over the old one (Quick start steps 1 and 2), over ssh or at the rig. Rebuild the
-app from the same release too:
+The daemon does NOT auto-update. Update it with apt, over ssh or at the rig, and rebuild the app
+from the same release too. A new release can take a few hours to reach apt:
 
 ```bash
-sudo apt install ./openastroara-server_<version>_arm64.deb
+sudo apt update
+sudo apt install openastroara-server
 # systemd unit + DB schema migrations apply automatically on restart
 ```
 
