@@ -135,7 +135,7 @@ void main() {
     expect(find.text('7.1.0'), findsOneWidget);
   });
 
-  testWidgets('what the SBC cannot do is said in one line each, and never as "up to date"', (tester) async {
+  testWidgets('what the SBC cannot do is said in one line each, and never as up to date', (tester) async {
     for (final (box, line) in [
       (FakeBox.rig()..checkCode = 'clock_wrong', 'The SBC’s clock is wrong, so it can’t look for updates. Connect it to the internet, wait a minute, then check again.'),
       (
