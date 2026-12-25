@@ -366,7 +366,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             // forever and RequireConnectedGuider would keep dispatching to a dead guider.
             guider.PHD2ConnectionLost += OnConnectionLost;
             guider.GuideEvent += OnGuideStep;
-            guider.LoopFrameArrived += OnLoopFrame;
+            guider.FrameArrived += OnGuiderFrame;
             guider.MarkerEvent += OnGuiderMarker;
             // §42.2: a structured device fault (guide camera dropped) — the link stays up, so this runs
             // the on_guider_lost policy without dropping to Error or starting §63.3 recovery.
@@ -714,6 +714,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 // #2169 review — guiding stops with the camera: guided, the light in progress is stopped and
                 // guiding restarts (after the camera is back) before the runs resume, as for a link loss.
                 var guided = GuidingOnLocked();
+                _loopFrameSinceDrop = null; // a repeat drop too: frames from before it prove nothing
                 if (_cameraFault is null) {
                     _cameraFault = PublishFaultLocked(EquipmentFaultKind.Disconnected, "equipment_disconnected", f => {
                         if (guided) {
@@ -1113,7 +1114,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         if (_guider is not null) {
             _guider.PHD2ConnectionLost -= OnConnectionLost;
             _guider.GuideEvent -= OnGuideStep;
-            _guider.LoopFrameArrived -= OnLoopFrame;
+            _guider.FrameArrived -= OnGuiderFrame;
             _guider.MarkerEvent -= OnGuiderMarker;
             _guider.EquipmentFault -= OnEquipmentFault;
             _guider.EquipmentReconnected -= OnEquipmentReconnected;

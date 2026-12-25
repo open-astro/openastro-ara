@@ -34,7 +34,7 @@ namespace OpenAstroAra.Server.Services;
 /// the runs over. A guider loss during the restore cuts it short; the reaction waits for that loss's recovery
 /// and restores again.
 /// A guide camera drop is closed only by real frames (rig check 2026-11-21: the guider said "camera back"
-/// while the camera was still unplugged): a guide step, a frame of the guider's loop, or a guide frame this service takes to check. From the
+/// while the camera was still unplugged): a guide step, the frames of the guider's own loop, or a guide frame this service takes to check. From the
 /// drop until then the camera watch (<see cref="WatchGuideCameraAsync"/>) takes one such frame now and then,
 /// whether or not a sequence is paused for it. The guider's "camera back" event is a hint that makes the watch
 /// check now. The shared reaction waits for the fault's recovery like any other.
@@ -95,10 +95,22 @@ public sealed partial class GuiderService {
         }
     }
 
-    // The guider's own loop got a picture: the camera is back, whether or not Ara's check frame got a turn.
-    private void OnLoopFrame(object? sender, EventArgs e) {
+    private int? _loopFrameSinceDrop; // the first loop frame's number since the camera dropped (under _gate)
+
+    // The guider takes pictures again: the camera is back, whether or not Ara's check frame got a turn. In its loop
+    // that takes two different frame numbers, because a star search repeats the last picture from before the drop.
+    private void OnGuiderFrame(object? sender, GuiderFrameEventArgs e) {
+        var loopFrame = e.LoopFrame;
         lock (_gate) {
-            if (ReferenceEquals(sender, _guider)) {
+            if (_cameraFault is null || !ReferenceEquals(sender, _guider)) {
+                return;
+            }
+            // A calibration step ends an unguided drop only: a guided one restarts guiding, not on top of a calibration.
+            var back = loopFrame is null
+                ? !ReferenceEquals(_cameraFault, _guidedLossFault)
+                : _loopFrameSinceDrop is { } first && first != loopFrame;
+            _loopFrameSinceDrop ??= loopFrame;
+            if (back) {
                 RecoverCameraFaultOnFramesLocked();
             }
         }
@@ -162,7 +174,7 @@ public sealed partial class GuiderService {
         try {
             await guider.CaptureSolverFrameAsync((int)GuideCameraCheckExposure.TotalMilliseconds, binning: null, gain: null,
                 subframe: null, path: null, save: false, ct,
-                notifyOnError: false).ConfigureAwait(false); // refused while the guider loops: its own frames tell
+                notifyOnError: false).ConfigureAwait(false); // refused while the guider is busy: its own frames tell
             var done = await frame.Task.WaitAsync(GuideCameraCheckExposure + GuideCameraCheckTimeout, ct).ConfigureAwait(false);
             if (!done.Success) {
                 LogGuideCameraCheckFailed(done.Error ?? "the frame failed");
