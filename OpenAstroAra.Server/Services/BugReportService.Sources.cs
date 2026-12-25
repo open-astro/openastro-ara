@@ -302,7 +302,7 @@ public sealed partial class BugReportService {
                             denied = true;
                         }
                         bytes += line.Length + 1;
-                        writer.WriteLine(BugReportRedactor.RedactText(line, mode));
+                        writer.WriteLine(BugReportRedactor.RedactJournalLine(line, mode));
                     }, ct);
                 } catch (Exception ex) when (ex is not OperationCanceledException) {
                     // A journal that cannot be read is a manifest line, never a failed bundle.

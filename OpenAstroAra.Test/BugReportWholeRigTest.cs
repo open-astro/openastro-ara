@@ -40,6 +40,8 @@ namespace OpenAstroAra.Test {
         private static readonly string[] JournalEntries = ["journal/boots.txt", "journal/kernel.log", "journal/openastroara-server.log",
             "journal/alpacabridge.log", "journal/openastro-guider.log"];
         private static readonly string[] AllSources = ["ara", "ara-nina", "alpacabridge", "guider", "system", "journal"];
+        // What the redacted bundle's made-up logs hold; "observatory" is also the last word of the site name.
+        private static readonly string[] PersonalText = ["sam", "observatory", "Hilltop", "Antarctica", "192.168.0."];
         private static readonly string[] Units = ["openastroara-server", "alpacabridge", "openastro-guider"];
 
         private string _root = null!;
@@ -50,6 +52,8 @@ namespace OpenAstroAra.Test {
         private string _aptHistory = null!;
         private readonly ConcurrentQueue<IReadOnlyList<string>> _journalCalls = new();
         private Func<IReadOnlyList<string>, IEnumerable<string>> _journal = args => [$"journal for {string.Join(' ', args)}"];
+        private const string UsbDrop = "[2026-10-28T23:41:02] usb 2-1: USB disconnect, device number 4";
+        private string _dmesg = UsbDrop;
 
         [SetUp]
         public void SetUp() {
@@ -64,6 +68,7 @@ namespace OpenAstroAra.Test {
             }
             _journalCalls.Clear();
             _journal = args => [$"journal for {string.Join(' ', args)}"];
+            _dmesg = UsbDrop;
         }
 
         [TearDown]
@@ -85,7 +90,7 @@ namespace OpenAstroAra.Test {
                 },
                 JournalUnits: ["openastroara-server", "alpacabridge", "openastro-guider"],
                 KernelRing: (_, output, _) => {
-                    output("[2026-10-28T23:41:02] usb 2-1: USB disconnect, device number 4");
+                    output(_dmesg);
                     return 0;
                 },
                 NinaLogDir: _ninaDir)) {
@@ -169,6 +174,41 @@ namespace OpenAstroAra.Test {
             using var zip = await OpenAsync(svc, prep.PreparationId);
             Assert.That(zip.GetEntry("profile.json"), Is.Not.Null, "the bundle did read the data folder");
             Assert.That(zip.Entries.Select(e => Read(zip, e.FullName)), Has.None.Contains(mark));
+        }
+
+        [Test]
+        public async Task A_redacted_bundle_names_nobody_and_no_computer_in_any_file() {
+            // Lines as each program on a rig writes them; the names and addresses are made up.
+            _journal = args => args.Contains("--list-boots")
+                ? ["  0 0123456789abcdef0123456789abcdef Wed 2026-10-28 20:00:00 UTC Wed 2026-10-28 23:59:59 UTC"]
+                : ["2026-10-28T22:00:01+00:00 observatory openastroara-server[812]: Now listening on: http://192.168.0.10:5555",
+                   "2026-10-28T22:00:02+00:00 observatory systemd[1]: Hostname set to <observatory>."];
+            _dmesg = "2026-10-28T20:00:01,000001+00:00 systemd[1]: Hostname set to <observatory>.";
+            Write(Path.Combine(_profileDir, "logs", "openastroara-20261028.log"),
+                "{\"@t\":\"2026-10-28T22:00:03Z\",\"@mt\":\"Store at {Path}\",\"Path\":\"/home/sam\"}\n"
+                + "{\"@t\":\"2026-10-28T22:00:04Z\",\"@l\":\"Error\",\"@mt\":\"Guider\",\"@x\":\"System.Net.Sockets.SocketException (111): Connection refused (observatory:4400)\"}\n");
+            Write(Path.Combine(_ninaDir, "20261028-220306.log"), "2026-10-28T22:03:06|INFO|open /home/sam/captures\n");
+            Write(Path.Combine(_bridgeDir, "alpacabridge-2026-10-28.log"), "22:00:05 discovery answered to 192.168.0.23, driver version 10.1.2.3\n");
+            Write(Path.Combine(_guiderDir, "PHD2_DebugLog_2026-10-28_220000.txt"), "22:00:06.000 00.000 1 client connected from observatory.local\n");
+            Write(_aptHistory, "Start-Date: 2026-10-28  18:41:20\nCommandline: apt install /home/sam/ara.deb\nRequested-By: sam (1000)\n");
+            Write(Path.Combine(_profileDir, "profile.json"),
+                "{\"name\":\"rig\",\"site\":{\"site_name\":\"Hilltop Observatory\",\"observer_name\":\"Sam Example\",\"time_zone\":\"Antarctica/Troll\"}}");
+            using var svc = Service();
+
+            var prep = await svc.PrepareAsync(null, CancellationToken.None, BugReportSharingMode.Redacted, DateTimeOffset.UtcNow.AddDays(-1));
+
+            using var zip = await OpenAsync(svc, prep.PreparationId);
+            var texts = zip.Entries.ToDictionary(e => e.FullName, e => Read(zip, e.FullName).Replace(_root, "", StringComparison.Ordinal));
+            Assert.Multiple(() => {
+                foreach (var (entry, text) in texts) {
+                    foreach (var personal in PersonalText) {
+                        Assert.That(text, Does.Not.Contain(personal).IgnoreCase, $"{personal} in {entry}");
+                    }
+                }
+                Assert.That(texts["journal/openastroara-server.log"], Does.Contain("[REDACTED-HOST] openastroara-server[812]: Now listening on: http://[REDACTED-IP]:5555"));
+                Assert.That(texts["alpacabridge/alpacabridge-2026-10-28.log"], Does.Contain("driver version 10.1.2.3"), "a version is not an address");
+                Assert.That(texts["system/history.log"], Does.Contain("Requested-By: [REDACTED-USER] (1000)"));
+            });
         }
 
         [Test]
