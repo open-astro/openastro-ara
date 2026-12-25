@@ -68,11 +68,22 @@ namespace OpenAstroAra.Test {
             factory ??= HeadlessSequencerFactory.WithDefaults();
             var deserializer = new SequenceBodyDeserializer(factory);
             var fake = new FakeSequenceService(id, body, templateOrigin);
-            return new SequencerService(deserializer, ws: ws, sequencesResolver: () => fake, checkpoint: null,
+            var told = ws is null ? null : new RunEventLog(ws);
+            var svc = new SequencerService(deserializer, ws: told, sequencesResolver: () => fake, checkpoint: null,
                 frames: frames, unattendedShutdown: unattendedShutdown,
                 profileStore: profileStore, calibrationResolver: () => calibration, notifications: notifications,
                 cameraResolver: () => camera, polarAlignResolver: () => polarAlign, telescopeServiceResolver: () => telescope);
+            if (told is not null) {
+                EventLogs.Add(svc, told);
+            }
+            return svc;
         }
+
+        /// <summary>The event log of each service whose test looks at the events, for the waits below.</summary>
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SequencerService, RunEventLog> EventLogs = new();
+
+        private static Task ToldAsync(SequencerService svc, Guid id) =>
+            EventLogs.TryGetValue(svc, out var told) ? told.ToldAsync(svc, id) : Task.CompletedTask;
 
         [Test]
         public async Task A_run_started_over_an_open_polar_align_ends_that_routine_before_its_first_instruction() {
@@ -267,6 +278,7 @@ namespace OpenAstroAra.Test {
             for (var i = 0; i < 250; i++) { // up to ~5s
                 var s = await svc.GetRunStateAsync(id, CancellationToken.None);
                 if (s is not null && s.State is SequenceRunState.Completed or SequenceRunState.Failed or SequenceRunState.Stopped) {
+                    await ToldAsync(svc, id);
                     return s;
                 }
                 await Task.Delay(20);
@@ -278,7 +290,10 @@ namespace OpenAstroAra.Test {
             SequenceRunStateDto? s = null;
             for (var i = 0; i < 250; i++) { // up to ~5s
                 s = await svc.GetRunStateAsync(id, CancellationToken.None);
-                if (s is not null && s.State == target) return;
+                if (s is not null && s.State == target) {
+                    await ToldAsync(svc, id);
+                    return;
+                }
                 await Task.Delay(20);
             }
             // #1244 — a missed transition fails here, where it happened, not three asserts later.
@@ -715,6 +730,9 @@ namespace OpenAstroAra.Test {
             await svc.StartAsync(id, StartReq, null, CancellationToken.None);
             var state = await WaitForTerminalAsync(svc, id);
             Assert.That(state!.State, Is.EqualTo(SequenceRunState.Completed));
+            for (var i = 0; i < 250 && !scopeAtEvent.ContainsKey("session.ended"); i++) { // up to ~5s
+                await Task.Delay(20); // the session ends after the run's own last event
+            }
 
             frames.Verify(f => f.CreateRunSessionAsync(It.IsAny<CancellationToken>()), Times.Once);
             frames.Verify(f => f.EndSessionAsync(sid, It.IsAny<CancellationToken>()), Times.Once);
