@@ -557,8 +557,11 @@ Ara assumes you're asleep while it works:
   also in the sequence editor's Calibration category for hand-built plans. Wherever you choose sky
   flats, Ara says that the telescope will move and where it will point. Ara does not unpark the
   mount for them. When the mount is parked, or cannot reach that part of the sky, the run pauses
-  and says why, and takes no flats until you press Resume. Started by day, the run waits for the
-  sun to set before it cools the camera or moves the telescope.
+  and says why, and takes no flats until you press Resume. Guiding and tracking stop when the
+  run starts, so the mount rests while it waits. Started by day, the run waits for the sun to set
+  before it cools the camera or moves the telescope. Ara never turns the telescope for sky flats
+  while the sun is up: press Resume after sunrise, and the run pauses again until you press it at
+  twilight.
 - **Emergency stop**: the red **Emergency Stop** button is on every page, in both looks: on the
   status bar at the bottom of Standard, in the bar of Simple Mode and of its pages, and at the bottom of Standard's
   pages that cover the status bar (the Image Library, Stats, Calibration, the set-up wizard). The safety alarm
