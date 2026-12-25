@@ -13,6 +13,7 @@ import '../../state/server_state.dart';
 import '../../state/ws/ws_providers.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
+import '../../widgets/new_box_rows.dart';
 import 'companion_portrait_shell.dart' show simpleSideways;
 import 'phone_sheet.dart';
 import 'simple_shell.dart' show SimplePanel, simpleRailScale;
@@ -304,6 +305,7 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
               else
                 for (final s in others) row(s, isSession: false),
               ],
+              const NewBoxRows(overShell: true),
               if (failed != null)
                 // Announced as it appears, as the message pills are.
                 Semantics(
