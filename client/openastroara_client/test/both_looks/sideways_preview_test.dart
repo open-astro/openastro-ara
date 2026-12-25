@@ -270,8 +270,8 @@ void main() {
     await closeLook(tester, shell);
   });
 
-  for (final size in [_sideways, _upright]) {
-    testWidgets('on a phone ${size.width > size.height ? 'sideways' : 'upright'} Twilight sky says under the choice that the telescope will move', (tester) async {
+  for (final (way, size) in [('sideways', _sideways), ('upright', _upright)]) {
+    testWidgets('on a phone $way Twilight sky says under the choice that the telescope will move', (tester) async {
       final shell = await _phone(tester, FakeRig(_night({'L': 30, 'OIII': 0})), size: size);
       await _calibration(tester);
       final note = find.textContaining('The telescope moves then');
