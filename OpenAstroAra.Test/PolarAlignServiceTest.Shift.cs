@@ -351,12 +351,16 @@ namespace OpenAstroAra.Test {
             await svc.StopAlignerAsync(null, CancellationToken.None).ConfigureAwait(false);
             await AlignerEventAsync(ws, PolarAlignCorrectionStates.Stopped).ConfigureAwait(false);
             var moves = aligner.Moves.Length;
+            var mark = ws.Events.Count;
 
             await MeasureAgainToAdjustingAsync(svc, ws, photos: 4).ConfigureAwait(false);
 
             var status = await svc.GetStatusAsync(CancellationToken.None).ConfigureAwait(false);
             Assert.That((status.State, status.Correction!.State), Is.EqualTo(("adjusting", PolarAlignCorrectionStates.Stopped)));
             Assert.That(aligner.Moves, Has.Length.EqualTo(moves));
+            Assert.That(ws.Events.Skip(mark).Where(e => e.Type == WsEventCatalog.PolarAlignCorrection)
+                    .Select(e => e.Payload.GetProperty("state").GetString()), Is.All.EqualTo(PolarAlignCorrectionStates.Stopped),
+                "nor did Ara say in between that they work");
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
         }
 
