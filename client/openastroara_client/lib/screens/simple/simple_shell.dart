@@ -4663,9 +4663,6 @@ class _SettingsSheet extends ConsumerStatefulWidget {
 }
 
 class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
-  /// Its name in the full list of settings.
-  static final _softwarePage = findPanelInfo('app.updates')!.label;
-
   late String _section = widget.section;
 
   /// The list of sections, not one of them.
@@ -4824,7 +4821,7 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
                       rows: [
                         PhoneRow(
                           key: const Key('simple-software'),
-                          label: _softwarePage,
+                          label: l10n.softwareTitle,
                           trailing: const UpdateDot(),
                           onTap: widget.onUpdates,
                         ),
@@ -4905,7 +4902,7 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
                 ),
                 row(
                   'Software',
-                  _softwarePage,
+                  l10n.softwareTitle,
                   UpdateDot(child: glyph(Icons.system_update_alt)),
                   onTap: widget.onUpdates,
                   id: 'simple-software',

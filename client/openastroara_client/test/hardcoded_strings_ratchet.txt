@@ -116,7 +116,6 @@ lib/widgets/session_ended_summary_listener.dart 5
 lib/widgets/settings/auto_connect_row.dart 1
 lib/widgets/settings/section_panel.dart 1
 lib/widgets/settings/time_sync_section.dart 35
-lib/widgets/settings_gear_button.dart 1
 lib/widgets/sky_atlas/data_manager_modal.dart 27
 lib/widgets/sky_atlas/optimal_sub_calculator_dialog.dart 16
 lib/widgets/sky_atlas/planning_visuals.dart 2

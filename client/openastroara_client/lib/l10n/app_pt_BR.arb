@@ -3073,6 +3073,7 @@
   "boxProblemCannot": "Este SBC não consegue instalar o Ara pelo app. Prepare-o com uma imagem do OpenAstro.",
   "boxProblemSilent": "O Ara está instalado, mas ainda não responde. Reinicie o SBC e tente de novo.",
   "boxProblemUnknown": "O SBC diz: {words}",
+  "softwareTitle": "Software e atualizações",
   "softwareNotInstalled": "não instalado",
   "softwareNew": "Novo: {version}",
   "softwareAhead": "{part} é mais novo que a versão publicada. Ele fica como está.",
@@ -3108,6 +3109,6 @@
   "boxProblemRigUnclear": "O Ara Server não diz com clareza se o setup está livre. Desligar e ligar o SBC pode ajudar.",
   "boxProblemNotStarted": "O SBC não recebeu o início. Tente de novo.",
   "versionAppOlder": "Este app ({app}) é mais antigo que o Ara no SBC ({server}). Atualize o app.",
-  "versionServerOlder": "O Ara no SBC ({server}) é mais antigo que este app ({app}). Atualize o SBC em Ajustes, em Software & updates.",
+  "versionServerOlder": "O Ara no SBC ({server}) é mais antigo que este app ({app}). Atualize o SBC em Ajustes, em Software e atualizações.",
   "versionTestBuild": "O Ara no SBC ({server}) e este app ({app}) têm versões diferentes, e um deles é uma versão de teste."
 }

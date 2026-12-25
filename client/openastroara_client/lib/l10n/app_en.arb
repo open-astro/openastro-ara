@@ -12228,6 +12228,8 @@
   "@boxProblemSilent": {"description": "Set-up page, the reason"},
   "boxProblemUnknown": "The SBC says: {words}",
   "@boxProblemUnknown": {"description": "Set-up page, the reason in the SBC's own English words, when the app does not know its code", "placeholders": {"words": {"type": "String"}}},
+  "softwareTitle": "Software & updates",
+  "@softwareTitle": {"description": "The page's name in the list of settings and over the page. versionServerOlder names it too: keep the two the same"},
   "softwareNotInstalled": "not installed",
   "@softwareNotInstalled": {"description": "Software & updates page, beside a part that the SBC lacks"},
   "softwareNew": "New: {version}",

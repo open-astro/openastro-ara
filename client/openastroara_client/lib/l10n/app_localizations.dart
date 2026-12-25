@@ -18552,6 +18552,12 @@ abstract class AppLocalizations {
   /// **'The SBC says: {words}'**
   String boxProblemUnknown(String words);
 
+  /// The page's name in the list of settings and over the page. versionServerOlder names it too: keep the two the same
+  ///
+  /// In en, this message translates to:
+  /// **'Software & updates'**
+  String get softwareTitle;
+
   /// Software & updates page, beside a part that the SBC lacks
   ///
   /// In en, this message translates to:

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart' show Way;
 import 'package:openastroara/services/server_api.dart' show RigUse;
+import 'package:openastroara/state/app_locale_state.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/launch_gate_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
@@ -177,6 +178,20 @@ void main() {
         reason: why,
       );
       expect(tester.widget<FilledButton>(_key('software-update')).onPressed, isNull, reason: why);
+      await closeLook(tester, app);
+    }
+  });
+
+  testWidgets('the page has a Portuguese name too, in every look', (tester) async {
+    for (final (look, size) in _all) {
+      final why = '${look.title} ${size ?? look.size}';
+      final app = await _app(tester, look, FakeBox.rig(), RigLink(), size: size);
+      await _openPage(tester, look);
+      expect(find.text('Software & updates'), findsWidgets, reason: why);
+      app.read(appLocaleProvider.notifier).set(const Locale('pt', 'BR'));
+      await settle(tester);
+      expect(find.text('Software e atualizações'), findsWidgets, reason: why);
+      expect(find.text('Software & updates'), findsNothing, reason: why);
       await closeLook(tester, app);
     }
   });

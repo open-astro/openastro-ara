@@ -11362,6 +11362,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get softwareTitle => 'Software & updates';
+
+  @override
   String get softwareNotInstalled => 'not installed';
 
   @override

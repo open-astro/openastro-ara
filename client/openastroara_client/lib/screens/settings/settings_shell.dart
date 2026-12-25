@@ -289,7 +289,7 @@ class _PanelRow extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                panel.label,
+                panel.name(context.l10n),
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
             ),
@@ -394,7 +394,7 @@ class _PanelHeaderState extends ConsumerState<_PanelHeader> {
               ),
             Expanded(
               child: Text(
-                widget.info?.label ?? 'Settings',
+                widget.info?.name(context.l10n) ?? 'Settings',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.titleMedium,
@@ -534,7 +534,7 @@ class _PanelBody extends StatelessWidget {
       'support.logs' => const SupportTab(),
       _ => GenericPlaceholderPanel(
         panelId: panelId,
-        label: findPanelInfo(panelId)?.label ?? panelId,
+        label: findPanelInfo(panelId)?.name(context.l10n) ?? panelId,
         note: 'This section is not available yet.',
       ),
     };

@@ -11362,6 +11362,9 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get softwareTitle => 'Software & updates';
+
+  @override
   String get softwareNotInstalled => 'not installed';
 
   @override
@@ -22957,6 +22960,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
+  String get softwareTitle => 'Software e atualizações';
+
+  @override
   String get softwareNotInstalled => 'não instalado';
 
   @override
@@ -23085,7 +23091,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String versionServerOlder(String server, String app) {
-    return 'O Ara no SBC ($server) é mais antigo que este app ($app). Atualize o SBC em Ajustes, em Software & updates.';
+    return 'O Ara no SBC ($server) é mais antigo que este app ($app). Atualize o SBC em Ajustes, em Software e atualizações.';
   }
 
   @override
