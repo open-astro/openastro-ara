@@ -13413,7 +13413,7 @@ abstract class AppLocalizations {
   /// **'Couldn\'t read that file — check it still exists and you have access.'**
   String get sequenceImportReadError;
 
-  /// Sequencer, Import NINA: the file is not JSON, or is JSON that is not a NINA sequence (a v1 or other schemaVersion body, no type, a root that is not a container); the sentence docs/specs/sequence-v2.md words
+  /// Sequencer, Import NINA: the file is not JSON, or is JSON that is not a NINA sequence (a schemaVersion the server does not store, no type, a root that is not a container); the sentence docs/specs/sequence-v2.md words
   ///
   /// In en, this message translates to:
   /// **'This file is not a NINA sequence.'**

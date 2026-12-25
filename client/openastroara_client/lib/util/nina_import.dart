@@ -1,12 +1,15 @@
+import '../models/sequence/instruction_catalog.dart'
+    show sequentialContainerType;
 import '../models/sequence/sequence_v2_kinds.dart';
+import '../models/sequence/slew_target_body.dart' show sequenceSchemaVersion;
 
 /// Client-side NINA import (docs/specs/sequence-v2.md, "NINA JSON import",
 /// #2026): the successor of the `$type`-renaming translation. It maps a NINA
 /// Json.NET export to a sequence v2 document (a tree of `kind` nodes) and
 /// collects the warnings the user sees before the upload. The file lives on
-/// this machine, so the mapping is client code and the daemon's v2 validator
-/// gates the create. The kind table and the rename rules are data in
-/// `sequence_v2_kinds.dart`.
+/// this machine, so the mapping is client code. The kind table and the rename
+/// rules are data in `sequence_v2_kinds.dart`. No daemon reads v2 yet (#2025):
+/// the upload is [ninaSequenceToUpload].
 ///
 /// What cannot be mapped becomes a placeholder (`kind: "unknown"`) that keeps
 /// the source node; a file that cannot be imported at all is refused with
@@ -36,8 +39,122 @@ class NinaImportRefused implements Exception {
   String toString() => 'NinaImportRefused: $message';
 }
 
-/// The value of `schemaVersion` the importer writes.
+/// The value of `schemaVersion` in a v2 document.
 const String schemaVersion = 'openastroara-sequence-v2';
+
+/// What an import uploads: the file itself as the sequence format the daemon
+/// stores, edits and runs today ([sequenceSchemaVersion], ADR 0018), with the
+/// refusals and the warnings of [translateNinaSequence]. When the daemon
+/// stores v2 (#2025), the upload is that document. A file that already says
+/// [sequenceSchemaVersion] (a sequence Ara shared) takes the same way: it may
+/// hold what an earlier import left in it.
+///
+/// Every property stays as found, but for four things. The `$type` names of
+/// NINA's sequencer change to the names the editor and the daemon know. An
+/// area container becomes a sequential one, because the daemon does not
+/// register its class and would skip everything inside. A value that the file
+/// writes once and then names by `$ref` (a filter, a binning) is written out
+/// at each use, because the editor reads and changes one step at a time. The
+/// counts of a run that is over start again from zero ([_runCounters]).
+NinaImportTranslation ninaSequenceToUpload(Map<String, dynamic> file) {
+  final version = file['schemaVersion'];
+  if (version != null && version != sequenceSchemaVersion) {
+    throw const NinaImportRefused(NinaRefusal.notNina);
+  }
+  final body = _Upload(file).object(file);
+  // A shared plan is checked with its references resolved: one the editor left
+  // without its object is no reason to refuse it.
+  final checked = version == null ? file : ({...body}..remove('schemaVersion'));
+  return NinaImportTranslation(
+    body: {...body, 'schemaVersion': sequenceSchemaVersion},
+    warnings: translateNinaSequence(checked).warnings,
+  );
+}
+
+/// What the engine counts during a run. NINA saves the counts with the file,
+/// and a loop that says it is finished takes no frames.
+const _runCounters = {'CompletedIterations', 'ExposureCount'};
+
+/// Makes the body of [ninaSequenceToUpload].
+class _Upload {
+  _Upload(Map<String, dynamic> file) : _ids = _objectsById(file);
+
+  final Map<String, Map> _ids;
+  final _copying = Set<Object>.identity();
+
+  /// [v] as it is uploaded. A [copy] of a shared value leaves out the `$id`s,
+  /// which stay with the original.
+  Object? of(Object? v, {bool copy = false}) => switch (v) {
+    {r'$ref': final id} => _shared(v, _ids[id]),
+    Map m => object(m, copy: copy),
+    List l => [for (final e in l) of(e, copy: copy)],
+    _ => v,
+  };
+
+  Map<String, dynamic> object(Map m, {bool copy = false}) => {
+    for (final MapEntry(:key, :value) in m.entries)
+      if (!copy || key != r'$id')
+        key as String: switch (value) {
+          String type when key == r'$type' => _araType(type),
+          {r'$ref': _} when key == 'Parent' => value,
+          num _ when _runCounters.contains(key) && _isStep(m) => 0,
+          _ => of(value, copy: copy),
+        },
+  };
+
+  /// A copy of [value], which [ref] names. The [ref] stays when it links to a
+  /// node (each has a `Parent`) or back into the value itself; a link to
+  /// nothing is null, as the daemon reads it.
+  Object? _shared(Map ref, Map? value) {
+    if (value == null) return null;
+    if (value.containsKey('Parent') || !_copying.add(value)) return ref;
+    final copied = object(value, copy: true);
+    _copying.remove(value);
+    return copied;
+  }
+}
+
+/// Whether [m] is a node of the sequencer. A plugin may use a counter's name
+/// for a setting.
+bool _isStep(Map m) => switch (m[r'$type']) {
+  String type => _araType(type).startsWith('OpenAstroAra.Sequencer.'),
+  _ => false,
+};
+
+/// The name of [type] in Ara's sequencer; a type of another namespace stays.
+String _araType(String type) {
+  final full = type.split(',').first.trim();
+  final cls = full.split('.').last;
+  if (full.startsWith(ninaConnectorNamespace) &&
+      ninaConnectorClasses.contains(cls)) {
+    final group = cls == 'ReconnectTrigger' ? 'Trigger' : 'SequenceItem';
+    return 'OpenAstroAra.Sequencer.$group.Connect.$cls, OpenAstroAra.Sequencer';
+  }
+  for (final namespace in ninaSequencerNamespaces) {
+    if (!full.startsWith(namespace)) continue;
+    return ninaAreaContainers.contains(cls)
+        ? sequentialContainerType
+        : 'OpenAstroAra.Sequencer.${full.substring(namespace.length)}, OpenAstroAra.Sequencer';
+  }
+  return type;
+}
+
+/// The objects in [root] by their `$id`.
+Map<String, Map> _objectsById(Object? root) {
+  final ids = <String, Map>{};
+  void index(Object? v) {
+    if (v is Map) {
+      final id = v[r'$id'];
+      if (id is String) ids[id] = v;
+      v.values.forEach(index);
+    } else if (v is List) {
+      v.forEach(index);
+    }
+  }
+
+  index(root);
+  return ids;
+}
 
 const _reasonNoKind = 'OpenAstro Ara has no kind for this NINA type.';
 const _reasonPlugin =
@@ -138,24 +255,12 @@ enum _List {
 }
 
 class _Mapper {
-  _Mapper(Map<String, dynamic> root) {
-    _index(root);
-  }
+  _Mapper(Map<String, dynamic> root) : _ids = _objectsById(root);
 
   final targets = <Map<String, dynamic>>[];
   final warnings = <String>[];
-  final _ids = <String, Map>{};
+  final Map<String, Map> _ids;
   final _active = Set<Object>.identity();
-
-  void _index(Object? v) {
-    if (v is Map) {
-      final id = v[r'$id'];
-      if (id is String) _ids[id] = v;
-      v.values.forEach(_index);
-    } else if (v is List) {
-      v.forEach(_index);
-    }
-  }
 
   Never _refuse([NinaRefusal why = NinaRefusal.notNina]) =>
       throw NinaImportRefused(why);
@@ -325,6 +430,8 @@ class _Mapper {
           if (sequenceV2Providers[cls] case final p?) out[name] = p;
         case 'binning' || 'filter':
           out[name] = nested(name, v);
+        case 'completedIterations' || 'exposureCount':
+          out[name] = 0; // [_runCounters]
         default:
           out[name] = field(name, v);
       }

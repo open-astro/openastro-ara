@@ -9852,7 +9852,7 @@
   },
   "sequenceImportNotNina": "This file is not a NINA sequence.",
   "@sequenceImportNotNina": {
-    "description": "Sequencer, Import NINA: the file is not JSON, or is JSON that is not a NINA sequence (a v1 or other schemaVersion body, no type, a root that is not a container); the sentence docs/specs/sequence-v2.md words"
+    "description": "Sequencer, Import NINA: the file is not JSON, or is JSON that is not a NINA sequence (a schemaVersion the server does not store, no type, a root that is not a container); the sentence docs/specs/sequence-v2.md words"
   },
   "sequenceImportSharedNode": "This sequence has a shared node, which OpenAstro Ara cannot import.",
   "@sequenceImportSharedNode": {
