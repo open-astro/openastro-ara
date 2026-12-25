@@ -7,6 +7,7 @@ import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/dome_status.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/screens/simple/phone_sheet.dart' show PhoneSwitch;
 import 'package:openastroara/screens/simple/simple_device_windows.dart';
 import 'package:openastroara/screens/simple/simple_shell.dart'
     show SimpleSegment;
@@ -171,14 +172,23 @@ Future<(ProviderContainer, _Dome)> _pump(
 
 Finder _key(String k) => find.byKey(Key('simple-dome-$k'));
 
+/// The Follows the mount switch, with its state in a word beside it.
+Finder get _follow => find.ancestor(
+  of: _key('follow-switch'),
+  matching: find.byType(PhoneSwitch),
+);
+
 void main() {
   testWidgets(
     'the dome from the front and from above, its azimuth, and the shutter as segments',
     (tester) async {
       final (_, dome) = await _pump(tester, _wire());
-      expect(find.text('Dome · ScopeDome'), findsOneWidget);
-      expect(tester.getSize(_key('front')), const Size.square(150));
-      expect(tester.getSize(_key('dial')), const Size.square(150));
+      expect(
+        tester.getSize(_key('front')),
+        const Size.square(144),
+        reason: 'each half of the card',
+      );
+      expect(tester.getSize(_key('dial')), const Size.square(144));
       expect(
         tester.getCenter(_key('dial')).dx,
         lessThan(tester.getCenter(_key('front')).dx),
@@ -741,25 +751,24 @@ void main() {
   ) async {
     await _pump(tester, _wire());
     expect(find.text('Follows the mount'), findsOneWidget);
-    expect(_key('follow-on'), findsOneWidget);
-    expect(_key('follow-off'), findsOneWidget);
+    expect(_follow, findsOneWidget);
 
     await _pump(tester, _wire(rotates: false, azimuth: null));
     expect(find.text('Follows the mount'), findsNothing);
-    expect(_key('follow-on'), findsNothing);
+    expect(_follow, findsNothing);
   });
 
-  testWidgets('each Follows the mount segment sends the follow command', (
+  testWidgets('the Follows the mount switch sends the follow command', (
     tester,
   ) async {
     final (_, dome) = await _pump(tester, _wire());
-    expect(tester.widget<SimpleSegment>(_key('follow-off')).selected, isTrue);
-    await tester.tap(_key('follow-on'));
+    expect(tester.widget<PhoneSwitch>(_follow).on, isFalse);
+    await tester.tap(_key('follow-switch'));
     await tester.pump();
     dome.set(_wire(following: true));
     await tester.pump();
-    expect(tester.widget<SimpleSegment>(_key('follow-on')).selected, isTrue);
-    await tester.tap(_key('follow-off'));
+    expect(tester.widget<PhoneSwitch>(_follow).on, isTrue);
+    await tester.tap(_key('follow-switch'));
     await tester.pump();
     expect(dome.calls, ['follow on', 'follow off']);
   });
@@ -870,21 +879,13 @@ void main() {
       'word and the state', (tester) async {
     final handle = tester.ensureSemantics();
     await _pump(tester, _wire(following: true));
-    final on = tester.getSemantics(_key('follow-on'));
-    final off = tester.getSemantics(_key('follow-off'));
-    expect(on.label, contains('Follows the mount'));
-    expect(on.label, contains('On'));
-    expect(off.label, contains('Follows the mount'));
-    expect(off.label, contains('Off'));
     expect(
-      tester.getSemantics(_key('follow-on')),
-      matchesSemantics(
-        label: 'Follows the mount\nOn',
-        isButton: true,
-        isSelected: true,
-        isEnabled: true,
-        hasEnabledState: true,
-        hasSelectedState: true,
+      tester.getSemantics(_follow),
+      isSemantics(
+        label: 'Follows the mount',
+        value: 'On',
+        isToggled: true,
+        hasTapAction: true,
       ),
     );
     handle.dispose();

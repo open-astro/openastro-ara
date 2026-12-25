@@ -13,7 +13,7 @@ import '../../state/sky_atlas/dso_catalog_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/coord_parse.dart' show looksLikeCoordinates;
-import 'companion_portrait_shell.dart' show companionSideways;
+import 'companion_portrait_shell.dart' show simpleSideways;
 import 'phone_sheet.dart' show PhoneGroup;
 import 'simple_plan_panel.dart' show SimpleSuggestion;
 import 'simple_shell.dart'
@@ -241,13 +241,13 @@ class _SimpleSearchPanelState extends ConsumerState<SimpleSearchPanel> {
 
   /// [rows] of one kind: sideways on a card, a hairline between them.
   List<Widget> _card(List<Widget> rows) =>
-      rows.isNotEmpty && companionSideways(context, ref)
+      rows.isNotEmpty && simpleSideways(context, ref)
       ? [PhoneGroup(rows: rows)]
       : rows;
 
   @override
   Widget build(BuildContext context) {
-    final side = companionSideways(context, ref);
+    final side = simpleSideways(context, ref);
     final l10n = context.l10n;
     final q = _query.text;
     final sky = searchSuggestions(

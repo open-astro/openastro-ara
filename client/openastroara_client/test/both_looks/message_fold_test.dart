@@ -73,25 +73,11 @@ Future<ProviderContainer> _phone(
   return shell;
 }
 
-/// Upright from the deck's menu, sideways from the rails.
-Future<void> _go(WidgetTester tester, String section, String rail) async {
-  await openPhoneMenu(tester);
-  var button = find.byKey(Key('companion-section-$section'));
-  if (button.evaluate().isEmpty) {
-    if (section == 'plan') {
-      await tester.tap(find.byKey(const Key('simple-mode')));
-      await settle(tester);
-    }
-    button = find.byKey(Key(rail));
-  }
-  await tester.ensureVisible(button);
-  await tester.pump();
-  await tester.tap(button);
-  await settle(tester);
-}
+Future<void> _go(WidgetTester tester, String section) =>
+    tapInPhoneMenu(tester, 'companion-section-$section');
 
 Future<void> _openPlan(WidgetTester tester) async {
-  await _go(tester, 'plan', 'simple-mode-plan');
+  await _go(tester, 'plan');
   if (_sheet.evaluate().isEmpty) {
     await tester.tap(find.byKey(const Key('simple-settings')));
     await settle(tester);
@@ -138,7 +124,7 @@ void main() {
       final shell = await _phone(tester, size: size);
       _ask(shell);
       await settle(tester);
-      await _go(tester, 'best', 'simple-best-open');
+      await _go(tester, 'best');
       expect(find.byKey(const Key('best-screen')), findsOneWidget);
       final stop = tester.getRect(find.byType(EmergencyStopButton).hitTestable());
       final line = tester.getRect(_line.hitTestable());
@@ -300,7 +286,7 @@ void main() {
     // Sideways: the panel stays open under the page, so messages still fold.
     final shell = await _phone(tester, size: const Size(914, 411));
     await _openPlan(tester);
-    await _go(tester, 'best', 'simple-best-open');
+    await _go(tester, 'best');
     _ask(shell);
     await settle(tester);
     expect(_choose, findsOneWidget);
@@ -437,7 +423,7 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final shell = await _phone(tester, size: const Size(375, 667));
-    await _go(tester, 'best', 'simple-best-open');
+    await _go(tester, 'best');
     _messages(shell).show(SimpleMessageKind.error, 'Something failed');
     await settle(tester);
     final words = find.textContaining('Something failed').hitTestable();
@@ -455,7 +441,7 @@ void main() {
   testWidgets('on a phone over a dialog the folded line is at the top, clear of its buttons', (tester) async {
     final shell = await _phone(tester);
     _ask(shell);
-    await _go(tester, 'best', 'simple-best-open');
+    await _go(tester, 'best');
     final page = tester.element(find.byKey(const Key('best-screen')));
     unawaited(showModalBottomSheet<void>(context: page, builder: (_) => const SizedBox(height: 150, child: Text('Help'))));
     await settle(tester);
@@ -498,8 +484,8 @@ void main() {
     final shell = await showLook(tester, Look.simple, FakeRig(), socket: RigLink().call);
     _ask(shell);
     await settle(tester);
-    await tester.tap(find.byKey(const Key('simple-rail-tab-plan')));
-    await settle(tester);
+    await _go(tester, 'plan');
+    expect(_sheet, findsOneWidget);
     expect(_line, findsNothing);
     expect(_choose, findsOneWidget);
     await closeLook(tester, shell);

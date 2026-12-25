@@ -14,20 +14,16 @@ import '../../theme/ara_metrics.dart';
 String bestMinute(int m) =>
     '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
 
-/// Sort, the filters and the count of Tonight's Best, the same in both looks:
-/// on Simple Mode's page and, folded, in the full UI's Planning panel.
+/// Sort and the filters of Tonight's Best, folded, in the full UI's Planning
+/// panel. Simple Mode's page sets the same choices from its own sheets.
 class BestControls extends ConsumerWidget {
-  const BestControls({super.key, this.showCount = true});
-
-  /// False where the count stands beside the controls already.
-  final bool showCount;
+  const BestControls({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final choices = ref.watch(tonightsBestShownChoicesProvider);
     final ranked = ref.watch(tonightsBestProvider).value;
     final knowsField = fieldKnown(ranked ?? const []);
-    final count = showCount ? bestCount(context, ref) : null;
     final l10n = context.l10n;
     final n = ref.read(tonightsBestChoicesProvider.notifier);
     final types = [
@@ -39,7 +35,7 @@ class BestControls extends ConsumerWidget {
       (BestType.other, l10n.bestTypeOther, 'other'),
     ];
     // Each group only as wide as its segments need (the full width when they
-    // need more), so the Wrap can put groups side by side on a wide window.
+    // need more), so the Wrap can put groups side by side.
     Widget group(String label, Widget child) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -59,8 +55,8 @@ class BestControls extends ConsumerWidget {
           children: [
             group(
               l10n.bestSort,
-              // Four are too many for one row of segments on a phone or in the
-              // panel: chips go over to a second row and keep their letters.
+              // Four are too many for one row of segments in the panel: chips
+              // go over to a second row and keep their letters.
               Wrap(
                 spacing: AraSpace.s8,
                 runSpacing: AraSpace.s8,
@@ -185,14 +181,7 @@ class BestControls extends ConsumerWidget {
             ),
           ),
         ),
-        Text(
-          [
-            ?count,
-            l10n.bestKept,
-          ].join(' · '),
-          key: const Key('best-count'),
-          style: kSimpleCaption,
-        ),
+        Text(l10n.bestKept, style: kSimpleCaption),
       ],
     );
   }

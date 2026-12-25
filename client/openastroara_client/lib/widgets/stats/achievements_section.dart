@@ -5,7 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/stats/achievements.dart';
 import '../../state/stats/achievements_state.dart';
-import '../../screens/simple/phone_page.dart' show phonePageSideways;
+import '../../screens/simple/phone_page.dart'
+    show phonePageSideways, phonePageTall;
 import '../../screens/simple/phone_sheet.dart';
 import '../../theme/ara_colors.dart';
 import '../../l10n/l10n.dart';
@@ -34,8 +35,9 @@ class _AchievementsSectionState extends ConsumerState<AchievementsSection>
   // — refresh() deliberately holds the old data instead of dropping to loading.
   bool _refreshing = false;
 
-  /// The records under the row that names them, on a phone held sideways.
-  bool _open = false;
+  /// Sideways, the records under the row that names them; null: open where
+  /// there is the height.
+  bool? _picked;
 
   // Set when a manual refresh fails while records are still shown — refresh()
   // leaves state untouched on failure (records stay), so the failure can't be
@@ -71,6 +73,7 @@ class _AchievementsSectionState extends ConsumerState<AchievementsSection>
     final spinning = _refreshing || (async.isLoading && data == null);
 
     if (phonePageSideways(context) && data != null && !data.isEmpty) {
+      final open = _picked ?? phonePageTall(context);
       return PhoneGroup(
         rows: [
           PhoneRow(
@@ -88,21 +91,21 @@ class _AchievementsSectionState extends ConsumerState<AchievementsSection>
                   style: kPhoneText.copyWith(color: AraColors.textSecondary),
                 ),
                 Icon(
-                  _open ? Icons.expand_less : Icons.expand_more,
+                  open ? Icons.expand_less : Icons.expand_more,
                   color: AraColors.textSecondary,
                 ),
               ],
             ),
-            onTap: () => setState(() => _open = !_open),
+            onTap: () => setState(() => _picked = !open),
           ),
-          if (_open || _staleError)
+          if (open || _staleError)
             Padding(
               padding: const EdgeInsets.all(8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (_staleError) const _StaleBanner(),
-                  if (_open) _Achievements(data: data),
+                  if (open) _Achievements(data: data),
                 ],
               ),
             ),

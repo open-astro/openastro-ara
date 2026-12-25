@@ -49,8 +49,27 @@ class MonitorSideways extends ConsumerWidget {
 
   static const double _gap = 10;
 
+  /// How high the parts get beside each other, of the page's width: in a window
+  /// nearly as high as wide the frame would be cut to a strip.
+  static const double _highest = 0.8;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) => PhoneLook(
+  Widget build(BuildContext context, WidgetRef ref) => LayoutBuilder(
+    builder: (context, room) => Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight:
+              room.maxWidth *
+              _highest *
+              MediaQuery.textScalerOf(context).scale(1).clamp(1, 2),
+        ),
+        child: _parts(context, ref),
+      ),
+    ),
+  );
+
+  Widget _parts(BuildContext context, WidgetRef ref) => PhoneLook(
     sideways: true,
     child: Row(
       key: const Key('simple-monitor-sideways'),

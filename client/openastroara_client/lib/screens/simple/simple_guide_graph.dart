@@ -10,13 +10,14 @@ import '../../state/guider/live_guiding_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/imaging/guiding_strip.dart';
-import 'companion_portrait_shell.dart' show companionSideways;
+import 'companion_portrait_shell.dart' show simpleSideways;
 import 'phone_sheet.dart';
 import 'sideways_routine.dart';
 import 'simple_shell.dart' show SimplePanel, SimpleSegments;
 
 /// The bigger guiding graph is open over the image: a tap on the Guider strip
-/// along the bottom opens and closes it (session only; closed to start).
+/// along the bottom, sideways on the guiding line, opens and closes it (session
+/// only; closed to start).
 class SimpleGuideGraphShown extends Notifier<bool> {
   @override
   bool build() => false;
@@ -29,14 +30,12 @@ final simpleGuideGraphShownProvider =
     NotifierProvider<SimpleGuideGraphShown, bool>(SimpleGuideGraphShown.new);
 
 /// Standard's guiding graph with its controls, in Simple Mode (ADR 0027): the
-/// same graph, settings, figures, Clear and Load log… as the Live tab's
-/// guiding strip ([GuidingStrip]), from the same state. Frames in view,
-/// height and units are segments here, not menus (DESIGN.md: no popups). On
-/// a phone held upright ([phone]) the controls stack, each a row of its own.
+/// same graph, settings, Clear and Load log… as the Live tab's guiding strip
+/// ([GuidingStrip]), from the same state. Of its figures RA Osc is left out.
+/// Frames in view, height and units are segments here, not menus (DESIGN.md: no
+/// popups). Upright the controls stack, each a row of its own.
 class SimpleGuideGraphPanel extends ConsumerWidget {
-  const SimpleGuideGraphPanel({super.key, this.phone = false});
-
-  final bool phone;
+  const SimpleGuideGraphPanel({super.key});
 
   /// The frames-in-view and height choices Simple offers: Standard's first
   /// three and its Auto, ±1″, ±2″ and ±4″.
@@ -63,7 +62,7 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
     final model = watchGuideGraphModel(ref);
     final s = model.stats;
     final u = model.unitSuffix;
-    final sideways = companionSideways(context, ref);
+    final sideways = simpleSideways(context, ref);
     final head = Row(
       children: [
         Expanded(child: Text(l10n.shellGuiding, style: kSimpleHeading)),
@@ -97,11 +96,6 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
       (l10n.guideGraphRmsDec, GuidingStrip.fmt(s.rmsDec, u)),
       (l10n.guideGraphPeakRa, GuidingStrip.fmt(s.peakRa, u)),
       (l10n.guideGraphPeakDec, GuidingStrip.fmt(s.peakDec, u)),
-      if (!phone)
-        (
-          l10n.guideGraphRaOsc,
-          s.raOscIndex == null ? '—' : s.raOscIndex!.toStringAsFixed(2),
-        ),
     ];
     Widget figure((String, String) f) => Row(
       children: [
@@ -120,7 +114,7 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
     );
     final graph = SizedBox(
       key: const Key('simple-guide-graph'),
-      height: phone ? 140 : 170,
+      height: 140,
       child: GuideGraphArea(model: model, status: status),
     );
     final inArcsec = model.inArcsec;
@@ -128,7 +122,6 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
       (
         l10n.guideGraphShow,
         SimpleSegments<int>(
-          expand: phone,
           keyPrefix: 'simple-guide-graph-frames',
           group: l10n.guideGraphShow,
           options: [for (final f in frames) (f, '$f', '$f')],
@@ -139,7 +132,6 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
       (
         l10n.guideGraphHeight,
         SimpleSegments<double?>(
-          expand: phone,
           keyPrefix: 'simple-guide-graph-height',
           group: l10n.guideGraphHeight,
           options: [
@@ -157,7 +149,6 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
       (
         l10n.guideGraphUnits,
         SimpleSegments<bool>(
-          expand: phone,
           keyPrefix: 'simple-guide-graph-units',
           group: l10n.guideGraphUnits,
           options: [
@@ -172,7 +163,6 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
       (
         l10n.guideGraphCorrections,
         SimpleSegments<bool>(
-          expand: phone,
           keyPrefix: 'simple-guide-graph-corrections',
           group: l10n.guideGraphCorrections,
           options: [
@@ -285,79 +275,32 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
         ),
       );
     }
-    if (phone) {
-      return SimplePanel(
-        padding: const EdgeInsets.all(AraSpace.s12),
-        child: SingleChildScrollView(
-          key: const Key('simple-guide-graph-panel'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: AraSpace.s8,
-            children: [
-              head,
-              graph,
-              GridView.count(
-                crossAxisCount: 2,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                crossAxisSpacing: AraSpace.s12,
-                childAspectRatio: 6,
-                children: [for (final f in figures) figure(f)],
-              ),
-              framesLine,
-              for (final (label, control) in controls) ...[
-                Text(label, style: AraText.caption),
-                control,
-              ],
-              Row(
-                spacing: AraSpace.s8,
-                children: [for (final a in actions) Expanded(child: a)],
-              ),
-            ],
-          ),
-        ),
-      );
-    }
     return SimplePanel(
-      padding: const EdgeInsets.all(AraSpace.s16),
+      padding: const EdgeInsets.all(AraSpace.s12),
       child: SingleChildScrollView(
         key: const Key('simple-guide-graph-panel'),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: AraSpace.s12,
+          spacing: AraSpace.s8,
           children: [
             head,
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: AraSpace.s16,
-              children: [
-                Expanded(child: graph),
-                SizedBox(
-                  width: 180,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: AraSpace.s8,
-                    children: [for (final f in figures) figure(f), framesLine],
-                  ),
-                ),
-              ],
+            graph,
+            GridView.count(
+              crossAxisCount: 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisSpacing: AraSpace.s12,
+              childAspectRatio: 6,
+              children: [for (final f in figures) figure(f)],
             ),
-            Wrap(
-              spacing: AraSpace.s16,
-              runSpacing: AraSpace.s8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                for (final (label, control) in controls)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: AraSpace.s8,
-                    children: [
-                      Text(label, style: AraText.caption),
-                      control,
-                    ],
-                  ),
-                ...actions,
-              ],
+            framesLine,
+            for (final (label, control) in controls) ...[
+              Text(label, style: AraText.caption),
+              control,
+            ],
+            Row(
+              spacing: AraSpace.s8,
+              children: [for (final a in actions) Expanded(child: a)],
             ),
           ],
         ),

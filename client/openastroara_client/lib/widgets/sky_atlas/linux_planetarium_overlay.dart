@@ -11,6 +11,7 @@ import '../../state/alarm/flip_alert_state.dart';
 import '../../state/app_shell_state.dart';
 import '../../state/shutdown_state.dart';
 import '../../state/simple_mode_state.dart';
+import '../../state/sky_atlas/sky_page_state.dart';
 import '../../theme/ara_colors.dart';
 import 'over_sky.dart';
 
@@ -36,7 +37,8 @@ final RouteObserver<ModalRoute<void>> planetariumRouteObserver =
 ///
 /// In Simple Mode the panels, Switch look, the messages and Emergency Stop lie
 /// over this widget's rect, so the overlay takes the largest part of it that
-/// none of them is on (see [OverSky]).
+/// none of them is on (see [OverSky]), and the page hears of them as they are
+/// from there ([SkyPageNotifier.standsAt]).
 class LinuxPlanetariumOverlay extends ConsumerStatefulWidget {
   const LinuxPlanetariumOverlay({super.key});
 
@@ -144,7 +146,13 @@ class _LinuxPlanetariumOverlayState
   void _pushBounds() {
     final rect = _place();
     if (_debug) debugPrint('planetarium_overlay: push $rect (last $_lastBounds)');
-    if (rect == null || rect == _lastBounds) return;
+    if (rect == null) return;
+    if (_inSimple) {
+      ref
+          .read(skyPageProvider.notifier)
+          .standsAt(rect, MediaQuery.sizeOf(context));
+    }
+    if (rect == _lastBounds) return;
     _lastBounds = rect;
     _overlay.setBounds(rect);
   }

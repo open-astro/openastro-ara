@@ -1,10 +1,13 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/screens/simple/companion_portrait_shell.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/simple_preflight_state.dart';
+import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
+import 'package:openastroara/state/sky_atlas/sky_page_state.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 import 'package:openastroara/widgets/sky_atlas/linux_planetarium_overlay.dart';
 
@@ -54,6 +57,10 @@ void _expectClear(WidgetTester tester, Rect sky, String at) {
   }
 }
 
+const _m1 = PlanetariumSelection(
+  name: 'Crab Nebula', kind: 'Nebula', raHours: 5.5, decDeg: 22, raJ2000Hours: 5.47, decJ2000Deg: 21.98,
+  altDeg: 37, maxAltDeg: 71, designations: ['NAME Crab Nebula', 'M 1']);
+
 void main() {
   setUpAll(prepareLooks);
 
@@ -62,6 +69,8 @@ void main() {
     (const Size(1280, 900), 2.0),
     (const Size(1000, 620), 1.0),
     (const Size(800, 600), 1.0),
+    (const Size(900, 900), 1.0),
+    (const Size(1200, 1920), 1.0),
   ]) {
     testWidgets('on Linux the Sky Map leaves every control of Simple Mode in view, at $size with text x$text', (
       tester,
@@ -76,6 +85,7 @@ void main() {
         sky: _sky,
         tab: kPlanningTabIndex,
         size: size,
+        platform: TargetPlatform.linux,
       );
       await settle(tester);
       expect(window.over, isNull, reason: 'a frame shows');
@@ -103,10 +113,9 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.comma);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await settle(tester);
-      expect(find.byKey(const Key('simple-menu-veil')), findsOneWidget);
-      expect(window.over, isNull, reason: 'Settings dims all of it');
-
-      await tester.tapAt(tester.getTopLeft(find.byKey(const Key('simple-menu-veil'))) + const Offset(2, 2));
+      expect(find.byKey(const Key('simple-menu-veil')), findsNothing);
+      if (window.over case final sky?) _expectClear(tester, sky, 'Settings');
+      await tester.tap(find.byKey(const Key('phone-sheet-close')));
       c.read(simpleMessagesProvider.notifier).dismiss(message);
       await settle(tester);
       _expectClear(tester, window.over!, 'back again');
@@ -114,6 +123,47 @@ void main() {
       await tester.tap(find.byKey(const Key('simple-sky')));
       await settle(tester);
       expect(window.over, isNull);
+      await closeLook(tester, c);
+    });
+  }
+
+  for (final size in const [Size(1280, 900), Size(900, 900), Size(1200, 1920)]) {
+    testWidgets('on Linux the page hears of the controls from the edges of its own window, at $size', (
+      tester,
+    ) async {
+      final was = SkyPageNotifier.ownWindow;
+      SkyPageNotifier.ownWindow = true;
+      addTearDown(() => SkyPageNotifier.ownWindow = was);
+      final window = _SkyWindow(tester);
+      final c = await showLook(tester, Look.simple, FakeRig(), sky: _sky, tab: kPlanningTabIndex, size: size, platform: TargetPlatform.linux);
+      final page = c.read(skyPageProvider.notifier);
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('simple-sky')));
+      await settle(tester);
+      Map<String, Object?> told() {
+        final told = page.told('cover')!;
+        // The window has no control over it, so nothing in it needs more room
+        // than its own edge.
+        for (final edge in ['foot', 'left', 'right', 'top']) {
+          expect(told[edge], inInclusiveRange(8, 24), reason: edge);
+        }
+        return told;
+      }
+
+      final before = window.over!;
+      expect(told()['quiet'], isFalse);
+
+      c.read(planetariumSelectionProvider.notifier).set(_m1);
+      await settle(tester);
+      await settle(tester);
+      expect(window.over, isNot(before), reason: 'it leaves the card of the object free');
+      _expectClear(tester, window.over!, 'an object');
+      final now = told();
+      expect((now['pick'], now['pickHigh'], now['filled'], now['quiet']), (0, 0, 0, true));
+
+      // Another place for the window alone: the page hears at once.
+      page.standsAt(Offset.zero & size, size);
+      expect(page.told('cover')!['right'], greaterThan(kSideBarWidth));
       await closeLook(tester, c);
     });
   }

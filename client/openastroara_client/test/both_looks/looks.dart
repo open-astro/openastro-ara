@@ -206,7 +206,9 @@ class RigLink {
 /// sends events or drops it. [places]: what the app remembers of where each
 /// look was left, for a test that starts it again. [sky]: Simple Mode's sky, in
 /// a home that follows Switch look. [tab]: where the full UI stands. [size]:
-/// another window than [look]'s own. Without [frame] the rig took none yet.
+/// another window than [look]'s own. [platform]: another device than a phone
+/// for [Look.phone], and than a computer for the others, or a tablet where
+/// [size] is higher than wide (a computer's Simple is never upright). Without [frame] the rig took none yet.
 /// [rigSetup]: the Rig setup sheet or window may open by itself; without it
 /// "Not now" was chosen for the rig before, so it opens over nothing.
 Future<ProviderContainer> showLook(
@@ -219,6 +221,7 @@ Future<ProviderContainer> showLook(
   Widget? sky,
   int tab = kRunTabIndex,
   Size? size,
+  TargetPlatform? platform,
   bool frame = true,
   DateTime Function()? clock,
   bool rigSetup = false,
@@ -239,7 +242,10 @@ Future<ProviderContainer> showLook(
     overrides: [
       ...overrides.cast(),
       companionPlatformProvider.overrideWithValue(
-        look == Look.phone ? TargetPlatform.iOS : TargetPlatform.linux,
+        platform ??
+            (look == Look.phone || (size != null && size.height > size.width)
+                ? TargetPlatform.iOS
+                : TargetPlatform.linux),
       ),
       simpleModePrefsProvider.overrideWithValue(_Prefs(look != Look.full)),
       simpleModeFeaturePrefsProvider.overrideWithValue(_Prefs(true)),

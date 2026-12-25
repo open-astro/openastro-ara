@@ -769,8 +769,10 @@ void main() {
       final panel = find.byKey(const Key('simple-guide-panel'));
       final guide = tester.getSize(panel).height;
       await _tab(tester, 'tools');
-      expect(find.descendant(of: panel, matching: find.byType(Scrollable)), findsNothing,
-          reason: 'the shell scrolls the panel past the space it has, not the panel itself');
+      for (final s in tester.stateList<ScrollableState>(find.descendant(of: panel, matching: find.byType(Scrollable)))) {
+        expect(s.position.maxScrollExtent, 0,
+            reason: 'the shell scrolls the panel past the space it has, not the panel itself');
+      }
       expect(tester.getSize(panel).height, isNot(guide), reason: 'Tools is its own height');
     });
 
@@ -900,7 +902,8 @@ void main() {
   testWidgets('the Guide panel: its RMS, in arcseconds', (tester) async {
     await _pump(tester, _wire());
     expect(find.text('0.62″'), findsOneWidget);
-    expect(find.text('RA 0.41″ · Dec 0.47″'), findsOneWidget);
+    expect(find.text('0.41″'), findsOneWidget, reason: 'RA');
+    expect(find.text('0.47″'), findsOneWidget, reason: 'Dec');
   });
 
   // #1898: the panel's top line repeated the guide status pill; the pill is the one place the status shows.
@@ -920,7 +923,8 @@ void main() {
   testWidgets('idle: how to start, and no RMS', (tester) async {
     await _pump(tester, _wire(runtime: 'stopped'));
     expect(find.textContaining('Tap the shutter to start guiding'), findsOneWidget);
-    expect(find.text('—'), findsOneWidget, reason: 'no RMS while idle');
+    expect(find.text('—'), findsNWidgets(3), reason: 'no RMS while idle, nor its RA and Dec');
+    expect(find.textContaining('″'), findsNothing);
   });
 
   testWidgets("Preflight's Guide step: idle, it says guiding starts with imaging, and offers Done", (tester) async {

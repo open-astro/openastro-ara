@@ -22,10 +22,12 @@ sealed class Entry {
 ///  * `Plan tonight`        a text, exactly as the app shows it in English
 ///  * `tip:Night mode`      a button, by the start of its tooltip
 ///  * `#simple-library`     a widget, by its key
-///  * `section:focus`       a section of Simple: the rail on a desktop, the
-///                          menu on a phone. There a section, `#simple-library`
-///                          and `#simple-info` are in the menu of the bottom
-///                          bar, which the tests open first
+///  * `section:focus`       a mode or a page of Simple, in the menu of its bar.
+///                          The tests open that menu first, and also for
+///                          `#simple-library` and `#simple-info`, which are in it
+///  * `fold:#simple-run-options`  a line that opens the rest, which only one
+///                          shape of Simple needs, upright or sideways: not
+///                          pressed where what the way shows is there already
 ///  * `type:M 31`           types into the text field on the screen
 ///  * `sky:f-add`           a control drawn by the sky page itself, by its id
 ///                          in `assets/stellarium/index.html`
@@ -78,7 +80,8 @@ class Feature {
   final String name;
   final Entry simple;
 
-  /// Simple on a phone held upright. Leave it out when the way in is the same.
+  /// Simple on a phone. Simple has one layout for every device, so leave it out:
+  /// it differs only where a phone goes without on purpose.
   final Entry phone;
   final Entry full;
 
@@ -99,7 +102,6 @@ const pageHolders = {
   '_GearPanel',
   'FitPane',
   'GenericPlaceholderPanel',
-  '_RailTab',
   '_StepTab',
   '_TabPage',
   '_SettingsSheet',
@@ -228,11 +230,11 @@ const features = <Feature>[
   ),
   Feature(
     'App language',
-    simple: Way(['tip:Settings'], shows: 'Language'),
-    phone: Way([
+    simple: Way([
       'tip:Settings',
-      '#simple-menu-nav-Rig',
-    ], shows: 'Language'),
+      'fold:#simple-menu-nav-Rig',
+      'fold:#simple-rig-row-language',
+    ], shows: '#simple-menu-language-pt'),
     full: Way(['tip:Settings', 'Language / Idioma'], shows: '#app-language'),
     covers: ['app.language', 'AppLanguagePanel'],
   ),
@@ -244,10 +246,9 @@ const features = <Feature>[
   ),
   Feature(
     'Help and how to report a bug',
-    simple: Way(['tip:Settings', '#simple-help'], shows: 'Copy diagnostics'),
-    phone: Way([
+    simple: Way([
       'tip:Settings',
-      '#simple-menu-nav-Rig',
+      'fold:#simple-menu-nav-Rig',
       '#simple-help',
     ], shows: 'Copy diagnostics'),
     full: Way(['tip:Help'], shows: 'Copy diagnostics'),
@@ -255,10 +256,10 @@ const features = <Feature>[
   ),
   Feature(
     'Bug report and the app log',
-    simple: Way(['tip:Settings'], shows: 'Send me a bug report'),
-    phone: Way([
+    simple: Way([
       'tip:Settings',
-      '#simple-menu-nav-Rig',
+      'fold:#simple-menu-nav-Rig',
+      'fold:#simple-rig-row-logs',
     ], shows: 'Send me a bug report'),
     full: Way([
       'tip:Settings',
@@ -292,7 +293,7 @@ const features = <Feature>[
     'Version and licences',
     simple: Way(['#simple-ara-mark'], shows: '#simple-ara-licenses'),
     full: Way(['tip:Settings', 'About'], shows: 'Open-source licenses'),
-    covers: ['app.changelog', 'AboutPanel', '_AraSheet', '_AraPhoneSheet'],
+    covers: ['app.changelog', 'AboutPanel', '_AraPhoneSheet'],
   ),
 
   // ----------------------------------------------------------------- Safety
@@ -518,11 +519,7 @@ const features = <Feature>[
     'Before you sleep check',
     simple: Way([
       'tip:Settings',
-      '#simple-pre-sleep',
-    ], shows: '#pre-sleep-refresh'),
-    phone: Way([
-      'tip:Settings',
-      '#simple-menu-nav-Rig',
+      'fold:#simple-menu-nav-Rig',
       '#simple-pre-sleep',
     ], shows: '#pre-sleep-refresh'),
     full: Way(['Checklist', 'Before you sleep'], shows: 'Refresh'),
@@ -532,19 +529,17 @@ const features = <Feature>[
   // --------------------------------------------------- Rig, profile, set-up
   Feature(
     'Switch rig',
-    simple: Way(['tip:Settings'], shows: '#simple-rig-change-rig'),
-    phone: Way([
+    simple: Way([
       'tip:Settings',
-      '#simple-menu-nav-Rig',
+      'fold:#simple-menu-nav-Rig',
     ], shows: '#simple-rig-change-rig'),
     full: Way(['Launchpad'], shows: 'Back to the launchpad?'),
   ),
   Feature(
     'Switch, add or import a profile',
-    simple: Way(['tip:Settings'], shows: '#simple-rig-change-profile'),
-    phone: Way([
+    simple: Way([
       'tip:Settings',
-      '#simple-menu-nav-Rig',
+      'fold:#simple-menu-nav-Rig',
     ], shows: '#simple-rig-change-profile'),
     full: Way([
       'tip:Settings',
@@ -623,20 +618,19 @@ const features = <Feature>[
   ),
   Feature(
     'Telescope and camera numbers',
-    simple: Way(['tip:Settings'], shows: '#simple-rig-focal'),
-    phone: Way([
+    simple: Way([
       'tip:Settings',
-      '#simple-menu-nav-Rig',
+      '#simple-menu-nav-Optics',
     ], shows: '#simple-rig-focal'),
     full: Way(['tip:Settings', 'Optics (FOV)'], shows: 'Focal length (mm)'),
     covers: ['img.optics', 'OpticsPanel'],
   ),
   Feature(
     'Where you observe',
-    simple: Way(['tip:Settings'], shows: '#simple-rig-lat'),
-    phone: Way([
+    simple: Way([
       'tip:Settings',
-      '#simple-menu-nav-Rig',
+      'fold:#simple-menu-nav-Rig',
+      'fold:#simple-rig-row-site',
     ], shows: '#simple-rig-lat'),
     full: Way([
       'tip:Settings',
@@ -659,11 +653,7 @@ const features = <Feature>[
     simple: Way([
       'tip:Settings',
       '#simple-all-settings',
-    ], shows: 'Default exposure (s)'),
-    phone: Way([
-      'tip:Settings',
-      '#simple-all-settings',
-      'Defaults',
+      'fold:Defaults',
     ], shows: 'Default exposure (s)'),
     full: Way(['tip:Settings'], shows: 'Default exposure (s)'),
     covers: ['img.defaults', 'ImagingDefaultsPanel'],
@@ -728,10 +718,10 @@ const features = <Feature>[
   // ---------------------------------------------------------------- Storage
   Feature(
     'Choose the drive for frames, check it and eject it',
-    simple: Way(['tip:Settings'], shows: '#simple-storage-choose'),
-    phone: Way([
+    simple: Way([
       'tip:Settings',
-      '#simple-menu-nav-Rig',
+      'fold:#simple-menu-nav-Rig',
+      'fold:#simple-rig-row-storage',
     ], shows: '#simple-storage-choose'),
     full: Way(['tip:Settings', 'Storage'], shows: 'Change…'),
     covers: ['session.storage', 'StoragePanel', 'StorageDriveChooser'],
@@ -798,10 +788,6 @@ const features = <Feature>[
     simple: Way([
       'tip:Settings',
       '#simple-menu-nav-Camera',
-    ], shows: '#simple-camera-cooler-on'),
-    phone: Way([
-      'tip:Settings',
-      '#simple-menu-nav-Camera',
     ], shows: '#simple-camera-cooler-switch'),
     full: Way(['tip:Camera'], shows: 'Target temperature (°C)'),
     covers: ['eq.camera', 'EquipmentCameraPanel', 'SimpleCameraWindow'],
@@ -828,7 +814,7 @@ const features = <Feature>[
     simple: Way([
       'tip:Settings',
       '#simple-menu-nav-Mount',
-    ], shows: 'Stop guiding to move the mount'),
+    ], shows: '#simple-mount-pad-why'),
     full: Way(['tip:Mount'], shows: 'Stop guiding to move the mount'),
   ),
   Feature(
@@ -841,11 +827,7 @@ const features = <Feature>[
   ),
   Feature(
     'Plate-solve the last frame',
-    simple: Way([
-      '#simple-settings',
-      '#simple-info-on',
-    ], shows: '#simple-solve-frame'),
-    phone: Way(['#simple-info'], shows: '#simple-solve-frame'),
+    simple: Way(['#simple-info'], shows: '#simple-solve-frame'),
     full: Way(['Live'], shows: 'Solve frame'),
     covers: ['SolvePanel', 'SimpleSolvePanel'],
   ),
@@ -854,6 +836,7 @@ const features = <Feature>[
     simple: Way([
       'tip:Settings',
       '#simple-menu-nav-Mount',
+      'fold:#simple-mount-limits-open',
     ], shows: '#simple-mount-lowest-up'),
     full: Way([
       'tip:Settings',
@@ -865,6 +848,7 @@ const features = <Feature>[
     simple: Way([
       'tip:Settings',
       '#simple-menu-nav-Mount',
+      'fold:#simple-mount-limits-open',
     ], shows: 'At the meridian'),
     full: Way(['tip:Settings', 'When to stop'], shows: 'On meridian flip'),
   ),
@@ -873,6 +857,7 @@ const features = <Feature>[
     simple: Way([
       'tip:Settings',
       '#simple-menu-nav-Mount',
+      'fold:#simple-mount-limits-open',
       '#simple-mount-clearance-change',
     ], shows: 'Re-center after flip'),
     full: Way(['tip:Settings', 'When to stop'], shows: 'Clearance limit'),
@@ -984,7 +969,7 @@ const features = <Feature>[
     simple: Way([
       'tip:Settings',
       '#simple-menu-nav-Weather',
-    ], shows: '#simple-weather-dew'),
+    ], shows: 'Dew point'),
     full: Way(['tip:Weather'], shows: 'Dew point'),
     covers: ['eq.weather', 'EquipmentWeatherPanel', 'SimpleWeatherWindow'],
   ),
@@ -993,7 +978,7 @@ const features = <Feature>[
     simple: Way([
       'tip:Settings',
       '#simple-menu-nav-Safety monitor',
-    ], shows: '#simple-safety-state'),
+    ], shows: 'Safe'),
     full: Way(['tip:Safety'], shows: 'Safe'),
     covers: [
       'eq.safety',
@@ -1056,8 +1041,7 @@ const features = <Feature>[
   ),
   Feature(
     'Numbers of the last frame',
-    simple: Way(['#simple-settings', '#simple-info-on'], shows: '#info'),
-    phone: Way(['#simple-info'], shows: '#info'),
+    simple: Way(['#simple-info'], shows: '#info'),
     full: Way(['Live'], shows: 'Median'),
     covers: ['SimpleInfoPanel', '_StatisticsPanel'],
   ),
@@ -1112,10 +1096,6 @@ const features = <Feature>[
     simple: Way([
       'tip:Settings',
       '#simple-menu-nav-Focuser',
-    ], shows: '#simple-focuser-plans-on'),
-    phone: Way([
-      'tip:Settings',
-      '#simple-menu-nav-Focuser',
     ], shows: '#simple-focuser-plans-switch'),
     full: Way(['tip:Settings', 'Autofocus'], shows: 'Autofocus during plans'),
   ),
@@ -1133,6 +1113,7 @@ const features = <Feature>[
     'Focus with a Bahtinov mask',
     simple: Way([
       'section:focus',
+      'fold:#simple-focus-tools',
       '#simple-focus-tool-manual',
     ], shows: '#simple-bahtinov-exposure-2'),
     full: Way([
@@ -1173,6 +1154,7 @@ const features = <Feature>[
     'Measure the focus offsets of the filters',
     simple: Way([
       'section:focus',
+      'fold:#simple-focus-tools',
       '#simple-focus-tool-offsets',
     ], shows: '#simple-offsets-pick-1'),
     full: Way(['tip:Filter Wheel'], shows: 'Calibrate focus offsets'),
@@ -1202,7 +1184,10 @@ const features = <Feature>[
   ),
   Feature(
     'Get guiding ready for the night',
-    simple: Way(['section:guide'], shows: '#guiding-step-card'),
+    simple: Way([
+      'section:guide',
+      'fold:#simple-guider-get-ready',
+    ], shows: '#guiding-step-start'),
     full: Way(['Checklist', 'Guiding'], shows: '#guiding-step-card'),
     covers: ['_GuidingPane'],
   ),
@@ -1381,15 +1366,13 @@ const features = <Feature>[
   ),
   Feature(
     "Tonight's best targets",
-    simple: Way(['#simple-best-open'], shows: '#best-screen'),
-    phone: Way(['section:best'], shows: '#best-screen'),
+    simple: Way(['section:best'], shows: '#best-screen'),
     full: Way(["Planning", "Tonight's Sky"], shows: 'Plan my night'),
     covers: ['TonightsBestScreen', 'PhoneBestPage', 'TonightSkyPanel'],
   ),
   Feature(
     'Sort and filter the best targets',
-    simple: Way(['#simple-best-open'], shows: '#best-sort-score'),
-    phone: Way(['section:best', '#best-sort'], shows: '#best-sort-score'),
+    simple: Way(['section:best', '#best-sort'], shows: '#best-sort-score'),
     full: Way([
       'Planning',
       "Tonight's Sky",
@@ -1399,10 +1382,6 @@ const features = <Feature>[
   Feature(
     'Why a target is suggested, and the sub length calculator',
     simple: Way([
-      '#simple-best-open',
-      '#best-sub-calculator',
-    ], shows: 'Read noise (e⁻)'),
-    phone: Way([
       'section:best',
       '#best-sub-calculator',
     ], shows: 'Read noise (e⁻)'),
@@ -1426,8 +1405,7 @@ const features = <Feature>[
   // ------------------------------------------------------- Running the night
   Feature(
     'Plan a target and start it',
-    simple: Way(['section:plan'], shows: '#simple-run-start'),
-    phone: Way(['section:plan'], shows: '#simple-run-exposure-0'),
+    simple: Way(['section:plan'], shows: '#simple-run-frames-0'),
     full: ByItself(
       'you add a target from the sky',
       provenBy: 'test/widgets/sequencer/target_plan_dialog_test.dart',
@@ -1470,6 +1448,7 @@ const features = <Feature>[
       '#simple-library',
       'tip:Session actions',
       'Resume Target',
+      'fold:#simple-run-options',
     ], shows: '#simple-run-guiding-off'),
     full: ByItself(
       'you add a target from the sky and turn the guide switch off',
@@ -1512,14 +1491,12 @@ const features = <Feature>[
   ),
   Feature(
     'Guided steps before the night',
-    simple: Way(['#simple-mode-preflight'], shows: '#preflight-strip'),
-    phone: Way(['section:preflight'], shows: '#preflight-strip'),
+    simple: Way(['section:preflight'], shows: '#preflight-strip'),
     full: Way(['Checklist'], shows: 'Connect equipment'),
   ),
   Feature(
     'Monitor: one page that stays awake all night',
-    simple: Way(['#simple-monitor-open'], shows: '#simple-monitor'),
-    phone: Way(['section:monitor'], shows: '#simple-monitor'),
+    simple: Way(['section:monitor'], shows: '#simple-monitor'),
     full: Way(['Monitor'], shows: '#simple-monitor'),
     covers: ['SimpleMonitorScreen'],
   ),
@@ -1586,6 +1563,7 @@ const features = <Feature>[
     simple: Way([
       'section:calibration',
       '#simple-calibration-tab-darks',
+      'fold:#simple-calibration-build',
     ], shows: '#simple-calibration-exposure-60'),
     full: Way([
       'Calibration',
@@ -1598,6 +1576,7 @@ const features = <Feature>[
     simple: Way([
       'section:calibration',
       '#simple-calibration-tab-darks',
+      'fold:#simple-calibration-build',
     ], shows: '#simple-calibration-bias'),
     full: Way([
       'Calibration',
@@ -1633,7 +1612,7 @@ const features = <Feature>[
   // ------------------------------------------------------------ Your images
   Feature(
     'Image Library',
-    simple: Way(['#simple-library'], shows: 'Horsehead'),
+    simple: Way(['#simple-library'], shows: 'tip:Session actions'),
     full: Way(['Image Library'], shows: 'Horsehead'),
     covers: [
       'ImageLibraryScreen',
@@ -1669,15 +1648,13 @@ const features = <Feature>[
   ),
   Feature(
     'Sky Album',
-    simple: Way(['#simple-album'], shows: 'Collected'),
-    phone: Way(['section:album'], shows: '#album-catalogs'),
+    simple: Way(['section:album'], shows: '#album-catalogs'),
     full: Way(['Sky Album'], shows: 'Collected'),
     covers: ['SkyAlbumScreen'],
   ),
   Feature(
     'Stats',
-    simple: Way(['#simple-stats'], shows: 'Achievements'),
-    phone: Way(['section:stats'], shows: 'Achievements'),
+    simple: Way(['section:stats'], shows: 'Achievements'),
     full: Way(['Stats'], shows: 'Achievements'),
     covers: ['StatsDashboardScreen'],
   ),

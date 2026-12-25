@@ -25,8 +25,21 @@ bottom of them, on a phone too. It opens every settings page of Standard, with *
 Back returns to the list. The search there opens Simple Mode's own pages too, such as the Image
 Library; only *Switch look* leaves Simple Mode. Where this guide says **Settings ›** or **Settings →**, look there.
 
-On a phone held upright, the row of words above the buttons has every part of Simple Mode: swipe it for
-Calibration, Preflight, Stats, Sky Album, Monitor and Best.
+Simple Mode looks the same on a phone, a tablet and a computer. Five controls are always in the same
+order: the menu, **Sky Map**, the round shutter, the settings of what you are doing, and **STOP**.
+
+- On a phone or tablet held **upright** they are a bar at the bottom, and everything you open is a sheet
+  on that bar. Your devices are behind the **Gear** button at the top.
+- Held **sideways**, and always on a computer, they are a bar down the right, and everything opens
+  beside it. Every device has its own icon along the top.
+
+The menu button shows where you are. It opens every part of Simple Mode at once: Preview, Focus, Polar
+align, Guider, Plan, Calibration and Preflight, then the pages Library, Stats, Sky Album, Monitor and
+Best, and **Info**, which shows the facts of the last frame. A green tick means done tonight, a green dot
+means running now.
+
+To close something, press its ✕, tap the picture, or press **Escape** on a keyboard. With a keyboard,
+**1** to **6** and the arrow keys change the mode too.
 
 Simple Mode's list of targets for the night is kept on the rig. Close the app or pick up another
 phone or tablet: the list is there when Simple Mode opens, started or not. A list nobody started is
@@ -184,9 +197,9 @@ only if you know what you are doing).
 
 The **Planning** tab is a full planetarium (Stellarium engine, offline once sky data is
 installed). Search anything ("M 42", "NGC 7000", "Vega"), explore, and toggle display layers.
-Simple Mode's **Sky Map** is the same sky: it shows the layers and catalog rings you picked under
-**Display** and **Catalogs** in Standard, on this device or on another one on the same rig. Simple Mode
-has no buttons for them yet. Zoomed in, the sky shows real photographs, which need internet the first
+Simple Mode's **Sky Map** is the same sky: its **Layers** button and
+**Display** and **Catalogs** in Standard change one set of choices, kept on the rig for every device.
+Zoomed in, the sky shows real photographs, which need internet the first
 time; with none, you see the drawn stars and objects, and the framing card says that photos are missing.
 
 - **Tonight's Sky** ranks deep-sky targets for *your* site, horizon, and rig: visibility windows,
@@ -205,7 +218,7 @@ time; with none, you see the drawn stars and objects, and the framing card says 
   are kept on the device for the dark site. In Simple Mode the same pin button is in the search box of
   the plan sheet (or type the position into any search): *Use as target* makes it the plan's target.
 - **Framing in Simple Mode** — switch on **Framing** on the Sky Map, drag the sky until the box sits where
-  you want it and turn its dial. The plan sheet then says *Framing 35°* (and *off center* when the box is
+  you want it and set its angle. The plan sheet then says *Framing 35°* (and *off center* when the box is
   not on the target itself); **Clear framing** goes back to the target in the middle at any camera angle. After a restart, or on
   another device, it shows only for a target found by name, in Recent or the catalogs.
   With a rotator the run turns the camera. Without one, press **Rotate camera** on the plan sheet before you
@@ -288,7 +301,7 @@ HFR/star metrics, guiding, and **Take One** for a quick snapshot. **Live View** 
 framing/focus loop when you need to point or focus by eye.
 
 - **Monitor.** One page for the whole night, opened from the bottom bar in Standard and from the
-  left rail (or the section row of a phone) in Simple Mode: what the rig does now, the target, the
+  menu in Simple Mode: what the rig does now, the target, the
   flip, safety, the weather, guiding, and the sharpness and star count of every frame. Tap a tile to
   enlarge it, hold it to open the page it belongs to. The screen stays awake while it shows. Its
   charts start when Ara is opened, in either look, and follow the run on the rig even when you have
@@ -530,8 +543,8 @@ Ara assumes you're asleep while it works:
   bounds, and the wait-for sun altitude under **Settings → Session → Calibration**; the step is
   also in the sequence editor's Calibration category for hand-built plans.
 - **Emergency stop**: the red **Emergency Stop** button is on every page, in both looks: on the
-  status bar at the bottom of Standard, on the main screen of Simple Mode, and at the bottom of
-  pages that cover those (the Image Library, Stats, Calibration, the set-up wizard). The safety alarm
+  status bar at the bottom of Standard, in the bar of Simple Mode and of its pages, and at the bottom of Standard's
+  pages that cover the status bar (the Image Library, Stats, Calibration, the set-up wizard). The safety alarm
   has one of its own. Press and hold it for 2 s ("Hold to confirm"; letting go early sends nothing).
   With a keyboard or screen reader, activating it opens a "Stop everything now?" confirmation
   instead (in Simple Mode, press it again within 3 s). Before anything else it latches the stop, so a
@@ -811,7 +824,7 @@ would move the mount without asking you, so Ara says that the rig needs an updat
   the rig's disk. It first asks, with the number of files and the targets in it. It can't be undone.
   Files on a drive that is not connected stay on it.
 - **Sky Album** collects the objects you have imaged as cards, from the Messier, Caldwell, RCW, NGC,
-  IC and Sharpless catalogues. It is in the bottom bar of Standard and in the left rail of Simple
+  IC and Sharpless catalogues. It is in the bottom bar of Standard and in the menu of Simple
   Mode. Open a card and **Image this** plans that object: Standard asks for the plan and adds it
   to the sequence.
 - **Stats** sums up what you have imaged: your total hours, a calendar of your nights, your best

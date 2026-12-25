@@ -126,7 +126,6 @@ void main() {
   ) async {
     await withClock(Clock.fixed(_now), () async {
       await _pump(tester, _wire(changed: _changed));
-      expect(find.text('Safety monitor · Solo'), findsOneWidget);
       expect(find.text('Safe'), findsOneWidget);
       expect(_colour(tester, 'Safe'), AraColors.accentConnected);
       expect(find.text('since 02:14 · 1 h 12 min'), findsOneWidget);

@@ -433,8 +433,9 @@ void main() {
     (tester) async {
       final api = await _pump(tester, _adjusting);
       expect(find.text('14.4′'), findsOneWidget);
-      expect(find.text('Lower 3.2′'), findsOneWidget);
-      expect(find.text('Move west 14.1′'), findsOneWidget);
+      for (final words in ['Lower', '3.2′', 'Move west', '14.1′']) {
+        expect(find.text(words), findsOneWidget);
+      }
       expect(
         find.text('1 s'),
         findsOneWidget,

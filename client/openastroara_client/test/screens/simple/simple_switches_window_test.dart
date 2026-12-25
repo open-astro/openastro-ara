@@ -9,6 +9,7 @@ import 'package:openastroara/models/discovered_device.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/models/switch_device.dart';
 import 'package:openastroara/screens/simple/simple_device_windows.dart';
+import 'package:openastroara/screens/simple/phone_sheet.dart' show PhoneSwitch;
 import 'package:openastroara/screens/simple/simple_shell.dart' show SimpleSegment;
 import 'package:openastroara/services/equipment_driver_api.dart';
 import 'package:openastroara/services/saved_server_service.dart';
@@ -132,6 +133,10 @@ Future<(ProviderContainer, _Rig)> _pump(
   return (c, rig);
 }
 
+/// An on/off port's switch, with its state in a word beside it.
+PhoneSwitch _switch(WidgetTester tester, String port) => tester.widget(
+    find.ancestor(of: find.byKey(Key('simple-switch-$port-switch')), matching: find.byType(PhoneSwitch)));
+
 Finder _segment(String port, String which) => find.byKey(Key('simple-switch-$port-$which'));
 Finder _slider(String port) => find.byKey(Key('simple-switch-$port'));
 
@@ -146,13 +151,23 @@ Finder _level(String port, String percent) => find.descendant(
     );
 
 void main() {
-  testWidgets('an on/off port is On / Off segments, and a tap writes 1 or 0', (tester) async {
-    final (_, rig) = await _pump(tester, [_box()]);
+  testWidgets('an on/off port is a switch with its state beside it, and a tap writes 1 or 0', (tester) async {
+    final (c, rig) = await _pump(tester, [_box()]);
     expect(find.text('12V Out 1'), findsOneWidget);
-    expect(tester.widget<SimpleSegment>(_segment('box-0', 'on')).selected, isTrue);
-    await tester.tap(_segment('box-0', 'off'));
+    expect(_switch(tester, 'box-0').on, isTrue);
+    expect(find.text('On'), findsOneWidget, reason: 'the state in a word, not by colour alone');
+    await tester.tap(find.byKey(const Key('simple-switch-box-0-switch')));
     await tester.pumpAndSettle();
     expect(rig.writes, ['box/0=0.0']);
+    rig.devices = [
+      _box(ports: [_port(0, '12V Out 1', 0)]),
+    ];
+    await c.read(switchListProvider.notifier).refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('Off'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('simple-switch-box-0-switch')));
+    await tester.pumpAndSettle();
+    expect(rig.writes, ['box/0=0.0', 'box/0=1.0']);
   });
 
   testWidgets('a port with a range is a slider with its level by the name; release writes a whole number', (tester) async {
@@ -385,8 +400,8 @@ void main() {
     rig.hold = Completer();
     await tester.tap(_segment('box-0', 'off'));
     await tester.pump();
-    expect(tester.widget<SimpleSegment>(_segment('box-0', 'off')).selected, isTrue, reason: 'shows what was asked');
-    expect(tester.widget<SimpleSegment>(_segment('box-0', 'on')).onTap, isNull);
+    expect(_switch(tester, 'box-0').on, isFalse, reason: 'shows what was asked');
+    expect(_switch(tester, 'box-0').onChanged, isNull);
     tester.widget<Slider>(_slider('box-1')).onChangeEnd!(10);
     await tester.pump();
     expect(rig.writes, ['box/0=0.0'], reason: 'locked: no second write');

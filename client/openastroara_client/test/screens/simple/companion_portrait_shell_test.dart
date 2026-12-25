@@ -844,15 +844,63 @@ void main() {
     },
   );
 
-  testWidgets(
-    'with Companion Mode off (a tablet, a desktop) the rails stay, upright too',
-    (tester) async {
-      await _pump(tester, const Size(768, 1024), phone: false);
-      expect(find.byKey(const Key('companion-deck')), findsNothing);
-      expect(find.byKey(const Key('simple-mode')), findsOneWidget);
-      expect(find.byKey(const Key('simple-stats')), findsOneWidget);
-    },
-  );
+  for (final (what, size, phone, upright, switches) in [
+    ('phone', _portrait, true, true, false),
+    ('phone', _landscape, true, false, false),
+    // Not a computer: a tablet turns, and is no phone.
+    ('tablet', const Size(820, 1180), true, true, true),
+    ('tablet', const Size(1180, 820), true, false, true),
+    ('PC', const Size(1280, 800), false, false, true),
+    ('PC', const Size(1100, 1200), false, false, true),
+  ]) {
+    testWidgets(
+      "a tablet and a PC get the phone's deck or bar, and Switch look: a $what at $size",
+      (tester) async {
+        await _pump(tester, size, phone: phone);
+        final one = find.byKey(
+          Key(upright ? 'companion-deck' : 'companion-side-bar'),
+        );
+        expect(one, findsOneWidget);
+        expect(
+          find.byKey(Key(upright ? 'companion-side-bar' : 'companion-deck')),
+          findsNothing,
+        );
+        for (final k in [
+          'companion-menu-button',
+          'simple-sky',
+          'simple-shutter',
+          'simple-settings',
+        ]) {
+          expect(
+            find.descendant(of: one, matching: find.byKey(Key(k))),
+            findsOneWidget,
+            reason: k,
+          );
+        }
+        expect(
+          find.byKey(const Key('switch-look')).hitTestable(),
+          switches ? findsOneWidget : findsNothing,
+        );
+        await expectHoldable(tester, '$what at $size');
+      },
+    );
+  }
+
+  // The deck keeps the caption under the shutter; an idle shutter has none, so
+  // the deck keeps Preview's size and its top stays put.
+  testWidgets('the phone deck is the same size on Preview and on an idle '
+      'Calibration (#2038)', (tester) async {
+    final container = await _pump(tester, _portrait);
+    final deck = find.byKey(const Key('companion-deck'));
+    Future<Rect> open(SimpleModeScreen mode) async {
+      container.read(simpleShowingProvider.notifier).pick(mode);
+      await tester.pumpAndSettle();
+      return tester.getRect(deck);
+    }
+
+    final preview = await open(SimpleModeScreen.preview);
+    expect(await open(SimpleModeScreen.calibration), preview);
+  });
 
   testWidgets(
     'on a phone the camera pill is a line of the status card, with the messages, not a pill of its own',

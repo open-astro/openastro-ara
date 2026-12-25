@@ -1,6 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/semantics.dart';
-import 'package:flutter/rendering.dart' show RenderFittedBox, RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -15,10 +13,8 @@ import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/simple_preflight_state.dart'
     show
         SimpleModeScreen,
-        SimplePreflightStep,
         nightFocusStateProvider,
         nightPolarAlignStateProvider,
-        simplePreflightProvider,
         simpleShowingProvider;
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
@@ -36,9 +32,10 @@ import 'package:openastroara/services/polar_align_api.dart'
     show PolarAlignClient;
 import 'package:openastroara/state/polar_align/polar_align_state.dart';
 
-// #1911 slice 1: the right rail is a tab list of the six modes, in the order of
-// the night. The shell's own harness lives in simple_shell_test.dart, which
-// other open PRs edit; this file keeps a small copy of it.
+import '../../support/real_fonts.dart';
+
+// The modes by the keyboard, and the marks the menu puts on them. The shell's
+// own harness lives in simple_shell_test.dart; this file keeps a small copy.
 
 class _MemPrefs extends SimpleModePrefsService {
   bool value = true;
@@ -129,24 +126,40 @@ class _StartOnLive extends SelectedTabIndexNotifier {
   int build() => kLiveTabIndex;
 }
 
-/// The six modes of the rail, top to bottom, with the key each tab carries.
-const _order = <(SimpleModeScreen, String)>[
-  (SimpleModeScreen.preview, 'preview'),
-  (SimpleModeScreen.focus, 'focus'),
-  (SimpleModeScreen.polarAlign, 'polar'),
-  (SimpleModeScreen.guide, 'guider'),
-  (SimpleModeScreen.plan, 'plan'),
-  (SimpleModeScreen.calibration, 'calibration'),
+const _computer = Size(1280, 900);
+const _tablet = Size(820, 1180);
+const _phone = Size(390, 844);
+
+/// The six modes that have a key, in the order of the night.
+const _order = [
+  SimpleModeScreen.preview,
+  SimpleModeScreen.focus,
+  SimpleModeScreen.polarAlign,
+  SimpleModeScreen.guide,
+  SimpleModeScreen.plan,
+  SimpleModeScreen.calibration,
 ];
 
-Finder _tab(String name) => find.byKey(Key('simple-rail-tab-$name'));
+Finder _tile(String name) => find.byKey(Key('companion-section-$name'));
+Finder _tick(String name) => find.descendant(
+  of: _tile(name),
+  matching: find.byKey(const Key('menu-tile-done')),
+);
+Finder _dot(String name) => find.descendant(
+  of: _tile(name),
+  matching: find.byKey(const Key('menu-tile-running')),
+);
+
+Future<void> _openMenu(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('companion-menu-button')));
+  await tester.pump();
+  expect(find.byKey(const Key('companion-menu')), findsOneWidget);
+}
 
 Future<ProviderContainer> _pump(
   WidgetTester tester,
   Size size, {
-  TargetPlatform? platform,
   List<Override> extra = const [],
-  double textScale = 1,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -154,9 +167,7 @@ Future<ProviderContainer> _pump(
   final container = ProviderContainer(
     overrides: [
       companionPlatformProvider.overrideWithValue(
-        // The 1024 wide group is an iPad.
-        platform ??
-            (size.width == 1024 ? TargetPlatform.iOS : TargetPlatform.linux),
+        size == _computer ? TargetPlatform.linux : TargetPlatform.iOS,
       ),
       simpleModePrefsProvider.overrideWithValue(_MemPrefs()),
       simpleModeFeaturePrefsProvider.overrideWithValue(_MemPrefs()),
@@ -173,11 +184,6 @@ Future<ProviderContainer> _pump(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(textScale)),
-          child: child!,
-        ),
         home: const SimpleShell(planetarium: SizedBox(key: Key('sky'))),
       ),
     ),
@@ -187,90 +193,12 @@ Future<ProviderContainer> _pump(
 }
 
 void main() {
-  const desktop = Size(1280, 720);
-  const ipad = Size(1024, 768);
+  setUpAll(loadRealFonts);
 
-  for (final size in [desktop, ipad]) {
-    group('rail tabs at ${size.width.toInt()}', () {
+  for (final size in [_computer, _tablet, _phone]) {
+    group('modes at ${size.width.toInt()}', () {
       testWidgets(
-        'the rail shows the six modes in the order of the night, each captioned',
-        (tester) async {
-          await _pump(tester, size);
-          final dy = <double>[];
-          for (final (_, name) in _order) {
-            expect(_tab(name), findsOneWidget, reason: 'a tab for $name');
-            dy.add(tester.getCenter(_tab(name)).dy);
-          }
-          expect(
-            [...dy]..sort(),
-            dy,
-            reason: 'Preview, Focus, Polar align, Guider, Plan, Calibration, top to bottom',
-          );
-          for (final label in [
-            'Preview',
-            'Focus',
-            'Polar align',
-            'Guider',
-            'Plan',
-            'Calibration',
-          ]) {
-            expect(
-              find.descendant(
-                of: find.byKey(const Key('simple-rail-tabs')),
-                matching: find.text(label),
-              ),
-              findsWidgets,
-              reason: '$label is a caption on the rail',
-            );
-          }
-        },
-      );
-
-      testWidgets(
-        'one tap on a tab switches the mode, with no mode grid in between',
-        (tester) async {
-          final c = await _pump(tester, size);
-          await tester.tap(_tab('focus'));
-          await tester.pump();
-          expect(c.read(simpleShowingProvider), SimpleModeScreen.focus);
-          expect(find.byKey(const Key('simple-mode-grid')), findsNothing);
-          expect(
-            find.byKey(const Key('simple-mode-calibration')),
-            findsNothing,
-            reason: 'the grid tiles are gone',
-          );
-        },
-      );
-
-      testWidgets(
-        'the rail is a tab list: the open mode is the one selected tab',
-        (tester) async {
-          final c = await _pump(tester, size);
-          for (final (mode, name) in _order) {
-            c.read(simpleShowingProvider.notifier).pick(mode);
-            await tester.pump();
-            for (final (_, other) in _order) {
-              expect(
-                tester.getSemantics(_tab(other)),
-                isSemantics(
-                  role: SemanticsRole.tab,
-                  isSelected: other == name,
-                  hasSelectedState: true,
-                  isFocusable: true,
-                  hasEnabledState: true,
-                  isEnabled: true,
-                  hasTapAction: true,
-                  hasFocusAction: true,
-                ),
-                reason: '$other tab while $name is open',
-              );
-            }
-          }
-        },
-      );
-
-      testWidgets(
-        'keys 1 to 6 pick the mode in the order of the night; the arrow keys move along the tabs',
+        'keys 1 to 6 pick the mode in the order of the night; the arrow keys walk the modes',
         (tester) async {
           final c = await _pump(tester, size);
           const digits = [
@@ -286,20 +214,18 @@ void main() {
             await tester.pump();
             expect(
               c.read(simpleShowingProvider),
-              _order[i].$1,
+              _order[i],
               reason: 'key ${i + 1}',
             );
           }
           await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
-          await tester.pump();
-          await tester.tap(_tab('focus'));
           await tester.pump();
           await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
           await tester.pump();
           expect(
             c.read(simpleShowingProvider),
             SimpleModeScreen.polarAlign,
-            reason: 'arrow down: next tab',
+            reason: 'arrow down: the next mode',
           );
           await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
           await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
@@ -325,25 +251,25 @@ void main() {
               ),
             ],
           );
+          await _openMenu(tester);
+          expect(_tick('focus'), findsOneWidget);
+          expect(_tick('polarAlign'), findsNothing);
           expect(
-            find.byKey(const Key('simple-rail-tick-focus')),
-            findsOneWidget,
-          );
-          expect(find.byKey(const Key('simple-rail-tick-polar')), findsNothing);
-          expect(
-            tester.getSemantics(_tab('focus')).label,
+            tester.getSemantics(_tile('focus')).label,
             contains('Focus, done tonight'),
           );
           expect(
-            tester.getSemantics(_tab('polar')).label,
+            tester.getSemantics(_tile('polarAlign')).label,
             isNot(contains('done tonight')),
           );
-          c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.focus);
+          await tester.tap(_tile('focus'));
           await tester.pump();
+          expect(c.read(simpleShowingProvider), SimpleModeScreen.focus);
+          await _openMenu(tester);
           expect(
-            find.byKey(const Key('simple-rail-tick-focus')),
+            _tick('focus'),
             findsOneWidget,
-            reason: 'the tick stays on the open tab',
+            reason: 'the tick stays on the open mode',
           );
         },
       );
@@ -352,84 +278,27 @@ void main() {
         tester,
       ) async {
         await _pump(tester, size, extra: _runningPlan);
-        final dot = find.byKey(const Key('simple-rail-dot-plan'));
+        await _openMenu(tester);
+        final dot = _dot('plan');
         expect(dot, findsOneWidget);
-        expect(
-          find.descendant(of: _tab('plan'), matching: dot),
-          findsOneWidget,
-          reason: 'the dot sits inside its tab',
-        );
-        expect(find.byKey(const Key('simple-rail-dot-focus')), findsNothing);
+        expect(_dot('focus'), findsNothing);
         for (var i = 0; i < 4; i++) {
           await tester.pump(const Duration(milliseconds: 500));
           expect(dot, findsOneWidget, reason: 'visible at ${i * 500} ms');
-          // Only fades between the dot and its own tab count: the shell and
+          // Only fades between the dot and its own tile count: the shell and
           // its routes put fades above every widget.
           for (final w in [FadeTransition, AnimatedOpacity, Opacity]) {
             expect(
               find.descendant(
-                of: _tab('plan'),
+                of: _tile('plan'),
                 matching: find.ancestor(of: dot, matching: find.byType(w)),
               ),
               findsNothing,
-              reason: 'no $w between the dot and its tab',
+              reason: 'no $w between the dot and its tile',
             );
           }
         }
       });
-
-      testWidgets(
-        'the open block shows the figure under the mode name while a plan images (12/40)',
-        (tester) async {
-          final c = await _pump(tester, size, extra: _runningPlan);
-          c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.plan);
-          await tester.pump();
-          final open = find.byKey(const Key('simple-rail-open'));
-          expect(
-            find.descendant(of: open, matching: find.text('Plan')),
-            findsOneWidget,
-          );
-          expect(
-            find.descendant(of: open, matching: find.text('12/40')),
-            findsOneWidget,
-          );
-          c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.focus);
-          await tester.pump();
-          expect(
-            find.descendant(of: open, matching: find.text('12/40')),
-            findsNothing,
-          );
-        },
-      );
-
-      testWidgets(
-        'Preflight stays reachable through its row until slice 2 removes it',
-        (tester) async {
-          final c = await _pump(tester, size);
-          await tester.tap(find.byKey(const Key('simple-mode-preflight')));
-          await tester.pump();
-          expect(c.read(simplePreflightProvider), isNotNull);
-        },
-      );
-
-      testWidgets(
-        'a tap on the open tab in Preflight keeps Preflight on its step',
-        (tester) async {
-          final c = await _pump(tester, size);
-          await tester.tap(find.byKey(const Key('simple-mode-preflight')));
-          await tester.pump();
-          expect(c.read(simplePreflightProvider), SimplePreflightStep.plan);
-          // The open tab of Preflight's Plan step, which reads Preflight.
-          await tester.tap(_tab('plan'));
-          await tester.pump();
-          expect(
-            c.read(simplePreflightProvider),
-            SimplePreflightStep.plan,
-            reason: 'Preflight goes on',
-          );
-          expect(c.read(simpleShowingProvider), SimpleModeScreen.plan);
-        },
-      );
 
       testWidgets('the arrow keys wrap at both ends', (tester) async {
         final c = await _pump(tester, size);
@@ -440,6 +309,21 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pump();
         expect(c.read(simpleShowingProvider), SimpleModeScreen.preview);
+      });
+
+      testWidgets('with the menu open the arrow keys are left to its tiles', (
+        tester,
+      ) async {
+        final c = await _pump(tester, size);
+        await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+        await _openMenu(tester);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+        expect(c.read(simpleShowingProvider), SimpleModeScreen.focus);
+        expect(find.byKey(const Key('companion-menu')), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.digit4);
+        await tester.pump();
+        expect(c.read(simpleShowingProvider), SimpleModeScreen.guide);
       });
 
       testWidgets(
@@ -462,7 +346,7 @@ void main() {
       );
 
       testWidgets(
-        'a digit and the arrows reach a focused text field: the rail keys do not take them',
+        'a digit and the arrows reach a focused text field: the mode keys do not take them',
         (tester) async {
           final c = await _pump(tester, size);
           c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.plan);
@@ -489,47 +373,20 @@ void main() {
       );
 
       testWidgets(
-        'Emergency Stop stays clear of the rail at 2x text and in portrait (guard for slice 1)',
+        'Emergency Stop stays in its place while the keys change the mode',
         (tester) async {
-          for (final (s, scale) in [
-            (const Size(1024, 768), 2.0),
-            (const Size(768, 1024), 1.0),
+          await _pump(tester, size);
+          final stop = find.byType(EmergencyStopButton).hitTestable();
+          final at = tester.getRect(stop);
+          for (final key in [
+            LogicalKeyboardKey.digit2,
+            LogicalKeyboardKey.digit5,
+            LogicalKeyboardKey.digit6,
           ]) {
-            final c = await _pump(tester, s, textScale: scale);
-            final stop = tester.getRect(find.byType(EmergencyStopButton));
-            for (final (_, name) in _order) {
-              final tab = tester.getRect(_tab(name));
-              expect(
-                tab.overlaps(stop),
-                isFalse,
-                reason: '$name tab clear of Stop at $s, $scale x',
-              );
-            }
-            expect(
-              (Offset.zero & s).contains(stop.topLeft) &&
-                  (Offset.zero & s).contains(
-                    stop.bottomRight - const Offset(1, 1),
-                  ),
-              isTrue,
-              reason: 'Stop on screen at $s',
-            );
-            // The next size starts from an unmounted tree and a closed
-            // container; two live ones leave a provider timer pending.
-            await tester.pumpWidget(const SizedBox());
+            await tester.sendKeyEvent(key);
             await tester.pump();
-            c.dispose();
+            expect(tester.getRect(stop), at, reason: key.keyLabel);
           }
-        },
-      );
-
-      testWidgets(
-        'Emergency Stop stays on screen while the tabs change (guard for slice 1)',
-        (tester) async {
-          final c = await _pump(tester, size);
-          expect(find.byType(EmergencyStopButton), findsOneWidget);
-          c.read(simpleShowingProvider.notifier).pick(SimpleModeScreen.plan);
-          await tester.pump();
-          expect(find.byType(EmergencyStopButton), findsOneWidget);
         },
       );
 
@@ -541,6 +398,7 @@ void main() {
             size,
             extra: [autofocusLiveProvider.overrideWith(_FocusLive.new)],
           );
+          await _openMenu(tester);
           final focus = c.read(autofocusLiveProvider.notifier) as _FocusLive;
           // A run that finished this session: done tonight, tick on.
           focus.put(
@@ -555,10 +413,7 @@ void main() {
             ),
           );
           await tester.pump();
-          expect(
-            find.byKey(const Key('simple-rail-tick-focus')),
-            findsOneWidget,
-          );
+          expect(_tick('focus'), findsOneWidget);
           // A re-run that fails: focusedThisSession stays true (the Setup
           // checklist reads it), so the tick must come from the run too.
           focus.put(
@@ -572,9 +427,9 @@ void main() {
             ),
           );
           await tester.pump();
-          expect(find.byKey(const Key('simple-rail-tick-focus')), findsNothing);
+          expect(_tick('focus'), findsNothing);
           expect(
-            tester.getSemantics(_tab('focus')).label,
+            tester.getSemantics(_tile('focus')).label,
             isNot(contains('done tonight')),
           );
         },
@@ -588,6 +443,7 @@ void main() {
             size,
             extra: [polarAlignLiveProvider.overrideWith(_PolarLive.new)],
           );
+          await _openMenu(tester);
           final polar = c.read(polarAlignLiveProvider.notifier) as _PolarLive;
           polar.put(
             const PolarAlignLive(
@@ -597,10 +453,7 @@ void main() {
             ),
           );
           await tester.pump();
-          expect(
-            find.byKey(const Key('simple-rail-tick-polar')),
-            findsOneWidget,
-          );
+          expect(_tick('polarAlign'), findsOneWidget);
           // The zone survives a failure, and polarAlignStepState reads a green
           // zone before the phase.
           polar.put(
@@ -611,9 +464,9 @@ void main() {
             ),
           );
           await tester.pump();
-          expect(find.byKey(const Key('simple-rail-tick-polar')), findsNothing);
+          expect(_tick('polarAlign'), findsNothing);
           expect(
-            tester.getSemantics(_tab('polar')).label,
+            tester.getSemantics(_tile('polarAlign')).label,
             isNot(contains('done tonight')),
           );
         },
@@ -627,6 +480,7 @@ void main() {
             size,
             extra: [autofocusLiveProvider.overrideWith(_FocusLive.new)],
           );
+          await _openMenu(tester);
           final focus = c.read(autofocusLiveProvider.notifier) as _FocusLive;
           focus.put(
             AutofocusLive(
@@ -639,15 +493,12 @@ void main() {
             ),
           );
           await tester.pump();
-          expect(find.byKey(const Key('simple-rail-tick-focus')), findsNothing);
+          expect(_tick('focus'), findsNothing);
           focus.markFocusedManually();
           await tester.pump();
+          expect(_tick('focus'), findsOneWidget);
           expect(
-            find.byKey(const Key('simple-rail-tick-focus')),
-            findsOneWidget,
-          );
-          expect(
-            tester.getSemantics(_tab('focus')).label,
+            tester.getSemantics(_tile('focus')).label,
             contains('Focus, done tonight'),
           );
         },
@@ -662,133 +513,14 @@ void main() {
             extra: [polarAlignApiProvider.overrideWithValue(_FailedPolarApi())],
           );
           await tester.pump();
-          expect(find.byKey(const Key('simple-rail-tick-polar')), findsNothing);
+          await _openMenu(tester);
+          expect(_tick('polarAlign'), findsNothing);
           expect(
-            tester.getSemantics(_tab('polar')).label,
+            tester.getSemantics(_tile('polarAlign')).label,
             isNot(contains('done tonight')),
           );
         },
       );
     });
-  }
-
-  for (final scale in [1.3, 2.0]) {
-    testWidgets(
-      'iPad 1024x768 at ${scale}x text: every rail tab is at least 44 tall',
-      (tester) async {
-        await _pump(tester, ipad, textScale: scale);
-        for (final (_, name) in _order) {
-          expect(
-            tester.getSize(_tab(name)).height,
-            greaterThanOrEqualTo(44),
-            reason: '$name tab is a 44 px touch target',
-          );
-        }
-      },
-    );
-
-    testWidgets(
-      'iPad 1024x768 at ${scale}x text: each compact caption shrinks to its tab, never cut',
-      (tester) async {
-        await _pump(tester, ipad, textScale: scale);
-        // Preview is open: its tab is the open block's header, not compact.
-        for (final tab in [
-          for (final (_, name) in _order.skip(1)) _tab(name),
-          find.byKey(const Key('simple-mode-preflight')),
-        ]) {
-          final text = find.descendant(
-            of: tab,
-            matching: find.byType(RichText),
-          );
-          final paragraph = tester.renderObject<RenderParagraph>(text);
-          final fitted = tester.renderObject<RenderFittedBox>(
-            find.ancestor(of: text, matching: find.byType(FittedBox)),
-          );
-          final shown =
-              paragraph.getMaxIntrinsicWidth(double.infinity) *
-              paragraph.getTransformTo(fitted).entry(0, 0);
-          expect(
-            shown,
-            lessThanOrEqualTo(tester.getSize(tab).width + 0.01),
-            reason: 'the one-line caption in $tab fits its tab',
-          );
-        }
-      },
-    );
-  }
-
-  testWidgets(
-    // The test font draws each glyph as a square: "Calibration" is wider
-    // than its tab at 1x.
-    'iPad 1024x768 at 1x text: no tab caption breaks a word, it shrinks to its tab',
-    (tester) async {
-      await _pump(tester, ipad);
-      for (final tab in [
-        for (final (_, name) in _order) _tab(name),
-        find.byKey(const Key('simple-mode-preflight')),
-      ]) {
-        final fittedBox = find.descendant(
-          of: tab,
-          matching: find.byType(FittedBox),
-        );
-        final paragraph = tester.renderObject<RenderParagraph>(
-          find.descendant(of: fittedBox, matching: find.byType(RichText)),
-        );
-        // The longest word, as drawn after the FittedBox's scale.
-        final word =
-            paragraph.getMinIntrinsicWidth(double.infinity) *
-            paragraph
-                .getTransformTo(tester.renderObject(fittedBox))
-                .entry(0, 0);
-        expect(
-          word,
-          lessThanOrEqualTo(tester.getSize(tab).width + 0.01),
-          reason: 'each word of the caption in $tab is whole on its line',
-        );
-      }
-    },
-  );
-
-  testWidgets(
-    'iPad 1024x768 at 2x text: a tab caption stays centred in its tab',
-    (tester) async {
-      await _pump(tester, ipad, textScale: 2);
-      for (final (_, name) in _order.skip(1)) {
-        final caption = find.descendant(
-          of: _tab(name),
-          matching: find.byType(FittedBox),
-        );
-        expect(
-          tester.getCenter(caption).dx,
-          closeTo(tester.getCenter(_tab(name)).dx, 1),
-          reason: 'the $name caption is centred in its tab',
-        );
-      }
-    },
-  );
-
-  for (final (name, size) in [
-    ('portrait', const Size(390, 844)),
-    ('landscape', const Size(844, 390)),
-  ]) {
-    testWidgets(
-      'phone $name keeps today\'s deck or grid and gets no rail tabs (slice 1 is wide only)',
-      (tester) async {
-        await _pump(tester, size, platform: TargetPlatform.iOS);
-        // Phone landscape's rail overflows at 390 high on master (a layout
-        // defect this test does not pin): drop it, assert only what is here.
-        tester.takeException();
-        for (final (_, n) in _order) {
-          expect(_tab(n), findsNothing);
-        }
-        expect(find.byKey(const Key('simple-rail-tabs')), findsNothing);
-        expect(find.byType(EmergencyStopButton), findsWidgets);
-        expect(
-          await tester.sendKeyEvent(LogicalKeyboardKey.digit2),
-          isFalse,
-          reason: 'no rail, no rail key: the digit is left to the app',
-        );
-      },
-    );
   }
 }

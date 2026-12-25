@@ -7,7 +7,6 @@ import 'simple_run_state.dart'
     show
         SimpleRunPhase,
         simpleDarkStartProvider,
-        simplePlanTotal,
         simpleRunPhase,
         simpleRunProvider,
         simpleScheduleAllowedProvider;
@@ -23,7 +22,7 @@ import 'simple_messages_state.dart';
 import 'simple_mode_state.dart';
 
 /// The one list of Simple Mode's modes, in the order of the night (#1911):
-/// the right rail, the mode grid, search and the phone's menu all follow it.
+/// the menu, search and the keys all follow it.
 /// Preflight comes last, as it is on its way out.
 enum SimpleModeScreen {
   preview,
@@ -35,14 +34,13 @@ enum SimpleModeScreen {
   preflight,
 }
 
-/// The right rail's tabs, top to bottom. Preflight is no tab; it keeps a
-/// temporary row under them until it goes.
+/// The modes that the keys step through: all but Preflight.
 final railOrder = List<SimpleModeScreen>.unmodifiable(
   SimpleModeScreen.values.where((m) => m != SimpleModeScreen.preflight),
 );
 
-/// The one list of pages that open over Simple Mode: the left rail has them
-/// under Sky Map, the phone's menu under the modes.
+/// The one list of pages that open over Simple Mode: the menu has them
+/// under the modes.
 enum SimplePage { library, stats, album, monitor, best }
 
 extension SimplePageLabels on SimplePage {
@@ -74,7 +72,7 @@ extension SimpleModeScreenLabels on SimpleModeScreen {
     SimpleModeScreen.plan => l10n.shellModePlan,
   };
 
-  /// The name on the 60 px rail, where "Polar align" doesn't fit.
+  /// The name on the bar's menu button, where "Polar align" doesn't fit.
   String railLabelOf(AppLocalizations l10n) => switch (this) {
     SimpleModeScreen.polarAlign => l10n.shellRailPolarAlign,
     SimpleModeScreen.preflight => l10n.shellRailPreflight,
@@ -121,7 +119,7 @@ class SimpleShowingNotifier extends Notifier<SimpleModeScreen> {
     return SimpleModeScreen.preview;
   }
 
-  /// The mode grid, the rail, a search hit: picking a mode leaves Preflight.
+  /// The menu, a key, a search hit: picking a mode leaves Preflight.
   void pick(SimpleModeScreen m) {
     final setup = ref.read(simplePreflightProvider.notifier);
     if (m == SimpleModeScreen.preflight) {
@@ -244,7 +242,7 @@ bool polarDoneTonight(
   return read == SetupStepState.done && !failed;
 }
 
-/// The modes done tonight (Focus, Polar align), for the rail's ticks (#1911).
+/// The modes done tonight (Focus, Polar align), for the menu's ticks (#1911).
 final doneTonightProvider = Provider<Set<SimpleModeScreen>>((ref) {
   final fetched = ref.watch(polarAlignLastResultProvider).value;
   return {
@@ -262,7 +260,7 @@ final doneTonightProvider = Provider<Set<SimpleModeScreen>>((ref) {
   };
 });
 
-/// The modes that run now, for the rail's dots: a plan imaging, Smart Focus,
+/// The modes that run now, for the menu's dots: a plan imaging, Smart Focus,
 /// a polar routine, the guider.
 final railRunningProvider = Provider<Set<SimpleModeScreen>>((ref) {
   final phase = simpleRunPhase(
@@ -279,23 +277,6 @@ final railRunningProvider = Provider<Set<SimpleModeScreen>>((ref) {
     if (ref.watch(guiderStatusProvider.select((s) => s.value?.isBusy ?? false)))
       SimpleModeScreen.guide,
   };
-});
-
-/// "12/40": the frames taken of the plan's total while it images; null else.
-final railFigureProvider = Provider<String?>((ref) {
-  final run = ref.watch(simpleRunProvider);
-  final info = ref.watch(sequenceRunStateProvider).value;
-  final phase = simpleRunPhase(run, info);
-  if (run.targets.isEmpty ||
-      info?.sequenceId != run.sequenceId ||
-      (phase != SimpleRunPhase.imaging && phase != SimpleRunPhase.pausing)) {
-    return null;
-  }
-  final total = run.targets.fold(
-    0,
-    (n, t) => n + simplePlanTotal(t.steps) + t.flatFrames,
-  );
-  return '${info?.framesCaptured ?? 0}/$total';
 });
 
 /// The step to start on (always the plan), or go to next from [after]: the

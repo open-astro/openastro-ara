@@ -6,7 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../models/stats/best_frame.dart';
 import '../../state/stats/best_frames_state.dart';
-import '../../screens/simple/phone_page.dart' show phonePageSideways;
+import '../../screens/simple/phone_page.dart'
+    show phonePageSideways, phonePageTall;
 import '../../screens/simple/phone_sheet.dart';
 import '../../state/library/live_library_state.dart' show libraryApiProvider;
 import '../../theme/ara_colors.dart';
@@ -88,13 +89,14 @@ class _BestFramesSectionState extends ConsumerState<BestFramesSection>
     );
   }
 
-  /// Every frame, or the best two.
-  bool _all = false;
+  /// Every frame, or the best two; null: every one where there is the height.
+  bool? _picked;
 
   /// The best of them with their pictures, the others behind a button.
   Widget _sideways(List<BestFrame> frames) {
     final l10n = context.l10n;
     final api = ref.watch(libraryApiProvider);
+    final all = _picked ?? phonePageTall(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -102,7 +104,7 @@ class _BestFramesSectionState extends ConsumerState<BestFramesSection>
         PhoneGroup(
           head: l10n.statsBestFrames,
           rows: [
-            for (final f in _all ? frames : frames.take(2))
+            for (final f in all ? frames : frames.take(2))
               PhoneRow(
                 leading: ClipRRect(
                   borderRadius: BorderRadius.circular(AraRadius.field),
@@ -147,15 +149,15 @@ class _BestFramesSectionState extends ConsumerState<BestFramesSection>
             if (frames.length > 2)
               PhoneRow(
                 key: const Key('stats-best-all'),
-                label: _all
+                label: all
                     ? l10n.libraryFewer
                     : l10n.libraryAll(frames.length),
                 chevron: false,
                 trailing: Icon(
-                  _all ? Icons.expand_less : Icons.expand_more,
+                  all ? Icons.expand_less : Icons.expand_more,
                   color: AraColors.textSecondary,
                 ),
-                onTap: () => setState(() => _all = !_all),
+                onTap: () => setState(() => _picked = !all),
               ),
           ],
         ),

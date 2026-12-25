@@ -200,7 +200,7 @@ class _TonightSkyPanelState extends ConsumerState<TonightSkyPanel> {
                 child: SingleChildScrollView(
                   key: const Key('best-controls'),
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                  child: const BestControls(showCount: false),
+                  child: const BestControls(),
                 ),
               ),
             // #1622 — say which framing the ranking is for; nothing at 1 x 1.

@@ -47,7 +47,7 @@ void main() {
           await follow(
             tester,
             look,
-            const Way(['section:plan'], shows: '#simple-run-search'),
+            const Way(['section:plan'], shows: '#simple-run-pick-in-sky'),
           ),
           isNull,
         );
@@ -102,9 +102,7 @@ void main() {
           await follow(
             tester,
             look,
-            look == Look.phone
-                ? const Way(['section:plan'], shows: '#simple-run-find')
-                : const Way(['section:plan'], shows: '#simple-run-search'),
+            const Way(['section:plan'], shows: '#simple-run-find'),
           ),
           isNull,
         );

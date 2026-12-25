@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/simple_preflight_state.dart';
 import '../../state/simple_messages_state.dart';
-import 'companion_portrait_shell.dart' show companionSideways;
+import 'companion_portrait_shell.dart' show simpleSideways;
 import 'simple_guide_panel.dart';
 import 'simple_screen.dart';
 
@@ -23,7 +23,7 @@ class SimpleGuideScreen extends SimpleScreen {
 
   @override
   Widget? phoneAbout(BuildContext context, WidgetRef ref) =>
-      companionSideways(context, ref) ? const SimpleGuiderState() : null;
+      simpleSideways(context, ref) ? const SimpleGuiderState() : null;
 
   @override
   int phoneColumns(WidgetRef ref) =>

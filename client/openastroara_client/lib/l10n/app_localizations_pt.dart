@@ -820,11 +820,6 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String deviceRmsRaDec(String ra, String dec) {
-    return 'RA $ra · Dec $dec';
-  }
-
-  @override
   String deviceDitherEveryFrames(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -873,9 +868,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get previewExposure => 'Exposure';
-
-  @override
-  String get previewGainOffset => 'Gain · offset';
 
   @override
   String get previewClipped => 'Clipped';
@@ -986,11 +978,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get focusCancelAutofocus => 'Cancel autofocus';
-
-  @override
-  String focusHfr(String value) {
-    return 'HFR $value';
-  }
 
   @override
   String get focusNoFocuser => 'No focuser connected';
@@ -1655,9 +1642,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get shellOpenSourceLicenses => 'Open-source licenses';
-
-  @override
-  String get shellLicenses => 'Licenses';
 
   @override
   String get shellSimpleMode => 'Simple Mode';
@@ -2777,19 +2761,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get focusToolManual => 'Focus by hand';
 
   @override
-  String get focusToolManualOpen => 'Open';
-
-  @override
-  String get focusToolManualOpenSemantics => 'Open focus by hand';
-
-  @override
   String get focusToolOffsets => 'Filter offsets';
-
-  @override
-  String get focusToolOffsetsOpen => 'Measure';
-
-  @override
-  String get focusToolOffsetsOpenSemantics => 'Open filter offsets';
 
   @override
   String get focusToolsHeading => 'Tools';
@@ -7386,9 +7358,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get bestSeeAll => 'See all';
 
   @override
-  String get bestBack => 'Back';
-
-  @override
   String get bestRefresh => 'Refresh';
 
   @override
@@ -7500,18 +7469,8 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String bestTransitAt(String time) {
-    return 'Transit $time';
-  }
-
-  @override
   String bestHighest(int deg) {
     return 'Highest $deg°';
-  }
-
-  @override
-  String bestNow(int deg) {
-    return 'Now $deg°';
   }
 
   @override
@@ -9323,9 +9282,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get guideGraphPeakDec => 'Peak Dec';
 
   @override
-  String get guideGraphRaOsc => 'RA osc.';
-
-  @override
   String guideGraphFramesShown(int shown, int total) {
     return '$shown of $total frames';
   }
@@ -9412,11 +9368,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get skyGoTo => 'Go to';
-
-  @override
-  String skyGoToAsk(String name) {
-    return 'Move the mount to $name?';
-  }
 
   @override
   String skyGoToTurns(int degrees, String name) {
@@ -11906,11 +11857,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
-  String deviceRmsRaDec(String ra, String dec) {
-    return 'AR $ra · Dec $dec';
-  }
-
-  @override
   String deviceDitherEveryFrames(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -11960,9 +11906,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get previewExposure => 'Exposição';
-
-  @override
-  String get previewGainOffset => 'Ganho · offset';
 
   @override
   String get previewClipped => 'Saturado';
@@ -12073,11 +12016,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get focusCancelAutofocus => 'Cancelar foco automático';
-
-  @override
-  String focusHfr(String value) {
-    return 'HFR $value';
-  }
 
   @override
   String get focusNoFocuser => 'Nenhum focalizador conectado';
@@ -12746,9 +12684,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get shellOpenSourceLicenses => 'Licenças de código aberto';
-
-  @override
-  String get shellLicenses => 'Licenças';
 
   @override
   String get shellSimpleMode => 'Modo Simples';
@@ -13874,19 +13809,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get focusToolManual => 'Focar à mão';
 
   @override
-  String get focusToolManualOpen => 'Abrir';
-
-  @override
-  String get focusToolManualOpenSemantics => 'Abrir focar à mão';
-
-  @override
   String get focusToolOffsets => 'Offsets de filtro';
-
-  @override
-  String get focusToolOffsetsOpen => 'Medir';
-
-  @override
-  String get focusToolOffsetsOpenSemantics => 'Abrir offsets de filtro';
 
   @override
   String get focusToolsHeading => 'Ferramentas';
@@ -18508,9 +18431,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get bestSeeAll => 'Ver tudo';
 
   @override
-  String get bestBack => 'Voltar';
-
-  @override
   String get bestRefresh => 'Atualizar';
 
   @override
@@ -18622,18 +18542,8 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
-  String bestTransitAt(String time) {
-    return 'Trânsito $time';
-  }
-
-  @override
   String bestHighest(int deg) {
     return 'Máxima $deg°';
-  }
-
-  @override
-  String bestNow(int deg) {
-    return 'Agora $deg°';
   }
 
   @override
@@ -20475,9 +20385,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get guideGraphPeakDec => 'Pico Dec';
 
   @override
-  String get guideGraphRaOsc => 'Osc. AR';
-
-  @override
   String guideGraphFramesShown(int shown, int total) {
     return '$shown de $total quadros';
   }
@@ -20564,11 +20471,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get skyGoTo => 'Ir até';
-
-  @override
-  String skyGoToAsk(String name) {
-    return 'Mover a montagem até $name?';
-  }
 
   @override
   String skyGoToTurns(int degrees, String name) {

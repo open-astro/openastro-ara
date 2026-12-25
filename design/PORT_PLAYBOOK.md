@@ -5681,7 +5681,7 @@ Multi-select frames via Shift+Click (desktop) or long-press + tap (mobile):
 
 **Scope status: spec, being built (#1772). Store distribution is deferred.** iOS and Android builds can be side-loaded from a local build (CI compiles both, unsigned, but publishes no installable build). Store distribution is still deferred (see the `P1`–`P5` issue backlog per §18.G): it needs funded Apple Developer and Play Console accounts, signing and a per-platform review workflow. The server API surface (WebSocket event shapes, single-client policy semantics, mDNS discovery, GPS-push endpoint, emergency-stop authentication-free semantics) already covers this section, so no server change is needed.
 
-**Companion Mode is Simple Mode on a phone.** It is not a second app, a second shell or a reduced desktop client. On an iPhone or Android phone, Ara opens straight into Simple Mode (the Simple shell, DESIGN.md "Simple Mode: Image First"), laid out for a portrait screen. There is no toggle, and there is no way into the full UI. Everything Simple Mode does on an iPad works the same way on the phone: the same sections, the same Stop hold, the same message pills, the same night colours.
+**Companion Mode is Simple Mode on a phone.** It is not a second app, a second shell or a reduced desktop client. On an iPhone or Android phone, Ara opens straight into Simple Mode (the Simple shell, DESIGN.md "Simple Mode: Image First"). There is no toggle, and there is no way into the full UI. Simple Mode has one layout on every device, designed for the phone (§41.3), so everything it does on a tablet or a computer looks and works the same way on the phone: the same sections, the same Stop hold, the same message pills, the same night colours.
 
 ### 41.1 What the phone does
 
@@ -5691,11 +5691,11 @@ Multi-select frames via Shift+Click (desktop) or long-press + tap (mobile):
 | **Setup wizard** | Same wizard as desktop (§37), laid out for phone screens, so a new rig can be set up from the phone alone |
 | **Location and time push** | When the rig reports no recent time sync, a question pill (Not now, Send) offers the phone's location and time (§31, §41.5). Not now holds until the next session |
 | **Sky Atlas + Tonight's Sky + Simple search** | The embedded Stellarium Web Engine planetarium (§36); Simple search finds sky objects, Simple Settings, modes and imaged targets |
-| **Every Simple Mode section** | Preview, Focus, P.A., Guider and Plan (the deck's words), and the device windows, reachable on the phone: the device icons in the strip swipe, each a 44 px target |
+| **Every Simple Mode section** | Preview, Focus, P.A., Guider and Plan (the menu button's words), and the device windows, reachable on the phone: behind the strip's Gear button upright, as icons in the banner sideways, each a 44 px target |
 | **Preflight and Autopilot** | Preflight runs step by step; Autopilot (Image this) starts the night from the phone |
-| **Checking a running night** | The plan square, the latest frame, the pills and pause/stop on one portrait screen; Monitor (#1724) as the read-only view. The row of words along the bottom holds every mode and page, with Monitor and Best at its end. The screen stays awake only while Monitor shows |
+| **Checking a running night** | The plan square, the latest frame, the pills and pause/stop on one screen; Monitor (#1724) as the read-only view. The menu holds every mode and page. The screen stays awake only while Monitor shows |
 | **Frame viewing** | Pinch to zoom the latest frame; HFR, star count and temperature as Simple Mode shows them |
-| **Emergency Stop** | The 60 px STOP, visible and holdable (2 s) from every section, including Monitor (108 pt is the iPad's), and over every open panel; same flow as desktop (§35.3). Only on first run, before any rig has ever been connected, it is drawn disabled in the same place, next to the "Rig not connected" banner (board pick, 2026-11-12). After a dropped link, or while planning offline, it stays enabled and answers a press as under DESIGN.md "No rig connected" |
+| **Emergency Stop** | The 60 px STOP, visible and holdable (2 s) from every section, including Monitor, and beside every open panel; same flow as desktop (§35.3). Only on first run, before any rig has ever been connected, it is drawn disabled in the same place, next to the "Rig not connected" banner (board pick, 2026-11-12). After a dropped link, or while planning offline, it stays enabled and answers a press as under DESIGN.md "No rig connected" |
 | **Safety alarm** | Simple Mode's alarm (`safety.unsafe`, §35.5) with sound and vibration on a phone; Emergency Abort (a 2 s hold with the same fill as STOP, board pick 2026-11-12) or Override (a tap) |
 | **Ara sheet and Simple Settings** | Change rig and profile, versions (the Ara button in the strip); Storage and Logs & bug report under Settings › Rig |
 | **Plate-solve and autofocus** | The Focuser window has the Autofocus controls. The profile's plate-solve and autofocus settings are in All settings, behind the gear, on the same pages as in the full UI (record 0027) |
@@ -5707,8 +5707,9 @@ The sequence editor and sequence templates are absent, not blocked: Simple Mode 
 ### 41.3 Mobile-specific behaviour
 
 - **One switch.** `companionModeProvider` is true when the platform is iOS or Android and the view's shortest side is under 600 logical px. The shortest side is used so rotation never flips it. When it is true, "Simple Mode is showing" is true whatever the saved look says, and nothing is written. Tests override the provider.
-- **Tablets are unchanged.** An iPad or Android tablet (shortest side 600 px or more) keeps Simple Mode with the full UI behind it. There is no tablet Companion Mode.
-- **Portrait arrangement** (DESIGN.md "Simple Mode on a phone"): the frame fills the screen and Stop stays in reach. Landscape has the device banner on top and one bar down the right with the menu, Sky Map, shutter, settings chip and STOP at its foot (DESIGN.md "Landscape" under Companion Mode), and the phone stays in Companion Mode.
+- **One layout on every device (maintainer, 2026-12-24: "rebuild simple mode so it matches the phone version on tablet and pc, I want all versions to mirror one another").** Simple Mode has two arrangements, upright and sideways, on phones, tablets and computers alike; the separate layout for wide windows is gone. The upright one is for phones and for tablets that are rotated: it shows while their window is higher than wide. A computer always has the sideways one, in a window of any shape (`phoneIsSideways`).
+- **Companion Mode is still a phone's alone.** An iPad or Android tablet (shortest side 600 px or more) and a computer keep the full UI behind Simple Mode, and its Switch look button. There is no tablet Companion Mode: what the switch above adds is the rules of this chapter (Simple Mode forced, the location pill, the alarm's vibration), not a layout.
+- **Upright and sideways** (DESIGN.md "Simple Mode's layout"): the frame fills the screen and Stop stays in reach. Upright one deck along the bottom has the menu, Sky Map, shutter, settings chip and STOP, and panels are sheets on it. Sideways the device banner is on top and one bar down the right has the same controls with STOP at its foot. Turning a phone never leaves Companion Mode.
 - **No popups.** Simple Mode's no-popups rule applies unchanged: questions and results are message pills, confirmations sit inline in the block that owns them, combo boxes open in place. This replaces full-screen modals.
 - **Targets** are at least 44 px tall; text follows the user's size from 1x to 2x with nothing cut short, in English and Brazilian Portuguese.
 - **Background caveat.** iOS suspends backgrounded apps harder than Android. On return to the foreground the app refreshes the rig state from the REST snapshot before showing live values, so nothing stale is shown.
@@ -5722,7 +5723,7 @@ final companion = (Platform.isIOS || Platform.isAndroid) && view.shortestSide < 
 final simpleShowing = companion || simpleModePreference; // companion forces Simple Mode
 ```
 
-There is no `CompanionShell`: the phone layout is Simple Mode's code with one switch, so a fix to Simple Mode reaches phones. Shared with the desktop client: the API client (generated from OpenAPI), Riverpod providers, the WebSocket connection and event handlers, saved-server state (no auth tokens per §67; the storage layer is reserved for future remote-access tokens) and the common widgets.
+There is no `CompanionShell`: every device runs Simple Mode's one shell, and the switch adds only what a phone alone needs, so a fix to Simple Mode reaches all of them. Shared with the desktop client: the API client (generated from OpenAPI), Riverpod providers, the WebSocket connection and event handlers, saved-server state (no auth tokens per §67; the storage layer is reserved for future remote-access tokens) and the common widgets.
 
 ### 41.5 Phone-only entry point
 
@@ -5731,7 +5732,7 @@ There is no `CompanionShell`: the phone layout is Simple Mode's code with one sw
 
 ### 41.6 Versioning + acronym
 
-WILMA (Windows / iOS / Linux / Mac / Android) is preserved. iOS and Android phones run Companion Mode, which is Simple Mode (§41.3). Windows, macOS, Linux and tablets run the client with the full UI behind Simple Mode.
+WILMA (Windows / iOS / Linux / Mac / Android) is preserved. iOS and Android phones run Companion Mode, which is Simple Mode (§41.3). Windows, macOS, Linux and tablets run the client with the full UI behind Simple Mode, in Simple Mode's same layout.
 
 ---
 

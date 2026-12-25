@@ -520,16 +520,11 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('wide, the pad bottom is level with Check; narrow, it sits under the rows', (tester) async {
-      await _pump(tester, _wire());
+    testWidgets('the pad sits under the rows', (tester) async {
+      await _pump(tester, _wire(), width: 334); // in an upright phone's sheet
       final pad = tester.getRect(find.byKey(const Key('simple-mount-pad-s')));
-      final check = tester.getRect(find.byKey(const Key('simple-mount-check')));
-      expect(pad.bottom, closeTo(check.bottom, 1));
-      expect(pad.left, greaterThan(check.right));
-      await _pump(tester, _wire(), width: 300);
-      final narrowPad = tester.getRect(find.byKey(const Key('simple-mount-pad-s')));
       final flip = tester.getRect(find.byKey(const Key('simple-window-row-Meridian flip')));
-      expect(narrowPad.top, greaterThan(flip.bottom));
+      expect(pad.top, greaterThan(flip.bottom));
     });
   });
 

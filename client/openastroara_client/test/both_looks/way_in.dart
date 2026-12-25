@@ -26,12 +26,8 @@ Set<String> testNames(String source) => {
         .replaceAllMapped(RegExp(r"""\\(['"])"""), (q) => q[1]!),
 };
 
-/// Simple's sections have a rail button on a desktop and a menu tile on a
-/// phone, under two names for two of them.
-const _railNames = {'polarAlign': 'polar', 'guide': 'guider'};
-
-/// Upright, a phone has its sections, the Image Library and Info in the menu of
-/// its bottom bar: opens it, when it is not open yet.
+/// Simple has its sections, its pages and Info in the menu of its bar: opens
+/// it, when it is not open yet.
 Future<void> openPhoneMenu(WidgetTester tester) async {
   final button = find.byKey(const Key('companion-menu-button')).hitTestable();
   if (button.evaluate().isEmpty ||
@@ -64,13 +60,7 @@ Finder _find(String spot, Look look) {
   }
   if (spot.startsWith('section:')) {
     final name = spot.substring(8);
-    return find.byKey(
-      Key(
-        look == Look.phone
-            ? 'companion-section-$name'
-            : 'simple-rail-tab-${_railNames[name] ?? name}',
-      ),
-    );
+    return find.byKey(Key('companion-section-$name'));
   }
   return find.text(spot);
 }
@@ -118,9 +108,14 @@ bool _onSkyPage(String id, Look look) {
 }
 
 /// [_reach], asked again for as long as a page may take to load.
-Future<Finder?> _await(WidgetTester tester, String spot, Look look) async {
+Future<Finder?> _await(
+  WidgetTester tester,
+  String spot,
+  Look look, {
+  bool part = false,
+}) async {
   for (var i = 0; i < 5; i++) {
-    final found = await _reach(tester, spot, look);
+    final found = await _reach(tester, spot, look, part: part);
     if (found != null) return found;
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
@@ -130,14 +125,29 @@ Future<Finder?> _await(WidgetTester tester, String spot, Look look) async {
   return null;
 }
 
+/// [whole] on the screen, or a part of it where its middle is an empty gap
+/// between a name and its value.
+Finder _seen(Finder whole) {
+  final shown = whole.hitTestable();
+  return shown.evaluate().isNotEmpty
+      ? shown
+      : find.descendant(of: whole, matching: find.byType(Text)).hitTestable();
+}
+
 /// Brings [spot] on screen, scrolling any list it may sit further down in.
-Future<Finder?> _reach(WidgetTester tester, String spot, Look look) async {
+/// [part] is for what a way shows, which nobody presses: see [_seen].
+Future<Finder?> _reach(
+  WidgetTester tester,
+  String spot,
+  Look look, {
+  bool part = false,
+}) async {
   final target = _find(spot, look);
   Future<Finder?> inView() async {
     if (target.evaluate().isEmpty) return null;
     await Scrollable.ensureVisible(target.evaluate().last, alignment: 0.5);
     await tester.pump();
-    final shown = target.hitTestable();
+    final shown = part ? _seen(target) : target.hitTestable();
     return shown.evaluate().isEmpty ? null : shown.first;
   }
 
@@ -172,21 +182,29 @@ Future<String?> follow(WidgetTester tester, Look look, Way way) async {
   String after() => pressed.isEmpty
       ? 'On the first screen'
       : 'After pressing ${pressed.map((p) => '"$p"').join(', then ')}';
+  bool there() =>
+      !way.shows.startsWith('sky:') &&
+      _seen(_find(way.shows, look)).evaluate().isNotEmpty;
+  final last = way.presses.lastIndexWhere((p) => !p.startsWith('fold:'));
   for (final (i, press) in way.presses.indexed) {
-    if (i == way.presses.length - 1 &&
-        !way.shows.startsWith('sky:') &&
-        _find(way.shows, look).hitTestable().evaluate().isNotEmpty) {
+    if (i == last && there()) {
       return '"${way.shows}" is there before "$press" is pressed, so it proves '
           'nothing. Name something only that page shows.';
     }
-    if (press.startsWith('type:')) {
+    if (press.startsWith('fold:')) {
+      // Only one shape of Simple needs this line.
+      if (there()) continue;
+      final line = await _reach(tester, press.substring(5), look);
+      if (line == null) continue;
+      await tester.tap(line);
+    } else if (press.startsWith('type:')) {
       final field = find.byType(EditableText).hitTestable();
       if (field.evaluate().isEmpty) {
         return '${after()}, there is no text field.';
       }
       await tester.enterText(field.first, press.substring(5));
     } else {
-      if (look == Look.phone && _inPhoneMenu(press)) await openPhoneMenu(tester);
+      if (look != Look.full && _inPhoneMenu(press)) await openPhoneMenu(tester);
       final target = await _await(tester, press, look);
       if (target == null) return '${after()}, there is no "$press" to press.';
       await tester.tap(target);
@@ -196,7 +214,7 @@ Future<String?> follow(WidgetTester tester, Look look, Way way) async {
   }
   final found = way.shows.startsWith('sky:')
       ? _onSkyPage(way.shows.substring(4), look)
-      : await _await(tester, way.shows, look) != null;
+      : await _await(tester, way.shows, look, part: true) != null;
   return found ? null : '${after()}, "${way.shows}" is not on the screen.';
 }
 

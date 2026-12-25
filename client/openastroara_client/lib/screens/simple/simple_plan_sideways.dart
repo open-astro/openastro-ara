@@ -15,6 +15,7 @@ import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/adaptive_controls.dart' show AdaptiveSlider;
 import '../../widgets/sky_atlas/target_preview.dart' show surveyPicture;
+import 'companion_portrait_shell.dart' show kSidewaysBodyLeast;
 import 'phone_sheet.dart';
 import 'sideways_rows.dart' show WholeWords;
 import 'simple_shell.dart' show SimpleSegment, simpleArtCredit;
@@ -34,9 +35,13 @@ const double _gap = AraSpace.s8;
 const double _kRoomy = 640;
 const double _kStrip = 82;
 
-/// The body of Plan sideways, always as high as its room: [picture] down the
-/// left, [columns] beside it, [foot] in view under them, and [over], a small
-/// sheet on top of it all. At large text one column, the picture on top.
+/// The most height Plan's body takes sideways at 1x text, its buttons included.
+const double _kBody = 440;
+
+/// The body of Plan sideways, as high as a phone's room; in a tall window as
+/// high as its rows, up to [_kBody]: [picture] down the left, [columns] beside
+/// it, [foot] in view under them, and [over], a small sheet on top of it all.
+/// At large text one column, the picture on top, as high as the window has.
 class SideLayout extends StatelessWidget {
   const SideLayout({
     super.key,
@@ -67,26 +72,34 @@ class SideLayout extends StatelessWidget {
   final VoidCallback? onCloseOver;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    // Typing in what the keyboard leaves: the buttons scroll with the rest.
-    builder: (context, room) => _pane(context, room.maxHeight < _kTight),
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: BoxConstraints(
+      maxHeight: PhoneLook.columnsOf(context) < 2
+          ? double.infinity
+          : MediaQuery.textScalerOf(context).scale(_kBody),
+    ),
+    child: LayoutBuilder(
+      // Typing in what the keyboard leaves: the buttons scroll with the rest.
+      builder: (context, room) => _pane(context, room.maxHeight < _kTight),
+    ),
   );
 
   Widget _pane(BuildContext context, bool typing) {
     final covered = over != null;
     final body = Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
+        Flexible(
           child: LayoutBuilder(
-            builder: (context, room) => _body(context, room, typing),
+            builder: (context, room) => _body(context, room, typing, covered),
           ),
         ),
         if (!typing) Padding(padding: const EdgeInsets.all(_gap), child: foot),
       ],
     );
     return Stack(
-      fit: StackFit.expand,
+      fit: StackFit.passthrough,
       // The shade reaches up over the sheet's header.
       clipBehavior: Clip.none,
       children: [
@@ -107,13 +120,21 @@ class SideLayout extends StatelessWidget {
               child: const ColoredBox(color: AraColors.dialogScrim),
             ),
           ),
-          Align(alignment: Alignment.bottomRight, child: over),
+          // It takes all the height there is, for its rows.
+          Positioned.fill(
+            child: Align(alignment: Alignment.bottomRight, child: over),
+          ),
         ],
       ],
     );
   }
 
-  Widget _body(BuildContext context, BoxConstraints room, bool typing) {
+  Widget _body(
+    BuildContext context,
+    BoxConstraints room,
+    bool typing,
+    bool covered,
+  ) {
     final picture = this.picture;
     final one = PhoneLook.columnsOf(context) < 2;
     final scaler = MediaQuery.textScalerOf(context);
@@ -123,9 +144,19 @@ class SideLayout extends StatelessWidget {
     // Over the keyboard there is only room for what is typed.
     final beside = !one && picture != null && !typing;
     return Stack(
-      fit: StackFit.expand,
+      fit: StackFit.passthrough,
       children: [
-        Padding(
+        Container(
+          constraints: BoxConstraints(
+            minHeight: covered
+                // More than the rows take, for the sheet on them; one column is
+                // that high by itself.
+                ? math.min(
+                    room.maxHeight,
+                    scaler.scale(one ? kSidewaysBodyLeast : _kBody),
+                  )
+                : math.min(room.maxHeight, kSidewaysBodyLeast),
+          ),
           padding: EdgeInsets.only(
             left: beside ? left + _gap * 2 : _gap,
             right: _gap,
@@ -298,8 +329,11 @@ class SideOver extends StatelessWidget {
   final VoidCallback onClose;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, room) => _sheet(context, room.maxHeight < _kTight),
+  Widget build(BuildContext context) => SheetStep(
+    onClose: onClose,
+    child: LayoutBuilder(
+      builder: (context, room) => _sheet(context, room.maxHeight < _kTight),
+    ),
   );
 
   Widget _sheet(BuildContext context, bool typing) {

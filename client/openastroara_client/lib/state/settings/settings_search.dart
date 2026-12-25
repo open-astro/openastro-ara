@@ -505,7 +505,7 @@ List<SettingsSearchEntry> buildSearchIndex({
   bool simple = false,
   // The button's words; null on a phone, which has one look.
   String? switchLook,
-  // The Sky Album's title; null on a phone, whose left rail has it.
+  // The Sky Album's title; null on a phone, whose menu has it.
   String? skyAlbum,
 }) {
   final entries = <SettingsSearchEntry>[];
