@@ -365,7 +365,7 @@ class PolarStale extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      Opacity(opacity: live.shifted ? 0.4 : 1, child: child);
+      live.shifted ? Opacity(opacity: 0.4, child: child) : child;
 }
 
 /// More than the knobs moved ([PolarAlignLive.shifted]): what may have

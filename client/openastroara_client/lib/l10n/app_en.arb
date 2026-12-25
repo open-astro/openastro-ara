@@ -1329,7 +1329,7 @@
   "polarPhaseHoming": "Going Home…",
   "@polarPhaseHoming": {"description": "Polar align: the calm line while the mount goes Home (the Home button, and after Done)"},
   "polarPhaseChecking": "Checking the alignment — {point} of {total}",
-  "@polarPhaseChecking": {"description": "Polar align: the calm line while the three solves after Done run: the solve being taken of the daemon's total", "placeholders": {"point": {"type": "int"}, "total": {"type": "int"}}},
+  "@polarPhaseChecking": {"description": "Polar align: the calm line while the solves after Done run: the solve being taken of the daemon's total", "placeholders": {"point": {"type": "int"}, "total": {"type": "int"}}},
   "polarVerdictExcellent": "Excellent",
   "@polarVerdictExcellent": {
     "description": "Simple Mode Polar align panel: the daemon's check verdict 'excellent' (1 arcminute or better)"

@@ -7,13 +7,14 @@ library;
 abstract final class PolarAlignStates {
   static const idle = 'idle';
 
-  /// The mount is going Home: after Done, before and after the verify solves.
+  /// The mount is going Home: after Done, before and after the verify solves,
+  /// and for Measure again.
   static const homing = 'homing';
   static const seeding = 'seeding';
   static const adjusting = 'adjusting';
   static const paused = 'paused';
 
-  /// The verify stage's three solves are running.
+  /// The verify stage's solves are running.
   static const checking = 'checking';
 
   /// Terminal: the run is verified (`check_result`) and the mount is back Home.
@@ -66,8 +67,8 @@ abstract final class PolarAlignStartModes {
 
 /// The two halves of a run (`PolarAlignStateDto.stage`): align (the
 /// three-point measurement from Home, then the live adjust loop) and verify
-/// (from Done: Home, three solves around two RA turns, Home again). Both use
-/// the profile's `polar_align.camera`.
+/// (from Done: Home, four or three solves over the same turn, Home again). Both
+/// use the profile's `polar_align.camera`.
 abstract final class PolarAlignStages {
   static const align = 'align';
   static const verify = 'verify';

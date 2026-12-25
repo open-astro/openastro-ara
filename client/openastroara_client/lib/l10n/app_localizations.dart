@@ -1806,7 +1806,7 @@ abstract class AppLocalizations {
   /// **'Going Home…'**
   String get polarPhaseHoming;
 
-  /// Polar align: the calm line while the three solves after Done run: the solve being taken of the daemon's total
+  /// Polar align: the calm line while the solves after Done run: the solve being taken of the daemon's total
   ///
   /// In en, this message translates to:
   /// **'Checking the alignment — {point} of {total}'**
