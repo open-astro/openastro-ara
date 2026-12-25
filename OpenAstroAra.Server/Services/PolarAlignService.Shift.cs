@@ -24,8 +24,9 @@ namespace OpenAstroAra.Server.Services {
     /// (<see cref="PolarAlignShiftWatch"/>). On 2026-12-25 a tester's RA axis turned about 5.5′ during a big knob turn; the
     /// readout, which takes the axis for still, said 2.3′ at Done and the check 29′. From then on the readout's caution is
     /// <see cref="PolarAlignReadoutCautions.MountShifted"/>, it is never steady and in no zone, it is not stored as a result
-    /// (nor does an older one stand) nor compared with the check, and a Polar Aligner's motors are held. Nothing moves the mount: the user's hands are on the knobs. The
-    /// user taps Measure again (PolarAlignService.MeasureAgain.cs), or Done: the check measures afresh and stays the final word.
+    /// (nor does an older one stand) nor compared with the check, and a Polar Aligner's motors are held. Nothing moves the
+    /// mount: the user's hands are on the knobs. The user taps Measure again (PolarAlignService.MeasureAgain.cs), or Done: the
+    /// check measures afresh and stays the final word.
     /// </summary>
     public sealed partial class PolarAlignService {
 
