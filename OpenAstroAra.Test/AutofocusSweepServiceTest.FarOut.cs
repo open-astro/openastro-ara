@@ -78,7 +78,7 @@ namespace OpenAstroAra.Test {
 
         private sealed record Shot(string Phase, int Counter, double Optics, double Exposure);
 
-        private sealed record RigRun(bool Ok, List<Shot> Shots, List<int> Moves, double Optics, string? Why, List<string> Fallbacks, FocusCalibrationDto? Stored) {
+        private sealed record RigRun(bool Ok, List<Shot> Shots, List<int> Moves, double Optics, string? Why, List<string> Fallbacks, FocusCalibrationDto? Stored, bool AtLimit) {
             public List<Shot> Of(string phase) => Shots.Where(s => s.Phase == phase).ToList();
         }
 
@@ -144,7 +144,7 @@ namespace OpenAstroAra.Test {
                 ok = await svc.RunAutofocusAsync(NoProgress, cancel?.Token ?? CancellationToken.None);
             } catch (OperationCanceledException) when (cancel is not null) {
             }
-            return new RigRun(ok, shots, moves, optics, svc.LastFailure?.Reason, fallbacks, store.GetFocusCalibration());
+            return new RigRun(ok, shots, moves, optics, svc.LastFailure?.Reason, fallbacks, store.GetFocusCalibration(), svc.LastFailure?.AtFocuserLimit ?? false);
         }
 
         private static Dictionary<int, (double Hfr, int Stars)> SmartReads(string recorded) => recorded.Split(' ').Select(r => r.Split(':')).ToDictionary(
@@ -212,11 +212,33 @@ namespace OpenAstroAra.Test {
         [TestCase(null, null, null, 8.54, Description = "nothing known")]
         [TestCase(null, null, 5.0, 12.81, Description = "a rig never measured, by the sharpest reading of this run")]
         [TestCase(null, 1.2, 5.0, 8.35, Description = "an older calibration, by its in-focus HFR")]
-        [TestCase(6.5, 1.2, 5.0, 13.0, Description = "the measured value")]
+        [TestCase(6.5, 5.0, null, 13.0, Description = "the measured value")]
+        [TestCase(10.0, 1.2, null, 10.86, Description = "measured in a crowded field: no more than 1.3 times what 1.2 px stars read")]
         [TestCase(0.0, 0.0, null, 8.54, Description = "junk counts as unknown")]
         public void The_far_out_limit_is_twice_what_the_rig_reads_in_focus(double? binned, double? inFocus, double? sharpest, double expected) =>
             Assert.That(AutofocusSweepService.FarOutLimit(new FocusCalibrationDto([], DateTimeOffset.UnixEpoch, null, null,
                 InFocusHfr: inFocus, InFocusBinnedHfr: binned), sharpest), Is.EqualTo(expected).Within(0.01));
+
+        [TestCase(Sweep1425, 4.25, Description = "across focus")]
+        [TestCase("1951:4.4 1959:4.3 1967:inf 1975:4.3 1983:4.5", null, Description = "binning lost the sharpest stars")]
+        [TestCase("1927:inf 1951:4.4 1959:4.3 1967:4.25 1975:4.3", 4.25, Description = "a probe further out lost its stars")]
+        [TestCase("1951:NaN 1959:NaN 1967:NaN", null, Description = "not measured")]
+        public void What_the_rig_reads_in_focus_comes_from_a_sweep_that_saw_stars_there(string readings, double? expected) =>
+            Assert.That(AutofocusSweepService.InFocusBinned(Readings(readings), focus: 1966.4, stepSize: 8), Is.EqualTo(expected));
+
+        [Test]
+        public async Task A_sweep_whose_stars_vanish_in_the_bins_near_focus_does_not_loosen_the_next_limit() {
+            // A narrowband filter: the binned frames show no stars within 45 steps of focus, so the lowest reading left is 5.3 px.
+            var first = await RunRig(RigFocus, stepSize: 50, auto: true,
+                sky: (shot, _) => RigSky(shot.Optics, RigFocus) is var read && Math.Abs(shot.Optics - RigFocus) < 45 ? read with { Binned = double.PositiveInfinity } : read);
+            Assert.That((first.Ok, first.Stored!.InFocusBinnedHfr), Is.EqualTo((true, (double?)null)), first.Why);
+
+            // The next Smart run starts 95 steps out, on the small blobs of the night.
+            var run = await RunRig(RigFocus + 95, calibration: StoredCalibration(RigFocus + 40) with { InFocusBinnedHfr = first.Stored.InFocusBinnedHfr }, stepSize: 50, auto: true,
+                smart: SmartReads("2062:2.453:144 2027:1.388:30 2020:1.5:30"));
+
+            Assert.That(run.Optics, Is.EqualTo(RigFocus).Within(12));
+        }
 
         [TestCase(2181, 2059, Description = "14:03, 14:06 and 14:09")]
         [TestCase(2173, 1967, Description = "14:17")]
@@ -259,10 +281,11 @@ namespace OpenAstroAra.Test {
             Assert.That((run.Moves[^1], run.Optics), Is.EqualTo((2000, 2000.0)));
         }
 
-        [Test]
-        public async Task A_cancelled_smart_run_puts_the_optics_back_on_the_start_too() {
+        [TestCase(50)]
+        [TestCase(10, Description = "a step shorter than the play: one step of overshoot leaves the optics 22 steps short")]
+        public async Task A_cancelled_smart_run_puts_the_optics_back_on_the_start_too(int stepSize) {
             using var cancel = new CancellationTokenSource();
-            var run = await RunRig(2000, focus: 2000, calibration: StoredCalibration(2000), stepSize: 50, auto: true, cancel: cancel, sky: (shot, index) => {
+            var run = await RunRig(2000, focus: 2000, calibration: StoredCalibration(2000), stepSize: stepSize, auto: true, cancel: cancel, sky: (shot, index) => {
                 if (index == 1) {
                     cancel.Cancel(); // while the shot below the start is measured
                 }
@@ -271,6 +294,16 @@ namespace OpenAstroAra.Test {
 
             Assert.That(run.Shots.Select(s => s.Phase), Is.EqualTo(Enumerable.Repeat("smart", 2)));
             Assert.That((run.Moves[^1], run.Optics), Is.EqualTo((2000, 2000.0)));
+        }
+
+        [TestCase(35)]
+        [TestCase(60)]
+        public async Task A_smart_run_from_below_focus_is_photographed_where_the_counter_says(int below) {
+            var run = await RunRig(2059 - below, focus: 2059, calibration: StoredCalibration(2059), stepSize: 10, auto: true);
+
+            Assert.That((run.Ok, run.Fallbacks.Count), Is.EqualTo((true, 0)), run.Why);
+            Assert.That(run.Shots[^1].Optics, Is.EqualTo(run.Shots[^1].Counter));
+            Assert.That(run.Optics, Is.EqualTo(2059).Within(12));
         }
 
         // The binned readings of two failed sweeps and of the good re-sweep, top probe first.
@@ -286,13 +319,14 @@ namespace OpenAstroAra.Test {
         [TestCase("100:4 200:5 300:6 400:8 500:inf", null, null, Description = "binning lost the stars of one probe: they may be the sharp ones")]
         [TestCase("100:4 200:9", null, null, Description = "too few readings to say")]
         public void A_sweep_reached_focus_only_when_its_binned_readings_say_so(string readings, int? position, bool? far) {
-            var parsed = readings.Split(' ').Select(r => r.Split(':')).Select(r => (int.Parse(r[0], System.Globalization.CultureInfo.InvariantCulture),
-                r[1] == "inf" ? double.PositiveInfinity : double.Parse(r[1], System.Globalization.CultureInfo.InvariantCulture))).ToList();
-
-            var missed = AutofocusSweepService.StillOutOfFocus(parsed, farLimit: 8.35);
+            var missed = AutofocusSweepService.StillOutOfFocus(Readings(readings), farLimit: 8.35);
 
             Assert.That(missed is { } m ? ((int?)m.Position, (bool?)m.Far) : (null, null), Is.EqualTo((position, far)));
         }
+
+        private static List<(int Position, double Binned)> Readings(string readings) => readings.Split(' ').Select(r => r.Split(':')).Select(r => (
+            int.Parse(r[0], System.Globalization.CultureInfo.InvariantCulture),
+            r[1] == "inf" ? double.PositiveInfinity : double.Parse(r[1], System.Globalization.CultureInfo.InvariantCulture))).ToList();
 
         [Test]
         public async Task A_good_looking_curve_on_big_blurred_stars_is_not_a_success() {
@@ -339,6 +373,34 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task Focus_beyond_the_end_of_the_travel_is_blamed_on_the_travel() {
+            // Focus 120 steps below the focuser's zero: every reading is far out and the best one sits at 0.
+            var run = await RunRig(100, focus: -120, travel: (0, 5000), calibration: new FocusCalibrationDto([], DateTimeOffset.UnixEpoch, null, null, InFocusHfr: 1.2));
+
+            Assert.That((run.Ok, run.AtLimit), Is.EqualTo((false, true)));
+            Assert.That(run.Why, Is.EqualTo("the sharpest position is at the end of the focuser's travel (0) and focus is beyond it — re-zero the focuser or move the camera in or out by hand"));
+        }
+
+        [TestCase(false, "lower the step size, or re-zero")]
+        [TestCase(true, "re-zero", Description = "Ara chose the step size")]
+        public async Task Focus_too_close_to_the_end_of_the_travel_says_so_and_not_clouds(bool auto, string fix) {
+            // Focus 40 steps below the top: the sweep cannot reach far enough past it.
+            var run = await RunRig(RigFocus - 20, auto: auto, travel: (0, RigFocus + 40));
+
+            Assert.That((run.Ok, run.AtLimit), Is.EqualTo((false, true)));
+            Assert.That(run.Why, Is.EqualTo($"focus (near 1967) is too close to the end of the focuser's travel (2007) to measure both sides of it — {fix} the focuser or move the camera in or out by hand"));
+        }
+
+        [TestCase(30, 9, Description = "the flat wings put a good-looking fit 38 steps beside the V")]
+        [TestCase(50, 8, Description = "the wide first step, with automatic sizing off")]
+        public async Task A_step_too_wide_for_the_telescope_is_named_and_not_the_sky(int stepSize, int fits) {
+            var run = await RunRig(RigFocus, stepSize: stepSize);
+
+            Assert.That((run.Ok, run.AtLimit), Is.EqualTo((false, false)));
+            Assert.That(run.Why, Is.EqualTo($"the step size of {stepSize} is too wide for this telescope (about {fits} fits) — turn on Settings → Imaging → Autofocus → Automatic step size, then run autofocus again"));
+        }
+
+        [Test]
         public async Task The_same_blur_everywhere_fails_with_what_to_do_and_no_sweep() {
             var run = await RunRig(2181, sky: (_, _) => new SkyRead(2.2, 60, 20.0));
 
@@ -347,10 +409,11 @@ namespace OpenAstroAra.Test {
             Assert.That(run.Of("sweep"), Is.Empty);
         }
 
-        [Test]
-        public async Task A_curve_without_a_minimum_says_what_to_check() {
+        [TestCase(10, 0.4)]
+        [TestCase(50, 2.0, Description = "readings that double from one probe to the next do not make the step too wide")]
+        public async Task A_curve_without_a_minimum_says_what_to_check(int stepSize, double swing) {
             // Every probe near focus and measurable, in no order.
-            var run = await RunRig(RigFocus, sky: (shot, _) => new SkyRead(1.5 + 0.4 * (Math.Abs(shot.Counter) / 10 % 2), 60, 4.3));
+            var run = await RunRig(RigFocus, stepSize: stepSize, sky: (shot, _) => new SkyRead(1.5 + swing * (Math.Abs(shot.Counter) / stepSize % 2), 60, 4.3));
 
             Assert.That(run.Ok, Is.False);
             Assert.That(run.Why, Is.EqualTo("the star sizes do not show where focus is — check for clouds, wind or a cover, then run autofocus again"));

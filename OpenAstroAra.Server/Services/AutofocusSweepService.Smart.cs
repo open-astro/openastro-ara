@@ -140,8 +140,10 @@ public sealed partial class AutofocusSweepService {
 
         try {
             // Read once for the run, inside the run's fault boundary: the focuser's travel and the overshoot
-            // every landing from above uses.
-            var landing = new Landing(ApproachOvershoot(settings),
+            // every landing from above uses. Never less than the full sweep's: a small profile step does not take up
+            // the focuser's play (a 10-step one left the optics 22 steps short of the position reported).
+            var (sweepStep, _) = await ResolveStepSizeQuietlyAsync(settings, token).ConfigureAwait(false);
+            var landing = new Landing(Math.Max(ApproachOvershoot(settings), SweepOvershoot(settings with { StepSize = sweepStep })),
                 (_travelRange is null ? null : await _travelRange(token).ConfigureAwait(false)) ?? (0, int.MaxValue));
             _restoreLanding = landing;
             // Shot 1 — read the rig's current defocus where it stands. Published AFTER the prediction so
@@ -458,7 +460,7 @@ public sealed partial class AutofocusSweepService {
         return await _focuser.MoveFocuser(position, token).ConfigureAwait(false);
     }
 
-    /// <summary>How a run lands from above: the overshoot (<see cref="ApproachOvershoot(int, double?)"/>) and
+    /// <summary>How a run lands from above: the overshoot (<see cref="SweepOvershoot"/>) and
     /// the focuser travel it must stay inside, read once per run.</summary>
     internal readonly record struct Landing(int Approach, (int Min, int Max) Travel);
 
@@ -478,9 +480,9 @@ public sealed partial class AutofocusSweepService {
     private int ApproachOvershoot(AutofocusSettingsDto settings) =>
         ApproachOvershoot(settings.StepSize, _profiles.GetFocusCalibration()?.BacklashUpSteps);
 
-    /// <summary>The overshoot of a full sweep, its coarse search and its landing. A sweep sized from the V has steps
-    /// shorter than a focuser's play can be (10 steps against 32 on 2026-12-25), so until a verified measurement
-    /// says how much play there is, it is the whole half-width of the sweep, as the Smart bracket's is.</summary>
+    /// <summary>The overshoot of a full sweep, its coarse search and its landing, and the least a Smart run uses. A sweep
+    /// sized from the V has steps shorter than a focuser's play can be (10 steps against 32 on 2026-12-25), so until a
+    /// verified measurement says how much play there is, it is the whole half-width of the sweep.</summary>
     private int SweepOvershoot(AutofocusSettingsDto settings) {
         var stored = _profiles.GetFocusCalibration();
         var approach = ApproachOvershoot(settings.StepSize, stored?.BacklashUpSteps);

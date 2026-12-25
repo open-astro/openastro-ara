@@ -41,21 +41,39 @@ public sealed partial class AutofocusSweepService {
     /// width. 4.2 px for 1.2 px stars, which read 4.25 on 2026-12-25.</summary>
     internal static double BinnedHfrOf(double hfr) => Math.Sqrt(hfr * hfr + CoarseBinFactor * CoarseBinFactor / 4.0);
 
+    /// <summary>The most a stored binned reading counts for, as a multiple of <see cref="BinnedHfrOf"/> of the stored
+    /// in-focus HFR. In simulated fields a long focal length read up to 1.3 times it. More comes from a crowded field, whose
+    /// stars run together in the bins, and says nothing of the next field.</summary>
+    internal const double InFocusBinnedCap = 1.3;
+
     /// <summary>
     /// The binned HFR above which a frame is far out of focus: <see cref="CoarseGateRatio"/> × what this rig reads in
-    /// focus. That is the binned HFR its last sweep stored, or for an older calibration the stored in-focus HFR through
-    /// <see cref="BinnedHfrOf"/>, or for a rig never measured <paramref name="sharpest"/>, the best this run saw. A fixed
-    /// number would not do: simulated crowded fields and long focal lengths read 6 to 8 px in focus. On the 2026-12-25 V
-    /// the limit is reached 85 steps out, about two half-widths: past the outer probes of a sweep sized from the V
-    /// (<see cref="HalfWidthSweepFactor"/>), so no shot the calibration covers is refused.
+    /// focus. That is the binned HFR its last sweep stored (up to <see cref="InFocusBinnedCap"/>), or without one the stored
+    /// in-focus HFR through <see cref="BinnedHfrOf"/>, or for a rig never measured <paramref name="sharpest"/>, the best
+    /// this run saw. A fixed number would not do: simulated crowded fields and long focal lengths read 6 to 8 px in focus.
+    /// On the 2026-12-25 V the limit is reached 85 steps out, about two half-widths: past the outer probes of a sweep sized
+    /// from the V (<see cref="HalfWidthSweepFactor"/>), so no shot the calibration covers is refused.
     /// </summary>
     private double FarOutLimit(double? sharpest = null) => FarOutLimit(_profiles.GetFocusCalibration(), sharpest);
 
     internal static double FarOutLimit(FocusCalibrationDto? calibration, double? sharpest = null) {
         static bool Known(double? value) => value is double v && double.IsFinite(v) && v > 0;
-        return CoarseGateRatio * (Known(calibration?.InFocusBinnedHfr)
-            ? calibration!.InFocusBinnedHfr!.Value
-            : BinnedHfrOf(Known(calibration?.InFocusHfr) ? calibration!.InFocusHfr!.Value : Known(sharpest) ? sharpest!.Value : CoarseDefocusedHfr / 2));
+        var estimate = BinnedHfrOf(Known(calibration?.InFocusHfr) ? calibration!.InFocusHfr!.Value : Known(sharpest) ? sharpest!.Value : CoarseDefocusedHfr / 2);
+        return CoarseGateRatio * (Known(calibration?.InFocusBinnedHfr) ? Math.Min(calibration!.InFocusBinnedHfr!.Value, InFocusBinnedCap * estimate) : estimate);
+    }
+
+    /// <summary>What a sweep around <paramref name="focus"/> says the rig reads in focus on the binned frame: its lowest
+    /// reading. Null when binning lost the stars of a probe within a step of focus (a narrowband filter, faint stars): the
+    /// lowest one left then lies out on the slope, and twice that would let a blurred shot pass.</summary>
+    internal static double? InFocusBinned(IReadOnlyList<(int Position, double Binned)> readings, double focus, int stepSize) {
+        var best = double.PositiveInfinity;
+        foreach (var r in readings) {
+            if (double.IsPositiveInfinity(r.Binned) && Math.Abs(r.Position - focus) <= stepSize) {
+                return null;
+            }
+            best = r.Binned < best ? r.Binned : best;
+        }
+        return double.IsFinite(best) ? best : null;
     }
 
     // A binned frame without measurable stars (+∞) proves nothing: sharp faint stars vanish in it too.
@@ -106,8 +124,9 @@ public sealed partial class AutofocusSweepService {
     }
 
     /// <summary>True when the fit puts focus next to a probe that read clearly blurrier than the sharpest one on both
-    /// measurements. Flat, uneven wings can pull a fit that still passes <see cref="MinFitRSquared"/> that far.</summary>
-    internal static bool FitOnBlurredProbe(FocusCurveFitResult fit, IReadOnlyList<FocusPoint> points, IReadOnlyList<(int Position, double Binned)> readings) {
+    /// measurements, or on the full-resolution one alone when it is also more than a step away from the sharpest probe of a
+    /// <see cref="ClearV"/>. Flat, uneven wings can pull a fit that still passes <see cref="MinFitRSquared"/> that far.</summary>
+    internal static bool FitOnBlurredProbe(FocusCurveFitResult fit, IReadOnlyList<FocusPoint> points, IReadOnlyList<(int Position, double Binned)> readings, int stepSize) {
         var binned = new Dictionary<int, double>(readings.Count);
         foreach (var r in readings) {
             binned[r.Position] = r.Binned;
@@ -117,10 +136,29 @@ public sealed partial class AutofocusSweepService {
             sharpest = p.Hfr < sharpest.Hfr ? p : sharpest;
             nearest = Math.Abs(p.Position - fit.BestPosition) < Math.Abs(nearest.Position - fit.BestPosition) ? p : nearest;
         }
-        return nearest.Hfr >= FineGateRatio * sharpest.Hfr
-            && binned.TryGetValue((int)Math.Round(nearest.Position), out var there)
-            && binned.TryGetValue((int)Math.Round(sharpest.Position), out var best)
-            && double.IsFinite(there) && there >= BinnedRiseFactor * best;
+        if (nearest.Hfr < FineGateRatio * sharpest.Hfr) {
+            return false;
+        }
+        return (Math.Abs(fit.BestPosition - sharpest.Position) > stepSize && ClearV(points, readings, stepSize))
+            || (binned.TryGetValue((int)Math.Round(nearest.Position), out var there)
+                && binned.TryGetValue((int)Math.Round(sharpest.Position), out var best)
+                && double.IsFinite(there) && there >= BinnedRiseFactor * best);
+    }
+
+    /// <summary>True when the binned readings show one clear V around the sharpest probe: every probe more than a step
+    /// away from it reads clearly blurrier. The sky is then fine and focus is within a step of that probe.</summary>
+    internal static bool ClearV(IReadOnlyList<FocusPoint> points, IReadOnlyList<(int Position, double Binned)> readings, int stepSize) {
+        var best = double.PositiveInfinity;
+        foreach (var r in readings) {
+            best = r.Binned < best ? r.Binned : best;
+        }
+        var sharpest = SharpestProbe(points).Position;
+        foreach (var r in readings) {
+            if (Math.Abs(r.Position - sharpest) > stepSize && r.Binned < BinnedRiseFactor * best) {
+                return false;
+            }
+        }
+        return double.IsFinite(best);
     }
 
     /// <summary>The sharpest probe of a sweep that gave no usable fit, when it lies more than half the half-width from
@@ -151,13 +189,36 @@ public sealed partial class AutofocusSweepService {
     /// <summary>What to do when the search could not reach focus, for the end of a failure text.</summary>
     internal const string FocusByHand = "move the focuser until the stars look like small dots, then run autofocus again";
 
+    private const string MoreTravel = "re-zero the focuser or move the camera in or out by hand";
+
     private static string OutOfFocusReason(OutOfFocus missed, int centre, AutofocusSettingsDto settings, bool atTravelLimit) {
         var half = settings.Steps * settings.StepSize;
         return atTravelLimit
-            ? $"the sharpest position is at the end of the focuser's travel ({missed.Position}) and focus is beyond it — re-zero the focuser or move the camera in or out by hand"
+            ? $"the sharpest position is at the end of the focuser's travel ({missed.Position}) and focus is beyond it — {MoreTravel}"
             : missed.Far
                 ? $"the stars are still big and blurred at the best position found ({missed.Position}) — {FocusByHand}"
                 : $"focus is outside the range that was searched ({centre - half} to {centre + half}) — {FocusByHand}";
+    }
+
+    /// <summary>Why a sweep whose binned readings are fine gave no usable fit, and whether the end of the travel is to
+    /// blame. The sky only when nothing else explains it: a step too wide for the telescope and a V too close to the end of
+    /// the travel fail the same way under a clear sky, on every try.</summary>
+    private static (string Reason, bool AtTravelLimit) NoFitReason(IReadOnlyList<FocusPoint> points, IReadOnlyList<(int Position, double Binned)> readings,
+            int centre, AutofocusSettingsDto settings, string stepSource, (int Min, int Max) travel, int approach) {
+        if (EdgeMinimum(points) is int edge) {
+            var atLimit = AtTravelLimit(edge, travel, approach);
+            return (OutOfFocusReason(new OutOfFocus(edge, Far: false), centre, settings, atLimit), atLimit);
+        }
+        // An automatic step this wide was already made smaller.
+        if (stepSource == "manual" && MeasuredHalfWidth(points) is double width && StepSizeFor(width, settings.Steps) is var fits
+                && fits < settings.StepSize * 3 / 4 && ClearV(points, readings, settings.StepSize)) {
+            return ($"the step size of {settings.StepSize} is too wide for this telescope (about {fits} fits) — turn on Settings → Imaging → Autofocus → Automatic step size, then run autofocus again", false);
+        }
+        if (OffCentreMinimum(points, readings, centre, settings.Steps * settings.StepSize) is int offCentre && ClampSweepCentre(offCentre, settings, travel, approach) == centre) {
+            var fix = stepSource == "manual" ? $"lower the step size, or {MoreTravel}" : MoreTravel;
+            return ($"focus (near {offCentre}) is too close to the end of the focuser's travel ({(offCentre > centre ? travel.Max : travel.Min)}) to measure both sides of it — {fix}", true);
+        }
+        return ("the star sizes do not show where focus is — check for clouds, wind or a cover, then run autofocus again", false);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Autofocus: the binned HFR is still {Best:0.##} at {Position} ({Why}) — focus is not in this sweep")]

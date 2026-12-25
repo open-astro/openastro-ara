@@ -338,7 +338,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
             int frameWidth = 0, frameHeight = 0;
             var totalProbes = ProbeCount(settings);
             FocusCurveFitResult? fit = null;
-            var bestBinned = double.PositiveInfinity;
+            double? inFocusBinned = null;
             for (var attempt = 0; ; attempt++) {
                 points.Clear();
                 probeStars.Clear();
@@ -411,7 +411,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                 }
 
                 // Veto the probes where the two measurements disagree (see FalsePlateauProbes).
-                bestBinned = BestFinite(pointBinned);
+                var bestBinned = BestFinite(pointBinned);
                 foreach (var k in FalsePlateauProbes(points, pointBinned)) {
                     var dropped = points[k];
                     var droppedAt = (int)Math.Round(dropped.Position);
@@ -444,13 +444,14 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                 if (fit is not null) {
                     await RecordFitAsync(fit, fitPoints).ConfigureAwait(false);
                 }
-                var missed = StillOutOfFocus(binnedReadings, FarOutLimit(SharpestHfr(fitPoints)));
+                var missed = StillOutOfFocus(binnedReadings, FarOutLimit(SharpestProbe(fitPoints).Hfr));
                 if (missed is { Far: false } atStop && ClampSweepCentre(atStop.Position, settings, travel, approach) == centre) {
                     // The focuser's travel ends there: no sweep can look further, so the fit decides.
                     missed = null;
                 }
                 if (missed is null && fit is { IsUsable: true, WithinSampledRange: true } && fit.RSquared >= MinFitRSquared
-                        && !FitOnBlurredProbe(fit, fitPoints, binnedReadings)) {
+                        && !FitOnBlurredProbe(fit, fitPoints, binnedReadings, settings.StepSize)) {
+                    inFocusBinned = InFocusBinned(binnedReadings, fit.BestPosition, settings.StepSize);
                     break;
                 }
                 if (missed is { } m) {
@@ -487,18 +488,12 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                 // probes on the flat and the fit fails, and a failed run stores nothing, so it would stay stuck.
                 // Re-sweep at the step the probes themselves measure, centred on the sharpest probe.
                 if (attempt < MaxSweepRecentres && stepSource != "manual" && MeasuredHalfWidth(fitPoints) is double measuredWidth) {
-                    var resized = Math.Clamp((int)Math.Round(HalfWidthSweepFactor * measuredWidth / settings.Steps), MinAutoStepSize, MaxAutoStepSize);
+                    var resized = StepSizeFor(measuredWidth, settings.Steps);
                     if (resized < settings.StepSize * 3 / 4) {
-                        var sharpestAt = 0;
-                        for (var k = 1; k < fitPoints.Count; k++) {
-                            if (fitPoints[k].Hfr < fitPoints[sharpestAt].Hfr) {
-                                sharpestAt = k;
-                            }
-                        }
                         LogStepResized(settings.StepSize, resized, measuredWidth, attempt + 1);
                         settings = settings with { StepSize = resized };
                         _tracker?.SetStepSize(resized, "measured");
-                        centre = ClampSweepCentre((int)Math.Round(fitPoints[sharpestAt].Position), settings, travel, approach);
+                        centre = ClampSweepCentre((int)Math.Round(SharpestProbe(fitPoints).Position), settings, travel, approach);
                         continue;
                     }
                 }
@@ -510,12 +505,8 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                     continue;
                 }
                 LogFitUnusable(fit?.IsUsable ?? false, fit?.WithinSampledRange ?? false, fit?.RSquared ?? double.NaN, MinFitRSquared);
-                var sharpestEdge = EdgeMinimum(fitPoints);
-                var limit = AtTravelLimit(sharpestEdge, travel, approach);
-                return await FailAsync(sharpestEdge is int end
-                    ? OutOfFocusReason(new OutOfFocus(end, Far: false), centre, settings, limit)
-                    : "the star sizes do not show where focus is — check for clouds, wind or a cover, then run autofocus again",
-                    restoreOnFailure, startPosition, atFocuserLimit: limit).ConfigureAwait(false);
+                var (why, atLimit) = NoFitReason(fitPoints, binnedReadings, centre, settings, stepSource, travel, approach);
+                return await FailAsync(why, restoreOnFailure, startPosition, atFocuserLimit: atLimit).ConfigureAwait(false);
             }
 
             var best = (int)Math.Round(fit.BestPosition);
@@ -539,7 +530,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                 : new BacklashMeasurement(null, false);
             await EvaluateCollimationQuietlyAsync(probeStars, fit.BestPosition, frameWidth, frameHeight).ConfigureAwait(false);
             RecordAutofocusQuietly();
-            RecordCalibrationQuietly(probeFeatures, fit, points, finalHfr, backlash, bestBinned);
+            RecordCalibrationQuietly(probeFeatures, fit, points, finalHfr, backlash, inFocusBinned);
             await RecordCompletedAsync("classic", final, finalHfr ?? fit.PredictedHfr, finalStars, started, _tracker?.Snapshot().Probes.Count ?? points.Count, backlash).ConfigureAwait(false);
             return true;
         } catch (OperationCanceledException) {
@@ -748,7 +739,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         Justification = "Post-success bookkeeping boundary: the calibration write touches device info + the profile store; the sweep already succeeded and must be reported as such. CA1031's log-and-recover boundary applies.")]
     private void RecordCalibrationQuietly(List<(int Position, FocusFeatureVector Features)> probeFeatures,
             FocusCurveFitResult fit, IReadOnlyList<FocusPoint> points, double? measuredInFocusHfr = null, BacklashMeasurement? backlash = null,
-            double bestBinned = double.NaN) {
+            double? inFocusBinned = null) {
         try {
             // Gate on the ROUND-TRIPPED wire shape — Build validates exactly what a later session will
             // reload, so a DTO-bridge regression can never store samples the load path can't use.
@@ -804,7 +795,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                 BacklashUpSteps: backlashSteps,
                 BacklashVerified: backlashVerified,
                 // What "in focus" reads on the binned frame, for the far-out-of-focus limit of the next runs.
-                InFocusBinnedHfr: double.IsFinite(bestBinned) ? Math.Round(bestBinned, 2) : null));
+                InFocusBinnedHfr: inFocusBinned is { } binned ? Math.Round(binned, 2) : null));
             LogCalibrationRecorded(dtos.Count);
         } catch (Exception ex) {
             LogCalibrationRecordFailed(ex);
@@ -939,10 +930,11 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
     /// probes that measured a star field rather than a few fragments of doughnuts.</summary>
     internal const double ThinWingStarFraction = 0.1;
 
-    private static double? SharpestHfr(IReadOnlyList<FocusPoint> points) {
-        double? sharpest = null;
+    /// <summary>The probe with the lowest full-resolution HFR, the first of equals.</summary>
+    private static FocusPoint SharpestProbe(IReadOnlyList<FocusPoint> points) {
+        var sharpest = points[0];
         foreach (var p in points) {
-            sharpest = sharpest is double s ? Math.Min(s, p.Hfr) : p.Hfr;
+            sharpest = p.Hfr < sharpest.Hfr ? p : sharpest;
         }
         return sharpest;
     }

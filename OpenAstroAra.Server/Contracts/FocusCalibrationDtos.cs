@@ -107,7 +107,8 @@ public sealed record FocusCalibrationSampleDto(
 /// ≈ 40 steps short) still leaves the one-step floor.</param>
 /// <param name="InFocusBinnedHfr">The best HFR the calibrating sweep read on its 8× software-binned frames, in native
 /// pixels. A frame that reads over twice this is far out of focus, whatever full resolution says of it (2026-12-25).
-/// Null when binning lost every star near focus or on a calibration recorded before this field existed.</param>
+/// Null when binning lost the stars of a probe next to focus (the lowest reading left is then taken out of focus) or on a
+/// calibration recorded before this field existed.</param>
 public sealed record FocusCalibrationDto(
     IReadOnlyList<FocusCalibrationSampleDto> Samples,
     DateTimeOffset CalibratedUtc,
