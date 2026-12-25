@@ -34,7 +34,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
 
     /// <summary>Points the mount at an altitude and azimuth (twilight sky flats, #1185). When the mount does not get there the
     /// run pauses and says why, for every reason the mount can have: the flats after it would be taken at the wrong place. It
-    /// never unparks the mount.</summary>
+    /// never unparks the mount, and never turns the telescope for sky flats while the sun is up.</summary>
     [JsonObject(MemberSerialization.OptIn)]
     public class SlewScopeToAltAz : SequenceItem, IValidatable, IGoToTargetStep {
 
@@ -86,7 +86,16 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
             var gate = skips || ErrorBehavior == InstructionErrorBehavior.ContinueOnError ? ItemUtility.GetPauseGate(Parent) : null;
             var stoppedGuiding = false;
             await GoToOrPause.RunAsync(gate, endsBelowHorizon: skips, async () => {
+                TakeSiteFromProfile();
                 var info = telescopeMediator.GetInfo();
+                // Asked at every try and before all else: a Resume can come hours after the plan's own wait for the sun, and
+                // an older plan has no such wait. An open telescope that turns by day can look at the sun.
+                if (ItemUtility.IsForSkyFlats(this) && SunMayBeUp()) {
+                    if (info is { Connected: true, AtPark: false, TrackingEnabled: true }) {
+                        telescopeMediator.SetTrackingEnabled(false); // it would track until the evening with nobody there
+                    }
+                    throw new SequenceEntityFailedException("The sun is up, so the telescope stays where it is. Wait for the twilight after sunset.");
+                }
                 if (!info.Connected) {
                     throw new SequenceEntityFailedException(Loc.Instance["LblTelescopeNotConnected"]);
                 }
@@ -94,7 +103,6 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
                     throw new SequenceEntityFailedException(Loc.Instance["LblTelescopeParkedWarning"]);
                 }
                 stoppedGuiding |= await guiderMediator.StopGuiding(token);
-                TakeSiteFromProfile();
                 if (!await telescopeMediator.SlewToTopocentricCoordinates(Coordinates.Coordinates, MoveAsker.Session, token)) {
                     throw new SequenceEntityFailedException("The mount did not make the slew. Check that it is connected and not parked.");
                 }
@@ -102,6 +110,17 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
             if (stoppedGuiding) {
                 await Guider.StartGuiding.RestartAfterSlew(guiderMediator, Parent, progress, token);
             }
+        }
+
+        /// <summary>Whether the sun is higher than at sunset, as Wait for Sun Altitude has it, or its place cannot be worked out
+        /// (NaN). False with no site set: the mount service refuses the go-to for that, with that reason.</summary>
+        private bool SunMayBeUp() {
+            var site = profileService.ActiveProfile.AstrometrySettings;
+            if (site.Latitude == 0 && site.Longitude == 0) {
+                return false;
+            }
+            var observer = new ObserverInfo { Latitude = site.Latitude, Longitude = site.Longitude, Elevation = site.Elevation };
+            return !(AstroUtil.GetSunAltitude(DateTime.Now, observer) <= -AstroUtil.SunUpperLimbApparentHorizonAltitude);
         }
 
         public override void AfterParentChanged() {

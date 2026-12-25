@@ -20,6 +20,7 @@ using OpenAstroAra.Sequencer.Conditions;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
+using OpenAstroAra.Sequencer.SequenceItem.FlatDevice;
 using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
 using OpenAstroAra.Sequencer.SequenceItem.Telescope;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
@@ -214,6 +215,28 @@ namespace OpenAstroAra.Sequencer.Utility {
             }
             return null;
         }
+
+        /// <summary>#1185 — whether <paramref name="goTo"/> points the telescope for twilight sky flats: in the order the plan
+        /// runs, they come after it with no other go-to between.</summary>
+        public static bool IsForSkyFlats(ISequenceItem goTo) {
+            for (var at = goTo; at.Parent is { } block; at = block) {
+                foreach (var later in block.GetItemsSnapshot().SkipWhile(item => item != at).Skip(1)) {
+                    if (SkyFlatsBeforeAGoTo(later) is { } found) {
+                        return found;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // Null: neither of the two is in there.
+        private static bool? SkyFlatsBeforeAGoTo(ISequenceItem item) => item switch {
+            { Status: SequenceEntityStatus.DISABLED } => null,
+            SkyFlats => true,
+            IGoToTargetStep => false,
+            ISequenceContainer block => block.GetItemsSnapshot().Select(SkyFlatsBeforeAGoTo).FirstOrDefault(found => found is not null),
+            _ => null,
+        };
 
         public static bool IsInRootContainer(ISequenceContainer? parent) {
             return GetRootContainer(parent) != null;

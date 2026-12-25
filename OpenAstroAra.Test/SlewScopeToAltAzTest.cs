@@ -21,6 +21,7 @@ using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
+using OpenAstroAra.Sequencer.SequenceItem.FlatDevice;
 using OpenAstroAra.Sequencer.SequenceItem.Telescope;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Utility;
@@ -218,6 +219,48 @@ namespace OpenAstroAra.Test {
 
             guider.Verify(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Exactly(wasGuiding ? 1 : 0));
             Assert.That(plan.Flat.Taken, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void A_go_to_is_for_sky_flats_when_they_come_next_and_no_other_go_to_does() {
+            static SequentialContainer Block(params ISequenceItem[] steps) {
+                var block = new SequentialContainer();
+                foreach (var step in steps) block.Add(step);
+                return block;
+            }
+            static ISequenceItem Off(ISequenceItem step) {
+                step.Status = SequenceEntityStatus.DISABLED;
+                return step;
+            }
+            static SlewScopeToAltAz First(params ISequenceItem[] then) {
+                var goTo = Step(new Mount());
+                _ = Block([goTo, .. then]);
+                return goTo;
+            }
+            var inABlock = Step(new Mount());
+            _ = Block(new SkyFlats(), Block(inABlock), Block(new SkyFlats()));
+
+            Assert.Multiple(() => {
+                Assert.That(ItemUtility.IsForSkyFlats(First(new SkyFlats())), Is.True);
+                Assert.That(ItemUtility.IsForSkyFlats(First(new Flat(), Block(new Flat(), new SkyFlats()))), Is.True, "in the block of a filter");
+                Assert.That(ItemUtility.IsForSkyFlats(inABlock), Is.True, "in the block after its own");
+                Assert.That(ItemUtility.IsForSkyFlats(First(Off(Step(new Mount())), new SkyFlats())), Is.True, "a disabled go-to never runs");
+                Assert.That(ItemUtility.IsForSkyFlats(First(new FlatPanelFlats())), Is.False);
+                Assert.That(ItemUtility.IsForSkyFlats(First(Step(new Mount()), new SkyFlats())), Is.False, "the next go-to is the one for the sky");
+                Assert.That(ItemUtility.IsForSkyFlats(First(Off(new SkyFlats()))), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task With_no_site_set_the_go_to_for_sky_flats_pauses_for_that_and_not_for_the_sun() {
+            var mount = new Mount { Answer = () => throw new SequenceEntityFailedException("The site has no location.") };
+            var plan = SkyFlats(Step(mount));
+            ((SequentialContainer)plan.Flat.Parent!).Add(new SkyFlats());
+
+            _ = plan.Run();
+            await plan.UntilPaused();
+
+            Assert.That(plan.Said.Last, Does.Contain("The site has no location"));
         }
 
         [Test]
