@@ -80,6 +80,9 @@ public sealed class FilterOffsetCalibrationService {
         _occupancy = occupancy;
     }
 
+    private const string AlreadyCalibrating = "Focus offsets can't be calibrated while an offset calibration is already running.";
+
+    /// <summary>True until the reference filter is back in place too, not only until the last measurement.</summary>
     public bool IsRunning {
         get {
             lock (_gate) {
@@ -135,14 +138,25 @@ public sealed class FilterOffsetCalibrationService {
         var rows = slots.Where(s => s.Position == reference || measured.Contains(s.Position)).OrderBy(s => s.Position)
             .Select(s => new Row(s.Position, s.Name, previous[s.Position])).ToList();
         var run = new Run(reference.Value, rows, cfz);
+        Run? before;
         lock (_gate) {
             if (_run?.State == "running") {
-                throw new InvalidOperationException("Focus offsets can't be calibrated while an offset calibration is already running.");
+                throw new InvalidOperationException(AlreadyCalibrating);
             }
+            before = _run;
             _run = run;
         }
-        // A per-run identity: a finishing job of the previous run is a 409, never a silent join.
-        var job = _jobs.Enqueue("filter_offset_calibration", run.Order.Count, Work(run), run.Id.ToString());
+        BatchJobDto job;
+        try {
+            // A per-run identity: a finishing job of the previous run is a 409, never a silent join.
+            job = _jobs.Enqueue("filter_offset_calibration", run.Order.Count, Work(run), run.Id.ToString());
+        } catch (BatchJobConflictException ex) {
+            // No job runs for this calibration, so nothing would ever end it.
+            lock (_gate) {
+                _run = before;
+            }
+            throw new InvalidOperationException(AlreadyCalibrating, ex);
+        }
         lock (_gate) {
             run.JobId = job.JobId;
         }
@@ -247,6 +261,8 @@ public sealed class FilterOffsetCalibrationService {
         Justification = "Job boundary: a filter-change fault of any kind ends the calibration as failed with its reason, after the end state is restored.")]
     private Func<Action<int>, CancellationToken, Task> Work(Run run) =>
         async (tick, ct) => {
+            string state;
+            string? reason = null;
             try {
                 for (var i = 0; i < run.Order.Count; i++) {
                     var row = run.Rows.First(r => r.Position == run.Order[i]);
@@ -277,36 +293,35 @@ public sealed class FilterOffsetCalibrationService {
                     tick(i + 1);
                 }
                 lock (_gate) {
-                    run.State = run.ReferenceFirst is null && run.ReferenceSecond is null ? "failed" : "complete";
-                    if (run.State == "failed") {
+                    state = run.ReferenceFirst is null && run.ReferenceSecond is null ? "failed" : "complete";
+                    if (state == "failed") {
                         var name = run.Rows.First(r => r.Position == run.Reference).Name;
-                        run.Reason = $"The reference filter {name} failed both autofocus runs: {run.Rows.First(r => r.Position == run.Reference).FailureReason}";
+                        reason = $"The reference filter {name} failed both autofocus runs: {run.Rows.First(r => r.Position == run.Reference).FailureReason}";
                     }
                 }
             } catch (OperationCanceledException) {
-                lock (_gate) {
-                    run.State = "cancelled";
-                }
+                state = "cancelled";
             } catch (Exception ex) {
-                lock (_gate) {
-                    run.State = "failed";
-                    run.Reason = ex.Message;
+                state = "failed";
+                reason = ex.Message;
+            }
+            // The wheel and the focuser still move here, so the calibration reads "running" until they are back: everything
+            // that asks "is it over?" (Save, a new start, autofocus, the rig's busy answer, Emergency Stop) reads the state.
+            var notReturned = await ReturnToReferenceAsync(run).ConfigureAwait(false);
+            lock (_gate) {
+                run.CurrentPosition = null;
+                foreach (var row in run.Rows.Where(r => r.Status == "pending")) {
+                    row.Status = row.Position == run.Reference && row.FailureReason is not null ? "failed" : "skipped";
                 }
-            } finally {
-                await ReturnToReferenceAsync(run).ConfigureAwait(false);
-                lock (_gate) {
-                    run.CurrentPosition = null;
-                    foreach (var row in run.Rows.Where(r => r.Status == "pending")) {
-                        row.Status = row.Position == run.Reference && row.FailureReason is not null ? "failed" : "skipped";
-                    }
-                }
+                run.Reason = reason ?? notReturned;
+                run.State = state;
             }
             // The job lands as the calibration did; a calibration with failed filters is still complete.
-            if (run.State == "cancelled") {
+            if (state == "cancelled") {
                 throw new OperationCanceledException("Offset calibration was cancelled.");
             }
-            if (run.State == "failed") {
-                throw new InvalidOperationException(run.Reason);
+            if (state == "failed") {
+                throw new InvalidOperationException(reason);
             }
         };
 
@@ -334,10 +349,11 @@ public sealed class FilterOffsetCalibrationService {
         return (null, null, record.Reason is { Length: > 0 } reason ? reason : "autofocus failed");
     }
 
-    // Once the reference has measured, every ending puts it back in place with the focuser at its latest best.
+    // Once the reference has measured, every ending puts it back in place with the focuser at its latest best. Returns the
+    // reason when that did not work, else null.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "End-state boundary: a wheel or focuser fault here must not hide the calibration's results; it is reported in the reason.")]
-    private async Task ReturnToReferenceAsync(Run run) {
+    private async Task<string?> ReturnToReferenceAsync(Run run) {
         int? best;
         Row reference;
         lock (_gate) {
@@ -345,15 +361,14 @@ public sealed class FilterOffsetCalibrationService {
             reference = run.Rows.First(r => r.Position == run.Reference);
         }
         if (best is not int position) {
-            return;
+            return null;
         }
         try {
             await _wheelMediator.ChangeFilter(new FilterInfo(reference.Name, reference.PreviousOffset, (short)reference.Position), null, CancellationToken.None).ConfigureAwait(false);
             await _focuserMediator.MoveFocuser(position, CancellationToken.None).ConfigureAwait(false);
+            return null;
         } catch (Exception ex) {
-            lock (_gate) {
-                run.Reason ??= $"Could not return to the reference filter {reference.Name}: {ex.Message}";
-            }
+            return $"Could not return to the reference filter {reference.Name}: {ex.Message}";
         }
     }
 

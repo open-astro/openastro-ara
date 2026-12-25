@@ -59,7 +59,11 @@ namespace OpenAstroAra.Test {
             public Dictionary<int, Queue<int?>> Script = new();
             public int? BlockOnSlot;
             public int? BlockChangeToSlot;
+            public int? BreakChangeToSlot;
             public readonly TaskCompletionSource ChangeBlocked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            /// <summary>Holds the filter change that puts the reference back, until the test completes it.</summary>
+            public TaskCompletionSource? HoldReturn;
+            public readonly TaskCompletionSource Returning = new(TaskCreationOptions.RunContinuationsAsynchronously);
             public int CurrentSlot = 3;
             public int FocuserPosition = 5000;
             public bool Manual;
@@ -101,6 +105,13 @@ namespace OpenAstroAra.Test {
                         if (BlockChangeToSlot == f.Position) {
                             ChangeBlocked.TrySetResult();
                             await Task.Delay(Timeout.Infinite, ct);
+                        }
+                        if (BreakChangeToSlot == f.Position) {
+                            throw new InvalidOperationException("the wheel is stuck");
+                        }
+                        if (HoldReturn is { } hold && !ct.CanBeCanceled) { // the put-back is the one change that no cancel stops
+                            Returning.TrySetResult();
+                            await hold.Task;
                         }
                         CurrentSlot = f.Position;
                         return f;
@@ -359,6 +370,70 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.CurrentSlot, Is.EqualTo(0), "the reference filter is back in place");
             Assert.That(rig.FocuserPosition, Is.EqualTo(1000), "at the reference's best");
             Assert.That(await rig.PostAsync("cancel"), Is.EqualTo(409), "nothing left to cancel");
+        }
+
+        // The wheel and the focuser still move while the reference filter is put back, so nothing may read the end before that.
+        [TestCase("cancelled")]
+        [TestCase("complete")]
+        [TestCase("failed")]
+        public async Task The_calibration_is_over_only_once_the_reference_filter_is_back(string end) {
+            var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var rig = new Rig { HoldReturn = hold, BlockOnSlot = end == "cancelled" ? 2 : null, BreakChangeToSlot = end == "failed" ? 2 : null };
+            rig.Seed([1000, 1000], [1040], [990], [1100]);
+            await rig.StartAsync();
+            var occupancy = rig.App.Services.GetRequiredService<RigOccupancy>();
+            using var started = await rig.CalibrateAsync(0, 1, 2, 3);
+            if (end == "cancelled") {
+                await rig.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.That(await rig.PostAsync("cancel"), Is.EqualTo(204), "a cancel is answered at once, not after the put-back");
+            }
+            await rig.Returning.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            var during = (await rig.GetAsync())!.Value;
+            var save = await rig.PostAsync("save");
+            var discard = await rig.PostAsync("discard");
+            using var again = await rig.CalibrateAsync(0, 1);
+            Assert.Multiple(() => {
+                Assert.That(during.GetProperty("state").GetString(), Is.EqualTo("running"));
+                Assert.That(occupancy.Holder(RigHolding.Focuser), Is.EqualTo("filter-offset calibration"), "the server's busy answer");
+                Assert.That(save, Is.EqualTo(409), "nothing to save yet");
+                Assert.That(discard, Is.EqualTo(409), "nothing to discard yet");
+                Assert.That((int)again.StatusCode, Is.EqualTo(409), "no second calibration on a wheel that moves");
+                Assert.That(rig.CurrentSlot == 0, Is.EqualTo(end == "complete"), "only a full run ends on the reference filter");
+            });
+
+            hold.SetResult();
+            var result = await rig.WaitForEndAsync();
+            Assert.Multiple(() => {
+                Assert.That(result.GetProperty("state").GetString(), Is.EqualTo(end));
+                Assert.That(result.GetProperty("filters").EnumerateArray().Select(f => f.GetProperty("status").GetString()), Has.None.EqualTo("pending"));
+                Assert.That(result.GetProperty("current_position").ValueKind, Is.EqualTo(JsonValueKind.Null));
+                Assert.That(result.GetProperty("reason").GetString(), Is.EqualTo(end == "failed" ? "the wheel is stuck" : null));
+                Assert.That(rig.CurrentSlot, Is.EqualTo(0));
+                Assert.That(rig.FocuserPosition, Is.EqualTo(1000));
+                Assert.That(occupancy.Holder(RigHolding.Focuser), Is.Null);
+            });
+            Assert.That(await rig.PostAsync("discard"), Is.EqualTo(204));
+        }
+
+        // The job of the calibration before this one may need a moment more to land.
+        [Test]
+        public async Task A_calibration_the_job_service_refuses_does_not_stay_running() {
+            await using var rig = new Rig();
+            rig.Seed([1000, 1000], [1040]);
+            await rig.StartAsync();
+            var jobs = rig.App.Services.GetRequiredService<IBatchJobService>();
+            var earlier = jobs.Enqueue("filter_offset_calibration", 1, (_, ct) => Task.Delay(Timeout.Infinite, ct), "an earlier calibration");
+
+            using var refused = await rig.CalibrateAsync(0, 1);
+            var problem = await refused.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Multiple(() => {
+                Assert.That((int)refused.StatusCode, Is.EqualTo(409));
+                Assert.That(problem.GetProperty("detail").GetString(), Is.EqualTo("Focus offsets can't be calibrated while an offset calibration is already running."));
+                Assert.That(rig.Service.IsRunning, Is.False, "no job runs for it, so nothing would ever end it");
+            });
+            Assert.That(await rig.GetAsync(), Is.Null);
+            jobs.TryCancel(earlier.JobId);
         }
 
         // #2143 — the calibration is a Rig Occupancy routine: Emergency Stop ends the job, not just the autofocus run in it,
