@@ -35,6 +35,22 @@ const _orion = PlanetariumSelection(
   designations: ['M 42'],
 );
 
+/// Never 30° up over the rig, whatever the hour: no frame of it fits.
+const _tooLow = PlanetariumSelection(
+  name: 'Omega Centauri',
+  kind: 'Cluster',
+  raHours: 13.4,
+  decDeg: -47,
+  raJ2000Hours: 13.4,
+  decJ2000Deg: -47,
+  altDeg: -20,
+  maxAltDeg: 2,
+  designations: ['NGC 5139'],
+);
+
+/// A winter evening at the rig, with Orion up for hours.
+DateTime _evening() => DateTime.utc(2026, 1, 10, 1);
+
 const _filters = {
   '/api/v1/profile/filter-set': {
     'filters': [
@@ -124,6 +140,8 @@ Future<ProviderContainer> _open(
   SimpleRun? queue,
   SequenceRunState? run,
   bool pick = true,
+  PlanetariumSelection target = _orion,
+  DateTime Function()? clock,
   String section = 'plan',
 }) async {
   final shell = await showLook(
@@ -131,13 +149,14 @@ Future<ProviderContainer> _open(
     Look.phone,
     FakeRig(_filters),
     size: size,
+    clock: clock,
     overrides: [
       simpleRunProvider.overrideWith(() => _Run(queue ?? const SimpleRun())),
       if (run != null)
         sequenceRunStateProvider.overrideWith(() => _RunState(_imaging(run))),
     ],
   );
-  if (pick) shell.read(planetariumSelectionProvider.notifier).set(_orion);
+  if (pick) shell.read(planetariumSelectionProvider.notifier).set(target);
   await tapInPhoneMenu(tester, 'companion-section-$section');
   await settle(tester);
   if (find.byType(PhoneSheet).evaluate().isEmpty) {
@@ -200,19 +219,30 @@ void main() {
   }
 
   for (final size in const [Size(844, 390), Size(667, 375)]) {
-    testWidgets('on a phone sideways (${_at(size)}) Plan needs no scroll', (tester) async {
-      final shell = await _open(tester, size: size, queue: _queue());
-      final scroll = tester.state<ScrollableState>(
-        find
-            .descendant(
-              of: find.byType(SideLayout),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      expect(scroll.position.maxScrollExtent, 0);
-      await closeLook(tester, shell);
-    });
+    for (final (target, fits) in [(_orion, true), (_tooLow, false)]) {
+      testWidgets('on a phone sideways (${_at(size)}) Plan needs no scroll${fits ? '' : ' when it warns that the frames do not fit'}', (tester) async {
+        final shell = await _open(
+          tester,
+          size: size,
+          queue: _queue(),
+          target: target,
+          clock: _evening,
+        );
+        final warning = _key('simple-run-frames-fit').hitTestable();
+        expect(warning, fits ? findsNothing : findsOneWidget);
+        final scroll = tester.state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(SideLayout),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        expect(scroll.position.maxScrollExtent, 0);
+        _expectWholeWords(tester);
+        await closeLook(tester, shell);
+      });
+    }
   }
 
   for (final scale in [1.3, 2.0]) {

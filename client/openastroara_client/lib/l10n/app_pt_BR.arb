@@ -2936,6 +2936,8 @@
   "planFramingRow": "Enquadramento",
   "planFramingCentered": "Centralizado",
   "planFootNow": "{duration} · começa agora",
+  "planFootFit": "Cabem {fits} de {total} quadros esta noite",
+  "planFootFitShort": "Cabem {fits} de {total}",
   "planFootDark": "{duration} · começa ao escurecer",
   "planFootAt": "{duration} · começa às {time}",
   "planCountOf": "{done} de {total}",

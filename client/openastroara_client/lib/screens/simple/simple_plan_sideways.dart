@@ -204,6 +204,48 @@ class SideLayout extends StatelessWidget {
   }
 }
 
+/// How wide [words] are on one line.
+double _wide(BuildContext context, String words, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: words,
+      style: DefaultTextStyle.of(context).style.merge(style),
+    ),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}
+
+/// One line of the foot's note, [short] where [text] has no room beside the
+/// buttons: a second line would take height from the rows.
+class SideFootLine extends StatelessWidget {
+  const SideFootLine({
+    super.key,
+    required this.text,
+    required this.short,
+    required this.style,
+  });
+
+  final String text;
+  final String short;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, room) => FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(
+        _wide(context, text, style) <= room.maxWidth ? text : short,
+        style: style,
+      ),
+    ),
+  );
+}
+
 /// A line of the middle column: an icon, what it opens, and how much there is
 /// of it, [short] where [value] would break the words.
 class SideRow extends StatelessWidget {
@@ -240,22 +282,7 @@ class SideRow extends StatelessWidget {
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, room) {
-                    double wide(String s) {
-                      final painter = TextPainter(
-                        text: TextSpan(
-                          text: s,
-                          style: DefaultTextStyle.of(
-                            context,
-                          ).style.merge(kPhoneText),
-                        ),
-                        textDirection: TextDirection.ltr,
-                        textScaler: MediaQuery.textScalerOf(context),
-                      )..layout();
-                      final w = painter.width;
-                      painter.dispose();
-                      return w;
-                    }
-
+                    double wide(String s) => _wide(context, s, kPhoneText);
                     final said =
                         value == null ||
                             wide(label) + wide(value!) + 6 <= room.maxWidth

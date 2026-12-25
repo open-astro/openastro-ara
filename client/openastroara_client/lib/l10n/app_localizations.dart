@@ -17730,6 +17730,18 @@ abstract class AppLocalizations {
   /// **'{duration} · starts now'**
   String planFootNow(String duration);
 
+  /// Plan on a phone held sideways, a warning under how long the plan takes: only this many of its frames fit before the target drops below 30° or dawn
+  ///
+  /// In en, this message translates to:
+  /// **'{fits} of {total} frames fit tonight'**
+  String planFootFit(int fits, int total);
+
+  /// planFootFit where the buttons leave little room: only this many of the plan's frames fit tonight
+  ///
+  /// In en, this message translates to:
+  /// **'Fits {fits} of {total}'**
+  String planFootFitShort(int fits, int total);
+
   /// Plan on a phone held sideways: how long the plan takes, and that it waits for dark
   ///
   /// In en, this message translates to:
