@@ -202,11 +202,11 @@ void main() {
   test('a log that failed to come is asked for again', () {
     final rig = FakeGuiderLogs({...two});
     _with(rig, (c, time) {
-      rig.fails = StateError('no route');
+      rig.failsToRead = StateError('no route');
       _pick(c).open(log: _oldName);
       _run(time);
       expect(c.read(guideLogsProvider).hasError, isTrue);
-      rig.fails = null;
+      rig.failsToRead = null;
       c.invalidate(guideLogsProvider);
       _run(time);
       expect(_view(c)!.log.name, _oldName);

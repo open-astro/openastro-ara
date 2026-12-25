@@ -84,6 +84,9 @@ class FakeGuiderLogs implements GuiderLogsClient {
   /// Fails every call with this.
   Object? fails;
 
+  /// Fails the reading of a log with this; the list still comes.
+  Object? failsToRead;
+
   @override
   Future<List<GuiderLogFile>> list() async {
     lists++;
@@ -101,7 +104,7 @@ class FakeGuiderLogs implements GuiderLogsClient {
   @override
   Future<String> read(String name) async {
     asked.add(name);
-    if (fails case final e?) throw e;
+    if (fails ?? failsToRead case final e?) throw e;
     return logs[name]!;
   }
 

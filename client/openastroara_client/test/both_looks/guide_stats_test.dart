@@ -252,6 +252,12 @@ void main() {
           await tester.ensureVisible(_key(part));
           await tester.pump();
         }
+        // Three columns of large figures do not fit: one line for each.
+        expect(
+          find.textContaining(' · RA'),
+          text == 1 ? findsNothing : findsWidgets,
+          reason: where,
+        );
         expect(tester.takeException(), isNull, reason: where);
         expect(
           find.byType(EmergencyStopButton).hitTestable(),
