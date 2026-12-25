@@ -1559,7 +1559,7 @@ const List<Setting> settingsRegistry = [
     id: 'img.polar.turn_spread_deg',
     tier: SettingTier.advanced,
     label: 'Measurement spread (°)',
-    description: 'How far the mount turns in RA, in all, across the three frames that measure the axis: two turns of half of it each. A wider spread measures the axis more accurately (60° by default). Kept between 20° and 90°.',
+    description: 'How far the mount turns in RA, in all, across the points that measure the axis: two turns of half of it each, or three of a third when the check after Done takes a fourth point. A wider spread measures the axis more accurately (60° by default). Kept between 20° and 90°.',
     keywords: ['polar', 'alignment', 'rotation', 'turn', 'spread', 'ra', 'seed', 'accuracy'],
     path: ['Settings', 'Imaging', 'Polar align'],
     type: SettingType.doubleRange(min: 20, max: 90, step: 5),

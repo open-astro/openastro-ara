@@ -687,9 +687,9 @@ class PolarAlignSettings {
   final int binning;
   final double targetToleranceArcmin;
 
-  /// The total RA turn across a measurement's three points (degrees, 20–90;
-  /// the daemon's default is 60): two turns of half of it each. A wider spread
-  /// measures the axis more accurately.
+  /// The total RA turn across a measurement's points (degrees, 20–90; the
+  /// daemon's default is 60): two turns of half of it each, or three of a third
+  /// for a check of four points. A wider spread measures the axis more accurately.
   final double turnSpreadDeg;
   final int loopCadenceMs;
   final double settleSeconds;

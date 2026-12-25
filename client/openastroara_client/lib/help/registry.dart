@@ -2527,7 +2527,7 @@ const Map<String, Help> helpRegistry = {
     key: 'img.polar.turn_spread_deg',
     title: 'Measurement spread',
     body:
-        'How far the mount turns in RA, in all, while it measures the axis: from 20° to 90°, 60° by default. It turns twice, half of it each time, and no further. A wider spread measures the axis more accurately: three frames close together leave the axis poorly fixed. If the full spread could lift the counterweight above level, Ara turns less and says so. The mount turns with its RA motor, never a GoTo.',
+        'How far the mount turns in RA, in all, while it measures the axis: from 20° to 90°, 60° by default. It makes two turns of half of it. The check after Done makes three turns of a third where it takes a fourth point. Neither goes further than the spread. A wider spread measures the axis more accurately: three frames close together leave the axis poorly fixed. If the full spread could lift the counterweight above level, Ara turns less and says so. The mount turns with its RA motor, never a GoTo.',
     relatedSettings: ['img.polar.turn_spread_deg'],
   ),
   'img.polar.coarse_exposure_seconds': Help(
@@ -2560,7 +2560,7 @@ const Map<String, Help> helpRegistry = {
     key: 'img.polar.frames_per_point',
     title: 'Frames per point',
     body:
-        'A measurement solves three points around two RA turns. At each point Polar align takes this many frames with the mount still (1 to 5, 3 by default) and averages them, so one noisy solve does not move the axis. The scatter of the solves is in the log.\n\n'
+        'A measurement solves three points around two RA turns; the check after Done takes a fourth where there is time and room for it. At each point Polar align takes this many frames with the mount still (1 to 5, 3 by default) and averages them, so one noisy solve does not move the axis. The scatter of the solves is in the log.\n\n'
         'A point whose solves scatter more than 3″ is retaken once. If it is still scattered, the run goes on, but the readout or the result says the measurement is noisy: check focus and seeing, or take more frames per point.',
     relatedSettings: ['img.polar.frames_per_point'],
   ),

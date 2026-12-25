@@ -9763,7 +9763,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get paKnobSpreadHint =>
-      'Wider measures the axis more accurately; each of the two turns is half';
+      'Wider measures the axis more accurately; this is all the turns together';
 
   @override
   String paAdvancedSummary(String spread, String exposure) {

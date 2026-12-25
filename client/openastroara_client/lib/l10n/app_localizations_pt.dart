@@ -9763,7 +9763,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get paKnobSpreadHint =>
-      'Wider measures the axis more accurately; each of the two turns is half';
+      'Wider measures the axis more accurately; this is all the turns together';
 
   @override
   String paAdvancedSummary(String spread, String exposure) {
@@ -20939,7 +20939,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get paKnobSpreadHint =>
-      'Mais aberta mede o eixo com mais precisão; cada um dos dois giros é a metade';
+      'Mais aberta mede o eixo com mais precisão; é a soma de todos os giros';
 
   @override
   String paAdvancedSummary(String spread, String exposure) {

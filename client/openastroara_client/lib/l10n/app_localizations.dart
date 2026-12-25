@@ -16005,7 +16005,7 @@ abstract class AppLocalizations {
   /// Polar align setting hint
   ///
   /// In en, this message translates to:
-  /// **'Wider measures the axis more accurately; each of the two turns is half'**
+  /// **'Wider measures the axis more accurately; this is all the turns together'**
   String get paKnobSpreadHint;
 
   /// Polar align Advanced row summary when collapsed

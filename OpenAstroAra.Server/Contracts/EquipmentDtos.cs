@@ -1047,7 +1047,7 @@ public sealed record PolarAlignStateDto(
     double? CurrentSigmaArcmin = null,
     double? AzimuthSigmaArcmin = null,
     double? AltitudeSigmaArcmin = null,
-    // The total RA spread of this run's measurements (degrees; two turns of half of it), after the safety cut; null before
+    // The total RA spread of this run's measurements (degrees; two turns of half of it, or three of a third for a check of four points), after the safety cut; null before
     // a run. TurnSpreadNote says in plain words when it is less than polar_align.turn_spread_deg, and why.
     double? TurnSpreadDeg = null,
     string? TurnSpreadNote = null,

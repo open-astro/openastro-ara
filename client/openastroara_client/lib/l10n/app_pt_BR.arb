@@ -2648,7 +2648,7 @@
   "simpleGuideSetsItself": "O Ara ajusta a guiagem sozinho na etapa Guiagem.",
   "simpleGuideExpertSettings": "Ajustes avançados",
   "paKnobSpread": "Abertura da medição (°, 20 a 90)",
-  "paKnobSpreadHint": "Mais aberta mede o eixo com mais precisão; cada um dos dois giros é a metade",
+  "paKnobSpreadHint": "Mais aberta mede o eixo com mais precisão; é a soma de todos os giros",
   "paAdvancedSummary": "{spread}° de abertura · {exposure} s",
   "paStartHint": "A montagem gira {spread}° no total a partir de Home, em duas metades, e mede o eixo.",
   "paAccuracyUnknown": "{value} (precisão desconhecida)",

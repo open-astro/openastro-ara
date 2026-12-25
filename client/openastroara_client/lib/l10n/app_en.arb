@@ -10973,7 +10973,7 @@
   "@stepTipMountBacklash": {"description": "Checklist Guiding step: what it set on its own, and what it found"},
   "paKnobSpread": "Measurement spread (°, 20 to 90)",
   "@paKnobSpread": {"description": "Polar align setting: the total RA turn across the measurement"},
-  "paKnobSpreadHint": "Wider measures the axis more accurately; each of the two turns is half",
+  "paKnobSpreadHint": "Wider measures the axis more accurately; this is all the turns together",
   "@paKnobSpreadHint": {"description": "Polar align setting hint"},
   "paAdvancedSummary": "{spread}° spread · {exposure} s",
   "@paAdvancedSummary": {"description": "Polar align Advanced row summary when collapsed", "placeholders": {"spread": {"type": "String"}, "exposure": {"type": "String"}}},
