@@ -444,7 +444,13 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                 if (fit is not null) {
                     await RecordFitAsync(fit, fitPoints).ConfigureAwait(false);
                 }
-                var missed = StillOutOfFocus(binnedReadings, FarOutLimit(SharpestProbe(fitPoints).Hfr));
+                // Decided once, by the sharpest probe: the blurred ones at the ends of the same sweep find fewer stars.
+                var sharpest = SharpestProbe(fitPoints);
+                var crowded = Crowded(sharpest.StarCount, frameWidth, frameHeight);
+                if (crowded) {
+                    LogCrowdedField(sharpest.StarCount, sharpest.Position);
+                }
+                var missed = crowded ? null : StillOutOfFocus(binnedReadings, FarOutLimit(sharpest.Hfr));
                 if (missed is { Far: false } atStop && ClampSweepCentre(atStop.Position, settings, travel, approach) == centre) {
                     // The focuser's travel ends there: no sweep can look further, so the fit decides.
                     missed = null;

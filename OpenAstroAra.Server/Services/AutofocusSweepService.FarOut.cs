@@ -25,6 +25,7 @@ namespace OpenAstroAra.Server.Services;
 /// into a few small blobs and reports a small star size (2026-12-25: median HFR 1.2 to 3.2 px on 23 to 185 "stars",
 /// 120 to 230 steps from focus, where the binned frame read 11 to 20 px). The binned frame can, so it decides whether a
 /// Smart shot counts (<see cref="FarOutLimit"/>) and whether a sweep reached focus (<see cref="StillOutOfFocus"/>).
+/// Not in a crowded field (<see cref="Crowded"/>), where its stars run together: there full resolution decides alone.
 /// </summary>
 public sealed partial class AutofocusSweepService {
 
@@ -76,8 +77,21 @@ public sealed partial class AutofocusSweepService {
         return double.IsFinite(best) ? best : null;
     }
 
+    /// <summary>A frame with more than one full-resolution star per this many native pixels shows a crowded field. In
+    /// rendered fields twice as dense the stars ran together in the bins and read about 9 px in perfect focus, over the
+    /// limit; at this density they still read under 8. The frames far out of focus on 2026-12-25 had 185 "stars" at most, and
+    /// rendered dense fields break up into small blobs at under half this density.</summary>
+    internal const int CrowdedFieldDivisor = 4000;
+
+    /// <summary>True when full resolution finds so many stars that the binned reading says nothing of the focus. Never
+    /// for as many blobs as noise makes (<see cref="NoiseFloodDivisor"/>), nor on a frame too small to be binned.</summary>
+    internal static bool Crowded(int stars, int width, int height) =>
+        Math.Min(width, height) / CoarseBinFactor >= MinBinnedSide
+            && stars > width * height / CrowdedFieldDivisor && stars <= width * height / NoiseFloodDivisor;
+
     // A binned frame without measurable stars (+∞) proves nothing: sharp faint stars vanish in it too.
-    private bool FarOut(double binned) => double.IsFinite(binned) && binned > FarOutLimit();
+    private bool FarOut(double binned, int stars, AnalysisFrame frame) =>
+        double.IsFinite(binned) && binned > FarOutLimit() && !Crowded(stars, frame.Width, frame.Height);
 
     /// <summary>Where a sweep that did not reach focus should go on. <c>Far</c>: every reading is far out, so
     /// search again from there; otherwise the V only runs out of the window, so centre the next sweep there.</summary>
@@ -223,4 +237,7 @@ public sealed partial class AutofocusSweepService {
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Autofocus: the binned HFR is still {Best:0.##} at {Position} ({Why}) — focus is not in this sweep")]
     private partial void LogSweepMissedFocus(double best, int position, string why);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Autofocus: {Stars} stars at {Position:0}, a crowded field — the binned HFR does not say whether this sweep reached focus")]
+    private partial void LogCrowdedField(int stars, double position);
 }

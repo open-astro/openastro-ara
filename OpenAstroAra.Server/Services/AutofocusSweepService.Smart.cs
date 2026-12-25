@@ -544,7 +544,7 @@ public sealed partial class AutofocusSweepService {
             MaxProgress = SmartMaxShots,
             ProgressType = ApplicationStatus.StatusProgressType.ValueOfMaxValue,
         });
-        var (frame, result, binned) = nearFocusHfr is double near
+        var (frame, result, binned, farOut) = nearFocusHfr is double near
             ? await ShootEnoughStarsAsync(settings, position, near, progress, token).ConfigureAwait(false)
             : await ShootAsync(settings, token).ConfigureAwait(false);
         var features = FocusFeatureExtractor.Extract(result);
@@ -555,7 +555,7 @@ public sealed partial class AutofocusSweepService {
         LogSmartShot(shotIndex, position, hfr, features.StarCount, features.MedianRimCoreAsymmetry, binned);
         await RecordProbeAsync("smart", position, hfr, features.StarCount, kept: true, totalSteps: SmartMaxShots, frame,
             features.StarCount > 0 ? features.MedianRimCoreAsymmetry : null).ConfigureAwait(false);
-        return new SmartShot(hfr, features, _exposure, result.NoiseFlooded, binned, FarOut(binned));
+        return new SmartShot(hfr, features, _exposure, result.NoiseFlooded, binned, farOut);
     }
 
     private string UntrustworthyReason(SmartShot shot, string which) => shot switch {

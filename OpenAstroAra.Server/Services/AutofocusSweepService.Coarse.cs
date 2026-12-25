@@ -38,6 +38,9 @@ public sealed partial class AutofocusSweepService {
     /// Bayer tiles; 8 measured ~22 px native HFR on an 80 px disc where full resolution read 4.6.</summary>
     internal const int CoarseBinFactor = 8;
 
+    /// <summary>A frame whose binned sides would be shorter than this is measured without binning.</summary>
+    internal const int MinBinnedSide = 32;
+
     /// <summary>Probe budget for the coarse pass (direction + expansion + refinement).</summary>
     internal const int CoarseMaxProbes = 20;
 
@@ -80,7 +83,7 @@ public sealed partial class AutofocusSweepService {
     /// +∞ when too few stars are measurable (treated as "worse than anything measured").</summary>
     internal static double DefaultCoarseMetric(AnalysisFrame frame, CancellationToken ct) {
         var factor = CoarseBinFactor;
-        if (frame.Width / factor < 32 || frame.Height / factor < 32) {
+        if (frame.Width / factor < MinBinnedSide || frame.Height / factor < MinBinnedSide) {
             factor = 1;
         }
         var (pixels, width, height) = SoftwareBin(frame.Pixels.Span, frame.Width, frame.Height, factor);
@@ -138,6 +141,7 @@ public sealed partial class AutofocusSweepService {
         // Positions where the binned frame lost every star but full resolution still measured enough of them.
         var sharpUnbinned = new HashSet<int>();
         var sharpReads = new Dictionary<int, StarDetectionResult>();
+        var farOutAt = new HashSet<int>();
         _lastCoarseFailure = null;
         _longestExposure = 0;
         _mostStars = 0;
@@ -160,7 +164,7 @@ public sealed partial class AutofocusSweepService {
             token.ThrowIfCancellationRequested();
             Report(progress, $"Autofocus: coarse search at {position}");
             var reached = await GoTo(position).ConfigureAwait(false);
-            var (frame, sharp, hfr) = enoughStars
+            var (frame, sharp, hfr, far) = enoughStars
                 ? await ShootEnoughStarsAsync(settings, position, NearFocusHfr(), progress, token).ConfigureAwait(false)
                 : await ShootAsync(settings, token).ConfigureAwait(false);
             // #1445 — full resolution beside every binned reading, so a run that walks away from focus on
@@ -169,6 +173,9 @@ public sealed partial class AutofocusSweepService {
             LogCoarseProbe(reached, hfr, sharp.AverageHFR, sharp.DetectedStars);
             sharpReads[position] = sharp;
             measured[position] = hfr;
+            if (far) {
+                farOutAt.Add(position);
+            }
             // +∞ has two causes: discs too big even for the binned frame, or stars so sharp and faint
             // (a narrowband filter) that binning averages them into the noise. Full resolution tells
             // whether anything is there; the neighbours decide which side of the V it is.
@@ -198,7 +205,7 @@ public sealed partial class AutofocusSweepService {
             maxStep = (int)Math.Min(maxStep, Math.Max(probeStep, ((long)travel.Max - travel.Min) / 4));
         }
         // Far out the V's wings are flat, so there a neighbour must differ by more than noise to say anything.
-        var farOut = FarOut(h);
+        var farOut = farOutAt.Contains(start);
         bool Lower(double neighbour) => neighbour < (farOut ? h * (1 - CoarseNoiseBand) : h);
         bool Higher(double neighbour) => neighbour > h * (1 + CoarseNoiseBand);
         while (true) {
@@ -326,12 +333,12 @@ public sealed partial class AutofocusSweepService {
         }
         LogCoarseResult(pos, h);
         // The walk ended near focus but with too few stars there: find the exposure the sweep needs first.
-        if (pos != start && TooFewNearFocus(sharpReads[pos], h, NearFocusHfr())) {
+        if (pos != start && TooFewNearFocus(sharpReads[pos], farOutAt.Contains(pos), NearFocusHfr())) {
             await GoTo(pos).ConfigureAwait(false);
-            var (read, binned) = (sharpReads[pos], h);
-            while (TooFewNearFocus(read, binned, NearFocusHfr())
+            var read = sharpReads[pos];
+            while (TooFewNearFocus(read, farOut: false, NearFocusHfr())
                     && await ShootLongerAsync(settings, pos, read.DetectedStars, progress, token).ConfigureAwait(false) is { } longer) {
-                (read, binned) = (longer.Result, longer.Binned);
+                read = longer.Result;
             }
         }
         return pos;

@@ -84,10 +84,10 @@ namespace OpenAstroAra.Test {
 
         /// <summary>One autofocus run on that rig. <paramref name="sky"/> answers from the optics and the shot; by default
         /// it is the recorded V around <paramref name="focus"/>, except where <paramref name="smart"/> holds what the
-        /// rig's own Smart shot read at that counter.</summary>
+        /// rig's own Smart shot read at that counter. The frames are <paramref name="side"/> pixels square.</summary>
         private static async Task<RigRun> RunRig(int start, int focus = RigFocus, FocusCalibrationDto? calibration = null, int stepSize = 10, bool auto = false,
                 int play = RigPlay, Dictionary<int, (double Hfr, int Stars)>? smart = null, Func<Shot, int, SkyRead>? sky = null, (int Min, int Max)? travel = null,
-                CancellationTokenSource? cancel = null) {
+                CancellationTokenSource? cancel = null, int side = 4) {
             var store = new InMemoryProfileStore();
             store.PutAutofocusSettings(Settings(steps: 7, stepSize: stepSize, stepSizeAuto: auto));
             if (calibration is not null) {
@@ -111,7 +111,7 @@ namespace OpenAstroAra.Test {
             var frames = new Mock<IAnalysisFrameSource>();
             frames.Setup(f => f.CaptureForAnalysisAsync(It.IsAny<double>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .Callback<double, int, CancellationToken>((exposure, _, _) => shots.Add(new Shot(tracker.Snapshot().Phase ?? "", counter, optics, exposure)))
-                .ReturnsAsync(new AnalysisFrame(new ushort[16], 4, 4, DateTimeOffset.UnixEpoch));
+                .ReturnsAsync(new AnalysisFrame(new ushort[side * side], side, side, DateTimeOffset.UnixEpoch));
             SkyRead Now() {
                 var shot = shots[^1];
                 var read = sky?.Invoke(shot, shots.Count - 1) ?? RigSky(shot.Optics, focus);
@@ -208,6 +208,75 @@ namespace OpenAstroAra.Test {
 
             Assert.That(run.Fallbacks, Has.Count.EqualTo(trusted ? 0 : 1));
         }
+
+        // Steps from focus, HFR, stars on a 500 pixel square and binned HFR of two rendered Milky Way fields: one whose
+        // stars all have about the same brightness, and one with many more faint ones. In the bins the stars run together,
+        // so the binned reading is as high in focus as far out of it.
+        private const int CrowdedSide = 500;
+        private static readonly (int Offset, double Hfr, int Stars, double Binned)[] EvenField =
+            [(0, 1.73, 138, 9.3), (10, 1.91, 136, 9.7), (30, 2.55, 131, 9.5), (50, 3.39, 93, 9.9), (70, 4.30, 61, 10.7), (200, 7.0, 6, 13.5)];
+        private static readonly (int Offset, double Hfr, int Stars, double Binned)[] FaintField =
+            [(0, 1.35, 392, 8.8), (10, 1.48, 330, 8.5), (30, 2.13, 158, 8.3), (50, 3.15, 79, 7.6), (70, 4.05, 47, 7.1), (200, 7.0, 9, 13.5)];
+
+        private static SkyRead CrowdedSky((int Offset, double Hfr, int Stars, double Binned)[] field, double offset) {
+            var at = Math.Min(Math.Abs(offset), field[^1].Offset);
+            var i = 1;
+            while (field[i].Offset < at) {
+                i++;
+            }
+            var (a, b) = (field[i - 1], field[i]);
+            var t = (at - a.Offset) / (b.Offset - a.Offset);
+            return new SkyRead(a.Hfr + t * (b.Hfr - a.Hfr), (int)(a.Stars + t * (b.Stars - a.Stars)), a.Binned + t * (b.Binned - a.Binned));
+        }
+
+        private static FocusCalibrationDto CrowdedCalibration((int Offset, double Hfr, int Stars, double Binned)[] field, double? inFocusBinned) =>
+            new(Enumerable.Range(-7, 15).Select(i => CrowdedSky(field, i * 10).Hfr is var hfr
+                ? FocusCalibrationSampleDto.From(RigFocus + i * 10, new FocusFeatureVector(60, hfr, hfr * 2, 0.9, 8, hfr * 2, 0, hfr * 2, 0, 0)) : null!).ToList(),
+                DateTimeOffset.UnixEpoch, null, "L", CurveHalfWidthSteps: 45, InFocusHfr: field[0].Hfr, InFocusBinnedHfr: inFocusBinned);
+
+        [TestCase(0)]
+        [TestCase(5)]
+        [TestCase(-30)]
+        public async Task The_full_search_finds_focus_in_a_crowded_star_field(int start) {
+            // Never measured before. The outer probes find under one star per 4000 px, the sharpest one many more.
+            var run = await RunRig(RigFocus + start, play: 0, side: CrowdedSide, sky: (shot, _) => CrowdedSky(EvenField, shot.Optics - RigFocus));
+
+            Assert.That(run.Ok, Is.True, run.Why);
+            Assert.That(run.Optics, Is.EqualTo(RigFocus).Within(12));
+        }
+
+        [TestCase(false, null, 0, Description = "measured before the binned value was stored")]
+        [TestCase(false, 4.3, 10, Description = "measured in a sparse field")]
+        [TestCase(true, null, 0)]
+        [TestCase(true, 4.3, -5)]
+        public async Task Smart_focus_trusts_its_shots_in_a_crowded_star_field(bool faint, double? inFocusBinned, int start) {
+            var field = faint ? FaintField : EvenField;
+            var run = await RunRig(RigFocus + start, calibration: CrowdedCalibration(field, inFocusBinned), stepSize: 50, auto: true, play: 0, side: CrowdedSide,
+                sky: (shot, _) => CrowdedSky(field, shot.Optics - RigFocus));
+
+            Assert.That((run.Ok, run.Fallbacks.Count), Is.EqualTo((true, 0)), run.Why);
+            Assert.That(run.Shots, Has.Count.LessThanOrEqualTo(5));
+            Assert.That(run.Optics, Is.EqualTo(RigFocus).Within(12));
+        }
+
+        [Test]
+        public async Task A_crowded_field_far_out_of_focus_is_still_refused() {
+            // Small blobs on the blurred stars of a dense field, twice as many as rendered fields break up into.
+            var run = await RunRig(2181, calibration: StoredCalibration(), play: 0, side: CrowdedSide,
+                sky: (shot, _) => new SkyRead(1.5 + 0.0004 * Math.Pow(shot.Optics - 2181, 2), 40, 20.0 + Math.Min(2.0, 0.15 * Math.Abs(shot.Optics - 2181))));
+
+            Assert.That(run.Fallbacks.Single(), Is.EqualTo("outside_calibrated_range"));
+            Assert.That(run.Ok, Is.False);
+            Assert.That(run.Why, Does.StartWith("the stars are still big and blurred at the best position found (2181)"));
+        }
+
+        [TestCase(3187, 2400, true, Description = "a dense field in focus")]
+        [TestCase(2151, 2400, true, Description = "the same field half a sweep out, where Smart Focus takes its check shots")]
+        [TestCase(185, 1200, false, Description = "the most blobs on a blurred frame of 2026-12-25, even on a small sensor")]
+        [TestCase(25000, 2900, false, Description = "that many are noise")]
+        [TestCase(60, 200, false, Description = "a frame too small to bin has no bins to crowd")]
+        public void A_field_is_crowded_by_the_stars_full_resolution_finds_in_it(int stars, int side, bool expected) =>
+            Assert.That(AutofocusSweepService.Crowded(stars, side, side), Is.EqualTo(expected));
 
         [TestCase(null, null, null, 8.54, Description = "nothing known")]
         [TestCase(null, null, 5.0, 12.81, Description = "a rig never measured, by the sharpest reading of this run")]

@@ -45,8 +45,9 @@ public sealed partial class AutofocusSweepService {
     private double _longestExposure;
     private int _mostStars;
 
-    /// <summary>One frame and its two measurements. <c>Binned</c> is NaN when the run has no binned metric.</summary>
-    private readonly record struct Shot(AnalysisFrame Frame, StarDetectionResult Result, double Binned);
+    /// <summary>One frame and its two measurements. <c>Binned</c> is NaN when the run has no binned metric;
+    /// <c>FarOut</c> is what it says of the focus, never true in a crowded field.</summary>
+    private readonly record struct Shot(AnalysisFrame Frame, StarDetectionResult Result, double Binned, bool FarOut);
 
     /// <summary>HFR up to which a frame counts as near focus: twice the stored in-focus HFR, else
     /// <see cref="CoarseDefocusedHfr"/>. Further out few stars means big discs, not a short exposure.</summary>
@@ -62,8 +63,8 @@ public sealed partial class AutofocusSweepService {
 
     // Far out, full resolution reads a few small blobs on the blurred stars. A longer frame finds more of them and
     // would pass the star count (2026-12-25), so the binned reading has the last word.
-    private bool TooFewNearFocus(StarDetectionResult read, double binned, double nearFocusHfr) =>
-        read.DetectedStars < SmartMinStars && LooksSharp(read, nearFocusHfr) && !FarOut(binned);
+    private static bool TooFewNearFocus(StarDetectionResult read, bool farOut, double nearFocusHfr) =>
+        read.DetectedStars < SmartMinStars && LooksSharp(read, nearFocusHfr) && !farOut;
 
     private async Task<Shot> ShootAsync(AutofocusSettingsDto settings, CancellationToken token) {
         var frame = await _frames.CaptureForAnalysisAsync(_exposure, settings.Binning, token).ConfigureAwait(false);
@@ -72,7 +73,8 @@ public sealed partial class AutofocusSweepService {
         if (!result.NoiseFlooded) {
             _mostStars = Math.Max(_mostStars, result.DetectedStars);
         }
-        return new Shot(frame, result, _coarseMetric?.Invoke(frame, token) ?? double.NaN);
+        var binned = _coarseMetric?.Invoke(frame, token) ?? double.NaN;
+        return new Shot(frame, result, binned, FarOut(binned, result.DetectedStars, frame));
     }
 
     /// <summary>One frame, taken again at a longer exposure while it has too few stars, reads no wider than
@@ -80,7 +82,7 @@ public sealed partial class AutofocusSweepService {
     private async Task<Shot> ShootEnoughStarsAsync(AutofocusSettingsDto settings, int position, double nearFocusHfr,
             IProgress<ApplicationStatus> progress, CancellationToken token) {
         var shot = await ShootAsync(settings, token).ConfigureAwait(false);
-        while (TooFewNearFocus(shot.Result, shot.Binned, nearFocusHfr)
+        while (TooFewNearFocus(shot.Result, shot.FarOut, nearFocusHfr)
                 && await ShootLongerAsync(settings, position, shot.Result.DetectedStars, progress, token).ConfigureAwait(false) is { } longer) {
             shot = longer;
         }
@@ -103,7 +105,7 @@ public sealed partial class AutofocusSweepService {
         Report(progress, $"Autofocus: few stars at {position}, taking a {_exposure:0.#} s frame");
         try {
             var longer = await ShootAsync(settings, token).ConfigureAwait(false);
-            if (Measurable(longer.Result) && longer.Result.DetectedStars >= stars * ClimbGainFactor && !FarOut(longer.Binned)) {
+            if (Measurable(longer.Result) && longer.Result.DetectedStars >= stars * ClimbGainFactor && !longer.FarOut) {
                 LogExposureKept(_exposure, longer.Result.DetectedStars);
                 return longer;
             }
