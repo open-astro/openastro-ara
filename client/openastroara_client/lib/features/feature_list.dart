@@ -1230,9 +1230,10 @@ const features = <Feature>[
   ),
   Feature(
     'Guide Stats: the numbers and graphs of a guiding session, from the log on the rig',
+    // Simple's guiding graph has it too, but only while the guider is busy.
     simple: Way([
-      '#simple-guide-bar',
-      '#simple-guide-graph-stats',
+      'section:stats',
+      '#stats-guide-stats',
     ], shows: '#guide-stats-numbers'),
     full: Way(['Live', '#guide-graph-stats'], shows: '#guide-stats-numbers'),
     covers: ['GuideStatsScreen'],

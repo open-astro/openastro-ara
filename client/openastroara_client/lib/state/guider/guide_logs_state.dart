@@ -9,7 +9,6 @@ import '../../models/server.dart';
 import '../../services/guider_logs_api.dart';
 import '../../util/guide_log_stats.dart';
 import '../../util/guide_range.dart';
-import '../../util/observing_night.dart';
 import '../../util/phd2_guide_log.dart';
 import '../saved_server_state.dart';
 import 'guide_graph_settings.dart';
@@ -127,29 +126,15 @@ class GuideLogBook {
 
   /// [log]'s, newest first; none when it was picked and has none.
   final List<Phd2LogSession> sessions;
+}
 
-  /// The rig's clock at [now]. The log has the rig's local time with no zone,
-  /// and this device may be in another: the guider's last line says how far the
-  /// two are apart. This device's own clock when the log cannot say.
-  DateTime rigTime(DateTime now) {
-    final last = sessions.isEmpty ? null : guideSessionEnd(sessions.first);
-    if (last == null) return now.toLocal();
-    final modified = log!.modifiedUtc;
-    final ahead = DateTime.utc(
-      last.year,
-      last.month,
-      last.day,
-      last.hour,
-      last.minute,
-      last.second,
-    ).difference(modified);
-    // No zone is so far away: a file that was copied, or a clock set later.
-    if (ahead.abs() > const Duration(hours: 15)) return now.toLocal();
-    final t = now.toUtc().add(ahead);
-    return DateTime(t.year, t.month, t.day, t.hour, t.minute, t.second);
-  }
-
-  bool tonight(DateTime? t, DateTime now) => isTonight(t, rigTime(now));
+/// The rig's clock at [now], as the times in its logs are: with no zone, while
+/// this device may be in another. [aheadMinutes] is what the rig says it is
+/// ahead of UTC; this device's own clock as long as it has not said.
+DateTime guideRigTime(DateTime now, int? aheadMinutes) {
+  if (aheadMinutes == null) return now.toLocal();
+  final t = now.toUtc().add(Duration(minutes: aheadMinutes));
+  return DateTime(t.year, t.month, t.day, t.hour, t.minute, t.second);
 }
 
 /// When [s] ended, or its last frame while it runs.

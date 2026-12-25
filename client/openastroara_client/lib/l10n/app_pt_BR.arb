@@ -3043,6 +3043,7 @@
   "guideStatsHow": "RMS é o quanto o erro se espalha em torno da média, como no PHD2. A faixa de guiagem conta a partir de zero, então os dois podem diferir um pouco. A deriva é uma reta ajustada a cada eixo. O índice de oscilação é a parte dos erros de AR que troca de lado de um quadro para o outro: 0,5 é aleatório. Dithers e quadros com a estrela perdida nunca contam. Os horários são os do seu setup.",
   "guideStatsNoScale": "Este log não tem a escala de pixel, então os números estão em pixels.",
   "guideStatsNone": "Ainda não há logs de guiagem no seu setup. O guia grava um enquanto guia.",
+  "guideStatsNoSessions": "Ainda não há nenhuma sessão de guiagem nos seus logs.",
   "guideStatsNoSession": "O guia não guiou neste log.",
   "guideStatsNoFrames": "Nenhum quadro de guiagem conta nesta parte da sessão.",
   "guideStatsActionRead": "ler os logs de guiagem",

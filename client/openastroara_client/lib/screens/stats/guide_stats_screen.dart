@@ -9,11 +9,14 @@ import '../../l10n/l10n.dart';
 import '../../services/guider_logs_api.dart' show GuiderLogFile;
 import '../../state/guider/guide_logs_state.dart';
 import '../../state/guider/guider_state.dart' show guiderPollProvider;
+import '../../state/sky_atlas/tonight_sky_state.dart' show clockProvider;
+import '../../state/time_sync_state.dart' show timeSyncStatusProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
 import '../../util/guide_log_stats.dart';
 import '../../util/guide_range.dart';
+import '../../util/observing_night.dart';
 import '../../util/phd2_guide_log.dart';
 import '../../widgets/adaptive_controls.dart';
 import '../../widgets/page_with_stop.dart';
@@ -24,7 +27,8 @@ import '../simple/phone_sheet.dart';
 import '../simple/simple_device_windows.dart' show simpleWindowStepper;
 import '../simple/simple_plan_panel.dart' show simpleRunDuration;
 
-/// Opens [GuideStatsScreen], from the enlarged guiding graph of either look.
+/// Opens [GuideStatsScreen], from the enlarged guiding graph and the Stats page
+/// of either look.
 void openGuideStats(BuildContext context) => unawaited(
   Navigator.of(context).push(
     AraPageRoute<void>(
@@ -53,6 +57,9 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
   bool _picking = false;
   final _sheet = ScrollController();
 
+  /// What the rig's clock reads.
+  late DateTime _now;
+
   @override
   void dispose() {
     _sheet.dispose();
@@ -63,8 +70,8 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
   String _clock(DateTime t) => DateFormat.Hm(_locale).format(t);
 
   /// "Tonight" or "Oct 3" by the rig's clock.
-  String _day(GuideLogBook book, DateTime t, {bool live = false}) =>
-      live || book.tonight(t, DateTime.now())
+  String _day(DateTime t, {bool live = false}) =>
+      live || isTonight(t, _now)
       ? context.l10n.monitorTonight
       : DateFormat.MMMd(_locale).format(t);
 
@@ -72,11 +79,10 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
     guideSessionEnd(s).difference(s.beganAt).inSeconds.toDouble(),
   );
 
-  String _logName(GuideLogBook book, GuiderLogFile log) =>
-      switch (log.startedAt) {
-        final t? => '${_day(book, t)} · ${_clock(t)}',
-        null => log.name,
-      };
+  String _logName(GuiderLogFile log) => switch (log.startedAt) {
+    final t? => '${_day(t)} · ${_clock(t)}',
+    null => log.name,
+  };
 
   /// The rig's last session is the one that the page follows by itself.
   void _openSession(GuideLogBook book, Phd2LogSession session) {
@@ -96,6 +102,12 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
     final l10n = context.l10n;
     // Without it a session that starts or stops by itself is seen late.
     ref.watch(guiderPollProvider);
+    _now = guideRigTime(
+      ref.watch(clockProvider)(),
+      ref.watch(
+        timeSyncStatusProvider.select((s) => s.value?.utcOffsetMinutes),
+      ),
+    );
     final logs = ref.watch(guideLogsProvider);
     final view = ref.watch(guideStatsViewProvider);
     final asked = ref.watch(guideStatsPickProvider.select((p) => p.log));
@@ -110,7 +122,7 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
     final about = view == null || book == null || other
         ? null
         : Text(
-            '${_day(book, view.session.beganAt, live: view.live)}'
+            '${_day(view.session.beganAt, live: view.live)}'
             ' · ${_clock(view.session.beganAt)}'
             ' · ${view.live ? l10n.guideStatsRunning : _length(view.session)}',
             key: const Key('guide-stats-about'),
@@ -237,7 +249,7 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
           children: [
             _quiet(
               book.log == null
-                  ? l10n.guideStatsNone
+                  ? l10n.guideStatsNoSessions
                   : l10n.guideStatsNoSession,
             ),
             ?picker,
@@ -296,7 +308,7 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
         final timeline = _timeline(
           l10n,
           view,
-          day: _day(book, view.session.beganAt, live: view.live),
+          day: _day(view.session.beganAt, live: view.live),
           inRow: wide && MediaQuery.textScalerOf(context).scale(1) <= 1.3,
           height: wide
               ? 240
@@ -531,7 +543,7 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
       else
         PhonePick(
           head: switch (book.log!.startedAt) {
-            final t? => _day(book, t),
+            final t? => _day(t),
             null => null,
           },
           options: [
@@ -554,7 +566,7 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
           for (final (i, log) in book.logs.indexed)
             (
               Key('guide-stats-log-$i'),
-              _logName(book, log),
+              _logName(log),
               null,
               log.name == book.log?.name,
               // The list stays, for the log's sessions at its top.
@@ -586,7 +598,7 @@ class _GuideStatsScreenState extends ConsumerState<GuideStatsScreen> {
               name: l10n.guideStatsLog,
               value: book.log?.name,
               items: [
-                for (final log in book.logs) (log.name, _logName(book, log)),
+                for (final log in book.logs) (log.name, _logName(log)),
               ],
               onPick: _openLog,
             ),

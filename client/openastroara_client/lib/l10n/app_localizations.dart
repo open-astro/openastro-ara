@@ -18108,7 +18108,7 @@ abstract class AppLocalizations {
   /// **'now'**
   String get skyHeightNow;
 
-  /// The page with the numbers and graphs of a guiding session, and the button in the guiding graph that opens it
+  /// The page with the numbers and graphs of a guiding session, and the buttons in the guiding graph and on the Stats page that open it
   ///
   /// In en, this message translates to:
   /// **'Guide Stats'**
@@ -18371,6 +18371,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No guide logs on your rig yet. The guider writes one as it guides.'**
   String get guideStatsNone;
+
+  /// The Guide Stats page when the rig has guide logs, but only of calibrations so far
+  ///
+  /// In en, this message translates to:
+  /// **'No guiding session in your guide logs yet.'**
+  String get guideStatsNoSessions;
 
   /// The picked log has no guiding session in it
   ///

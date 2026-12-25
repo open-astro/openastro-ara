@@ -11228,6 +11228,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'No guide logs on your rig yet. The guider writes one as it guides.';
 
   @override
+  String get guideStatsNoSessions =>
+      'No guiding session in your guide logs yet.';
+
+  @override
   String get guideStatsNoSession => 'The guider did not guide in this log.';
 
   @override
@@ -22563,6 +22567,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get guideStatsNone =>
       'Ainda não há logs de guiagem no seu setup. O guia grava um enquanto guia.';
+
+  @override
+  String get guideStatsNoSessions =>
+      'Ainda não há nenhuma sessão de guiagem nos seus logs.';
 
   @override
   String get guideStatsNoSession => 'O guia não guiou neste log.';

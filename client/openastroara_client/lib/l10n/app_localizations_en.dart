@@ -11228,6 +11228,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'No guide logs on your rig yet. The guider writes one as it guides.';
 
   @override
+  String get guideStatsNoSessions =>
+      'No guiding session in your guide logs yet.';
+
+  @override
   String get guideStatsNoSession => 'The guider did not guide in this log.';
 
   @override

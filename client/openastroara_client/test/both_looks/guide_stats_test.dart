@@ -2,14 +2,17 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/features/feature_list.dart';
 import 'package:openastroara/state/guider/guide_logs_state.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 
 import '../support/guide_log_text.dart';
 import 'fake_rig.dart';
 import 'looks.dart';
+import 'way_in.dart';
 
-/// #1874 — Guide Stats, opened from the enlarged guiding graph of each look.
+/// #1874 — Guide Stats, opened from the enlarged guiding graph of each look, and
+/// from its Stats page whether the guider guides or not.
 
 const _logs = '/api/v1/equipment/guider/logs';
 const _sideways = Size(844, 390);
@@ -74,12 +77,13 @@ Future<void> _page(
   Future<void> Function() then, {
   Size? size,
   double text = 1,
+  DateTime Function()? clock,
 }) async {
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   void scale() => tester.platformDispatcher.textScaleFactorTestValue = text;
   // Standard's own main screen does not hold twice the text; this page does.
   if (look != Look.full) scale();
-  final c = await showLook(tester, look, rig, size: size);
+  final c = await showLook(tester, look, rig, size: size, clock: clock);
   if (look == Look.full) {
     await tester.tap(find.text('Live'));
     await settle(tester);
@@ -139,6 +143,61 @@ void main() {
           findsWidgets,
         );
       });
+    });
+
+    testWidgets('$name: Stats opens the last session when nothing guides', (
+      tester,
+    ) async {
+      for (final (guider, night) in [
+        (
+          {
+            'device_id': 'd',
+            'state': 'connected',
+            'name': 'OpenAstro Guider',
+            'runtime': {'state': 'stopped'},
+          },
+          {'tuning_enabled': true, 'measured_frames': 42},
+        ),
+        (
+          {
+            'device_id': 'd',
+            'state': 'disconnected',
+            'name': 'OpenAstro Guider',
+          },
+          // Not in yet: the button does not wait for it.
+          null,
+        ),
+      ]) {
+        final c = await showLook(
+          tester,
+          look,
+          _rig({
+            '/api/v1/equipment/guider': guider,
+            '/api/v1/stats/guiding-night': ?night,
+            '$_logs/$_tonight': utf8.encode(
+              guideLogHead + guideLogSession(_first, minutes: 40, ra: 0.5),
+            ),
+          }),
+          size: size,
+        );
+        expect(_key('simple-guide-bar'), findsNothing);
+        expect(
+          await follow(
+            tester,
+            look,
+            Way([
+              look == Look.full ? 'Stats' : 'section:stats',
+              '#stats-guide-stats',
+            ], shows: '#guide-stats-numbers'),
+          ),
+          isNull,
+          reason: '${guider['state']}',
+        );
+        expect(_text(tester, 'guide-stats-about'), endsWith('40 min'));
+        expect(_text(tester, 'guide-stats-rms-ra'), contains('1.00″'));
+        expect(tester.takeException(), isNull);
+        await closeLook(tester, c);
+      }
     });
 
     testWidgets('$name: an earlier session and an earlier night can be picked', (
@@ -351,12 +410,61 @@ void main() {
     });
   });
 
+  testWidgets('tonight goes by the clock of the rig, not by when its log was closed', (
+    tester,
+  ) async {
+    // 19:00 here. The last session ended at 22:00 the evening before, and the
+    // guider closed its log at 06:00, both by the clock of the rig.
+    final now = DateTime(2026, 10, 4, 19);
+    final began = DateTime(2026, 10, 3, 21);
+    final closed = DateTime(2026, 10, 4, 6);
+    final name = guideLogName(DateTime(2026, 10, 3, 20, 30));
+    for (final (behind, day) in [
+      (Duration.zero, 'Oct 3 · '),
+      // 11:00 on the rig, whose night ends at noon.
+      (const Duration(hours: 8), 'Tonight · '),
+    ]) {
+      final rig = _rig({
+        '/api/v1/server/time-sync': {
+          'synced': true,
+          'source': 'ntp',
+          'utc_offset_minutes': (now.timeZoneOffset - behind).inMinutes,
+        },
+        _logs: [
+          {
+            'name': name,
+            'size_bytes': 1000,
+            'modified_utc': closed.add(behind).toUtc().toIso8601String(),
+          },
+        ],
+        '$_logs/$name': utf8.encode(
+          guideLogHead +
+              guideLogSession(began, minutes: 60) +
+              guideLogClosed(closed),
+        ),
+      });
+      await _page(tester, Look.phone, rig, clock: () => now, () async {
+        expect(_text(tester, 'guide-stats-about'), startsWith(day));
+        await _tap(tester, 'guide-stats-sessions');
+        expect(_text(tester, 'guide-stats-log-0'), startsWith(day));
+      });
+    }
+  });
+
   testWidgets('without a log the page says what is missing', (tester) async {
     for (final (rig, words) in [
       (_rig({_logs: <Object>[]}), 'No guide logs on your rig yet'),
       (
         _rig()..answers.remove(_logs),
         'an older version of Ara',
+      ),
+      (
+        // Only a calibration so far.
+        _rig({
+          '$_logs/$_tonight': utf8.encode(guideLogHead),
+          '$_logs/$_oldName': utf8.encode(guideLogHead),
+        }),
+        'No guiding session in your guide logs yet',
       ),
     ]) {
       for (final look in [Look.phone, Look.full]) {

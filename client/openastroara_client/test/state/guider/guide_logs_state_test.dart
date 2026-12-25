@@ -224,31 +224,11 @@ void main() {
     expect(guideStatsHalf(const [], 2), 1);
   });
 
-  test('tonight goes by the rig\'s clock, not by this device\'s zone', () {
-    // The rig's clock read 23:00 when this device's zone had another time:
-    // the log ends at 23:00 local, written at 04:00 UTC (5 h behind UTC).
-    final rig = FakeGuiderLogs({_name: two[_name]!});
-    rig.written[_name] = DateTime.utc(2026, 10, 4, 4);
-    _with(rig, (c, time) {
-      final book = c.read(guideLogsProvider).value!;
-      // The last frame is 22:59:59.5.
-      expect(
-        book.rigTime(DateTime.utc(2026, 10, 4, 4, 0, 1)),
-        DateTime(2026, 10, 3, 23),
-      );
-      expect(book.tonight(_early, DateTime.utc(2026, 10, 4, 16)), isTrue);
-      // Noon on the rig: the next night.
-      expect(book.tonight(_early, DateTime.utc(2026, 10, 4, 17, 1)), isFalse);
-    });
-  });
-
-  test('a copied log does not say what time it is on the rig', () {
-    final rig = FakeGuiderLogs({_name: two[_name]!});
-    rig.written[_name] = DateTime.utc(2026, 11, 20);
-    _with(rig, (c, time) {
-      final now = DateTime(2026, 11, 20, 21);
-      expect(c.read(guideLogsProvider).value!.rigTime(now), now);
-    });
+  test("the rig's clock is this device's in the rig's zone", () {
+    final now = DateTime.utc(2026, 10, 4, 4, 0, 1);
+    expect(guideRigTime(now, -300), DateTime(2026, 10, 3, 23, 0, 1));
+    expect(guideRigTime(now.toLocal(), 330), DateTime(2026, 10, 4, 9, 30, 1));
+    expect(guideRigTime(now, null), now.toLocal(), reason: 'it has not said');
   });
 
   test('the guider is in a session while it guides, settles or lost its star', () {
