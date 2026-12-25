@@ -72,7 +72,7 @@ namespace OpenAstroAra.Test {
                 "the filter pattern is not stars");
         }
 
-        // The limit is in unbinned pixels: a disc of 12 binned pixels on a camera that bins by two is as wide as one of 24.
+        // The limit is in unbinned pixels: a disc of 5.5 pixels on a camera that bins by two is as wide as one of 11.
         [TestCase(1, 12, ExpectedResult = FrameStars.Blurred)]
         [TestCase(2, 5.5, ExpectedResult = FrameStars.Blurred)]
         [TestCase(1, 5.5, ExpectedResult = FrameStars.Usable)]
