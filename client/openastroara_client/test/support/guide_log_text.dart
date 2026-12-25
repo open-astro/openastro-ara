@@ -31,7 +31,8 @@ String guideLogSession(
     ..writeln('Guiding Begins at ${_time(began)}')
     ..writeln(
       scale == null
-          ? 'Binning = 1, Focal length = 120 mm'
+          ? 'Pixel scale = unspecified, Binning = 1, '
+                'Focal length = unspecified'
           : 'Pixel scale = ${scale.toStringAsFixed(2)} arc-sec/px, '
                 'Binning = 1, Focal length = 120 mm',
     )
@@ -63,6 +64,10 @@ String guideLogSession(
   }
   return '$out\n';
 }
+
+/// What the guider writes last, when it stops: with no session to end, hours
+/// after one.
+String guideLogClosed(DateTime at) => 'Log closed at ${_time(at)}\n';
 
 /// A log's name as the guider makes it.
 String guideLogName(DateTime started) =>

@@ -100,6 +100,8 @@ class Phd2GuideLog {
         );
       }
       began = null;
+      // The next session's header has its own, or says "unspecified".
+      scale = null;
       steps = <GuideStep>[];
       markers = <GuideMarker>[];
       frames = <Phd2LogFrame>[];

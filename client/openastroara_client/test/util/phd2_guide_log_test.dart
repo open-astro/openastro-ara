@@ -143,4 +143,16 @@ void main() {
     expect(two.map((s) => s.endedAt), [DateTime(2026, 10, 4, 7, 39, 51), null]);
     expect(two.last.frames.length, 6);
   });
+
+  test('a session without a pixel scale does not take the one before it', () {
+    // The guider was given another profile, with no focal length in it.
+    final other = _log.replaceAll(
+      'Pixel scale = 6.45 arc-sec/px, Binning = 1, Focal length = 120 mm',
+      'Pixel scale = unspecified, Binning = 1, Focal length = unspecified',
+    );
+    final two = Phd2GuideLog.parse('$_log\n$other').sessions;
+    expect(two.map((s) => s.pixelScaleArcsec), [6.45, null]);
+    expect(two.last.steps.first.raPx, closeTo(-1.601, 1e-9));
+    expect(two.last.steps.first.raArcsec, isNull);
+  });
 }
