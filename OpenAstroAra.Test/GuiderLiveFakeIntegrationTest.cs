@@ -672,6 +672,27 @@ namespace OpenAstroAra.Test {
 
         [Test]
         [NonParallelizable] // Notifier.Use is process-global
+        public async Task An_unreadable_guide_camera_pixel_size_raises_no_notification() {
+            // The rig, 2026-12-24: AlpacaBridge was updated and restarted, which closed the guide camera. Each
+            // connect to the guider then asked for its pixel size and posted a critical "Equipment error".
+            var (fake, svc) = await ConnectedAsync(f => f.OnRpc("get_alpaca_camera_pixelsize",
+                _ => throw new InvalidOperationException("failed to query camera pixel size"))).ConfigureAwait(false);
+            await using var _ = fake;
+            using var __ = svc;
+            var sink = new RecordingSink();
+            var previous = OpenAstroAra.Core.Utility.Notification.Notifier.Current;
+            OpenAstroAra.Core.Utility.Notification.Notifier.Use(sink);
+            try {
+                var dto = await svc.GetAlpacaCameraPixelSizeAsync("127.0.0.1", 6800, 1, CancellationToken.None).ConfigureAwait(false);
+                Assert.That(dto.PixelSize, Is.Null, "precondition: the guider refused the read");
+                Assert.That(sink.Messages, Has.None.Contains("pixel size"));
+            } finally {
+                OpenAstroAra.Core.Utility.Notification.Notifier.Use(previous);
+            }
+        }
+
+        [Test]
+        [NonParallelizable] // Notifier.Use is process-global
         public async Task A_refused_calibration_read_raises_no_notification() {
             var (fake, svc) = await ConnectedAsync(f =>
                 f.OnRpc("get_calibration_data", _ => throw new InvalidOperationException("mount not defined (calibration view)"))).ConfigureAwait(false);

@@ -47,8 +47,8 @@ public interface IGuiderEpisodeListener {
     /// new one that runs the plan again. Called outside the reaction's lock.</summary>
     void Released(EquipmentFaultEvent fault) { }
 
-    /// <summary>#2169 — the guider was guiding when this fault took guiding away (a link loss mid-guide):
-    /// the pause also stops the LIGHT in progress, which is not saved or counted and is taken again on
+    /// <summary>#2169 — the guider was guiding when this fault took guiding away (a link loss mid-guide;
+    /// for a guide camera drop, only when a run was there to guide): the pause also stops the LIGHT in progress, which is not saved or counted and is taken again on
     /// Resume. Called outside the reaction's lock.</summary>
     bool GuidedWhenLost(EquipmentFaultEvent fault) => false;
 
@@ -110,6 +110,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     // #1871 — guide camera drops announced with no run active: their Recovered posts "Guide camera back".
     // Mutated under _gate. shortcut: a drop the user ends by disconnecting the guider (no Recovered) stays here; upgrade if that ever adds up.
     private readonly HashSet<EquipmentFaultEvent> _announcedCameraDrops = [];
+    // Guide camera drops with no run active, still inside GuideCameraDropGrace; completed by their Recovered. They
+    // wait outside the guider's episode slot, so another guider fault still gets its own episode. Mutated under _gate.
+    private readonly Dictionary<EquipmentFaultEvent, TaskCompletionSource> _quietCameraDrops = [];
     // §42.2 items 2+5 — persistence counter for op-channel faults (mutated under _gate).
     private readonly OpFaultEscalator _escalator = new();
     private readonly CancellationTokenSource _cts = new();
@@ -119,6 +122,10 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     // run in milliseconds (the SafetyReactionService knob pattern).
     internal Func<TimeSpan, TimeSpan> DelayShaper { get; set; } = static d => d;
     internal TimeSpan ConnectConfirmTimeout { get; set; } = TimeSpan.FromSeconds(12);
+    /// <summary>With no run active, how long a dropped guide camera has to come back before the user is told.
+    /// A restarted AlpacaBridge closes it; the guider reopens it by itself in about 3 s, or in about 20 s when the
+    /// bridge was still down at its first try (its next one is 15 s later).</summary>
+    internal TimeSpan GuideCameraDropGrace { get; set; } = TimeSpan.FromSeconds(40);
     // A connect the service still reports as Connecting is waited out to the Alpaca connect budget
     // (plus slack for the background dispatch) instead of the confirm window: a bridge searching
     // for its hardware answers late, and walking the next rung would only count a false failure.
@@ -246,7 +253,8 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         public EquipmentFaultEvent? FollowUp;
     }
 
-    private bool TryStartEpisode(EquipmentFaultEvent fault) {
+    // [cameraStayedGone]: the second look at a guide camera drop, after its grace.
+    private bool TryStartEpisode(EquipmentFaultEvent fault, bool cameraStayedGone = false) {
         var userResumedUtc = _sequencerResolver?.Invoke()?.LastUserResumeUtc;
         lock (_gate) {
             if (_disposed || _cts.IsCancellationRequested) {
@@ -258,6 +266,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                 LogEpisodeAlreadyActive(fault.DeviceType, fault.Kind);
                 return false;
             }
+            if (cameraStayedGone && !_quietCameraDrops.Remove(fault)) {
+                return false; // back just now
+            }
             // §42.2 items 2+5 — non-recoverable kinds also feed the persistence counter: the
             // fault that tips its device over the threshold escalates (its episode runs the
             // matrix's escalation plan instead of the plain notify).
@@ -266,7 +277,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             }
             var escalated = !recoverable
                 && _escalator.Observe(NormalizeType(fault.DeviceType), fault.Kind, DateTimeOffset.UtcNow, userResumedUtc);
-            _episodes[key] = Task.Run(() => RunEpisodeAsync(key, fault, escalated), CancellationToken.None);
+            _episodes[key] = Task.Run(() => RunEpisodeAsync(key, fault, escalated, cameraStayedGone), CancellationToken.None);
             return true;
         }
     }
@@ -283,6 +294,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                 _guiderRestores.TryAdd(key, new GuiderRestore());
             }
             announceBack = _announcedCameraDrops.Remove(fault);
+            if (_quietCameraDrops.Remove(fault, out var quiet)) {
+                quiet.TrySetResult();
+            }
         }
         if (announceBack) {
             _ = NotifyGuideCameraBackAsync(fault);
@@ -308,7 +322,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Episode boundary: a reaction episode runs on a fire-and-forget task; any escape must be logged and contained, never surface as an unobserved task exception. CA1031's log-and-recover boundary applies.")]
-    private async Task RunEpisodeAsync(object key, EquipmentFaultEvent fault, bool escalated = false) {
+    private async Task RunEpisodeAsync(object key, EquipmentFaultEvent fault, bool escalated = false, bool cameraStayedGone = false) {
         try {
             var plan = FaultPolicyMatrix.Resolve(fault.DeviceType, fault.Kind, ReadPolicies(), escalated);
             var label = fault.DeviceName ?? fault.DeviceId ?? fault.DeviceType.ToString();
@@ -326,7 +340,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                 }
             }
             if (guiderRecovered is not null) {
-                await RunGuiderEpisodeAsync(key, fault, plan, label, guiderRecovered).ConfigureAwait(false);
+                await RunGuiderEpisodeAsync(key, fault, plan, label, guiderRecovered, cameraStayedGone).ConfigureAwait(false);
                 return;
             }
 
@@ -804,7 +818,8 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     // §42.2 guider row (FaultPolicyMatrix.ResolveGuider): skip / abort act and end; a pause waits for
     // the guider service's Recovered (or the user taking the guider back) and resumes exactly the runs
     // it paused. No runs: the fault is recorded and broadcast, the action is notify_only.
-    private async Task RunGuiderEpisodeAsync(object key, EquipmentFaultEvent fault, FaultPlan plan, string label, Task recovered) {
+    private async Task RunGuiderEpisodeAsync(object key, EquipmentFaultEvent fault, FaultPlan plan, string label, Task recovered,
+            bool cameraStayedGone) {
         var disconnectsAtFault = _guiderEpisodes?.Invoke()?.UserDisconnects ?? 0;
         var what = fault.Details switch {
             "star_lost" => "Guide star lost",
@@ -819,7 +834,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         if (plan.Skip || plan.TerminalAction == FaultTerminalAction.Abort) {
             var acted = plan.Skip ? await SkipActiveRunsAsync().ConfigureAwait(false) : await AbortActiveRunsAsync().ConfigureAwait(false);
             if (acted == 0) {
-                await NotifyNoRunGuiderFaultAsync(fault, plan, label, what, advice, recovered).ConfigureAwait(false);
+                await NotifyNoRunGuiderFaultAsync(fault, plan, label, what, advice, recovered, disconnectsAtFault, cameraStayedGone).ConfigureAwait(false);
             } else if (plan.Skip) {
                 await PublishActionAsync(fault, "skipped", extra: p => p["skipped_runs"] = acted).ConfigureAwait(false);
                 await NotifyQuietlyAsync(plan.GiveUpSeverity, $"{what} — current target skipped",
@@ -843,7 +858,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         var paused = await PauseActiveRunsAsync(plan.Adoptable, interruptFrames).ConfigureAwait(false);
         _guiderEpisodes?.Invoke()?.Paused(fault, paused);
         if (paused.Count == 0) {
-            await NotifyNoRunGuiderFaultAsync(fault, plan, label, what, advice, recovered).ConfigureAwait(false);
+            await NotifyNoRunGuiderFaultAsync(fault, plan, label, what, advice, recovered, disconnectsAtFault, cameraStayedGone).ConfigureAwait(false);
             return;
         }
         await PublishActionAsync(fault, "sequence_paused", extra: p => p["paused_runs"] = paused.Count).ConfigureAwait(false);
@@ -869,7 +884,8 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                     if (await UserTookOverAsync(current, label, paused, disconnectsAtFault).ConfigureAwait(false)) {
                         return;
                     }
-                    if (!retry.Told && (_guiderEpisodes?.Invoke()?.FailedCameraChecks(current) ?? 0) > 0) {
+                    // Not after the grace: that check failed before the runs were paused, and the user was told just now.
+                    if (!(cameraStayedGone && ReferenceEquals(current, fault)) && !retry.Told && (_guiderEpisodes?.Invoke()?.FailedCameraChecks(current) ?? 0) > 0) {
                         await TellStillTryingAsync(retry, label, paused, guided: false, camera: !guided).ConfigureAwait(false);
                     }
                     continue;
@@ -931,13 +947,27 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             $"'{label}' is {(guided || fault.Details != "equipment_disconnected" ? "guiding" : "sending guide frames")} again; {resumed} paused sequence run(s) resumed.").ConfigureAwait(false);
     }
 
-    // A guider fault with no run to pause or act on: record notify_only and tell the user. A guide camera
-    // drop also gets its "Guide camera back" (#1871): from OnRecovered once announced, or here if the
-    // camera was back before the episode got this far.
+    // A guider fault with no run to pause or act on: record notify_only and tell the user. A guide camera that
+    // comes back within the grace is only recorded: nothing was running, so there is nothing to tell. One that
+    // stays gone gets a second episode, which pauses a run started meanwhile, or tells the user from here.
+    // An announced drop also gets its "Guide camera back" (#1871), from OnRecovered or here.
     private async Task NotifyNoRunGuiderFaultAsync(EquipmentFaultEvent fault, FaultPlan plan, string label, string what,
-            string advice, Task recovered) {
-        await PublishActionAsync(fault, "notify_only").ConfigureAwait(false);
+            string advice, Task recovered, int disconnectsAtFault, bool cameraStayedGone) {
+        if (!cameraStayedGone) {
+            await PublishActionAsync(fault, "notify_only").ConfigureAwait(false);
+        }
         var cameraDrop = fault.Details == "equipment_disconnected";
+        if (cameraDrop && !cameraStayedGone) {
+            lock (_gate) {
+                if (!recovered.IsCompleted && !_disposed && !_cts.IsCancellationRequested) {
+                    var back = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    _quietCameraDrops[fault] = back;
+                    var waitKey = new object();
+                    _episodes[waitKey] = Task.Run(() => WaitOutCameraDropAsync(waitKey, fault, back.Task, disconnectsAtFault), CancellationToken.None);
+                }
+            }
+            return;
+        }
         var reason = cameraDrop ? "lost its guide camera and is reconnecting it" : $"reported {fault.Details}";
         await NotifyFaultQuietlyAsync(fault.DeviceType, plan.GiveUpSeverity, what, $"'{label}' {reason}; {(plan.Skip ? "no target was being imaged" : "no sequence was running")}.{advice}").ConfigureAwait(false);
         if (!cameraDrop) {
@@ -954,6 +984,28 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         }
         if (backAlready) {
             await NotifyGuideCameraBackAsync(fault).ConfigureAwait(false);
+        }
+    }
+
+    // Ends when the camera is back, the user lets the guider go or the daemon stops; else starts the drop's second
+    // episode after the grace, once no other guider episode is under way.
+    private async Task WaitOutCameraDropAsync(object waitKey, EquipmentFaultEvent fault, Task back, int disconnectsAtFault) {
+        try {
+            var wait = GuideCameraDropGrace;
+            do {
+                await Task.WhenAny(back, Task.Delay(wait, _cts.Token)).ConfigureAwait(false);
+                await HoldWhileGoingDownAsync().ConfigureAwait(false);
+                wait = ReleasePollInterval;
+            } while (!back.IsCompleted && !_cts.IsCancellationRequested
+                && (_guiderEpisodes?.Invoke()?.UserDisconnects ?? 0) == disconnectsAtFault
+                && !TryStartEpisode(fault, cameraStayedGone: true));
+        } catch (OperationCanceledException) when (_cts.IsCancellationRequested) {
+            // the daemon stops
+        } finally {
+            lock (_gate) {
+                _quietCameraDrops.Remove(fault);
+                _episodes.Remove(waitKey);
+            }
         }
     }
 
