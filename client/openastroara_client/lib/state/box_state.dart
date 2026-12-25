@@ -272,6 +272,7 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
     _set(BoxSetup(box, BoxStage.asking));
     await _with(box, (client) async {
       var suite = await client.suite();
+      if (suite == null && await _isRig(box)) return;
       if (suite == null && (await client.bridge()).running) {
         await _followBridge(box, client);
         suite = await client.suite();
@@ -305,6 +306,7 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
       if (suite != null && suite.running) {
         return _followInstall(box, client, before: suite);
       }
+      if (suite == null && await _isRig(box)) return;
       await _setClock(client);
       final bridgeFirst = suite == null;
       if (suite == null) {
@@ -513,13 +515,55 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
     }
   }
 
+  /// Whether an Ara Server answers on [box] after all, and then the set-up ends
+  /// at that rig. An old AlpacaBridge can't say what is on its SBC and restarts
+  /// under a running night, so it is asked for before anything is changed, and
+  /// twice: one answer can get lost.
+  Future<bool> _isRig(FoundBox box) async {
+    final info = await _rigInfo(box) ?? await _rigInfo(box);
+    if (info != null) _arrive(box, info);
+    return info != null;
+  }
+
+  static AraServer _rigAt(FoundBox box) => AraServer(
+    hostname: box.host,
+    port: ServerDiscoveryService.defaultPort,
+  );
+
+  /// Null: no Ara Server answers on [box].
+  Future<ServerInfo?> _rigInfo(FoundBox box) async {
+    final ask = ref.read(newRigInfoProvider);
+    try {
+      return await ask(_rigAt(box));
+    } on Exception {
+      return null;
+    }
+  }
+
+  void _arrive(FoundBox box, ServerInfo info, {bool bridgeFirst = false}) {
+    final at = _rigAt(box);
+    _set(
+      BoxSetup(
+        box,
+        BoxStage.done,
+        bridgeFirst: bridgeFirst,
+        info: info,
+        server: AraServer(
+          hostname: at.hostname,
+          port: at.port,
+          mdnsName: info.name,
+          uuid: info.uuid,
+        ),
+      ),
+    );
+  }
+
   Future<void> _meetRig(
     FoundBox box, {
     bool bridgeFirst = false,
     required SuiteStatus before,
   }) async {
     if (!ref.mounted) return;
-    final ask = ref.read(newRigInfoProvider);
     _set(
       BoxSetup(
         box,
@@ -529,31 +573,11 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
         suite: before,
       ),
     );
-    final at = AraServer(
-      hostname: box.host,
-      port: ServerDiscoveryService.defaultPort,
-    );
     for (var tries = 0; tries < _patience; tries++) {
-      try {
-        final info = await ask(at);
-        _set(
-          BoxSetup(
-            box,
-            BoxStage.done,
-            bridgeFirst: bridgeFirst,
-            info: info,
-            server: AraServer(
-              hostname: at.hostname,
-              port: at.port,
-              mdnsName: info.name,
-              uuid: info.uuid,
-            ),
-          ),
-        );
-        return;
-      } on Exception {
-        await _pause(); // still starting
+      if (await _rigInfo(box) case final info?) {
+        return _arrive(box, info, bridgeFirst: bridgeFirst);
       }
+      await _pause(); // still starting
     }
     throw const BoxTrouble(BoxProblem.araSilent, failed: true);
   }

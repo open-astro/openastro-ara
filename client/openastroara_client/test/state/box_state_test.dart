@@ -308,6 +308,30 @@ void main() {
       expect(app.box.told, ['update/check']);
     }, box: () => _oldBox(newer: false)));
 
+    test('a page that opens on a rig with an old AlpacaBridge ends at that rig', _with((app) {
+      app.box.rigUp = true;
+      app.setups.open(_box);
+      app.settle();
+      expect(app.setup.stage, BoxStage.done);
+      expect(app.setup.server, const AraServer(hostname: _host, port: 5555));
+      expect(app.box.told, isEmpty);
+    }, box: _oldBox));
+
+    test('Start changes nothing on a rig that answers late, also when one answer gets lost', _with((app) {
+      app.box
+        ..clockKept = false
+        ..clockOff = const Duration(hours: 1);
+      app.setups.open(_box);
+      app.settle();
+      expect(app.setup.stage, BoxStage.ready);
+      app.box
+        ..rigUp = true
+        ..rigMisses = 1;
+      app.start();
+      expect(app.box.told, isEmpty);
+      expect(app.setup.stage, BoxStage.done);
+    }, box: _oldBox));
+
     test('an AlpacaBridge that did not update says so', _with((app) {
       app.start();
       app.box.updater = 'failed';

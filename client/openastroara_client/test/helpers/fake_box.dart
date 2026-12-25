@@ -54,6 +54,9 @@ class FakeBox implements HttpClientAdapter {
   /// Ara Server answers on its own port.
   bool rigUp = false;
 
+  /// How many of the next questions to it get no answer.
+  int rigMisses = 0;
+
   /// Its answer is one that the app can't read.
   bool rigIsOdd = false;
 
@@ -220,7 +223,7 @@ class FakeBox implements HttpClientAdapter {
 
   Future<ServerInfo> rigInfo(AraServer at) async => rigIsOdd
       ? throw TypeError()
-      : rigUp
+      : rigUp && rigMisses-- <= 0
       ? const ServerInfo(
           name: 'openastro',
           version: '0.9.0',
