@@ -47,8 +47,8 @@ public interface IGuiderEpisodeListener {
     /// new one that runs the plan again. Called outside the reaction's lock.</summary>
     void Released(EquipmentFaultEvent fault) { }
 
-    /// <summary>#2169 — the guider was guiding when this fault took guiding away (a link loss mid-guide):
-    /// the pause also stops the LIGHT in progress, which is not saved or counted and is taken again on
+    /// <summary>#2169 — the guider was guiding when this fault took guiding away (a link loss mid-guide;
+    /// for a guide camera drop, only when a run was there to guide): the pause also stops the LIGHT in progress, which is not saved or counted and is taken again on
     /// Resume. Called outside the reaction's lock.</summary>
     bool GuidedWhenLost(EquipmentFaultEvent fault) => false;
 
@@ -885,7 +885,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                         return;
                     }
                     // Not after the grace: that check failed before the runs were paused, and the user was told just now.
-                    if (!cameraStayedGone && !retry.Told && (_guiderEpisodes?.Invoke()?.FailedCameraChecks(current) ?? 0) > 0) {
+                    if (!(cameraStayedGone && ReferenceEquals(current, fault)) && !retry.Told && (_guiderEpisodes?.Invoke()?.FailedCameraChecks(current) ?? 0) > 0) {
                         await TellStillTryingAsync(retry, label, paused, guided: false, camera: !guided).ConfigureAwait(false);
                     }
                     continue;

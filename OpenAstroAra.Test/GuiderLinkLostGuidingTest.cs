@@ -548,12 +548,13 @@ namespace OpenAstroAra.Test {
         // The rig, 2026-12-24: AlpacaBridge restarted and closed the guide camera; the next loop reopened it in 3 s.
         // Ara's check frame was refused ("capture is currently active"), which posted a critical alert beside the
         // "Guide camera dropped" one, and the drop stayed open for a minute.
-        [TestCase(false)]
-        [TestCase(true)]
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(true, true)] // calibrating by hand beside a run the user paused
         [NonParallelizable] // Notifier.Use is process-global
-        public async Task A_guide_camera_back_in_the_guiders_own_frames_ends_the_drop_with_no_alert(bool calibrating) {
+        public async Task A_guide_camera_back_in_the_guiders_own_frames_ends_the_drop_with_no_alert(bool calibrating, bool pausedRun) {
             using var rig = new Rig();
-            await using var fake = await DroppedWithNoRunAsync(rig, calibrating).ConfigureAwait(false);
+            await using var fake = await DroppedWithNoRunAsync(rig, calibrating, pausedRun).ConfigureAwait(false);
             var refused = 0;
             fake.OnRpc("capture_single_frame", _ => {
                 Interlocked.Increment(ref refused);
@@ -568,7 +569,11 @@ namespace OpenAstroAra.Test {
                 Assert.That(rig.WasRecovered("equipment_disconnected"), Is.False, "the guider's word alone does not end the drop");
 
                 if (calibrating) {
-                    await fake.BroadcastAsync(PhdEvents.Calibrating("West", 1, 3.0)).ConfigureAwait(false);
+                    Assert.That(await WaitUntilAsync(() => rig.Paused() == 1).ConfigureAwait(false), Is.True, "precondition: the reaction looked for a run");
+                    for (var step = 1; step <= 20 && !rig.WasRecovered("equipment_disconnected"); step++) {
+                        await fake.BroadcastAsync(PhdEvents.Calibrating("West", step, step * 3.0)).ConfigureAwait(false);
+                        await Task.Delay(50).ConfigureAwait(false);
+                    }
                 } else {
                     await fake.BroadcastAsync(PhdEvents.LoopingExposures(1)).ConfigureAwait(false);
                     await fake.BroadcastAsync(PhdEvents.LoopingExposures(2)).ConfigureAwait(false);
@@ -638,8 +643,8 @@ namespace OpenAstroAra.Test {
         }
 
         // The guide camera drops with no run active; only the guider's own frames can end it within the test.
-        private static async Task<FakeGuider> DroppedWithNoRunAsync(Rig rig, bool calibrating = false) {
-            rig.Sequencer.SetupGet(s => s.HasUnfinishedRun).Returns(false);
+        private static async Task<FakeGuider> DroppedWithNoRunAsync(Rig rig, bool calibrating = false, bool pausedRun = false) {
+            rig.Sequencer.SetupGet(s => s.HasUnfinishedRun).Returns(pausedRun);
             rig.Reaction.GuideCameraDropGrace = TimeSpan.FromSeconds(60);
             rig.Service.GuideCameraRetryBackoff = [TimeSpan.FromMinutes(10)];
             rig.Sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<Guid>());

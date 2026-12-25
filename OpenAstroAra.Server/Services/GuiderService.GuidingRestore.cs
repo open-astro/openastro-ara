@@ -26,7 +26,7 @@ namespace OpenAstroAra.Server.Services;
 /// <summary>
 /// #2169 — the guider link went down while guiding (rig night 2026-11-21: the guider was killed mid-frame).
 /// The shared reaction's pause stops the light in progress (<see cref="IGuiderEpisodeListener.GuidedWhenLost"/>),
-/// so no unguided frame is saved or counted (a guide camera dropped while guiding is treated the same way).
+/// so no unguided frame is saved or counted (a guide camera dropped while a run was guided is treated the same way).
 /// Once the §63.3 auto-reconnect (or any connect) brings the link
 /// back, PHD2 is up with guiding stopped: guiding is started again and must settle before the runs resume
 /// (<see cref="IGuiderEpisodeListener.RestoreGuidingAsync"/>), and the stopped light is taken again. A start
@@ -83,6 +83,7 @@ public sealed partial class GuiderService {
     private void StartCameraWatchLocked(EquipmentFaultEvent fault) {
         _cameraBackHint = NewCameraBackHint(); // a "camera back" from before this drop does not count
         _cameraChecksFailed = 0;
+        _cameraDropPausedNoRun = false;
         var token = _shutdownCts.Token;
         _ = Task.Run(() => WatchGuideCameraAsync(fault, token), token);
     }
@@ -95,6 +96,7 @@ public sealed partial class GuiderService {
         }
     }
 
+    private bool _cameraDropPausedNoRun; // the shared reaction found no run to pause for the open drop (under _gate)
     private int? _loopFrameSinceDrop; // the first loop frame's number since the camera dropped (under _gate)
 
     // The guider takes pictures again: the camera is back, whether or not Ara's check frame got a turn. In its loop
@@ -105,10 +107,10 @@ public sealed partial class GuiderService {
             if (_cameraFault is null || !ReferenceEquals(sender, _guider)) {
                 return;
             }
-            // A calibration step does not end a drop that cost a run its guiding: that guiding is not restarted
-            // on top of a calibration.
+            // A calibration step does not end a drop that paused a guided run: its guiding is not restarted on top
+            // of a calibration.
             var back = loopFrame is null
-                ? !ReferenceEquals(_cameraFault, _guidedLossFault)
+                ? _cameraDropPausedNoRun || !ReferenceEquals(_cameraFault, _guidedLossFault)
                 : _loopFrameSinceDrop is { } first && first != loopFrame;
             _loopFrameSinceDrop ??= loopFrame;
             if (back) {
