@@ -2961,7 +2961,10 @@ class _QueueList extends ConsumerWidget {
             SimpleMessageKind.result,
             l10n.planTargetRemoved(t.name),
             actions: [
-              SimpleMessageAction(l10n.planUndo, () => notifier.restore(t, i)),
+              // The Flats and the Calibration block can't be put back
+              // ([SimpleRunNotifier.restore]).
+              if (!t.calibration)
+                SimpleMessageAction(l10n.planUndo, () => notifier.restore(t, i)),
             ],
           );
     }

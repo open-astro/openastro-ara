@@ -219,7 +219,7 @@ class _StellariumViewState extends ConsumerState<StellariumView> {
     } catch (e, st) {
       debugPrint('[planning] framing create-run failed: $e\n$st');
       if (mounted) {
-        showImagingRunFeedback(messenger, targetName: targetName, failed: true);
+        showImagingRunFeedback(messenger, targetName: targetName, error: e);
       }
       return;
     }

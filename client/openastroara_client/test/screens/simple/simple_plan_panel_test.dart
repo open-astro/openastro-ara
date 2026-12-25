@@ -3014,6 +3014,30 @@ void main() {
       expect(c.read(simpleRunProvider).targets.map((t) => t.name), ['M31', 'M42', 'M45']);
     });
 
+    testWidgets('a swipe left removes the Flats block; its pill offers no Undo, which would add a target of that name',
+        (tester) async {
+      final seq = _Seq();
+      final c = await _pump(
+          tester,
+          seq,
+          SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
+              SimpleRunPanel(onAdd: () {}, onEdit: (_) {}),
+            ]),
+          ));
+      c.read(simpleRunFlatsProvider.notifier).set(SimpleTargetFlats.endOfNight);
+      await create(tester);
+      expect(seq.targets('seq-1'), ['M31', kEndFlatsBlockName]);
+      await tester.drag(find.byKey(const Key('simple-run-edit-1')), const Offset(-400, 0));
+      await tester.pumpAndSettle();
+      expect(seq.targets('seq-1'), ['M31']);
+      final pill = c.read(simpleMessagesProvider).single;
+      expect(pill.title, 'Flats removed');
+      expect(pill.actions, isEmpty);
+      await tester.pump(kSimpleResultLife + const Duration(seconds: 1)); // the pill fades
+    });
+
     testWidgets('Undo still puts the target back after the queue panel has closed', (tester) async {
       final (c, seq) = await queueOfThree(tester);
       await tester.drag(find.byKey(const Key('simple-run-edit-0')), const Offset(-400, 0));

@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,11 +47,19 @@ class _RecordingClient implements SequenceClient {
   int? liveAddedIndex;
   Map<String, dynamic>? liveAddedItem;
 
+  /// The steps that close the night have started: the daemon refuses the place.
+  bool refusesLiveAdd = false;
+
   @override
   Future<SequenceDetail> addRunItem(String id,
       {required List<int> parentPath,
       int? index,
       required Map<String, dynamic> item}) async {
+    if (refusesLiveAdd) {
+      final request = RequestOptions(path: '/run/items');
+      throw DioException(
+          requestOptions: request, response: Response(requestOptions: request, statusCode: 422));
+    }
     liveAddedId = id;
     liveAddedIndex = index;
     liveAddedItem = item;
@@ -353,6 +362,23 @@ void main() {
     await tester.pump(); // resolve the tonightSky future
     return container;
   }
+
+  testWidgets('a target that the running plan can no longer take: the panel says why, and nothing is made',
+      (tester) async {
+    final client = _RecordingClient()
+      ..runState = const SequenceRunStateInfo(sequenceId: 'seq-open', state: SequenceRunState.running)
+      ..refusesLiveAdd = true;
+    final container = await pumpWithOpenSequence(tester, client);
+
+    await tester.tap(find.byIcon(Icons.playlist_add));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text("The run is ending; this target can't join it."), findsOneWidget);
+    expect(client.createdName, isNull);
+    expect(client.updatedId, isNull);
+    expect(container.read(selectedSequenceIdProvider), 'seq-open');
+  });
 
   testWidgets('with a sequence open, the add action appends the target to it',
       (tester) async {

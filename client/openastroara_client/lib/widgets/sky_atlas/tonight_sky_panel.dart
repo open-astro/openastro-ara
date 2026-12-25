@@ -878,7 +878,7 @@ class _ObjectRowState extends ConsumerState<_ObjectRow> {
     } catch (e, st) {
       debugPrint('[planning] create-run failed: $e\n$st');
       if (mounted) {
-        showImagingRunFeedback(messenger, targetName: name, failed: true);
+        showImagingRunFeedback(messenger, targetName: name, error: e);
       }
       return;
     } finally {

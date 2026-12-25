@@ -8,6 +8,7 @@ import 'package:openastroara/models/sequence/nina_dom.dart'
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/services/draft_sequence_service.dart';
 import 'package:openastroara/services/sequence_api.dart';
+import 'package:openastroara/state/sequencer/create_imaging_run.dart';
 import 'package:openastroara/state/sequencer/draft_sequences_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
@@ -16,9 +17,10 @@ import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
 
 import '../support/imaging_sections.dart';
 
-/// A target added in Simple Mode while its queue runs (#1185): it goes in
-/// before the Calibration block, and when that block has already started it is
-/// refused in words, leaves nothing on the rig, and Plan still shows the run.
+/// A target added while the queue runs (#1185), in Simple Mode and in the full
+/// UI: it goes in before the Calibration block, and when that block has already
+/// started it is refused in words, leaves nothing on the rig, and the plan that
+/// runs stays open.
 
 const _m31 = PlanetariumSelection(
   name: 'M31',
@@ -88,6 +90,16 @@ class _Seq implements SequenceClient {
 
   /// The link to the rig is down.
   bool down = false;
+
+  /// How many of the next answers about the run get lost.
+  int lostAnswers = 0;
+
+  /// The run comes to the next block when the one before it is removed.
+  bool overtakes = true;
+
+  /// The run ends as a target is on its way to it.
+  bool endsOnAdd = false;
+  bool _over = false;
   final calls = <String>[];
   final bodies = <String, Map<String, dynamic>>{
     'queue': calibrationQueueBody(calibrationBlockFrom(const {})),
@@ -99,26 +111,30 @@ class _Seq implements SequenceClient {
 
   @override
   Future<SequenceRunStateInfo?> getRunState(String id) async {
-    if (down) {
+    if (down || lostAnswers > 0) {
+      if (lostAnswers > 0) lostAnswers--;
       throw DioException.connectionError(
         requestOptions: RequestOptions(path: '/run'),
         reason: 'no route',
       );
     }
-    return id == 'queue' ? _running : null;
+    return id == 'queue' && !_over ? _running : null;
   }
 
   @override
   Future<SequenceDetail> getSequenceDetail(String id) async =>
       SequenceDetail(id: id, body: bodies[id] ?? const {});
 
-  void _refuseLocked(int at) {
-    if (at >= started) return;
+  Never _refuse(int statusCode) {
     final request = RequestOptions(path: '/run/items');
     throw DioException(
       requestOptions: request,
-      response: Response(requestOptions: request, statusCode: 422),
+      response: Response(requestOptions: request, statusCode: statusCode),
     );
+  }
+
+  void _refuseLocked(int at) {
+    if (at < started) _refuse(422);
   }
 
   @override
@@ -129,6 +145,10 @@ class _Seq implements SequenceClient {
     required Map<String, dynamic> item,
   }) async {
     calls.add('add');
+    if (endsOnAdd) {
+      _over = true;
+      _refuse(409);
+    }
     _refuseLocked(index!);
     final body = bodies[id]!;
     bodies[id] = withChildren(body, childrenOf(body)..insert(index, item));
@@ -150,13 +170,24 @@ class _Seq implements SequenceClient {
     return SequenceDetail(id: id, body: bodies[id]!);
   }
 
-  /// The block goes, and the run comes to the next one, which starts.
   @override
   Future<SequenceDetail> removeRunItem(String id, List<int> path) async {
+    calls.add('remove');
     final body = bodies[id]!;
     bodies[id] = withChildren(body, childrenOf(body)..removeAt(path.single));
-    started = path.single + 1;
+    if (overtakes) started = path.single + 1;
     return SequenceDetail(id: id, body: bodies[id]!);
+  }
+
+  @override
+  Future<SequenceDetail> updateSequence(
+    String id, {
+    String? name,
+    String? description,
+    Map<String, dynamic>? body,
+  }) async {
+    calls.add('update');
+    return SequenceDetail(id: id, body: bodies[id] = body!);
   }
 
   @override
@@ -210,6 +241,15 @@ Future<ProviderContainer> _rig(_Seq seq) async {
   c.read(simpleRunPlanProvider.notifier).load(_steps);
   return c;
 }
+
+/// The same target from a page of the full UI, which names no queue.
+Future<ImagingRunResult?> _addInFull(ProviderContainer c) => createImagingRun(
+  null,
+  container: c,
+  raDeg: 10.65,
+  decDeg: 41.27,
+  targetName: 'M31',
+);
 
 const _ending = "The run is ending; this target can't join it.";
 
@@ -284,6 +324,68 @@ void main() {
       kCalibrationBlockName,
     ]);
     await _expectQueueStillShown(c, seq);
+  });
+
+  test('in the full UI a target added after the Calibration block started is refused, and the plan that runs stays open', () async {
+    final seq = _Seq(started: 1);
+    final c = await _rig(seq);
+    await expectLater(_addInFull(c), throwsA(isA<RunEndingException>()));
+    await _expectQueueStillShown(c, seq);
+  });
+
+  test('in the full UI a target added as the run ends goes into the same plan', () async {
+    final seq = _Seq(started: 1)..endsOnAdd = true;
+    final c = await _rig(seq);
+    final r = await _addInFull(c);
+    expect(r!.appended, isTrue);
+    expect(seq.calls, ['add', 'update']);
+    expect(seq.blocks, ['M31', kCalibrationBlockName]);
+    expect(seq.bodies.keys, ['queue'], reason: 'no second sequence');
+  });
+
+  test('one lost answer about the run: a target still joins the queue that runs', () async {
+    final seq = _Seq(started: 0);
+    final c = await _rig(seq);
+    seq.lostAnswers = 1;
+    expect(await c.read(simpleRunProvider.notifier).create(), isTrue);
+    expect(seq.lostAnswers, 0, reason: 'precondition: an answer was lost');
+    expect(seq.blocks, ['M31', kCalibrationBlockName]);
+  });
+
+  test('one lost answer about the run: an edited target stays in the queue that runs', () async {
+    final seq = _Seq(started: 0)..overtakes = false;
+    final c = await _rig(seq);
+    final run = c.read(simpleRunProvider.notifier);
+    expect(await run.create(), isTrue);
+    seq.lostAnswers = 1;
+    expect(await run.edit(0, _steps), isTrue);
+    expect(seq.lostAnswers, 0, reason: 'precondition: an answer was lost');
+    expect(seq.calls, ['add', 'remove', 'add']);
+    expect(seq.blocks, ['M31', kCalibrationBlockName]);
+  });
+
+  test('one lost answer about the run: in the full UI too a target joins the plan that runs', () async {
+    final seq = _Seq(started: 0);
+    final c = await _rig(seq);
+    seq.lostAnswers = 1;
+    expect((await _addInFull(c))!.appended, isTrue);
+    expect(seq.lostAnswers, 0, reason: 'precondition: an answer was lost');
+    expect(seq.blocks, ['M31', kCalibrationBlockName]);
+    expect(seq.bodies.keys, ['queue'], reason: 'no second sequence');
+  });
+
+  test('Undo never puts the removed Calibration block back as a target', () async {
+    final seq = _Seq(started: 0)..overtakes = false;
+    final c = await _rig(seq);
+    final run = c.read(simpleRunProvider.notifier);
+    expect(await run.create(), isTrue);
+    final gone = c.read(simpleRunProvider).targets.last;
+    await run.remove(1);
+    seq.calls.clear();
+    expect(await run.restore(gone, 1), isFalse);
+    expect(seq.calls, isEmpty);
+    expect(seq.blocks, ['M31']);
+    expect(c.read(simpleRunProvider).busy, isFalse);
   });
 
   test('a target added while the rig does not answer makes no draft, and Plan still shows the run', () async {

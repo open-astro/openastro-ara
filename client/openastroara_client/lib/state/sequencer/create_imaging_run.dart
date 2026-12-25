@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/sequence/draft_sequence.dart';
 import '../../models/sequence/imaging_run_body.dart';
 import '../../models/sequence/rig_capabilities.dart';
@@ -50,8 +51,10 @@ class ImagingRunResult {
       ImagingRunResult('', appended: false, cancelled: true);
 }
 
-/// The sequence a target had to join can't take it: its run is ending, the
-/// blocks that close the night have started. Nothing was made.
+/// The open sequence runs and can't take the target: its run is ending, the
+/// blocks that close the night have started. Nothing was made or opened: a
+/// second run would use the same telescope and camera, and opening it would
+/// take the Pause and Stop of the one that runs off the screen.
 class RunEndingException implements Exception {
   const RunEndingException();
 }
@@ -65,10 +68,18 @@ void showImagingRunFeedback(
   ScaffoldMessengerState messenger, {
   required String targetName,
   ImagingRunResult? result,
-  bool failed = false,
+  // What createImagingRun threw.
+  Object? error,
 }) {
   if (result?.cancelled ?? false) return;
-  if (failed) {
+  if (error is RunEndingException) {
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(messenger.context.l10n.planRunEnding),
+        backgroundColor: AraColors.accentError,
+      ),
+    );
+  } else if (error != null) {
     messenger.showSnackBar(
       const SnackBar(
         content: Text(
@@ -110,16 +121,16 @@ void showImagingRunFeedback(
 /// imaging sequence built from the user's configured Imaging Defaults +
 /// Autofocus settings, then select it and jump to the Run tab.
 ///
-/// With a sequence already selected (and not actively running), the target is
-/// APPENDED to it as another target block ([buildTargetBlock] /
-/// [appendTargetToRunBody]) — adding M 31 then M 42 builds ONE multi-target
-/// night plan instead of a second run that shoves the first off screen. Only
-/// when nothing is open (or the open one can't take an append — running,
-/// vanished, non-container root) does it create a fresh sequence
-/// ([buildImagingRunBody]) on the daemon.
+/// With a sequence already selected, the target is APPENDED to it as another
+/// target block ([buildTargetBlock] / [appendTargetToRunBody]), live while it
+/// runs — adding M 31 then M 42 builds ONE multi-target night plan instead of
+/// a second run that shoves the first off screen. Only when nothing is open
+/// (or the open one can't take an append — vanished, non-container root) does
+/// it create a fresh sequence ([buildImagingRunBody]) on the daemon.
 ///
 /// Returns the result, or null when no server is connected. Throws on
-/// create/append failure — callers own their error surface (SnackBar).
+/// create/append failure, and [RunEndingException] when the open sequence runs
+/// and can't take the target — callers own their error surface (SnackBar).
 ///
 /// All post-await provider work goes through the [ProviderContainer], not the
 /// caller's [WidgetRef]: the calling widget (a Tonight's Sky row, the action
@@ -160,8 +171,8 @@ Future<ImagingRunResult?> createImagingRun(
   int? frameCount,
   bool appendToOpen = true,
   // Simple Mode: the queue the target joins, whatever is open. When that can't
-  // take it nothing else is made or opened, since the queue may still run:
-  // [RunEndingException], or the error of a rig that could not be read.
+  // take it nothing else is made or opened, whatever the reason: also not when
+  // the rig does not say whether the queue runs (its error is thrown).
   String? onlyTo,
   // Simple Mode: every target centres, whatever Settings → Plate Solving says.
   bool alwaysCenter = false,
@@ -506,14 +517,24 @@ Future<ImagingRunResult?> _createImagingRunPinned(
           stopGuidingFirst: stopGuidingFirst,
         ),
     ];
+    // Null: the rig did not say.
+    bool? running;
+    try {
+      running = await _isRunning(api, selectedId);
+    } catch (e) {
+      if (onlyTo != null) rethrow;
+      debugPrint('[planning] run-state probe failed, creating a new run: $e');
+    }
     // §38.9 — a RUNNING selected sequence now takes the append LIVE: the
     // daemon grafts the target into the executing plan (and the stored body)
     // in one operation, so the new object images tonight instead of forking a
-    // second sequence. Only a 409 refusal (the run ended/wound down between
-    // the probe and the call) falls through to the ordinary paths below; any
-    // other failure rethrows — the daemon may have applied the edit, and
-    // creating a fresh run then would duplicate the target.
-    final liveResult = await _tryLiveAppend(container, api, selectedId, blocks);
+    // second sequence. Only a run that ended between the probe and the call
+    // falls through to the ordinary paths below; any other failure throws —
+    // the daemon may have applied the edit, and creating a fresh run then
+    // would duplicate the target.
+    final liveResult = running == true
+        ? await _tryLiveAppend(container, api, selectedId, blocks)
+        : null;
     if (liveResult != null) {
       await _registerMosaicProject(container, targetName, panels, mosaicGrid, positionAngleDeg, frameCount, choice.filterPlan);
       if (jumpToRun) {
@@ -521,18 +542,20 @@ Future<ImagingRunResult?> _createImagingRunPinned(
       }
       return liveResult;
     }
-    // Only PRE-PATCH problems (running, vanished, non-container root,
-    // transport failure while reading) fall back to creating a fresh run. A
-    // failed updateSequence rethrows instead: the daemon may have applied the
+    // Only PRE-PATCH problems (vanished, non-container root, transport
+    // failure while reading) fall back to creating a fresh run. A failed
+    // updateSequence rethrows instead: the daemon may have applied the
     // append before the response was lost, and creating then would duplicate
     // the target across two sequences.
-    final newBody = await _prepareAppend(
-      container,
-      api,
-      selectedId,
-      blocks,
-      orThrow: onlyTo != null,
-    );
+    final newBody = running == null
+        ? null
+        : await _prepareAppend(
+            container,
+            api,
+            selectedId,
+            blocks,
+            orThrow: onlyTo != null,
+          );
     if (newBody != null) {
       final detail = await api.updateSequence(selectedId, body: newBody);
       _syncAfterBodyChange(container, selectedId, detail);
@@ -543,7 +566,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
       return ImagingRunResult(selectedId, appended: true);
     }
   }
-  if (onlyTo != null) throw const RunEndingException();
+  if (onlyTo != null) throw StateError('sequence $onlyTo takes no targets');
 
   var body = buildImagingRunBody(
     raDeg: panels.first.raDeg,
@@ -728,90 +751,84 @@ int? _ditherCadence(ProviderContainer container, TargetPlanChoice choice) {
   return phd2.ditherEnabled ? math.max(1, phd2.ditherEveryNFrames) : null;
 }
 
-/// §38.9 — the live-append phase: when the selected sequence's run is ACTIVE,
-/// send [targetBlock] through the daemon's live-add (it joins the executing
-/// plan at the same slot [appendTargetToRunBody] would pick, before what closes
-/// the night: [targetAppendIndex]). Returns the appended result, or null to
-/// fall through: no active run (probe says idle — the ordinary append handles
-/// it), a failed probe, or a 409 refusal (the run ended or is winding down, so
-/// the compose-mood paths apply after all). Non-409 daemon errors and transport
-/// failures on the live-add itself rethrow — the edit may have been applied.
+/// Whether the run of sequence [id] is active. Asked once more when the first
+/// answer is lost: one lost reply must not decide what becomes of a target.
+Future<bool> _isRunning(SequenceClient api, String id) async {
+  SequenceRunStateInfo? run;
+  try {
+    run = await api.getRunState(id);
+  } catch (_) {
+    run = await api.getRunState(id);
+  }
+  return run?.state?.isActive ?? false;
+}
+
+/// §38.9 — the live-append phase, for a sequence whose run is ACTIVE: send
+/// [targetBlocks] through the daemon's live-add (they join the executing plan
+/// at the same slot [appendTargetToRunBody] would pick, before what closes the
+/// night: [targetAppendIndex]). Returns the appended result, or null when the
+/// run ended before the call: the ordinary append handles it. A run that goes
+/// on and refuses throws [RunEndingException]. Other daemon errors and
+/// transport failures rethrow — the edit may have been applied.
 Future<ImagingRunResult?> _tryLiveAppend(
   ProviderContainer container,
   SequenceClient api,
   String id,
   List<Map<String, dynamic>> targetBlocks,
 ) async {
-  bool active;
+  // The insert index must be computed against the daemon's OWN saved body —
+  // only the integer travels to the server, which applies it to the
+  // executing plan. The editor's working copy (what _openSequenceBaseBody
+  // prefers for whole-body PATCHes) can hold unsaved edits that diverge from
+  // the running plan, which would land the index in the wrong slot without
+  // tripping the daemon's range checks (review #872).
+  // Multi-block (mosaic): each add recomputes the index against the body the
+  // previous add returned, so panels land in order before the end steps.
+  var serverBody = (await api.getSequenceDetail(id)).body;
+  SequenceDetail? detail;
+  var added = 0;
   try {
-    active = (await api.getRunState(id))?.state?.isActive ?? false;
-  } catch (e) {
-    debugPrint('[planning] run-state probe failed, using compose path: $e');
+    for (final block in targetBlocks) {
+      detail = await api.addRunItem(
+        id,
+        parentPath: const [],
+        index: targetAppendIndex(serverBody),
+        item: inheritDawnStop(serverBody, block),
+      );
+      serverBody = detail.body;
+      added++;
+    }
+  } on DioException catch (e) {
+    // Partial multi-block failure (review r2): once ANY block has landed in
+    // the live run, neither rethrow nor the 409/422 fall-through is safe —
+    // both routes end in a compose/create that would DUPLICATE the landed
+    // blocks. Sync what actually joined and report the append; the missing
+    // panels are visible in the Run tree and can be re-added from Planning.
+    if (added > 0) {
+      debugPrint(
+          '[planning] live append landed $added/${targetBlocks.length} '
+          'blocks before failing: $e');
+      _syncAfterBodyChange(container, id, detail!);
+      return ImagingRunResult(id, appended: true);
+    }
+    // Nothing landed — the original single-block contract applies. 409: the
+    // run ended or winds down. 422: the slot is locked (the steps or blocks
+    // that close the night already started, so nothing can join this run).
+    final code = e.response?.statusCode;
+    if (code != 409 && code != 422) rethrow;
+    if (await _isRunning(api, id)) throw const RunEndingException();
     return null;
   }
-  if (!active) return null;
-  try {
-    // The insert index must be computed against the daemon's OWN saved body —
-    // only the integer travels to the server, which applies it to the
-    // executing plan. The editor's working copy (what _openSequenceBaseBody
-    // prefers for whole-body PATCHes) can hold unsaved edits that diverge from
-    // the running plan, which would land the index in the wrong slot without
-    // tripping the daemon's range checks (review #872).
-    // Multi-block (mosaic): each add recomputes the index against the body the
-    // previous add returned, so panels land in order before the end steps.
-    var serverBody = (await api.getSequenceDetail(id)).body;
-    SequenceDetail? detail;
-    var added = 0;
-    try {
-      for (final block in targetBlocks) {
-        detail = await api.addRunItem(
-          id,
-          parentPath: const [],
-          index: targetAppendIndex(serverBody),
-          item: inheritDawnStop(serverBody, block),
-        );
-        serverBody = detail.body;
-        added++;
-      }
-    } on DioException catch (e) {
-      // Partial multi-block failure (review r2): once ANY block has landed in
-      // the live run, neither rethrow nor the 409/422 fall-through is safe —
-      // both routes end in a compose/create that would DUPLICATE the landed
-      // blocks. Sync what actually joined and report the append; the missing
-      // panels are visible in the Run tree and can be re-added from Planning.
-      if (added > 0) {
-        debugPrint(
-            '[planning] live append landed $added/${targetBlocks.length} '
-            'blocks before failing: $e');
-        _syncAfterBodyChange(container, id, detail!);
-        return ImagingRunResult(id, appended: true);
-      }
-      // Nothing landed — the original single-block contract applies. 409: the
-      // run ended/wound down — compose path. 422: the slot is locked (the
-      // steps or blocks that close the night already started, so nothing can
-      // join this run) — fall through, where the still-active run makes it a
-      // fresh sequence, or with `onlyTo` a [RunEndingException].
-      final code = e.response?.statusCode;
-      if (code == 409 || code == 422) return null;
-      rethrow;
-    }
-    _syncAfterBodyChange(container, id, detail!);
-    return ImagingRunResult(id, appended: true);
-  } on DioException catch (e) {
-    // The pre-loop getSequenceDetail probe only — the loop has its own handler.
-    final code = e.response?.statusCode;
-    if (code == 409 || code == 422) return null;
-    rethrow;
-  }
+  _syncAfterBodyChange(container, id, detail!);
+  return ImagingRunResult(id, appended: true);
 }
 
-/// The append's PRE-PATCH phase: probe the run state, resolve the base body,
-/// and graft [targetBlock] onto it. Null = "fall back to creating a fresh
-/// run" — the sequence is actively running (a file edit would silently not
-/// join the live run), its root isn't a container, or a read failed (a create
-/// is about to retry the same transport anyway). With [orThrow] no create
-/// follows, so a failed read throws. Deliberately does NOT cover the PATCH
-/// itself — see the call site.
+/// The append's PRE-PATCH phase, for a sequence that does not run (a file edit
+/// would silently not join a live run): resolve the base body and graft
+/// [targetBlocks] onto it. Null = "fall back to creating a fresh run" — its
+/// root isn't a container, or a read failed (a create is about to retry the
+/// same transport anyway). With [orThrow] no create follows, so a failed read
+/// throws. Deliberately does NOT cover the PATCH itself — see the call site.
 Future<Map<String, dynamic>?> _prepareAppend(
   ProviderContainer container,
   SequenceClient api,
@@ -820,8 +837,6 @@ Future<Map<String, dynamic>?> _prepareAppend(
   required bool orThrow,
 }) async {
   try {
-    final runState = await api.getRunState(id);
-    if (runState?.state?.isActive ?? false) return null;
     var body = await _openSequenceBaseBody(container, api, id);
     for (final block in targetBlocks) {
       body = appendTargetToRunBody(body, block);

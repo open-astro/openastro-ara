@@ -90,7 +90,7 @@ class _CustomTargetDialogState extends ConsumerState<CustomTargetDialog> {
       debugPrint('[custom-target] create-run failed: $e\n$st');
       if (mounted) {
         setState(() => _busy = false);
-        showImagingRunFeedback(messenger, targetName: name, failed: true);
+        showImagingRunFeedback(messenger, targetName: name, error: e);
       }
       return;
     }

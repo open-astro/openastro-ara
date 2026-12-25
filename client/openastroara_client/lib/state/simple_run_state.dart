@@ -1586,10 +1586,12 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
 
   /// Put a removed target back at [at] (Undo after a swipe): added to the
   /// rig again and moved into place. True once back. Through this notifier's
-  /// container, not a widget's ref: the pill outlives the queue panel.
+  /// container, not a widget's ref: the pill outlives the queue panel. False
+  /// for the Flats and the Calibration block: they have no place in the sky,
+  /// so what came back would be a target at 0h, 0°.
   Future<bool> restore(SimpleTarget t, int at) async {
     final id = state.sequenceId;
-    if (id == null || state.busy || t.steps.isEmpty) return false;
+    if (id == null || state.busy || t.calibration || t.steps.isEmpty) return false;
     state = state.copyWith(busy: true);
     try {
       ref.read(selectedSequenceIdProvider.notifier).select(id);
