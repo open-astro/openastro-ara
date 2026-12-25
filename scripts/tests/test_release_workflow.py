@@ -82,18 +82,16 @@ class ReleaseWorkflowTest(unittest.TestCase):
 
     def test_only_the_publish_job_can_write_and_only_on_a_tag_push(self):
         self.assertIn("\npermissions: {}\n", self.text)
-        self.assertEqual(job_ids(self.text), ["build", "deb", "install", "publish", "apt"])
+        self.assertEqual(job_ids(self.text), ["build", "package", "publish", "apt"])
         publish = job(self.text, "publish")
-        for job_id in ("build", "deb"):
+        for job_id in ("build", "package"):
             self.assertIn("    permissions:\n      contents: read\n", job(self.text, job_id))
-        for job_id in ("install", "apt"):
-            self.assertIn("    permissions: {}\n", job(self.text, job_id))
-        for job_id in ("build", "deb", "install"):
             self.assertNotRegex(job(self.text, job_id), r"(?m)^\s+[a-z-]+: write")
+        self.assertIn("    permissions: {}\n", job(self.text, "apt"))
         self.assertIn("    if: github.event_name == 'push'\n", publish)
         self.assertIn("      contents: write", publish)
-        # The publish job runs no repository code: no checkout, only the other jobs' artifacts.
-        for job_id in ("install", "publish", "apt"):
+        # The publish job runs no repository code: no checkout, only the build job's artifact.
+        for job_id in ("publish", "apt"):
             self.assertNotIn("actions/checkout", job(self.text, job_id))
         for job_id in job_ids(self.text):
             self.assertNotRegex(job(self.text, job_id), r"(?m)^\s+(id-token|attestations|packages): write")
@@ -127,25 +125,38 @@ class ReleaseWorkflowTest(unittest.TestCase):
                     f"workflow run release.yml --repo open-astro/apt-openastro-net --ref main -f targets={target}"])
 
     def test_the_release_waits_for_a_package_that_was_installed_and_started(self):
-        self.assertIn("    needs: build\n", job(self.text, "deb"))
-        self.assertIn("    needs: [build, deb]\n", job(self.text, "install"))
-        self.assertIn("    needs: [build, install]\n", job(self.text, "publish"))
-        self.assertIn("      image: debian:trixie\n", job(self.text, "install"))
-
-    def test_the_package_gets_the_file_name_and_checksum_apt_looks_for(self):
-        # build-deb.sh names the file after the Debian version; apt looks for the tag without its v.
-        for deb_version, semver in (("1.0.0~beta1", "1.0.0-beta.1"), ("1.0.0", "1.0.0")):
-            with self.subTest(semver=semver), tempfile.TemporaryDirectory() as tmp:
-                dist = Path(tmp) / "dist"
-                dist.mkdir()
-                (dist / f"openastroara-server_{deb_version}_arm64.deb").write_bytes(b"package")
-                r = self.run_step("Name the files the way apt expects", tmp,
-                                  {"DEB_VERSION": deb_version, "SEMVER": semver}, "deb")
+        self.assertIn("    needs: build\n", job(self.text, "package"))
+        self.assertIn("    needs: [build, package]\n", job(self.text, "publish"))
+        with tempfile.TemporaryDirectory() as tmp:
+            docker = Path(tmp) / ".bin" / "docker"
+            docker.parent.mkdir()
+            docker.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{tmp}/docker.log"\n')
+            docker.chmod(0o755)
+            for name in ("Build the package", "Install it on a clean Debian and start the server"):
+                r = self.run_step(name, tmp, {"DEB_VERSION": "1.0.0~beta1"}, "package")
                 self.assertEqual(r.returncode, 0, r.stderr)
-                deb = f"openastroara-server_{semver}_arm64.deb"
-                self.assertEqual(sorted(p.name for p in dist.iterdir()), [deb, deb + ".sha256"])
-                self.assertEqual((dist / (deb + ".sha256")).read_text(),
-                                 f"{hashlib.sha256(b'package').hexdigest()}  {deb}\n")
+            build, install = (Path(tmp) / "docker.log").read_text().split("\nrun ")
+        # Two containers, so nothing that the build needed can hide what the package does not ask for.
+        self.assertIn(" debian:trixie ", build)
+        self.assertIn("packaging/build-release.sh ./dist", build)
+        self.assertIn(" debian:trixie bash /src/packaging/try-package.sh "
+                      "/src/dist/openastroara-server_1.0.0~beta1_arm64.deb", install)
+
+    def test_the_server_package_is_public_nowhere_but_on_apt(self):
+        # On a public repository anybody can download an artifact, so the package must not be one either.
+        uploads = [name for job_id in job_ids(self.text) for name, step in self.steps[job_id].items()
+                   if "actions/upload-artifact@" in step]
+        self.assertEqual(uploads, ["Keep the release files for the publish job"])
+        self.assertIn("          path: release/\n          if-no-files-found: error\n          retention-days: 1 ",
+                      self.steps["build"][uploads[0]])
+        for job_id in ("build", "publish"):
+            self.assertNotIn(".deb", job(self.text, job_id))
+
+    def test_the_names_that_the_apt_repository_looks_for_stay(self):
+        # open-astro/apt-openastro-net releases a tag only when this job passed for it, and builds
+        # the package with this script. A rename has to be made there first.
+        self.assertRegex(job(self.text, "publish"), r"\A    name: Publish the GitHub Release(  #.*)?\n")
+        self.assertEqual((REPO_ROOT / "packaging" / "build-release.sh").stat().st_mode & 0o111, 0o111)
 
     def fake_gh(self, tmp, attached=None, draft=False):
         """A gh that logs its arguments. `attached` is what an existing Release holds (None: no Release):
@@ -165,13 +176,10 @@ class ReleaseWorkflowTest(unittest.TestCase):
         gh.write_text(f'#!/bin/sh\n[ "$1 $2" != "release view" ] || {{ {view}; }}\necho "$*" >> "{tmp}/gh.log"\n')
         gh.chmod(0o755)
 
-    def files(self, source=b"source", package=b"package"):
-        """The four files of a Release, by name, for this source and this package."""
-        files = {}
-        for name, content in ((self.TARBALL, source), (self.DEB, package)):
-            files[name] = content
-            files[name + ".sha256"] = f"{hashlib.sha256(content).hexdigest()}  {name}\n".encode()
-        return files
+    def files(self, source=b"source"):
+        """The files of a Release, by name, for this source."""
+        return {self.TARBALL: source,
+                self.TARBALL + ".sha256": f"{hashlib.sha256(source).hexdigest()}  {self.TARBALL}\n".encode()}
 
     def publish(self, tmp, attached=None, draft=False, prerelease="true", damage=None):
         """Runs the publish step for v1.0.0-beta.1 and returns its result and the gh commands it ran."""
@@ -199,10 +207,9 @@ class ReleaseWorkflowTest(unittest.TestCase):
         return [a.removeprefix("release/") for command in gh[:-1] for a in command.split() if a.startswith("release/")]
 
     TARBALL = "openastro-ara-1.0.0-beta.1-source.tar.gz"
-    DEB = "openastroara-server_1.0.0-beta.1_arm64.deb"
     CUT_OFF = None
 
-    def test_a_new_release_appears_with_all_four_files_at_once(self):
+    def test_a_new_release_appears_with_all_its_files_at_once(self):
         with tempfile.TemporaryDirectory() as tmp:
             r, gh = self.publish(tmp)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -211,55 +218,41 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertIn("--verify-tag", gh[0])
         self.assertIn("--prerelease=true", gh[0])
         files = [a for a in gh[0].split() if a.startswith("release/") and not a.endswith(".md")]
-        self.assertEqual(files, [f"release/{n}" for n in
-                                 (self.TARBALL, self.TARBALL + ".sha256", self.DEB, self.DEB + ".sha256")])
+        self.assertEqual(files, [f"release/{n}" for n in (self.TARBALL, self.TARBALL + ".sha256")])
 
-    def test_a_package_that_is_not_the_one_built_is_never_published(self):
+    def test_a_tarball_that_is_not_the_one_built_is_never_published(self):
         with tempfile.TemporaryDirectory() as tmp:
-            r, gh = self.publish(tmp, damage=self.DEB)
+            r, gh = self.publish(tmp, damage=self.TARBALL)
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(gh, [])
 
-    def test_a_rerun_from_the_same_commit_keeps_the_published_package(self):
-        # Two builds of one commit give two packages. The one that is out stays, with its own checksum.
-        out = self.files(package=b"package of the first run")
-        with_a_wrong_checksum = {**out, self.DEB + ".sha256": self.files()[self.DEB + ".sha256"]}
-        without_a_checksum = {name: content for name, content in out.items() if name != self.DEB + ".sha256"}
-        for attached, sent in ((out, []), (with_a_wrong_checksum, [self.DEB + ".sha256"]),
-                               (without_a_checksum, [self.DEB + ".sha256"])):
-            with self.subTest(sent=sent, attached=sorted(attached)), tempfile.TemporaryDirectory() as tmp:
-                r, gh = self.publish(tmp, attached=attached)
-                self.assertEqual(r.returncode, 0, r.stderr)
-                self.assertEqual(self.uploaded(gh), sent)
-                self.assertEqual((Path(tmp) / "release" / (self.DEB + ".sha256")).read_bytes(), out[self.DEB + ".sha256"])
-
-    def test_a_file_whose_upload_broke_off_is_uploaded_again(self):
-        # GitHub keeps the name of such a file, so the name alone does not say that it is there.
-        first_run = self.files(package=b"package of the first run")
-        for cut_off, sent in (([self.DEB], [self.DEB, self.DEB + ".sha256"]),
-                              ([self.TARBALL + ".sha256"], [self.TARBALL + ".sha256"]),
-                              ([self.TARBALL, self.DEB], [self.TARBALL, self.DEB, self.DEB + ".sha256"])):
-            with self.subTest(cut_off=cut_off), tempfile.TemporaryDirectory() as tmp:
-                r, gh = self.publish(tmp, attached={**first_run, **dict.fromkeys(cut_off, self.CUT_OFF)}, draft=True)
+    def test_a_rerun_uploads_only_what_is_missing_or_broke_off(self):
+        # GitHub keeps the name of a file whose upload broke off, so the name alone does not say
+        # that it is there.
+        whole, checksum = self.files(), self.TARBALL + ".sha256"
+        for attached, draft, sent in ((whole, False, []),
+                                      ({self.TARBALL: whole[self.TARBALL]}, False, [checksum]),
+                                      ({**whole, checksum: self.CUT_OFF}, True, [checksum]),
+                                      ({self.TARBALL: self.CUT_OFF}, True, [self.TARBALL, checksum])):
+            with self.subTest(attached=sorted(attached), sent=sent), tempfile.TemporaryDirectory() as tmp:
+                r, gh = self.publish(tmp, attached=attached, draft=draft)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(self.uploaded(gh), sent)
 
-    def test_a_draft_that_does_not_show_its_commit_gets_every_file_again(self):
-        # The package is up and the source is not. Nobody could download from a draft, so nothing is lost.
-        other = self.files(source=b"other source", package=b"other package")
-        for attached in ({self.DEB: other[self.DEB]}, {**other, self.TARBALL: self.CUT_OFF}):
-            with self.subTest(attached=sorted(attached)), tempfile.TemporaryDirectory() as tmp:
-                r, gh = self.publish(tmp, attached=attached, draft=True)
-                self.assertEqual(r.returncode, 0, r.stderr)
-                self.assertEqual(self.uploaded(gh), list(self.files()))
+    def test_a_draft_from_another_commit_gets_the_files_of_this_one(self):
+        # Nobody could download from a draft, so nothing is lost.
+        with tempfile.TemporaryDirectory() as tmp:
+            r, gh = self.publish(tmp, attached=self.files(source=b"other source"), draft=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.uploaded(gh), list(self.files()))
 
     def test_a_release_made_from_another_commit_is_not_touched(self):
         # A tag that was deleted and pushed again at another commit.
-        other = self.files(source=b"other source", package=b"other package")
+        other = self.files(source=b"other source")
         no_source = {name: content for name, content in other.items() if name != self.TARBALL}
-        for attached, draft in ((other, False), (other, True), (no_source, False)):
-            with self.subTest(attached=sorted(attached), draft=draft), tempfile.TemporaryDirectory() as tmp:
-                r, gh = self.publish(tmp, attached=attached, draft=draft)
+        for attached in (other, no_source):
+            with self.subTest(attached=sorted(attached)), tempfile.TemporaryDirectory() as tmp:
+                r, gh = self.publish(tmp, attached=attached)
                 self.assertNotEqual(r.returncode, 0)
                 self.assertEqual(gh, [])
                 self.assertIn("release the next version instead", r.stdout)
@@ -370,9 +363,9 @@ class ReleaseWorkflowTest(unittest.TestCase):
             r = self.run_step("Build release notes", tmp, self.notes_env("v1.0.0-beta.1"))
             self.assertEqual(r.returncode, 0, r.stderr)
             notes = (root / "release" / "release-notes.md").read_text()
-        self.assertIn("Install Ara Server on the rig: https://github.com/open-astro/openastro-ara/blob/"
-                      "v1.0.0-beta.1/docs/DEPLOY.md#quick-start\n", notes)
-        self.assertIn("openastroara-server_1.0.0-beta.1_arm64.deb", notes)
+        self.assertIn("Install or update Ara Server on the rig with apt: https://github.com/open-astro/"
+                      "openastro-ara/blob/v1.0.0-beta.1/docs/DEPLOY.md#quick-start\n", notes)
+        self.assertNotIn(".deb", notes)
         self.assertRegex((REPO_ROOT / "docs" / "DEPLOY.md").read_text(), r"(?m)^## Quick start$")
 
     def test_a_beta_needs_its_notes_file_and_links_how_to_build_it(self):

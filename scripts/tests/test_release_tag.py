@@ -45,7 +45,7 @@ class ReleaseTagTest(unittest.TestCase):
             self.assertEqual(r.stdout, "")
 
     def test_apt_works_out_the_same_version_from_every_pinned_tag(self):
-        # The apt repository (build_debs.sh, choose_release) turns the tag of a Release into the version
+        # The apt repository (build_debs.sh, choose_tag) turns a release tag into the version
         # the package must hold: VERSION="${TAG#v}"; VERSION="${VERSION/-beta./~beta}".
         cases = [line.split("#")[0].split() for line in (REPO_ROOT / "scripts" / "release-tag-cases.txt").read_text().splitlines()]
         tags = [fields[0] for fields in cases if fields]
