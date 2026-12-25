@@ -1722,11 +1722,11 @@
   },
   "shellRailPolarAlign": "P.A.",
   "@shellRailPolarAlign": {
-    "description": "Simple Mode right rail: short name of Polar align (60 px wide rail, keep very short)"
+    "description": "Simple Mode bar: short name of Polar align (60 px wide button, keep very short)"
   },
   "shellRailPreflight": "Preflight",
   "@shellRailPreflight": {
-    "description": "Simple Mode right rail: the full name of Preflight"
+    "description": "Simple Mode: the full name of Preflight"
   },
   "shellStopAgain": "Press {shortcut} again to stop the run",
   "@shellStopAgain": {
@@ -1814,27 +1814,27 @@
   },
   "shellSky": "Sky Map",
   "@shellSky": {
-    "description": "Simple Mode left rail button: show the sky (planetarium)"
+    "description": "Simple Mode bar button: show the sky (planetarium)"
   },
   "shellStats": "Stats",
   "@shellStats": {
-    "description": "Simple Mode left rail button: open the Stats page"
+    "description": "Simple Mode menu tile: open the Stats page"
   },
   "shellInfo": "Info",
   "@shellInfo": {
-    "description": "Simple Mode left rail button: show the info strips"
+    "description": "Simple Mode menu tile: show the last frame's facts"
   },
   "shellLibrary": "Library",
   "@shellLibrary": {
-    "description": "Simple Mode left rail button: open the image library"
+    "description": "Simple Mode menu tile: open the image library"
   },
   "shellRailTabs": "Modes",
   "@shellRailTabs": {
-    "description": "Simple Mode screen reader label of the right rail's tab list of the six modes"
+    "description": "Simple Mode menu: the heading over the tiles of the modes"
   },
   "shellRailTabDone": "{mode}, done tonight",
   "@shellRailTabDone": {
-    "description": "Simple Mode screen reader label of a right rail tab whose step is done tonight; mode is the mode name",
+    "description": "Simple Mode screen reader label of a menu tile whose step is done tonight; mode is the mode name",
     "placeholders": {
       "mode": {
         "type": "String"
@@ -1843,7 +1843,7 @@
   },
   "shellRailTabRunning": "{mode}, running",
   "@shellRailTabRunning": {
-    "description": "Simple Mode screen reader label of the right rail tab of the mode that runs now; mode is the mode name",
+    "description": "Simple Mode screen reader label of the menu tile of the mode that runs now; mode is the mode name",
     "placeholders": {
       "mode": {
         "type": "String"
@@ -1893,7 +1893,7 @@
   },
   "shellModeSemantics": "Mode: {mode}",
   "@shellModeSemantics": {
-    "description": "Simple Mode screen reader label of the mode button on the right rail; mode is the mode name",
+    "description": "Simple Mode screen reader label of the menu button on the bar; mode is the mode name",
     "placeholders": {
       "mode": {
         "type": "String"
@@ -2974,35 +2974,35 @@
   },
   "estopCompactStop": "STOP",
   "@estopCompactStop": {
-    "description": "Emergency Stop button (Simple Mode rail and full UI status bar): the compact square's label at rest; keep it short (60 px)"
+    "description": "Emergency Stop button (Simple Mode bar and full UI status bar): the compact square's label at rest; keep it short (60 px)"
   },
   "estopCompactHold": "HOLD",
   "@estopCompactHold": {
-    "description": "Emergency Stop button (Simple Mode rail and full UI status bar): the compact square's label while held"
+    "description": "Emergency Stop button (Simple Mode bar and full UI status bar): the compact square's label while held"
   },
   "estopCompactPressAgain": "PRESS\nAGAIN",
   "@estopCompactPressAgain": {
-    "description": "Emergency Stop button (Simple Mode rail and full UI status bar): the compact square's label after one keyboard/screen-reader press; two short lines (60 px)"
+    "description": "Emergency Stop button (Simple Mode bar and full UI status bar): the compact square's label after one keyboard/screen-reader press; two short lines (60 px)"
   },
   "estopStopping": "Stopping…",
   "@estopStopping": {
-    "description": "Emergency Stop button (Simple Mode rail and full UI status bar): label while the stop request is in flight"
+    "description": "Emergency Stop button (Simple Mode bar and full UI status bar): label while the stop request is in flight"
   },
   "estopHoldToConfirm": "Hold to confirm",
   "@estopHoldToConfirm": {
-    "description": "Emergency Stop button (Simple Mode rail and full UI status bar): label while the press is held"
+    "description": "Emergency Stop button (Simple Mode bar and full UI status bar): label while the press is held"
   },
   "estopPressAgain": "Press again",
   "@estopPressAgain": {
-    "description": "Emergency Stop button (Simple Mode rail and full UI status bar): label after one keyboard/screen-reader press"
+    "description": "Emergency Stop button (Simple Mode bar and full UI status bar): label after one keyboard/screen-reader press"
   },
   "estopLabel": "Emergency Stop",
   "@estopLabel": {
-    "description": "Emergency Stop button (Simple Mode rail and full UI status bar): label at rest"
+    "description": "Emergency Stop button (Simple Mode bar and full UI status bar): label at rest"
   },
   "estopPressAgainAnnouncement": "Press again within 3 seconds to stop everything",
   "@estopPressAgainAnnouncement": {
-    "description": "Emergency Stop button (Simple Mode rail and full UI status bar): screen-reader announcement after the first press"
+    "description": "Emergency Stop button (Simple Mode bar and full UI status bar): screen-reader announcement after the first press"
   },
   "estopConfirmTitle": "Stop everything now?",
   "@estopConfirmTitle": {
@@ -4489,7 +4489,7 @@
   },
   "shellAlbum": "Sky Album",
   "@shellAlbum": {
-    "description": "Simple Mode left rail: opens the Sky Album"
+    "description": "Simple Mode menu tile: opens the Sky Album"
   },
   "albumImageThis": "Image this target",
   "@albumImageThis": {
@@ -5461,7 +5461,7 @@
   "@pointingNoCamera": {"description": "Mount window: why Check is off with no main camera"},
   "monitorTitle": "Monitor",
   "@monitorTitle": {
-    "description": "Simple Mode's full-screen read-only view of the Session (#1724); left rail item"
+    "description": "Simple Mode's full-screen read-only view of the Session (#1724); menu tile"
   },
   "monitorBattery": "This device's battery: {level} %",
   "@monitorBattery": {
