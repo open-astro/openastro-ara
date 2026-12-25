@@ -462,6 +462,7 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                 }
                 if (missed is { } m) {
                     LogSweepMissedFocus(bestBinned, m.Position, m.Far ? "far out of focus" : "still falling at the edge of the sweep");
+                    string? searchFailed = null;
                     if (attempt < MaxSweepRecentres) {
                         // Far out a sweep moved over by its own half-width would mostly read more of the same blur, so
                         // the coarse search goes on from the best position instead.
@@ -476,8 +477,13 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
                             centre = followed;
                             continue;
                         }
+                        searchFailed = onward is null ? _lastCoarseFailure : null;
                     }
                     var stopped = AtTravelLimit(m.Position, travel, approach);
+                    if (!stopped && searchFailed is not null) {
+                        // What stopped the search says more than the blur of the sweep before it: clouds, for one.
+                        return await FailAsync(searchFailed, restoreOnFailure, startPosition, alreadyLogged: true).ConfigureAwait(false);
+                    }
                     return await FailAsync(OutOfFocusReason(m, centre, settings, stopped), restoreOnFailure, startPosition,
                         atFocuserLimit: stopped).ConfigureAwait(false);
                 }

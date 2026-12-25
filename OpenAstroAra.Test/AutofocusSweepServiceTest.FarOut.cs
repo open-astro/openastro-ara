@@ -420,6 +420,16 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task Clouds_during_the_second_search_are_named_and_not_the_focuser() {
+            // As above, but the sky closes after the first sweep: moving the focuser by hand would spoil a good rig.
+            var run = await RunRig(2181, sky: (shot, index) => index < 3 ? RigSky(shot.Optics, RigFocus) with { Binned = shot.Counter == 2181 ? 18 : 21 }
+                : index < 3 + 15 ? RigSky(shot.Optics, RigFocus) : new SkyRead(0, 0, double.PositiveInfinity));
+
+            Assert.That(run.Ok, Is.False);
+            Assert.That(run.Why, Is.EqualTo("no measurable stars at 2111 or ±70 in frames of up to 4 s — check for clouds or a cover, or rough-focus by hand"));
+        }
+
+        [Test]
         public async Task A_sweep_whose_stars_still_shrink_at_the_edge_is_followed_there() {
             // Focus moves 60 steps down after the search (it moved about 90 that night), and full resolution shows a false V in the window.
             var run = await RunRig(RigFocus, sky: (shot, index) => shot.Phase == "coarse" ? RigSky(shot.Optics, RigFocus)
