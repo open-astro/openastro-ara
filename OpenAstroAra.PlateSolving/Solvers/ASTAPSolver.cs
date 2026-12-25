@@ -124,9 +124,6 @@ namespace OpenAstroAra.PlateSolving.Solvers {
 
             if (!string.IsNullOrWhiteSpace(warning)) {
                 Logger.Warning($"ASTAP - {warning}");
-                if (!parameter.DisableNotifications) {
-                    Notifier.ShowExternalWarning($"{warning}", Loc.Instance["LblASTAPWarning"]);
-                }
             }
 
             var wcs = new WorldCoordinateSystem(

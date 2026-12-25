@@ -88,6 +88,15 @@ namespace OpenAstroAra.Test {
             Assert.That(_sink.Seen, Is.EqualTo(new[] { "error: ASTAP - Plate solve failed." + "\n" + "No star database found." }));
         }
 
+        // ASTAP adds the same advice to a picture that does match: nothing is wrong, and Ara sets the downsampling itself.
+        [Test]
+        public void ASTAPs_own_advice_about_a_solved_picture_stays_out_of_the_messages() {
+            Assert.That(Read("PLTSOLVD=T\nCRPIX1=4\nCRPIX2=4\nCRVAL1=79\nCRVAL2=34\nCD1_1=-0.001\nCD1_2=0\nCD2_1=0\nCD2_2=0.001\nWARNING=Warning, increase downsampling!! \n",
+                quiet: false), Is.True);
+
+            Assert.That(_sink.Seen, Is.Empty);
+        }
+
         [TestCase("PLTSOLVD=F\nERROR=No star database found.\n", "No star database found.")]
         [TestCase("PLTSOLVD=F\nERROR=Error reading star database.\n", "Error reading star database.")]
         [TestCase("", "Plate solve failed")] // cut off: the disk was full
