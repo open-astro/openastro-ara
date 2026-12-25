@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +17,9 @@ class _Api extends StorageDevicesApi {
   _Api() : super(_server);
   final calls = <String>[];
 
+  /// Holds the answer back until it completes.
+  Completer<void>? hold;
+
   @override
   Future<StorageConfigureOutcome> configure({
     required String uuid,
@@ -23,6 +28,7 @@ class _Api extends StorageDevicesApi {
     String? filesystem,
   }) async {
     calls.add('$uuid format=$format');
+    await hold?.future;
     return const StorageConfigureOutcome(success: false, code: 'device_busy');
   }
 
@@ -294,6 +300,57 @@ void main() {
       expect(api.calls, ['DATA format=false']);
       expect(tester.takeException(), isNull);
     });
+  }
+
+  // Both lines come after every disk, so a low window has them past its edge.
+  for (final (where, size, text, disks) in [
+    ('a sideways phone', const Size(844, 390), 1.0, 2),
+    ('an upright phone with large text', const Size(390, 844), 2.0, 3),
+    ("Standard's smallest window with large text", const Size(1280, 668), 1.5, 4),
+  ]) {
+    testWidgets(
+      'the dialog on $where shows that it is connecting, then why that failed',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        tester.platformDispatcher.textScaleFactorTestValue = text;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final api = await _pump(
+          tester,
+          () => [
+            for (var i = 0; i < disks; i++)
+              StorageDevice(
+                path: '/dev/sd$i',
+                uuid: 'USB$i',
+                label: 'DISK$i',
+                fileSystem: 'exfat',
+                removable: true,
+                isSystemDisk: false,
+                isAraStore: i == 0,
+              ),
+          ],
+          inline: false,
+        );
+        void inView(String line) {
+          final at = tester.getRect(find.text(line));
+          final view = tester.getRect(find.byType(SingleChildScrollView));
+          expect(at.top, greaterThanOrEqualTo(view.top), reason: line);
+          expect(at.bottom, lessThanOrEqualTo(view.bottom), reason: line);
+        }
+
+        await _tap(tester, find.text('DISK1'));
+        api.hold = Completer();
+        await tester.tap(_use);
+        await tester.pump();
+        await tester.pump();
+        inView('Connecting the disk…');
+        api.hold!.complete();
+        await tester.pumpAndSettle();
+        inView('The disk is in use. Close anything reading it, then try again.');
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets('the internal disk and its question are in Brazilian Portuguese', (

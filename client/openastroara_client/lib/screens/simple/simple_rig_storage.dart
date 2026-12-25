@@ -201,7 +201,8 @@ class _SimpleStorageBlockState extends ConsumerState<SimpleStorageBlock> {
             key: const Key('simple-storage-problem'),
             style: kSimpleText.copyWith(color: AraColors.errorText),
           ),
-        if (store?.wearsOut ?? false)
+        // With no store, frames go to a folder on the server's own disk.
+        if (store?.wearsOut ?? (devices != null && hasFigures))
           Text(
             storageInternalReminder(l10n),
             style: kSimpleText.copyWith(color: AraColors.textSecondary),

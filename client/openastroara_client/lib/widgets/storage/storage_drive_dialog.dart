@@ -90,6 +90,19 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
   /// Use Disk was pressed on a disk that frames wear out; its question is open.
   bool _askingWear = false;
 
+  /// The busy line, then the failure: under every disk, so past the edge of a
+  /// low window until it is scrolled to.
+  final _outcome = GlobalKey();
+
+  void _showOutcome() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    final line = _outcome.currentContext;
+    if (line == null) return;
+    Scrollable.ensureVisible(
+      line,
+      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+    );
+  });
+
   @override
   void dispose() {
     _confirm.dispose();
@@ -151,6 +164,7 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
       _busy = true;
       _error = null;
     });
+    _showOutcome();
     final api = ref.read(storageDevicesApiFactoryProvider)(server);
     try {
       final outcome = await api.configure(
@@ -192,6 +206,7 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
         userNotifier(context)(problem, error: true);
       } else {
         setState(() => _error = problem);
+        _showOutcome();
       }
     } finally {
       api.close();
@@ -468,34 +483,40 @@ class _StorageDriveChooserState extends ConsumerState<StorageDriveChooser> {
                 decoration: InputDecoration(isDense: !_inline),
               ),
             ],
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _error!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AraColors.accentBusy,
+            if (_busy)
+              Padding(
+                key: _outcome,
+                padding: const EdgeInsets.only(top: 12),
+                child: Row(
+                  children: [
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: AdaptiveProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _needsErase
+                            ? l10n.storageDiskErasing
+                            : l10n.storageDiskConnecting,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else if (_error != null)
+              Padding(
+                key: _outcome,
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  _error!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AraColors.accentBusy,
+                  ),
                 ),
               ),
-            ],
-            if (_busy) ...[
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: AdaptiveProgressIndicator(strokeWidth: 2),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    _needsErase
-                        ? l10n.storageDiskErasing
-                        : l10n.storageDiskConnecting,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ],
           ],
         );
       },

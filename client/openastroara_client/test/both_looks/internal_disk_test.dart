@@ -209,6 +209,17 @@ void main() {
         },
       );
     }
+
+    testWidgets(
+      '${look.title}: the Storage page of a rig with no disk for frames warns of wear',
+      (tester) async {
+        final container = await showLook(tester, look, _rig([_root]));
+        expect(await follow(tester, look, _storage(look)), isNull);
+        expect(find.text('Internal storage'), findsOneWidget);
+        expect(_wears, findsOneWidget);
+        await closeLook(tester, container);
+      },
+    );
   }
 
   testWidgets(
