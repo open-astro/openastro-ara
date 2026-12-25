@@ -219,8 +219,11 @@ void main() {
   }
 
   for (final size in const [Size(844, 390), Size(667, 375)]) {
-    for (final (target, fits) in [(_orion, true), (_tooLow, false)]) {
-      testWidgets('on a phone sideways (${_at(size)}) Plan needs no scroll${fits ? '' : ' when it warns that the frames do not fit'}', (tester) async {
+    for (final (target, fits, frames) in [
+      (_orion, true, 'all frames fit'),
+      (_tooLow, false, 'a warning that they do not fit'),
+    ]) {
+      testWidgets('on a phone sideways (${_at(size)}) Plan needs no scroll, $frames', (tester) async {
         final shell = await _open(
           tester,
           size: size,
