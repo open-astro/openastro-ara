@@ -1,0 +1,30 @@
+{
+  "Value": {
+    "ContractVersion": 1,
+    "Packages": [
+      {"Name": "alpacabridge", "Title": "AlpacaBridge", "InstalledVersion": "7.1.0", "LatestVersion": "7.1.0"},
+      {"Name": "openastroara-server", "Title": "Ara Server", "InstalledVersion": null, "LatestVersion": "0.9.0"},
+      {"Name": "openastro-guider", "Title": "Ara Guider", "InstalledVersion": null, "LatestVersion": "3.1.0"}
+    ],
+    "Missing": ["openastroara-server", "openastro-guider"],
+    "CheckedAt": 1790535600,
+    "CheckInProgress": false,
+    "CheckError": null,
+    "CanInstall": true,
+    "BlockedCode": null,
+    "BlockedText": null,
+    "Installer": {
+      "State": "idle",
+      "Step": null,
+      "StepIndex": 0,
+      "StepCount": 6,
+      "FailureCode": null,
+      "Detail": "",
+      "Log": ""
+    }
+  },
+  "ErrorNumber": 0,
+  "ErrorMessage": "",
+  "ClientTransactionID": 0,
+  "ServerTransactionID": 42
+}
