@@ -77,9 +77,15 @@ Future<void> _asksInSimple(
   required String question,
   required String anyway,
   required String path,
+  bool upright = false,
 }) async {
   final rig = _busyRig();
-  final container = await showLook(tester, Look.simple, rig);
+  final container = await showLook(
+    tester,
+    Look.simple,
+    rig,
+    size: upright ? const Size(820, 1180) : null,
+  );
   container.read(selectedSequenceIdProvider.notifier).select('new');
   await settle(tester);
   expect(
@@ -88,7 +94,8 @@ Future<void> _asksInSimple(
       Look.simple,
       Way([
         'tip:Settings',
-        '#simple-menu-nav-Devices',
+        // Upright the list names every device at once.
+        if (!upright) '#simple-menu-nav-Devices',
         '#simple-menu-nav-$device',
         press,
       ], shows: question),
@@ -425,19 +432,20 @@ void main() {
       );
     });
 
-    testWidgets('Simple: the mount asks before $move in a plan not open', (
-      tester,
-    ) async {
-      await _asksInSimple(
-        tester,
-        device: 'Mount',
-        press: move == 'park'
-            ? '#simple-mount-park-parked'
-            : '#simple-mount-pad-home',
-        question: question,
-        anyway: anyway,
-        path: path,
-      );
-    });
+    for (final (upright, shape) in [(false, 'Simple'), (true, 'Simple upright')]) {
+      testWidgets('$shape: the mount asks before $move in a plan not open', (tester) async {
+        await _asksInSimple(
+          tester,
+          device: 'Mount',
+          press: move == 'park'
+              ? '#simple-mount-park-parked'
+              : '#simple-mount-pad-home',
+          question: question,
+          anyway: anyway,
+          path: path,
+          upright: upright,
+        );
+      });
+    }
   }
 }

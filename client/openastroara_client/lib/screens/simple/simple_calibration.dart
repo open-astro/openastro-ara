@@ -362,9 +362,7 @@ String simpleCalibrationSummary(BuildContext context, WidgetRef ref) =>
 
 /// The Calibration mode's shutter: the current tab's job; its red square
 /// stops a run. [captioned] false draws no caption under it but makes the
-/// job's caption the shutter's tooltip (the rail keeps one size, #2038): the
-/// rail draws [SimpleCalibrationShutterCaption] in a slot of its own where it
-/// fits.
+/// job's caption the shutter's tooltip.
 class SimpleCalibrationShutter extends ConsumerWidget {
   const SimpleCalibrationShutter({super.key, this.captioned = true});
 
@@ -404,21 +402,18 @@ class SimpleCalibrationShutter extends ConsumerWidget {
 
 /// What the shutter will do, under it, only when it can: the chip says the
 /// state, and a tap on an idle shutter says why in a pill, as the panel does.
-/// [slot] true: the rail's slot, wrapped to the rail buttons' width so it
-/// never widens the rail, and drawn at full size only when it fits, else not
-/// at all (the shutter's tooltip says it, #2038).
 class SimpleCalibrationShutterCaption extends ConsumerWidget {
-  const SimpleCalibrationShutterCaption({super.key, this.slot = false});
-
-  final bool slot;
+  const SimpleCalibrationShutterCaption({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final job = simpleCalibrationJob(context, ref);
     if (job.run == null) return const SizedBox.shrink();
-    Widget caption(double width) => ExcludeSemantics(
+    // As wide as the bar's buttons at every text size, so large text wraps the
+    // same words to the same lines instead of cutting them.
+    return ExcludeSemantics(
       child: SizedBox(
-        width: width,
+        width: 64 * simpleRailScale(context),
         child: Text(
           job.caption,
           key: const Key('simple-calibration-shutter-caption'),
@@ -427,31 +422,10 @@ class SimpleCalibrationShutterCaption extends ConsumerWidget {
         ),
       ),
     );
-    // As wide as the rail at every text size, so large text wraps the same
-    // words to the same lines instead of cutting them.
-    if (!slot) return caption(64 * simpleRailScale(context));
-    return LayoutBuilder(
-      builder: (context, box) {
-        // Above 1.1x text the rail leaves more room than its buttons take.
-        final width = box.constrainWidth(60 * simpleRailScale(context));
-        final painter = TextPainter(
-          text: TextSpan(
-            text: job.caption,
-            style: DefaultTextStyle.of(context).style.merge(kSimpleCaption),
-          ),
-          textAlign: TextAlign.center,
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-        )..layout(maxWidth: width);
-        final fits = painter.height <= box.maxHeight;
-        painter.dispose();
-        return fits ? caption(width) : const SizedBox.shrink();
-      },
-    );
   }
 }
 
-/// The Calibration mode's panel beside the rail (#1757, round 2): Flats for
+/// The Calibration mode's panel (#1757, round 2): Flats for
 /// the night, the camera's Darks & bias library, and the Guide Camera's own.
 class SimpleCalibrationPanel extends ConsumerStatefulWidget {
   const SimpleCalibrationPanel({super.key});
@@ -490,7 +464,6 @@ Widget _tabPanel(
   final l = context.l10n;
   final tab = ref.watch(simpleCalibrationTabProvider);
   final progress = simpleCalibrationProgress(ref);
-  final phone = PhoneLook.of(context);
   final options = [
     (SimpleCalibrationTab.flats, l.calibrationTabFlats, 'flats'),
     (SimpleCalibrationTab.darks, l.calibrationTabDarks, 'darks'),
@@ -512,7 +485,6 @@ Widget _tabPanel(
           ];
     return KeyedSubtree(key: frame, child: PanelFrame(
       key: const Key('simple-calibration-panel'),
-      padding: EdgeInsets.zero,
       lines: [
         PhoneGroup(
           rows: [
@@ -576,17 +548,7 @@ Widget _tabPanel(
   }
   return KeyedSubtree(key: frame, child: PanelFrame(
       key: const Key('simple-calibration-panel'),
-      padding: const EdgeInsets.symmetric(
-        horizontal: AraSpace.s16,
-        vertical: AraSpace.s12,
-      ),
-      width: 340,
           lines: [
-            if (!phone)
-              Text(
-                l.shellModeCalibration,
-                style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
-              ),
             if (progress != null) ...[
               Text(
                 l.calibrationTaking(progress.done, progress.total),
@@ -604,7 +566,7 @@ Widget _tabPanel(
                 l.calibrationPlanRunningNote,
                 style: kSimpleText.copyWith(color: AraColors.accentInfo),
               ),
-            if (phone) const Divider(),
+            const Divider(),
             SimpleSegments<SimpleCalibrationTab>(
               keyPrefix: 'simple-calibration-tab',
               shrinkToFit: true,
@@ -816,25 +778,12 @@ Widget _onOffRow(
   spacing: AraSpace.s8,
   children: [
     Expanded(child: Text(label, style: kSimpleText)),
-    // As wide as its words (pt-BR's "Ligado" was cut in a fixed 140 px),
-    // as Focus's Measured stars.
-    Builder(
-      builder: (context) => PhoneLook.of(context)
-          ? PhoneSwitch(
-              id: id,
-              on: on,
-              words: (l.deviceOn, l.deviceOff),
-              group: label,
-              onChanged: onPick,
-            )
-          : SimpleSegments<bool>(
-              keyPrefix: id,
-              group: label,
-              expand: false,
-              options: [(true, l.deviceOn, 'on'), (false, l.deviceOff, 'off')],
-              selected: on,
-              onPick: onPick,
-            ),
+    PhoneSwitch(
+      id: id,
+      on: on,
+      words: (l.deviceOn, l.deviceOff),
+      group: label,
+      onChanged: onPick,
     ),
   ],
 );
@@ -991,7 +940,6 @@ class _FlatsTab extends ConsumerWidget {
           ),
       ],
     ), body: PanelLines(
-      spacing: AraSpace.s8,
       lines: [
         _section(head),
         _Rows([
@@ -1418,7 +1366,6 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
         ],
       ],
     ), body: PanelLines(
-      spacing: AraSpace.s8,
       lines: [
         _section(
           owner,
@@ -1796,7 +1743,6 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
       ],
       foot: const [],
     ), body: PanelLines(
-      spacing: AraSpace.s8,
       lines: [
         if (unknown && busy)
           Text(l.calibrationGuideChecking, style: _dim)

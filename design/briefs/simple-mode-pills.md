@@ -23,7 +23,7 @@ Decided on the mock (2026-11-02, option A, one line): the corners are re-dealt.
 - Message pills stack in the **top-left** corner, under the strip; under the Preflight strip or offer only when it would overlap them (a wide window keeps them beside it, 2026-11-13).
 - The status lines (what the rig is doing) share the messages' card (#1782, supersedes the top-right status pill): one frosted card in the top-left corner, the status lines first in their stack order, then the messages newest first, each entry behind a hairline. The card is as wide as its widest line up to 420 px, 420 px while a question holds actions, the whole row on a phone. "+N more" folds messages only. Nothing is drawn while there is no line and no message.
 - The plan squares move to the **bottom-right**, above the bottom row.
-- Newest on top; as many as fit above the left rail (two on a landscape iPad), the rest fold into "+N more", at the end of the newest pill when there is no room below.
+- Newest on top; as many as fit above the bar upright, and in the room that the open panel leaves under the banner sideways (2026-12-24; above the left rail until then), the rest fold into "+N more", at the end of the newest pill when there is no room below.
 - In the immersive view errors and questions stay; results fade as usual.
 
 ## What switches in phase A

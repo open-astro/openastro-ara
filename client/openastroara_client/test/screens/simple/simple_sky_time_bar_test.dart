@@ -14,11 +14,10 @@ import '../../both_looks/fake_rig.dart';
 import '../../both_looks/looks.dart';
 import '../../both_looks/way_in.dart';
 
-/// Simple Mode's time bar and its amber line are drawn by the sky page, over
-/// the app's status card (top left, at most 420 px wide). The page cannot see
-/// the card, so it keeps clear of it by fixed sizes: this test reads where the
-/// page's own CSS puts the bar and the line at a window size, and measures the
-/// card the app really draws there.
+/// Simple Mode's sky page draws its own buttons and cards, over the app's
+/// status card and between its bars. This test reads where the page's own CSS
+/// puts them at a window size and what the app told the page, and measures what
+/// the app really draws there.
 
 final _css = () {
   final page = File('assets/stellarium/index.html').readAsStringSync();
@@ -122,136 +121,30 @@ double _px(String value, double of, {double cover = 0, double foot = 0}) {
   return total;
 }
 
-/// Where the page puts the time bar: four buttons of a fixed width, the bar's
-/// 4 px padding and gaps and its half-pixel border, in a row or a column.
-Rect _timeBar(double w, double h, {double cover = 0}) {
-  final bar = _rule('.bare #timebar', w, h);
-  final button = _rule('.bare #timebar button', w, h);
-  final bw = button['width'] == 'auto' ? 0.0 : _px(button['width']!, w);
-  final bh = _px(button['min-height']!, h);
-  final gap = _px(bar['gap']!, w);
-  final column = bar['flex-direction'] == 'column';
-  // Upright on a phone it is as wide as the screen's insets leave it.
-  final width = bar['left'] != 'auto'
-      ? w - _px(bar['left']!, w) - _px(bar['right']!, w)
-      : (column ? bw : bw * 4 + gap * 3) + 8 + 1;
-  final height = (column ? bh * 4 + gap * 3 : bh) + 8 + 1;
-  final right = _px(bar['right']!, w);
-  return Rect.fromLTWH(w - right - width, _px(bar['top']!, h, cover: cover), width, height);
-}
-
-/// Where the page puts the amber line at its widest; its height wraps, so
-/// three lines of 14 px text are allowed for.
-Rect _timeNote(double w, double h) {
-  final note = _rule('.bare.pinned #t-note', w, h);
-  final width = _px(note['max-width']!, w);
-  final right = _px(note['right']!, w);
-  return Rect.fromLTWH(w - right - width, _px(note['top']!, h), width, 80);
-}
-
-const _sizes = [
-  Size(667, 375), // a small phone on its side: no bar
-  Size(744, 1133), // an iPad mini upright: no bar
-  Size(760, 560), // the smallest launchpad window
-  Size(768, 1024), // an iPad upright
-  Size(900, 668),
-  Size(1000, 668),
-  Size(1100, 668), // the desktop window's floor
-  Size(1199, 668),
-  Size(1200, 668),
-  Size(1280, 668), // the 1080p laptop at 150 %
-  Size(3840, 2160),
-];
-
 void main() {
   setUpAll(prepareLooks);
-
-  testWidgets(
-    "Simple: the sky's time bar and its line keep clear of the status card at every window size",
-    (tester) async {
-      for (final size in _sizes) {
-        final c = await showLook(tester, Look.simple, FakeRig(), size: size);
-        expect(
-          await follow(
-            tester,
-            Look.simple,
-            const Way(['#simple-sky'], shows: '#sky'),
-          ),
-          isNull,
-        );
-        // The widest the card gets: a long message.
-        c
-            .read(simpleMessagesProvider.notifier)
-            .show(
-              SimpleMessageKind.error,
-              'The mount did not answer in time, so Ara stopped what it was doing '
-              'and waits for you to look at the rig before it goes on.',
-            );
-        await settle(tester);
-        final drawn = tester.getRect(find.byType(SimpleStatusCard));
-        if (_rule('.bare #timebar', size.width, size.height)['display'] ==
-            'none') {
-          expect(
-            _rule('.bare.pinned #t-note', size.width, size.height)['display'],
-            'none',
-            reason: '$size: the line without its bar',
-          );
-          await closeLook(tester, c);
-          continue;
-        }
-        // As drawn, and as it would be when tall: moved right of the left
-        // rail (88 px), as wide as it gets.
-        final beside = Rect.fromLTRB(
-          104,
-          drawn.top,
-          math.min(104 + 420, size.width - 104),
-          drawn.bottom,
-        );
-        final bar = _timeBar(size.width, size.height);
-        final note = _timeNote(size.width, size.height);
-        expect(
-          note.width,
-          greaterThan(0),
-          reason: '$size: no room for the line',
-        );
-        expect(
-          bar.right,
-          lessThanOrEqualTo(size.width),
-          reason: '$size: bar $bar off screen',
-        );
-        for (final card in [drawn, beside]) {
-          expect(
-            card.inflate(8).overlaps(bar),
-            isFalse,
-            reason: '$size: the time bar $bar is over the status card $card',
-          );
-          expect(
-            card.inflate(8).overlaps(note),
-            isFalse,
-            reason: '$size: the amber line $note is over the status card $card',
-          );
-        }
-        await closeLook(tester, c);
-      }
-    },
-  );
 
   /// What the app last told the sky page about the room it covers.
   Map<String, Object?> told(ProviderContainer c) =>
       c.read(skyPageProvider.notifier).told('cover') ?? const {};
   double cover(ProviderContainer c) => (told(c)['px'] as double?) ?? 0;
 
-  for (final size in const [Size(375, 667), Size(411, 914), Size(667, 375), Size(914, 411)]) {
+  for (final size in const [
+    Size(375, 667), Size(411, 914), Size(667, 375), Size(914, 411), // phones
+    Size(744, 1133), Size(820, 1180), Size(1024, 1366), // tablets held upright
+    Size(1100, 600), Size(1280, 668), Size(1470, 890), Size(3840, 2160), // computers
+  ]) {
+    final look = size.shortestSide < 600 ? Look.phone : Look.simple;
     final at = '${size.width.toInt()}x${size.height.toInt()}';
     testWidgets(
-      "on a phone ($at) the sky's own buttons stand under the messages and the Preflight steps",
+      "at $at the sky's own buttons stand under the messages and the Preflight steps",
       (tester) async {
-        final c = await showLook(tester, Look.phone, FakeRig(), size: size);
+        final c = await showLook(tester, look, FakeRig(), size: size);
         for (final m in c.read(simpleMessagesProvider)) {
           c.read(simpleMessagesProvider.notifier).dismiss(m.id);
         }
         expect(
-          await follow(tester, Look.phone, const Way(['#simple-sky'], shows: '#sky')),
+          await follow(tester, look, const Way(['#simple-sky'], shows: '#sky')),
           isNull,
         );
         await settle(tester);
@@ -277,7 +170,7 @@ void main() {
             return;
           }
           // Upright an open card is a sheet that stands on those rows.
-          final rule = _rule('.bare #l-card', size.width, size.height);
+          final rule = _rule(':root.bare:not(.side) #l-card', size.width, size.height);
           expect(rule['bottom'], 'var(--foot, 152px)');
           final high = _px(rule['max-height']!, size.height, cover: cover(c), foot: foot);
           expect(floor - high, greaterThanOrEqualTo(math.min(covers.bottom, floor - 120)), reason: 'a sheet of $high, rows from $floor, under $covers');
@@ -293,10 +186,10 @@ void main() {
             return Rect.fromLTWH(told(c)['left']! as double, told(c)['top']! as double,
                 _px(rule['width']!, size.width), 3 * _px(button['height']!, size.height) + 12);
           }
-          final rule = _rule('.bare #bare-tools', size.width, size.height);
-          final base = _rule('#bare-tools', size.width, size.height);
-          final right = _px(rule['right'] ?? base['right']!, size.width);
-          final top = _px(base['top']!, size.height, cover: cover(c));
+          final rule = _rule(':root.bare:not(.side) #bare-tools', size.width, size.height);
+          expect(rule['right'], 'var(--right, 16px)');
+          final right = told(c)['right']! as double;
+          final top = _px(rule['top']!, size.height, cover: cover(c));
           return Rect.fromLTWH(size.width - right - 68, top, 68, 168);
         };
 

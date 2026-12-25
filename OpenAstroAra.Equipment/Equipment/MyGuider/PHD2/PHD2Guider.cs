@@ -1595,6 +1595,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                             Kind = "calibrating", Direction = step?.Direction, Distance = step?.Distance, Frame = step?.Step,
                             Dx = step?.Dx, Dy = step?.Dy,
                         });
+                        FrameArrived?.Invoke(this, new GuiderFrameEventArgs(null));
                         break;
                     }
                 case "LoopingExposures": {
@@ -1603,6 +1604,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                         // every frame put the state back to "Looping" and a tap never read "Star selected"
                         // (#1364 tap item, 2026-10-18).
                         AppState = new PhdEventAppState() { State = _starSelectedWhileLooping ? PhdAppState.SELECTED : PhdAppState.LOOPING };
+                        if (message.ToObject<PhdEventLoopingExposures>() is { } loop) {
+                            FrameArrived?.Invoke(this, new GuiderFrameEventArgs(loop.Frame));
+                        }
                         break;
                     }
                 case "LoopingExposuresStopped": {
@@ -1905,6 +1909,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         public event EventHandler? PHD2ConnectionLost;
 
         public event EventHandler<IGuideStep>? GuideEvent;
+
+        /// <summary>The guider worked on a frame, in its loop or for a calibration step.</summary>
+        public event EventHandler<GuiderFrameEventArgs>? FrameArrived;
 
         /// <summary>
         /// §63.18 — PHD2's session events other than guide steps (dither, settling, settle done,

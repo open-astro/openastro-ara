@@ -9,7 +9,7 @@ import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/guider/guide_darks_view.dart' show showGuideDarksDialog;
-import 'companion_portrait_shell.dart' show companionSideways;
+import 'companion_portrait_shell.dart' show simpleSideways;
 import 'phone_sheet.dart';
 import 'simple_device_windows.dart' show SimpleWindowButton;
 import 'simple_shell.dart' show SimplePanel, simpleRailScale;
@@ -24,9 +24,8 @@ bool rigSetupShowing(WidgetRef ref, Set<String> opened) =>
 
 /// #1562 — Simple Mode's first-time Rig setup: the sheet that lists what the
 /// rig still needs before a first night, each line with the button that opens
-/// the setting that fixes it. It sits under the status strip and beside the
-/// right rail, so those and Emergency Stop stay visible; on a window too narrow
-/// to clear the left rail too (a phone) it covers that one.
+/// the setting that fixes it. It stands over the deck or beside the bar, so
+/// Emergency Stop stays visible.
 ///
 /// It opens by itself once per shell mount per rig (the link up, the profile
 /// read, something missing, "Not now" not chosen on this device), closes with
@@ -137,7 +136,7 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
           action: item.action,
           onTap: switch (item.gap) {
             // Sideways the guide scope is on the page of the optics.
-            RigSetupGap.guideScope when companionSideways(context, ref) =>
+            RigSetupGap.guideScope when simpleSideways(context, ref) =>
               widget.onOpenOptics,
             RigSetupGap.site || RigSetupGap.guideScope => widget.onOpenRig,
             RigSetupGap.mainOptics => widget.onOpenOptics,
@@ -149,7 +148,7 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
           },
         ),
     ];
-    if (companionSideways(context, ref)) {
+    if (simpleSideways(context, ref)) {
       return _sideways(
         l10n,
         items,
@@ -158,49 +157,46 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
       );
     }
     return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 460 * simpleRailScale(context)),
-        child: SingleChildScrollView(
-          child: SimplePanel(
-            padding: const EdgeInsets.all(AraSpace.s16),
-            child: Column(
-              key: const Key('simple-rig-setup'),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: AraSpace.s12,
-              children: [
-                Semantics(
-                  header: true,
-                  child: Text(l10n.rigSetupTitle, style: kSimpleHeading),
-                ),
-                Text(
-                  l10n.rigSetupIntro,
-                  style: kSimpleText.copyWith(color: AraColors.textSecondary),
-                ),
-                for (final line in lines) line,
-                // The count, and Not now as plain text: the amber fixes above
-                // are the actions.
-                const Divider(height: 1, color: AraColors.border),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        rigSetupProgressText(l10n, items),
-                        style: AraText.caption,
-                      ),
+      child: SingleChildScrollView(
+        child: SimplePanel(
+          padding: const EdgeInsets.all(AraSpace.s16),
+          child: Column(
+            key: const Key('simple-rig-setup'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AraSpace.s12,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(l10n.rigSetupTitle, style: kSimpleHeading),
+              ),
+              Text(
+                l10n.rigSetupIntro,
+                style: kSimpleText.copyWith(color: AraColors.textSecondary),
+              ),
+              for (final line in lines) line,
+              // The count, and Not now as plain text: the amber fixes above
+              // are the actions.
+              const Divider(height: 1, color: AraColors.border),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      rigSetupProgressText(l10n, items),
+                      style: AraText.caption,
                     ),
-                    TextButton(
-                      key: const Key('simple-rig-setup-not-now'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AraColors.textSecondary,
-                        minimumSize: const Size(44, 44),
-                      ),
-                      onPressed: _notNow,
-                      child: Text(l10n.rigSetupNotNow, style: kSimpleText),
+                  ),
+                  TextButton(
+                    key: const Key('simple-rig-setup-not-now'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AraColors.textSecondary,
+                      minimumSize: const Size(44, 44),
                     ),
-                  ],
-                ),
-              ],
-            ),
+                    onPressed: _notNow,
+                    child: Text(l10n.rigSetupNotNow, style: kSimpleText),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),

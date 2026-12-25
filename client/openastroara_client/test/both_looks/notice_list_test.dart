@@ -8,6 +8,7 @@ import 'package:openastroara/widgets/notifications/notification_center.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
+import 'way_in.dart';
 
 FakeRig _rig(int notices, {int faults = 0}) => FakeRig({
   '/api/v1/faults': {
@@ -55,9 +56,9 @@ void main() {
       expect(find.text('Mark all read').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.tap(
-        look == Look.phone
-            ? find.byKey(const Key('phone-sheet-close'))
-            : find.byTooltip('Close notifications'),
+        look == Look.full
+            ? find.byTooltip('Close notifications')
+            : find.byKey(const Key('phone-sheet-close')),
       );
       await settle(tester);
       expect(find.byType(NotificationList), findsNothing);
@@ -139,12 +140,14 @@ void main() {
     tester,
   ) async {
     final shell = await showLook(tester, Look.simple, _rig(5));
-    await tester.tap(find.byKey(const Key('simple-library')));
-    await settle(tester);
+    await tapInPhoneMenu(tester, 'simple-library');
     expect(
       shell.read(simpleMessagesProvider).single.title,
       '5 warnings from the rig',
     );
+    // The menu folded it to one line.
+    await tester.tap(find.byKey(const Key('simple-messages-folded')));
+    await settle(tester);
     await tester.tap(find.text('Review').hitTestable());
     await settle(tester);
     expect(find.byType(NotificationList).hitTestable(), findsOneWidget);

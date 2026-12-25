@@ -1,4 +1,4 @@
-// On a phone the Framing card covers the middle of the sky, where the box is
+// In Simple Mode the Framing card covers the middle of the sky, where the box is
 // drawn. The sky then takes the middle of the place the card leaves free, and a
 // box too large for that place is zoomed out.
 'use strict';
@@ -11,16 +11,16 @@ const D2R = Math.PI / 180;
 const OPTICS = { type: 'optics', focal_length_mm: 400, sensor_width_px: 6000, sensor_height_px: 4000, pixel_size_um: 3.76 };
 const rect = (left, top, right, bottom) => () => ({ left, top, right, bottom, width: right - left, height: bottom - top });
 
-async function phone(bare, w, h, card, foot = 0) {
+// The app's banner, bar and notch around a sideways page; upright there is none.
+const AROUND = { left: 47, top: 64, right: 131 };
+
+async function phone(bare, w, h, card, foot = 0, around = {}) {
   const p = await openPage(bare ? { bare: '1' } : {});
-  const props = {};
-  p.root.style.setProperty = (k, v) => { props[k] = v; };
-  p.root.style.getPropertyValue = (k) => props[k] || '';
   Object.assign(p.w, { innerWidth: w, innerHeight: h });
   p.el('frame').getBoundingClientRect = rect(...card);
   p.el('t-note').getBoundingClientRect = rect(0, 0, 0, 0);
   await p.cmd(OPTICS);
-  await p.cmd({ type: 'cover', px: 0, foot });
+  await p.cmd({ type: 'cover', px: 0, foot, ...around });
   await p.pick('M 31');
   p.stel.core.fov = 2 * D2R;
   await p.click(bare ? 'f-bare' : 'frame-btn');
@@ -55,10 +55,18 @@ test('Simple upright: the box stands over the card, all of it', async () => {
   assert.ok(across(p, 3.88) <= 380 - 72, `${across(p, 3.88)} px`);
 });
 
-test('Simple sideways: the box stands beside the card', async () => {
-  const { p, middle } = await phone(true, 844, 390, [466, 110, 740, 230], 152);
-  assert.deepEqual(middle(), [285, 155]);
-  assert.ok(across(p, 3.88) <= 238 - 72, `${across(p, 3.88)} px`);
+test('Simple sideways: the box stands between the buttons and the card, under the banner', async () => {
+  const { p, middle } = await phone(true, 844, 390, [413, 110, 713, 369], 21, AROUND);
+  // The buttons end at 47 + 68, the card starts at 413 with an 8 px gap.
+  assert.deepEqual(middle(), [(115 + 405) / 2, 217]);
+  assert.ok(across(p, 3.88) <= 405 - 115, `${across(p, 3.88)} px`);
+});
+
+test('sideways the box stands over the line of another hour', async () => {
+  const { p, middle } = await phone(true, 844, 390, [413, 110, 713, 369], 21, AROUND);
+  p.el('t-note').getBoundingClientRect = rect(150, 333, 380, 365);
+  p.w.onResize();
+  assert.deepEqual(middle(), [260, 195]);
 });
 
 test('Standard in a low window keeps the box in the middle: its card stands beside it', async () => {
@@ -98,28 +106,26 @@ test('the box follows the card when it moves, the phone turns, or framing ends',
   p.w.updateFrame();
   assert.deepEqual(middle(), [206, 248], 'under the line of another hour too');
   Object.assign(p.w, { innerWidth: 864, innerHeight: 412 });
-  p.el('frame').getBoundingClientRect = rect(486, 136, 760, 324);
+  p.el('frame').getBoundingClientRect = rect(433, 132, 733, 391);
   p.el('t-note').getBoundingClientRect = rect(0, 0, 0, 0);
-  p.w.onResize();
-  assert.equal(middle()[0], 295);
+  await p.cmd({ type: 'cover', px: 0, foot: 21, ...AROUND });
+  assert.equal(middle()[0], (115 + 425) / 2);
   await p.click('f-close');
   assert.deepEqual(middle(), [432, 206]);
 });
 
-test('a wide window keeps the box in the middle of it', async () => {
-  const { p, middle } = await phone(true, 1280, 800, [902, 136, 1176, 600]);
-  assert.deepEqual(middle(), [640, 400]);
-  assert.equal(p.stel.core.fov, 6 * D2R, 'the zoom framing opens with');
+test('a tablet and a computer give the box its place as a phone does', async () => {
+  const wide = await phone(true, 1470, 890, [1078, 400, 1378, 882], 8, { left: 8, top: 64, right: 92 });
+  assert.deepEqual(wide.middle(), [(76 + 1070) / 2, (64 + 882) / 2]);
+  const tall = await phone(true, 820, 1180, [90, 696, 730, 1028], 152);
+  assert.deepEqual(tall.middle(), [410, (72 + 696) / 2]);
+  assert.ok(across(tall.p, 3.88) <= 696 - 72);
 });
 
-test('sideways the box stands under the Preflight steps', async () => {
-  const { p, middle } = await phone(true, 844, 390, [466, 166, 740, 286], 80);
-  await p.cmd({ type: 'cover', px: 56, foot: 80 });
-  assert.deepEqual(middle(), [285, 219]);
-  // Too low for all of it: a place all the same.
-  Object.assign(p.w, { innerHeight: 320 });
-  await p.cmd({ type: 'cover', px: 200, foot: 80 });
-  assert.equal(middle()[1], 210);
+test('on Linux the page starts under the strip, and so does the place of the box', async () => {
+  const { p, middle } = await phone(true, 820, 940, [90, 610, 730, 932], 8);
+  await p.cmd({ type: 'cover', px: -80, foot: 8 });
+  assert.deepEqual(middle(), [410, 305]);
 });
 
 test('a place that is small for a moment gives the zoom back, but not over a zoom by hand', async () => {

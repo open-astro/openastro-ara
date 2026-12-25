@@ -109,7 +109,7 @@ The ASIAir-like presentation of the same app, which hides options without removi
 _Avoid_: Easy Mode, Beginner Mode
 
 **Companion Mode**:
-The phone presentation of the app, built on Simple Mode, with no Standard behind it.
+Simple Mode on a phone, with no Standard behind it. Not a layout: Simple Mode has the same layout on every device.
 _Avoid_: Mobile Mode
 
 **Preflight**:
@@ -121,7 +121,7 @@ One of Simple Mode's five views (Preview, Focus, Polar align, Guide, Queue). Pre
 _Avoid_: mode, panel, page
 
 **Monitor**:
-The full-screen, read-only view of the Session, the same page in both looks: opened from Simple Mode's left rail at any window width, from the phone deck's Monitor word, or from Standard's bottom bar. Not a Screen.
+The full-screen, read-only view of the Session, the same page in both looks: opened from Simple Mode's menu or from Standard's bottom bar. Not a Screen.
 _Avoid_: Cockpit, Night Watch, Dashboard
 
 **Conditions tile**:
@@ -135,7 +135,7 @@ A Monitor tile a tap has widened over the whole grid, clear of Emergency Stop; a
 For a site and a date, when it is dark and where a Target is during that dark. The Sky Album's **Night** identifies the observing night a light belongs to.
 
 **Tonight's Best**:
-The Targets ranked for the rest of tonight, one list for both looks, with sort, filters and Why. In Simple Mode it is a page pushed over the shell like Monitor, not a Screen, opened from the left rail's Best item, the phone deck's Best word or See all on Plan's Tonight's Best row; in Standard it is Planning's Tonight's Sky panel.
+The Targets ranked for the rest of tonight, one list for both looks, with sort, filters and Why. In Simple Mode it is a page pushed over the shell like Monitor, not a Screen, opened from the menu's Best or from See all in Plan's Tonight's Best list; in Standard it is Planning's Tonight's Sky panel.
 _Avoid_: Suggestions, Best list
 
 **Prompt**:

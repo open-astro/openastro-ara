@@ -379,6 +379,22 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task The_server_id_the_app_reads_is_the_one_in_the_profile_folder() {
+            // BuildApp reads or makes it before the host starts, so mDNS and /server/info say the same id after a restart.
+            var saved = (await File.ReadAllLinesAsync(Path.Combine(profileDir, ServerIdentityFile.FileName)))[0];
+            Assert.That(ServerIdentity.Uuid, Is.EqualTo(saved));
+
+            var info = ((Microsoft.AspNetCore.Routing.IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints)
+                .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+                .Single(e => e.RoutePattern.RawText == "/api/v1/server/info");
+            using var body = new MemoryStream();
+            await info.RequestDelegate!(new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = app.Services, Response = { Body = body } });
+            using var json = System.Text.Json.JsonDocument.Parse(body.ToArray());
+            Assert.That(json.RootElement.GetProperty("server_uuid").GetString(), Is.EqualTo(saved));
+            Assert.That(json.RootElement.GetProperty("server_uuid_saved").GetBoolean(), Is.True, "the app remembers the id only then");
+        }
+
+        [Test]
         public void Offset_calibration_resolves_from_the_composition_root() {
             // #1675 — POST /equipment/focuser/autofocus takes it as a parameter, so a missing dependency would break autofocus too.
             Assert.That(app.Services.GetRequiredService<FilterOffsetCalibrationService>(), Is.Not.Null);

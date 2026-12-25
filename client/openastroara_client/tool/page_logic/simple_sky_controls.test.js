@@ -91,11 +91,10 @@ test('Simple Mode: whatever hour the sky shows, the app hears how high the pick 
   assert.equal(p.said('selection').at(-1).object.altDeg, -12);
 });
 
-test("Simple Mode's page shows the time bar and its line; on a phone an open card takes the bar's place", () => {
+test("Simple Mode's page has the hours and the line that says so", () => {
   const css = pageSource().match(/<style>([\s\S]*?)<\/style>/)[1];
   const shown = css.match(/\.bare \.ui((?::not\(#[\w-]+\))+) \{ display: none !important; \}/)[1];
   for (const id of ['timebar', 't-note', 'bare-tools', 'l-card', 'frame']) assert.ok(shown.includes(`:not(#${id})`), id);
-  assert.match(css, /\.bare\.carded #timebar \{ display: none !important; \}/);
 });
 
 // ---- gap 9: mosaics ------------------------------------------------------------
@@ -144,12 +143,11 @@ test('a new Target in Simple Mode starts with one frame again', async () => {
   assert.deepEqual([p.w.frameCols, p.w.frameRows], [1, 1]);
 });
 
-// ---- an upright phone's sheets -------------------------------------------------
+// ---- one card at a time -------------------------------------------------
 
 async function upright() {
   const p = await simple();
   Object.assign(p.w, { innerWidth: 390, innerHeight: 844 });
-  p.root.style.getPropertyValue = () => '';
   return p;
 }
 const open = (p) => p.said('card').at(-1)?.open;
@@ -167,13 +165,15 @@ test("the app hears which of the page's cards is open, one at a time", async () 
   }
 });
 
-test('a tap on an object puts Layers and Time away on an upright phone only', async () => {
-  for (const [w, h, left] of [[390, 844, ''], [1280, 800, 'layers']]) {
+test('a tap on an object puts Layers and Time away at every size', async () => {
+  for (const [w, h] of [[390, 844], [820, 1180], [1280, 800]]) {
     const p = await simple();
     Object.assign(p.w, { innerWidth: w, innerHeight: h });
-    await p.click('l-bare');
-    await p.pick('M 31');
-    assert.equal(open(p), left, `${w}x${h}`);
+    for (const button of ['l-bare', 't-bare']) {
+      await p.click(button);
+      await p.pick(button === 'l-bare' ? 'M 31' : 'M 42');
+      assert.equal(open(p), '', `${button} ${w}x${h}`);
+    }
   }
 });
 

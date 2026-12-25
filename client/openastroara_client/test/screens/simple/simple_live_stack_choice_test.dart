@@ -5,8 +5,8 @@ import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n/app_localizations_en.dart';
 import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/server.dart';
+import 'package:openastroara/screens/simple/phone_sheet.dart';
 import 'package:openastroara/screens/simple/simple_live_stack_row.dart';
-import 'package:openastroara/screens/simple/simple_shell.dart';
 import 'package:openastroara/services/simple_mode_prefs_service.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/simple_live_stack_state.dart';
@@ -45,7 +45,10 @@ Future<ProviderContainer> _pump(
         supportedLocales: AppLocalizations.supportedLocales,
         home: const Scaffold(
           body: Center(
-            child: SizedBox(width: 248, child: SimpleLiveStackRow()),
+            child: SizedBox(
+              width: 248,
+              child: PhoneLook(child: SimpleLiveStackRow()),
+            ),
           ),
         ),
       ),
@@ -84,37 +87,22 @@ void main() {
     );
   });
 
-  testWidgets('Live Stack On / Off is a pair of segments with the segment '
-      'fills, not a Switch', (tester) async {
-    await _pump(tester, FakeSessionLiveStackClient()..enabled = true);
-    expect(find.byType(Switch), findsNothing);
-    SimpleSegment seg(String id) =>
-        tester.widget(find.byKey(Key('simple-live-stack-$id')));
-    Color? fill(String id) => tester
-        .widget<Material>(
-          find
-              .descendant(
-                of: find.byKey(Key('simple-live-stack-$id')),
-                matching: find.byType(Material),
-              )
-              .first,
-        )
-        .color;
-    final tile = tester.widget<DecoratedBox>(
-      find
-          .descendant(
-            of: find.byKey(const Key('simple-live-stack-switch')),
-            matching: find.byType(DecoratedBox),
-          )
-          .first,
+  testWidgets('Live Stack is a switch beside the word for its state', (
+    tester,
+  ) async {
+    final daemon = FakeSessionLiveStackClient()..enabled = true;
+    await _pump(tester, daemon);
+    final word = find.descendant(
+      of: find.byType(PhoneSwitch),
+      matching: find.byType(Text),
     );
-    expect((tile.decoration as BoxDecoration).color, AraColors.tileFill);
-    expect((seg('on').selected, seg('off').selected), (true, false));
-    expect(
-      (fill('on'), fill('off')),
-      (AraColors.selectionBg, Colors.transparent),
-    );
-    expect(seg('on').onTap, isNull, reason: 'the chosen segment takes no tap');
+    bool on() => tester.widget<Switch>(find.byType(Switch)).value;
+    expect((on(), tester.widget<Text>(word).data), (true, 'On'));
+    await tester.tap(find.byType(Switch));
+    await tester.pump();
+    await tester.pump();
+    expect((on(), tester.widget<Text>(word).data), (false, 'Off'));
+    expect(daemon.count('stop'), 1);
   });
 
   testWidgets('a failed Live Stack start shows one message pill', (
@@ -138,24 +126,19 @@ void main() {
     );
   });
 
-  testWidgets('with the stack on, On / Off, the view choice and Reset keep '
+  testWidgets('with the stack on, the switch, the view choice and Reset keep '
       '8 px apart, at normal and large text', (tester) async {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await _pump(tester, FakeSessionLiveStackClient()..enabled = true);
     Rect rect(String id) =>
         tester.getRect(find.byKey(Key('simple-live-stack-$id')));
-    for (final scale in [1.0, 1.3]) {
+    for (final scale in [1.0, 1.3, 2.0]) {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       await tester.pump();
       expect(
-        rect('switch').width == rect('row').width,
-        scale > 1.2,
-        reason: 'past 1.2x the pair goes under the title',
-      );
-      expect(
-        rect('view-last').top - rect('off').bottom,
+        rect('view-last').top - tester.getRect(find.byType(PhoneSwitch)).bottom,
         greaterThanOrEqualTo(8),
-        reason: 'Off to the view choice at ${scale}x',
+        reason: 'the switch to the view choice at ${scale}x',
       );
       expect(
         rect('reset').top - rect('view-stack').bottom,

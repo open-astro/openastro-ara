@@ -1446,12 +1446,6 @@ abstract class AppLocalizations {
   /// **'Moving to {position}…'**
   String deviceMovingTo(String position);
 
-  /// Guider window, under the RMS value: the error per axis (values like 0.42″)
-  ///
-  /// In en, this message translates to:
-  /// **'RA {ra} · Dec {dec}'**
-  String deviceRmsRaDec(String ra, String dec);
-
   /// Guider window, Dither row: a plan dithers every this many frames
   ///
   /// In en, this message translates to:
@@ -1529,12 +1523,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Exposure'**
   String get previewExposure;
-
-  /// Simple Mode Info tile label: the last frame's camera gain and offset
-  ///
-  /// In en, this message translates to:
-  /// **'Gain · offset'**
-  String get previewGainOffset;
 
   /// Simple Mode Info tile label: share of saturated (clipped) highlight pixels
   ///
@@ -1733,12 +1721,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cancel autofocus'**
   String get focusCancelAutofocus;
-
-  /// Simple Mode Focus panel: the big half-flux radius readout; value is a number or a dash
-  ///
-  /// In en, this message translates to:
-  /// **'HFR {value}'**
-  String focusHfr(String value);
 
   /// Simple Mode Focus panel: shown when no focuser is connected
   ///
@@ -2346,13 +2328,13 @@ abstract class AppLocalizations {
   /// **'Plan'**
   String get shellModePlan;
 
-  /// Simple Mode right rail: short name of Polar align (60 px wide rail, keep very short)
+  /// Simple Mode bar: short name of Polar align (60 px wide button, keep very short)
   ///
   /// In en, this message translates to:
   /// **'P.A.'**
   String get shellRailPolarAlign;
 
-  /// Simple Mode right rail: the full name of Preflight
+  /// Simple Mode: the full name of Preflight
   ///
   /// In en, this message translates to:
   /// **'Preflight'**
@@ -2454,43 +2436,43 @@ abstract class AppLocalizations {
   /// **'Settings'**
   String get shellSettings;
 
-  /// Simple Mode left rail button: show the sky (planetarium)
+  /// Simple Mode bar button: show the sky (planetarium)
   ///
   /// In en, this message translates to:
   /// **'Sky Map'**
   String get shellSky;
 
-  /// Simple Mode left rail button: open the Stats page
+  /// Simple Mode menu tile: open the Stats page
   ///
   /// In en, this message translates to:
   /// **'Stats'**
   String get shellStats;
 
-  /// Simple Mode left rail button: show the info strips
+  /// Simple Mode menu tile: show the last frame's facts
   ///
   /// In en, this message translates to:
   /// **'Info'**
   String get shellInfo;
 
-  /// Simple Mode left rail button: open the image library
+  /// Simple Mode menu tile: open the image library
   ///
   /// In en, this message translates to:
   /// **'Library'**
   String get shellLibrary;
 
-  /// Simple Mode screen reader label of the right rail's tab list of the six modes
+  /// Simple Mode menu: the heading over the tiles of the modes
   ///
   /// In en, this message translates to:
   /// **'Modes'**
   String get shellRailTabs;
 
-  /// Simple Mode screen reader label of a right rail tab whose step is done tonight; mode is the mode name
+  /// Simple Mode screen reader label of a menu tile whose step is done tonight; mode is the mode name
   ///
   /// In en, this message translates to:
   /// **'{mode}, done tonight'**
   String shellRailTabDone(String mode);
 
-  /// Simple Mode screen reader label of the right rail tab of the mode that runs now; mode is the mode name
+  /// Simple Mode screen reader label of the menu tile of the mode that runs now; mode is the mode name
   ///
   /// In en, this message translates to:
   /// **'{mode}, running'**
@@ -2580,7 +2562,7 @@ abstract class AppLocalizations {
   /// **'Calib.'**
   String get shellDeckCalibration;
 
-  /// Simple Mode screen reader label of the mode button on the right rail; mode is the mode name
+  /// Simple Mode screen reader label of the menu button on the bar; mode is the mode name
   ///
   /// In en, this message translates to:
   /// **'Mode: {mode}'**
@@ -2939,12 +2921,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open-source licenses'**
   String get shellOpenSourceLicenses;
-
-  /// OpenAstro Ara sheet: short link to the licenses page on the title line
-  ///
-  /// In en, this message translates to:
-  /// **'Licenses'**
-  String get shellLicenses;
 
   /// Simple Mode Settings › Rig switch: turn Simple Mode off to go to the full app
   ///
@@ -4110,49 +4086,49 @@ abstract class AppLocalizations {
   /// **'System follows this device. Only on this device, until Ara is closed. Much of the Standard look is still in English only.'**
   String get settingsLanguageHint;
 
-  /// Emergency Stop button (Simple Mode rail and full UI status bar): the compact square's label at rest; keep it short (60 px)
+  /// Emergency Stop button (Simple Mode bar and full UI status bar): the compact square's label at rest; keep it short (60 px)
   ///
   /// In en, this message translates to:
   /// **'STOP'**
   String get estopCompactStop;
 
-  /// Emergency Stop button (Simple Mode rail and full UI status bar): the compact square's label while held
+  /// Emergency Stop button (Simple Mode bar and full UI status bar): the compact square's label while held
   ///
   /// In en, this message translates to:
   /// **'HOLD'**
   String get estopCompactHold;
 
-  /// Emergency Stop button (Simple Mode rail and full UI status bar): the compact square's label after one keyboard/screen-reader press; two short lines (60 px)
+  /// Emergency Stop button (Simple Mode bar and full UI status bar): the compact square's label after one keyboard/screen-reader press; two short lines (60 px)
   ///
   /// In en, this message translates to:
   /// **'PRESS\nAGAIN'**
   String get estopCompactPressAgain;
 
-  /// Emergency Stop button (Simple Mode rail and full UI status bar): label while the stop request is in flight
+  /// Emergency Stop button (Simple Mode bar and full UI status bar): label while the stop request is in flight
   ///
   /// In en, this message translates to:
   /// **'Stopping…'**
   String get estopStopping;
 
-  /// Emergency Stop button (Simple Mode rail and full UI status bar): label while the press is held
+  /// Emergency Stop button (Simple Mode bar and full UI status bar): label while the press is held
   ///
   /// In en, this message translates to:
   /// **'Hold to confirm'**
   String get estopHoldToConfirm;
 
-  /// Emergency Stop button (Simple Mode rail and full UI status bar): label after one keyboard/screen-reader press
+  /// Emergency Stop button (Simple Mode bar and full UI status bar): label after one keyboard/screen-reader press
   ///
   /// In en, this message translates to:
   /// **'Press again'**
   String get estopPressAgain;
 
-  /// Emergency Stop button (Simple Mode rail and full UI status bar): label at rest
+  /// Emergency Stop button (Simple Mode bar and full UI status bar): label at rest
   ///
   /// In en, this message translates to:
   /// **'Emergency Stop'**
   String get estopLabel;
 
-  /// Emergency Stop button (Simple Mode rail and full UI status bar): screen-reader announcement after the first press
+  /// Emergency Stop button (Simple Mode bar and full UI status bar): screen-reader announcement after the first press
   ///
   /// In en, this message translates to:
   /// **'Press again within 3 seconds to stop everything'**
@@ -4770,35 +4746,11 @@ abstract class AppLocalizations {
   /// **'Focus by hand'**
   String get focusToolManual;
 
-  /// Simple Focus tool row button that opens focus by hand
-  ///
-  /// In en, this message translates to:
-  /// **'Open'**
-  String get focusToolManualOpen;
-
-  /// Spoken name of the focus by hand button
-  ///
-  /// In en, this message translates to:
-  /// **'Open focus by hand'**
-  String get focusToolManualOpenSemantics;
-
   /// Simple Focus tool row and its open view's title: the filter offsets measurement
   ///
   /// In en, this message translates to:
   /// **'Filter offsets'**
   String get focusToolOffsets;
-
-  /// Simple Focus tool row button that opens the filter offsets measurement
-  ///
-  /// In en, this message translates to:
-  /// **'Measure'**
-  String get focusToolOffsetsOpen;
-
-  /// Spoken name of the filter offsets button
-  ///
-  /// In en, this message translates to:
-  /// **'Open filter offsets'**
-  String get focusToolOffsetsOpenSemantics;
 
   /// Simple Focus: heading of the Tools rows under Autofocus
   ///
@@ -6246,7 +6198,7 @@ abstract class AppLocalizations {
   /// **'Couldn\'t open the license page'**
   String get albumArtCreditOpenFailed;
 
-  /// Simple Mode left rail: opens the Sky Album
+  /// Simple Mode menu tile: opens the Sky Album
   ///
   /// In en, this message translates to:
   /// **'Sky Album'**
@@ -7800,7 +7752,7 @@ abstract class AppLocalizations {
   /// **'Connect the main camera to check where it points'**
   String get pointingNoCamera;
 
-  /// Simple Mode's full-screen read-only view of the Session (#1724); left rail item
+  /// Simple Mode's full-screen read-only view of the Session (#1724); menu tile
   ///
   /// In en, this message translates to:
   /// **'Monitor'**
@@ -12335,12 +12287,6 @@ abstract class AppLocalizations {
   /// **'See all'**
   String get bestSeeAll;
 
-  /// Tonight's Best: back button
-  ///
-  /// In en, this message translates to:
-  /// **'Back'**
-  String get bestBack;
-
   /// Tonight's Best: rank again
   ///
   /// In en, this message translates to:
@@ -12545,23 +12491,11 @@ abstract class AppLocalizations {
   /// **'Best {range}'**
   String bestWindow(String range);
 
-  /// Transit time
-  ///
-  /// In en, this message translates to:
-  /// **'Transit {time}'**
-  String bestTransitAt(String time);
-
   /// Peak altitude of the Target
   ///
   /// In en, this message translates to:
   /// **'Highest {deg}°'**
   String bestHighest(int deg);
-
-  /// Altitude now
-  ///
-  /// In en, this message translates to:
-  /// **'Now {deg}°'**
-  String bestNow(int deg);
 
   /// Altitude line of a Target under the horizon
   ///
@@ -15354,12 +15288,6 @@ abstract class AppLocalizations {
   /// **'Peak Dec'**
   String get guideGraphPeakDec;
 
-  /// Simple Mode guiding graph: PHD2's RA oscillation index
-  ///
-  /// In en, this message translates to:
-  /// **'RA osc.'**
-  String get guideGraphRaOsc;
-
   /// Simple Mode guiding graph: frames counted in the figures, of the frames kept
   ///
   /// In en, this message translates to:
@@ -15497,12 +15425,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Go to'**
   String get skyGoTo;
-
-  /// Simple Mode, the sky's object card: the one question before Go to moves the mount
-  ///
-  /// In en, this message translates to:
-  /// **'Move the mount to {name}?'**
-  String skyGoToAsk(String name);
 
   /// Simple Mode, Go to's question: how far the mount turns, when its place is known
   ///

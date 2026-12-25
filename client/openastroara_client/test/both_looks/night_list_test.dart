@@ -43,18 +43,46 @@ FakeRig _rigWithList() {
 void main() {
   setUpAll(prepareLooks);
 
-  for (final look in [Look.simple, Look.phone]) {
-    testWidgets('${look.title}: the list of the night is there when it opens', (
-      tester,
-    ) async {
-      final container = await showLook(tester, look, _rigWithList());
-      expect(
-        await follow(tester, look, const Way([], shows: '0 / 30')),
-        isNull,
-      );
-      await closeLook(tester, container);
-    });
-  }
+  // Upright the plan squares show it; sideways it is in Plan, below. The
+  // feature list names this case as it is written.
+  const look = Look.phone;
+  testWidgets('${look.title}: the list of the night is there when it opens', (
+    tester,
+  ) async {
+    final container = await showLook(tester, look, _rigWithList());
+    expect(
+      await follow(tester, look, const Way([], shows: '0 / 30')),
+      isNull,
+    );
+    await closeLook(tester, container);
+  });
+
+  testWidgets('Simple: Plan has the list of the night and its frames, one tap away', (
+    tester,
+  ) async {
+    final container = await showLook(tester, Look.simple, _rigWithList());
+    expect(
+      await follow(
+        tester,
+        Look.simple,
+        const Way([
+          'section:plan',
+          '#simple-run-queue-open',
+        ], shows: 'M31'),
+      ),
+      isNull,
+    );
+    final row = find.byKey(const Key('simple-run-edit-0'));
+    expect(
+      find.descendant(of: row, matching: find.text('M31')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: row, matching: find.textContaining('30 × 120 s')),
+      findsOneWidget,
+    );
+    await closeLook(tester, container);
+  });
 
   testWidgets('another rig chosen in the full UI has none of the first rig\'s list', (
     tester,

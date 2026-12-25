@@ -1,10 +1,7 @@
-import 'dart:async';
-
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:openastroara/screens/simple/simple_best_screen.dart';
-import 'package:openastroara/screens/simple/simple_shell.dart';
 import 'package:openastroara/state/app_locale_state.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
@@ -13,6 +10,7 @@ import 'package:openastroara/state/sky_atlas/tonights_best_list_state.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
+import 'way_in.dart';
 
 Future<ProviderContainer> _open(WidgetTester tester, Look look) async {
   final c = await showLook(tester, look, FakeRig());
@@ -23,13 +21,8 @@ Future<ProviderContainer> _open(WidgetTester tester, Look look) async {
     await settle(tester);
     await tester.tap(find.byKey(const Key('best-controls-toggle')));
   } else {
-    unawaited(
-      Navigator.of(tester.element(find.byType(SimpleShell))).push(
-        MaterialPageRoute<void>(
-          builder: (_) => TonightsBestScreen(onBack: () {}, onImage: (_) {}),
-        ),
-      ),
-    );
+    await tapInPhoneMenu(tester, 'companion-section-best');
+    await tester.tap(find.byKey(const Key('best-sort')));
   }
   await settle(tester);
   await settle(tester);
@@ -58,34 +51,52 @@ void main() {
             await tester.ensureVisible(chip);
             await tester.pump();
             expect(chip.hitTestable(), findsOneWidget);
-            final words = find.descendant(
-              of: chip,
-              matching: find.byType(Text),
-            );
-            final box = tester.renderObject<RenderBox>(words);
-            final drawn = tester.getRect(words);
             final reason = '$locale $id';
-            expect(
-              drawn.height,
-              closeTo(box.size.height, 0.01),
-              reason: reason,
-            );
-            expect(
-              box.size.width,
-              greaterThanOrEqualTo(
-                box.getMaxIntrinsicWidth(double.infinity) - 0.01,
-              ),
-              reason: reason,
-            );
             final room = tester.getRect(chip);
             expect(room.height, greaterThanOrEqualTo(44), reason: reason);
-            expect(drawn.left, greaterThanOrEqualTo(room.left), reason: reason);
-            expect(drawn.right, lessThanOrEqualTo(room.right), reason: reason);
             expect(
               room.right,
               lessThanOrEqualTo(look.size.width),
               reason: reason,
             );
+            // A row of the phone's sheet says under its name what it sorts by.
+            final said = find.descendant(
+              of: chip,
+              matching: find.byType(Text),
+            );
+            expect(said, findsNWidgets(look == Look.phone ? 2 : 1));
+            for (final text in said.evaluate()) {
+              final words = find.byElementPredicate((e) => e == text);
+              final box = tester.renderObject<RenderParagraph>(words);
+              final drawn = tester.getRect(words);
+              expect(
+                drawn.height,
+                closeTo(box.size.height, 0.01),
+                reason: reason,
+              );
+              // A row may go over lines, but never through a word.
+              expect(
+                box.size.width,
+                greaterThanOrEqualTo(
+                  (look == Look.phone
+                          ? box.getMinIntrinsicWidth(double.infinity)
+                          : box.getMaxIntrinsicWidth(double.infinity)) -
+                      0.01,
+                ),
+                reason: reason,
+              );
+              expect(box.didExceedMaxLines, isFalse, reason: reason);
+              expect(
+                drawn.left,
+                greaterThanOrEqualTo(room.left),
+                reason: reason,
+              );
+              expect(
+                drawn.right,
+                lessThanOrEqualTo(room.right),
+                reason: reason,
+              );
+            }
           }
         }
         await tester.tap(find.byKey(const Key('best-sort-altitude')));

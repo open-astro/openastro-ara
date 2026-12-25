@@ -9,7 +9,7 @@ import '../../state/simple_preflight_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../l10n/l10n.dart';
 import '../../state/sequencer/sequence_list_state.dart';
-import 'companion_portrait_shell.dart' show companionSideways;
+import 'companion_portrait_shell.dart' show simpleSideways;
 import 'simple_live_stack_row.dart';
 import 'simple_plan_panel.dart';
 import 'simple_screen.dart';
@@ -34,7 +34,7 @@ class SimpleQueueScreen extends SimpleScreen {
   /// Upright the panel says the state itself.
   @override
   Widget? phoneAbout(BuildContext context, WidgetRef ref) =>
-      companionSideways(context, ref) ? const SimplePlanAbout() : null;
+      simpleSideways(context, ref) ? const SimplePlanAbout() : null;
 
   /// Sideways the running plan takes the whole row: its picture and progress
   /// beside what can be done about it.
@@ -88,7 +88,7 @@ class SimpleQueueScreen extends SimpleScreen {
   String caption(BuildContext context, WidgetRef ref) {
     final run = ref.watch(simpleRunProvider);
     final rows = ref.watch(simpleRunPlanProvider);
-    if (!companionSideways(context, ref)) return simpleRunChip(run, rows);
+    if (!simpleSideways(context, ref)) return simpleRunChip(run, rows);
     // Sideways there are no plan squares: the chip says how far the plan is.
     return switch (simpleRunPhase(run, ref.watch(sequenceRunStateProvider).value)) {
       SimpleRunPhase.none ||

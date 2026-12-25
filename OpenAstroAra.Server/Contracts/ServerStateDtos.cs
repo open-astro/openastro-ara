@@ -131,9 +131,11 @@ public sealed record ApiSurfaceVersionDto(
     bool IsDeprecated,
     DateTimeOffset? SunsetUtc);
 
-/// <summary>GET /api/v1/server/info — lightweight identity (already exists at Phase 4).</summary>
+/// <summary>GET /api/v1/server/info — lightweight identity (already exists at Phase 4).
+/// <c>server_uuid_saved</c> says the id is the same after a restart; an older daemon does not send it.</summary>
 public sealed record ServerInfoDto(
     string ServerUuid,
+    bool ServerUuidSaved,
     string Nickname,
     string Version,
     string Api,

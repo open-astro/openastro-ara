@@ -215,19 +215,13 @@ void main() {
   ) async {
     final handle = tester.ensureSemantics();
     await _pump(tester, enabled: false);
-    final color = tester
-        .widget<RichText>(
-          find
-              .descendant(
-                of: find.byKey(const Key('tile')),
-                matching: find.byType(RichText),
-              )
-              .last,
-        )
-        .text
-        .style!
-        .color;
-    expect(color, AraColors.textDisabled);
+    for (final words in ['Frames', '× 10']) {
+      expect(
+        tester.widget<Text>(find.text(words)).style?.color,
+        AraColors.textDisabled,
+        reason: words,
+      );
+    }
     final node = tester.getSemantics(find.byType(InkWell));
     expect(node.label, 'Frames');
     expect(node.value, '× 10');
@@ -252,7 +246,6 @@ void main() {
     Future<List<int>> pumpCount(
       WidgetTester tester, {
       int value = 10,
-      double width = 300,
     }) async {
       final sets = <int>[];
       await tester.pumpWidget(
@@ -262,7 +255,7 @@ void main() {
           home: Scaffold(
             body: Center(
               child: SizedBox(
-                width: width,
+                width: 300,
                 child: StatefulBuilder(
                   builder: (context, setState) => SimpleCountField(
                     id: 'n',
@@ -356,12 +349,12 @@ void main() {
       },
     );
 
-    testWidgets('holding + while the row narrows and the buttons go stops it', (
+    testWidgets('holding + while the row goes from the panel stops it', (
       tester,
     ) async {
-      var width = 300.0;
+      var shown = true;
       var value = 10;
-      late StateSetter resize;
+      late StateSetter change;
       final sets = <int>[];
       await tester.pumpWidget(
         MaterialApp(
@@ -371,9 +364,10 @@ void main() {
             body: Center(
               child: StatefulBuilder(
                 builder: (context, setState) {
-                  resize = setState;
+                  change = setState;
+                  if (!shown) return const SizedBox();
                   return SizedBox(
-                    width: width,
+                    width: 300,
                     child: SimpleCountField(
                       id: 'n',
                       label: 'Frames',
@@ -395,10 +389,11 @@ void main() {
       );
       await tester.pump(kLongPressTimeout + const Duration(milliseconds: 10));
       await tester.pump(const Duration(milliseconds: 200));
-      resize(() => width = 93);
+      change(() => shown = false);
       await tester.pump();
       expect(find.byKey(const Key('n-up')), findsNothing);
       final held = sets.length;
+      expect(held, greaterThan(0), reason: 'precondition: it repeated');
       for (var i = 0; i < 20; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
@@ -432,18 +427,6 @@ void main() {
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pump();
         expect(find.text('12'), findsOneWidget);
-      },
-    );
-
-    testWidgets(
-      'too narrow for the buttons, the field alone stays and takes typing',
-      (tester) async {
-        final sets = await pumpCount(tester, width: 93);
-        expect(tester.takeException(), isNull);
-        expect(find.byKey(const Key('n-up')), findsNothing);
-        await tester.enterText(find.byKey(const Key('n')), '30');
-        await tester.pump();
-        expect(sets, [30]);
       },
     );
   });

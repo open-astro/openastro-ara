@@ -1282,6 +1282,7 @@ namespace OpenAstroAra.Test {
             var guiderService = new FaultReactionService(hub, reconnector.Object, profiles.Object, () => sequencer.Object,
                 telescope.Object, notifications.Object, ws.Object, faultLog: log.Object) {
                 ReleasePollInterval = TimeSpan.FromMilliseconds(10),
+                GuideCameraDropGrace = TimeSpan.Zero,
             };
             guiderService.StartAsync(CancellationToken.None).GetAwaiter().GetResult();
             return (hub, guiderService, log);
@@ -1460,8 +1461,7 @@ namespace OpenAstroAra.Test {
             var fault = GuiderFault(EquipmentFaultKind.Disconnected, "equipment_disconnected");
 
             hub.Publish(fault);
-            await Task.Delay(50);
-            await guiderService.WhenIdleAsync();
+            Assert.That(await WaitUntilAsync(() => { lock (posted) { return posted.Count == 1; } }), Is.True, "still gone after the grace: the user is told");
             hub.Recovered(fault);
 
             Assert.That(await WaitUntilAsync(() => { lock (posted) { return posted.Count == 2; } }), Is.True);
@@ -1470,21 +1470,63 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task A_guide_camera_that_recovers_before_its_drop_is_announced_posts_back_once() {
+        public async Task A_guide_camera_back_within_the_grace_with_no_run_active_is_recorded_and_not_announced() {
             var pausing = new TaskCompletionSource<IReadOnlyList<Guid>>(TaskCreationOptions.RunContinuationsAsynchronously);
             sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>())).Returns(pausing.Task);
             sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).Returns(pausing.Task);
-            var (hub, guiderService, _) = GuiderRig();
+            var (hub, guiderService, log) = GuiderRig();
             using var _ = guiderService;
+            guiderService.GuideCameraDropGrace = TimeSpan.FromSeconds(30);
             var fault = GuiderFault(EquipmentFaultKind.Disconnected, "equipment_disconnected");
 
             hub.Publish(fault);
-            hub.Recovered(fault); // back before the episode learned no run was active
             pausing.SetResult(new List<Guid>());
-            await guiderService.WhenIdleAsync();
+            Assert.That(await WaitUntilAsync(() => Actions().Contains("notify_only")), Is.True);
+            hub.Recovered(fault); // the guider reopened its camera, as after an AlpacaBridge restart
+            await guiderService.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
             await Task.Delay(50);
 
-            Assert.That(posted.Select(n => n.Title), Is.EqualTo(GuideCameraDroppedThenBack));
+            Assert.That(posted, Is.Empty, "nothing was running and the camera is back: nothing to tell");
+            log.Verify(l => l.RecordActionAsync(fault, "notify_only", null, It.IsAny<CancellationToken>()), Times.Once, "the drop stays in the fault log");
+        }
+
+        [Test]
+        public async Task A_run_started_while_the_guide_camera_is_gone_is_paused_after_the_grace() {
+            var active = false;
+            sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => Volatile.Read(ref active) ? new List<Guid> { Guid.NewGuid() } : []);
+            var (hub, guiderService, log) = GuiderRig();
+            using var _ = guiderService;
+            guiderService.GuideCameraDropGrace = TimeSpan.FromMilliseconds(400);
+            var fault = GuiderFault(EquipmentFaultKind.Disconnected, "equipment_disconnected");
+
+            hub.Publish(fault);
+            Assert.That(await WaitUntilAsync(() => Actions().Contains("notify_only")), Is.True);
+            Volatile.Write(ref active, true); // the user presses Start, told nothing about the camera
+
+            Assert.That(await WaitUntilAsync(() => { lock (posted) { return posted.Count > 0; } }), Is.True);
+            lock (posted) {
+                Assert.That(posted[0].Title, Is.EqualTo("Guide camera dropped — sequence paused"), "never \"no sequence was running\"");
+            }
+            log.Verify(l => l.RecordActionAsync(fault, "notify_only", null, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
+        public async Task Another_guider_fault_while_a_camera_drop_waits_still_gets_its_own_reaction() {
+            var active = false;
+            sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => Volatile.Read(ref active) ? new List<Guid> { Guid.NewGuid() } : []);
+            var (hub, guiderService, _) = GuiderRig();
+            using var _ = guiderService;
+            guiderService.GuideCameraDropGrace = TimeSpan.FromSeconds(30);
+
+            hub.Publish(GuiderFault(EquipmentFaultKind.Disconnected, "equipment_disconnected"));
+            Assert.That(await WaitUntilAsync(() => Actions().Contains("notify_only")), Is.True);
+            await Task.Delay(50); // the drop's first episode is over; its wait goes on
+            Volatile.Write(ref active, true);
+            hub.Publish(GuiderFault(EquipmentFaultKind.Disconnected, "link_down")); // the guider program died
+
+            Assert.That(await WaitUntilAsync(() => Actions().Contains("sequence_paused")), Is.True, "the lost guider must pause the run");
         }
 
         [Test]

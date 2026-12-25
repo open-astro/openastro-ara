@@ -34,12 +34,15 @@ namespace OpenAstroAra.Server.Services;
 /// <para>The <c>Zeroconf</c> package used elsewhere in the daemon is browse-only
 /// (Alpaca device probes) and cannot publish a service, so advertising comes from
 /// Makaretu.Dns.Multicast, which co-exists with the OS mDNSResponder/Avahi on
-/// :5353 via its socket-reuse handling.</para>
+/// :5353 via its socket-reuse handling. It answers for the service only, never for
+/// the rig's own name or addresses: those are the OS responder's.</para>
 /// </summary>
 public sealed partial class MdnsAdvertiser : IHostedService, IDisposable {
     // Must match ServerDiscoveryService.serviceType on the client and the
     // mdns_service string in /api/v1/server/info (the library appends ".local").
     private const string ServiceType = "_openastroara._tcp";
+
+    private static readonly DomainName ReverseLookupDomain = new("arpa");
 
     private readonly int _port;
     private readonly string _instanceName;
@@ -77,7 +80,7 @@ public sealed partial class MdnsAdvertiser : IHostedService, IDisposable {
             profile.AddProperty("nickname", ServerIdentity.Nickname);
             profile.AddProperty("version", ServerIdentity.Version);
             _profile = profile;
-            _discovery.Advertise(profile);
+            AdvertiseService(_discovery, profile);
             _mdns.Start();
             // Proactively announce so a client already passively listening populates
             // without waiting for its next active query.
@@ -91,6 +94,19 @@ public sealed partial class MdnsAdvertiser : IHostedService, IDisposable {
         }
 #pragma warning restore CA1031
         return Task.CompletedTask;
+    }
+
+    // ServiceDiscovery.Advertise also makes this responder answer the reverse lookup of every address
+    // ("50.1.168.192.in-addr.arpa" → our service's own host name). The OS's responder owns those names: Avahi
+    // claims them as unique in the same group as the host name, so each time it did (an IPv6 address that
+    // changed, a restart) our answer read as another machine with the rig's address, and the rig was renamed
+    // openastro-2.local ("Host name conflict, retrying with openastro-2", rig night 2026-12-15).
+    internal static void AdvertiseService(ServiceDiscovery discovery, ServiceProfile profile) {
+        discovery.Advertise(profile);
+        var catalog = discovery.NameServer.Catalog;
+        foreach (var name in catalog.Keys.Where(name => name.IsSubdomainOf(ReverseLookupDomain))) {
+            catalog.TryRemove(name, out _);
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken) {

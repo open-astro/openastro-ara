@@ -109,16 +109,6 @@ void main() {
     });
   }
 
-  testWidgets('upright and on a computer the sky page hears only what it did before', (tester) async {
-    for (final (look, size) in [(Look.phone, const Size(390, 844)), (Look.simple, const Size(1280, 800))]) {
-      final c = await showLook(tester, look, FakeRig(), size: size);
-      await follow(tester, look, const Way(['#simple-sky'], shows: '#sky'));
-      await _pick(tester, c, _here);
-      expect(_told(c).keys.toSet(), {'type', 'px', 'foot', 'behind'}, reason: '$size');
-      await closeLook(tester, c);
-    }
-  });
-
   testWidgets("sideways a Go to holds the page's cards until the mount is there", (tester) async {
     final c = await _sky(tester, const Size(844, 390));
     await _pick(tester, c, _far);

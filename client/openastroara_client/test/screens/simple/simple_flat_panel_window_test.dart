@@ -152,7 +152,6 @@ void main() {
     tester,
   ) async {
     final (_, panel) = await _pump(tester, _wire());
-    expect(find.text('Flat panel · Flip-Flat'), findsOneWidget);
     expect(_selected(tester, 'cover-closed'), isTrue);
     expect(_selected(tester, 'light-off'), isTrue);
     expect(_key('face'), findsOneWidget);
@@ -235,14 +234,6 @@ void main() {
       expect(slider(), top);
     },
   );
-
-  testWidgets('the panel face is 140 pt in the 360 pt device window', (
-    tester,
-  ) async {
-    await _pump(tester, _wire(), width: 328); // less the window's padding
-    expect(tester.takeException(), isNull);
-    expect(tester.getSize(_key('face')), const Size.square(140));
-  });
 
   testWidgets(
     'a cover-only panel shows no light; a light-only panel no cover',

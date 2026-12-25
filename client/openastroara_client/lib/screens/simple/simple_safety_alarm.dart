@@ -149,41 +149,23 @@ class _RoutePillsState extends ConsumerState<_RoutePills> {
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final messages = ref.watch(simpleMessagesProvider);
-    final folds = simpleMessagesFold(context);
     final notifier = ref.read(simpleMessagesProvider.notifier);
     final open = _fold.opened(
       messages,
-      folds: folds,
+      folds: true,
       foldedTo: notifier.foldedTo,
     );
     final pills = Material(
       type: MaterialType.transparency,
       child: SimpleMessagePills(
         maxHeight: double.infinity,
-        folded: folds && !open,
-        onFold: folds
-            ? () => setState(
-                open ? () => _fold.close(notifier, messages) : _fold.open,
-              )
-            : null,
+        folded: !open,
+        onFold: () => setState(
+          open ? () => _fold.close(notifier, messages) : _fold.open,
+        ),
       ),
     );
     final top = media.padding.top + kToolbarHeight + kSimpleInset;
-    if (!folds) {
-      return Stack(
-        children: [
-          Positioned(
-            left: kSimpleInset,
-            top: top,
-            width: math.min(
-              kSimpleMessagesMaxWidth,
-              media.size.width - kSimpleInset * 2,
-            ),
-            child: pills,
-          ),
-        ],
-      );
-    }
     // Level with the page's Stop (PageWithStop), and clear of it; over it once
     // opened, when large text leaves too little room beside it.
     final stop = kSimpleStopSize * simpleRailScale(context);

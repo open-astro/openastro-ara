@@ -67,7 +67,7 @@ const _m42 = TonightSkyObject(
 Future<void> _pump(
   WidgetTester tester,
   Size size, {
-  required bool phone,
+  required bool computer,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -75,7 +75,7 @@ Future<void> _pump(
   final container = ProviderContainer(
     overrides: [
       companionPlatformProvider.overrideWithValue(
-        phone ? TargetPlatform.iOS : TargetPlatform.linux,
+        computer ? TargetPlatform.linux : TargetPlatform.iOS,
       ),
       simpleModePrefsProvider.overrideWithValue(_Prefs()),
       simpleModeFeaturePrefsProvider.overrideWithValue(_Prefs()),
@@ -118,62 +118,46 @@ Future<void> _pump(
 }
 
 void main() {
-  testWidgets(
-    "the left rail opens Tonight's Best and Back returns to the shell",
-    (tester) async {
-      await _pump(tester, const Size(1180, 820), phone: false);
-      await tester.tap(find.byKey(const Key('simple-best-open')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('best-screen')), findsOneWidget);
-      expect(find.byKey(const Key('best-row-M 42')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('best-back')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('best-screen')), findsNothing);
-      expect(find.byKey(const Key('simple-best-open')), findsOneWidget);
-    },
-  );
-
-  testWidgets('the rail offers Best and Monitor at 820 pt wide', (
-    tester,
-  ) async {
-    await _pump(tester, const Size(820, 700), phone: false);
-    expect(find.byKey(const Key('simple-monitor-open')), findsOneWidget);
-    expect(find.byKey(const Key('simple-best-open')), findsOneWidget);
-  });
-
-  testWidgets(
-    "the phone's menu opens Tonight's Best, after Monitor, and Back returns",
-    (tester) async {
-      await _pump(tester, const Size(390, 844), phone: true);
-      await tester.tap(find.byKey(const Key('companion-menu-button')));
-      await tester.pump();
-      final monitor = tester.getTopLeft(
-        find.byKey(const Key('companion-section-monitor')),
-      );
-      final best = tester.getTopLeft(
-        find.byKey(const Key('companion-section-best')),
-      );
-      expect(
-        best.dy > monitor.dy || best.dx > monitor.dx,
-        isTrue,
-        reason: 'Best comes after Monitor',
-      );
-      await tester.ensureVisible(
-        find.byKey(const Key('companion-section-best')),
-      );
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('companion-section-best')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('best-screen')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('best-back')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('best-screen')), findsNothing);
-      expect(find.byKey(const Key('companion-deck')), findsOneWidget);
-      expect(
-        find.byKey(const Key('companion-menu')),
-        findsNothing,
-        reason: 'the menu closed as the page opened',
-      );
-    },
-  );
+  for (final (what, size, bar) in const [
+    ('phone', Size(390, 844), 'companion-deck'),
+    ('tablet', Size(820, 1180), 'companion-deck'),
+    ('PC', Size(1180, 820), 'companion-side-bar'),
+  ]) {
+    testWidgets(
+      "the menu opens Tonight's Best, after Monitor, and Back returns, on a $what",
+      (tester) async {
+        await _pump(tester, size, computer: what == 'PC');
+        await tester.tap(find.byKey(const Key('companion-menu-button')));
+        await tester.pump();
+        final monitor = tester.getTopLeft(
+          find.byKey(const Key('companion-section-monitor')),
+        );
+        final best = tester.getTopLeft(
+          find.byKey(const Key('companion-section-best')),
+        );
+        expect(
+          best.dy > monitor.dy || best.dx > monitor.dx,
+          isTrue,
+          reason: 'Best comes after Monitor',
+        );
+        await tester.ensureVisible(
+          find.byKey(const Key('companion-section-best')),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('companion-section-best')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('best-screen')), findsOneWidget);
+        expect(find.byKey(const Key('best-row-M 42')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('best-back')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('best-screen')), findsNothing);
+        expect(find.byKey(Key(bar)), findsOneWidget);
+        expect(
+          find.byKey(const Key('companion-menu')),
+          findsNothing,
+          reason: 'the menu closed as the page opened',
+        );
+      },
+    );
+  }
 }

@@ -1,8 +1,11 @@
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/l10n.dart';
+import '../../state/simple_mode_state.dart' show simpleOnComputerProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/adaptive_controls.dart' show AdaptiveSlider;
@@ -118,11 +121,65 @@ class PhoneSheet extends StatelessWidget {
   );
 }
 
-/// Whether a phone's window lies on its side. Only for what a phone alone
-/// draws: any other window can be wider than high.
+/// The [SheetStep]s that are open in the sheets under it, the last in front.
+class SheetSteps extends InheritedWidget {
+  const SheetSteps({super.key, required this.open, required super.child});
+
+  final List<State<SheetStep>> open;
+
+  /// Closes the one in front; false when there is none.
+  static bool close(List<State<SheetStep>> open) {
+    final step = open.where((s) => s.widget.onClose != null).lastOrNull;
+    step?.widget.onClose!();
+    return step != null;
+  }
+
+  @override
+  bool updateShouldNotify(SheetSteps old) => open != old.open;
+}
+
+/// A small sheet over a sheet, or a form in its place: Escape closes it first,
+/// with [onClose], as its own button does. Null while it is not open.
+class SheetStep extends StatefulWidget {
+  const SheetStep({super.key, required this.onClose, required this.child});
+
+  final VoidCallback? onClose;
+  final Widget child;
+
+  @override
+  State<SheetStep> createState() => _SheetStepState();
+}
+
+class _SheetStepState extends State<SheetStep> {
+  List<State<SheetStep>>? _open;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _open?.remove(this);
+    _open = context.dependOnInheritedWidgetOfExactType<SheetSteps>()?.open
+      ?..add(this);
+  }
+
+  @override
+  void dispose() {
+    _open?.remove(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// Whether Simple's sideways layout shows: on a phone or a tablet held
+/// sideways, and always on a computer, however high its window is.
 bool phoneIsSideways(BuildContext context) {
   final size = MediaQuery.sizeOf(context);
-  return size.width >= size.height;
+  return size.width >= size.height ||
+      ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(simpleOnComputerProvider);
 }
 
 /// A sheet's top row. The title keeps most of the room; [about] shortens.
@@ -630,9 +687,8 @@ class PhoneCell extends StatelessWidget {
   });
 
   /// A choice that fills its card: the segments' own corners meet the card's.
-  /// [bare]: not on a phone, no margin.
-  const PhoneCell.choice({super.key, bool bare = false, required this.child})
-    : padding = bare ? EdgeInsets.zero : const EdgeInsets.all(3);
+  const PhoneCell.choice({super.key, required this.child})
+    : padding = const EdgeInsets.all(3);
 
   final EdgeInsets padding;
   final Widget child;
@@ -653,18 +709,15 @@ class PhoneLoose extends StatelessWidget {
   Widget build(BuildContext context) => child;
 }
 
-/// A heading among a panel's lines; on an upright phone the next group's.
+/// A heading among a panel's lines: the next group's ([phoneGroups]).
 class PanelHead extends StatelessWidget {
-  const PanelHead(this.text, {super.key, this.style});
+  const PanelHead(this.text, {super.key});
 
   final String text;
-  final TextStyle? style;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    header: true,
-    child: Text(text, style: style ?? AraText.section),
-  );
+  Widget build(BuildContext context) =>
+      Semantics(header: true, child: Text(text, style: AraText.section));
 }
 
 /// A caption in capitals ("RECENT") in the letters of a heading ("Recent").
@@ -672,7 +725,7 @@ String phoneWords(String text) => text == text.toUpperCase()
     ? text[0] + text.substring(1).toLowerCase()
     : text;
 
-/// A panel's [lines] on an upright phone: in groups, a [Divider] or a
+/// A panel's [lines] in groups, a [Divider] or a
 /// [PanelHead] among them starting the next one, a sentence or a slider under
 /// the line it belongs to. What is a group or [PhoneLoose] already stands by itself.
 List<Widget> phoneGroups(List<Widget> lines) {
@@ -691,7 +744,7 @@ List<Widget> phoneGroups(List<Widget> lines) {
         close();
       case PanelHead(:final text):
         close();
-        // A caption in capitals beside the rail reads as words here.
+        // A caption in capitals reads as words here.
         head = phoneWords(text);
       case PhoneGroup() ||
           PhoneLoose() ||
@@ -741,8 +794,8 @@ bool _isButton(Widget w) => switch (w) {
   _ => false,
 };
 
-/// The buttons at a panel's end. An upright phone's sheet keeps them in view at
-/// its foot ([PanelFrame]).
+/// The buttons at a panel's end, which its sheet keeps in view at its foot
+/// ([PanelFrame]).
 class PanelFoot extends StatelessWidget {
   const PanelFoot({super.key, required this.child});
 
@@ -752,48 +805,25 @@ class PanelFoot extends StatelessWidget {
   Widget build(BuildContext context) => child;
 }
 
-/// A mode's panel: beside the rail a [SimplePanel] around a column [spacing]
-/// apart; on an upright phone its sheet's body, in groups.
+/// A mode's panel: its sheet's body, [lines] in groups ([phoneGroups]).
 class PanelFrame extends StatelessWidget {
-  const PanelFrame({
-    super.key,
-    this.width,
-    required this.padding,
-    this.spacing = AraSpace.s8,
-    required this.lines,
-  });
+  const PanelFrame({super.key, required this.lines});
 
-  final double? width;
-  final EdgeInsets padding;
-  final double spacing;
   final List<Widget> lines;
 
   @override
-  Widget build(BuildContext context) {
-    if (PhoneLook.of(context)) {
-      return PhoneSheetBody(
-        foot: lines.whereType<PanelFoot>().lastOrNull,
-        children: phoneGroups([
-          for (final line in lines)
-            if (line is! PanelFoot) line,
-        ]),
-      );
-    }
-    final column = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: spacing,
-      children: lines,
-    );
-    return SimplePanel(
-      padding: padding,
-      child: width == null ? column : SizedBox(width: width, child: column),
-    );
-  }
+  Widget build(BuildContext context) => PhoneSheetBody(
+    foot: lines.whereType<PanelFoot>().lastOrNull,
+    children: phoneGroups([
+      for (final line in lines)
+        if (line is! PanelFoot) line,
+    ]),
+  );
 }
 
-/// Where a routine stands, over its panel on an upright phone: the steps in a
-/// row, the ones behind ticked, the current one lit.
+/// Where a routine stands, over its panel or in its header: the steps in a
+/// row, the ones behind green, or amber when skipped, the current one lit. A
+/// screen reader says which is which.
 class PhoneSteps extends StatelessWidget {
   const PhoneSteps({
     super.key,
@@ -815,6 +845,14 @@ class PhoneSteps extends StatelessWidget {
     fontWeight: i == current ? FontWeight.w600 : null,
     color: i == current ? AraColors.textPrimary : null,
   );
+
+  String _said(AppLocalizations l10n, int i) => i == current
+      ? l10n.simplePreflightStepCurrent(steps[i])
+      : i > current
+      ? l10n.simplePreflightStepNext(steps[i])
+      : skipped.contains(i)
+      ? l10n.simplePreflightStepSkipped(steps[i])
+      : l10n.simplePreflightStepDone(steps[i]);
 
   /// Whether a word of a name is wider than its [room].
   bool _breaks(BuildContext context, double room) {
@@ -849,23 +887,33 @@ class PhoneSteps extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _row(sideways: true, named: false),
+                    _row(context, sideways: true, named: false),
+                    // Its bar says it already.
                     if (current < steps.length)
-                      Text(steps[current], style: _style(current)),
+                      ExcludeSemantics(
+                        child: Text(steps[current], style: _style(current)),
+                      ),
                   ],
                 )
-              : _row(sideways: true),
+              : _row(context, sideways: true),
         )
-      : _row();
+      : _row(context);
 
-  Widget _row({bool sideways = false, bool named = true}) => Row(
+  Widget _row(
+    BuildContext context, {
+    bool sideways = false,
+    bool named = true,
+  }) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: AraSpace.s4,
     children: [
       for (final (i, step) in steps.indexed)
         Expanded(
           child: Semantics(
+            container: true,
             selected: i == current,
+            label: _said(context.l10n, i),
+            excludeSemantics: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 5,
@@ -900,24 +948,15 @@ class PhoneSteps extends StatelessWidget {
   );
 }
 
-/// [lines] one under the other: [phoneGroups] on an upright phone, a plain
-/// column [spacing] apart anywhere else.
+/// [lines] one under the other, in groups ([phoneGroups]).
 class PanelLines extends StatelessWidget {
-  const PanelLines({super.key, this.spacing = AraSpace.s4, required this.lines});
+  const PanelLines({super.key, required this.lines});
 
-  final double spacing;
   final List<Widget> lines;
 
   @override
-  Widget build(BuildContext context) => PhoneLook.of(context)
-      ? _phone(context, phoneGroups(lines))
-      : Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: spacing,
-          children: lines,
-        );
-
-  Widget _phone(BuildContext context, List<Widget> groups) {
+  Widget build(BuildContext context) {
+    final groups = phoneGroups(lines);
     final gap = PhoneLook.sidewaysOf(context) ? AraSpace.s8 : AraSpace.s12;
     final columns = groups.length > 1 ? PhoneLook.columnsOf(context) : 1;
     return columns > 1
