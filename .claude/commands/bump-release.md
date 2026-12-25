@@ -66,7 +66,8 @@ git branch --show-current
 git status --porcelain
 git fetch origin --tags --quiet
 git branch -r --list 'origin/stable/*'
-git tag --list 'v*' --sort=-v:refname | head -5
+# Ara's own release tags, newest first; no output before the first release.
+for t in $(git tag --list 'v*' --sort=-creatordate); do git cat-file -e "${t}:VERSION" 2>/dev/null && echo "${t}"; done | head -5
 cat VERSION
 ls changelog.d | grep -v '^README.md$' | wc -l
 python3 scripts/changelog-fragments.py --check
@@ -81,10 +82,10 @@ python3 scripts/version.py --check
   newest `CHANGELOG.md` heading is already dated, the release was cut: go to Step 5 if its tag does
   not exist, otherwise report and stop.
 - The version must be above the newest Ara release tag. The tags from NINA (`v1.10.1` and older) do
-  not count: their commits have no `VERSION` file. Use the `--bump` proposal unless the user names a
-  higher one. `--bump` rules: `Breaking changes` means major (before 1.0 it means minor, so `1.0.0`
-  must be named), an unqualified `Added` means minor, anything else patch; the current `VERSION` is a
-  floor and a beta counts as its base version.
+  not count: their commits have no `VERSION` file, so the loop above leaves them out. Use the `--bump`
+  proposal unless the user names a higher one. `--bump` rules: `Breaking changes` means major (before
+  1.0 it means minor, so `1.0.0` must be named), an unqualified `Added` means minor, anything else
+  patch; the current `VERSION` is a floor and a beta counts as its base version.
 
 **Milestones** (`docs/agents/issue-tracker.md`, "Milestones"):
 

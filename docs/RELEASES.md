@@ -82,8 +82,9 @@ Only a release PR (`/bump-release`) or a merge down changes them.
   `stable/0.9` every defect fix passes the admission test. Features, refactors
   and new device support still go to `master`. The first release is
   `0.9.0-beta.1`. 1.0 comes later, when the update system works and a maintainer
-  names it. An earlier `stable/1.0`, cut on 2026-11-20, never had a release and
-  is retired: do not use it or bring it back.
+  names it. Its first beta then cuts a new `stable/1.0` from `master`, as for
+  every line. An old branch of that name, cut on 2026-11-20, never had a release
+  and was removed: do not restore it.
 - Some fixes go to `master` even when they pass the test, because they undo the
   hardware testing the beta exists to gather: a rewrite of an exposure, slew,
   guiding or sequencer state machine, a new device seam or fake, or a change to

@@ -70,8 +70,11 @@ printf '%s\n' 'Types: deb' 'URIs: https://apt.openastro.net' 'Suites: trixie' \
 
 Leave `openastro.list` at `trixie main`. AlpacaBridge writes the same file when you set **Update
 channel** to **Beta** in its Software Update card, so you can use the card instead. The beta area also
-brings betas of AlpacaBridge. To go back, choose **Stable** in the card, or delete the file and run
-`sudo apt update`. apt then keeps the beta you have until a newer stable version is out.
+brings betas of AlpacaBridge: `sudo apt upgrade` installs them, and so does step 2 when AlpacaBridge
+is not on the rig yet. For the stable one, install AlpacaBridge before you add the beta area.
+
+To go back, choose **Stable** in the card, or delete the file and run `sudo apt update`. apt then keeps
+the beta you have until a newer stable version is out.
 
 ### Build the package yourself
 
