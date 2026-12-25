@@ -91,6 +91,12 @@ public interface ICameraService {
     (ReadOnlyMemory<byte> Jpeg, long Seq, long SessionId)? GetLiveViewFrame();
 }
 
+/// <summary>The mount's motion as its last status read gave it (<see cref="ITelescopeService.MotionReading"/>).</summary>
+/// <param name="State">The connected mount's runtime state; null when no mount is connected.</param>
+/// <param name="Unknown">A mount is connected, but its last Slewing or Tracking read failed, or none came yet:
+/// <paramref name="State"/> then holds a fallback, not an answer. A driver that does not have the read has not failed.</param>
+public readonly record struct MountMotionReading(string? State, bool Unknown);
+
 /// <summary>The mount. #2066 — it is the daemon's <see cref="IMountMotionControl"/>: a routine that drives the motors itself
 /// (Polar Align) takes that seam, never this interface.</summary>
 public interface ITelescopeService : IMountMotionControl {
@@ -121,6 +127,8 @@ public interface ITelescopeService : IMountMotionControl {
     (double? HourAngleHours, double FlipMaxMinutesAfterMeridian) TrackingStopPosition() => (null, 10);
 
     Task<TelescopeDto?> GetAsync(CancellationToken ct);
+    /// <summary>What the last status read says of the mount's motion, for <c>GET /server/busy</c>. No device call.</summary>
+    MountMotionReading MotionReading { get; }
     Task<OperationAcceptedDto> ConnectAsync(ConnectRequestDto request, string? idempotencyKey, CancellationToken ct);
     Task<OperationAcceptedDto> DisconnectAsync(string? idempotencyKey, CancellationToken ct);
 
@@ -131,6 +139,10 @@ public interface ITelescopeService : IMountMotionControl {
     /// on live hardware is always an explicit two-step.</summary>
     Task<bool> ForgetAsync(CancellationToken ct);
     Task<OperationAcceptedDto> SlewAsync(SlewRequestDto request, string? idempotencyKey, CancellationToken ct);
+    /// <summary>A person's GoTo that <paramref name="holder"/> (its <see cref="RigOccupancy"/> name) sends while it holds the
+    /// mount itself: the Guiding step's move to the tuning spot. Every rule of <see cref="SlewAsync"/> binds it, but its own
+    /// hold of the mount does not refuse it; any other holder does.</summary>
+    Task<OperationAcceptedDto> SlewWhileHoldingAsync(SlewRequestDto request, string holder, CancellationToken ct) => SlewAsync(request, idempotencyKey: null, ct);
     /// <summary>The park that never yields to the mount's motion owner: the safety and fault parks call it (they end Polar
     /// Align through its takeover first). #2066 — the user's park is <see cref="ParkUnlessMotionOwnedAsync"/>.</summary>
     Task<OperationAcceptedDto> ParkAsync(ParkRequestDto request, string? idempotencyKey, CancellationToken ct);

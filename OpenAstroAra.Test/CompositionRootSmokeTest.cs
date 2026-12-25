@@ -197,8 +197,8 @@ namespace OpenAstroAra.Test {
         }
 
         private static readonly string[] ComposedRoutines = {
-            RigOccupancy.Session, "polar alignment", "centering", RigOccupancy.EndNight, "the mount position check",
-            "filter-offset calibration", "autofocus", "the Bahtinov focus readout", "guide-camera focus", "the rotation readout", "Live View", "a disk-to-disk copy",
+            RigOccupancy.Session, "polar alignment", "centering", RigOccupancy.EndNight, RigOccupancy.GuidingStep, "the mount position check",
+            "filter-offset calibration", "autofocus", "the Bahtinov focus readout", "guide-camera focus", "the guide dark build", "the rotation readout", "Live View", "a disk-to-disk copy",
         };
 
         // #2143 — every routine is registered once, in this order: the Session first (it names a refusal during a run),
@@ -211,6 +211,22 @@ namespace OpenAstroAra.Test {
             var names = routines.Cast<object>().Select(r => (string)r.GetType().GetProperty("Name")!.GetValue(r)!).ToArray();
 
             Assert.That(names, Is.EqualTo(ComposedRoutines));
+        }
+
+        // GET /server/busy — a dark build from the calibration screens is in no routine: the composed answer asks the guider.
+        [Test]
+        public void The_composed_rig_busy_asks_the_guider_for_a_calibration_build() {
+            var building = typeof(GuiderService).GetField("_calibrationBuildInProgress",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var guider = app.Services.GetRequiredService<GuiderService>();
+            var busy = app.Services.GetRequiredService<RigBusy>();
+            Assert.That(busy.Read().Busy, Is.False);
+            building.SetValue(guider, true);
+            try {
+                Assert.That(busy.Read().Reason, Is.EqualTo(RigBusyReasons.Calibration));
+            } finally {
+                building.SetValue(guider, false);
+            }
         }
 
         // #2142 — every composed stop ladder ends routines through the one register: Emergency Stop, the safety and fault

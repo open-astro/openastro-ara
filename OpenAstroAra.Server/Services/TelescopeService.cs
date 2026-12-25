@@ -125,6 +125,10 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     private static readonly TimeSpan AxisRatesSettleWindow = TimeSpan.FromSeconds(30);
     private int _secondaryFallbackLogged;
     private TelescopeStateDto _runtime = IdleRuntime;
+    // GET /server/busy (record 0025 rule 8) — the last tick's Slewing or Tracking gave no answer, so what _runtime says of it is
+    // a fallback. True until the first tick; false for a driver that does not have the read (see MotionReading).
+    private bool _slewingUnread = true;
+    private bool _trackingUnread = true;
     // #1229 — the mount's reported pointing state, read on the same refresh as the runtime. Not
     // part of the REST TelescopeStateDto (no client consumer); the MeridianFlipTrigger reads it
     // through GetInfo for its pier-side projection and the §58.5 flip verification compares it
@@ -212,6 +216,17 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         }
     }
 
+    public MountMotionReading MotionReading {
+        get {
+            lock (_gate) {
+                ObjectDisposedException.ThrowIf(_lifecycle.IsDisposed, this);
+                return _lifecycle.State == EquipmentConnectionState.Connected
+                    ? new MountMotionReading(_runtime.State, _slewingUnread || _trackingUnread)
+                    : default;
+            }
+        }
+    }
+
     /// <summary>Item L — the mount's pier side as the wire says it; null when it cannot say.</summary>
     internal static string? PierSideWord(PierSide side) => side switch {
         PierSide.pierEast => "east",
@@ -275,6 +290,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         _equatorialSystemKnown = false;
         _positionFrameReadAttempted = false; // #1222 — one on-demand read per connection
         _runtime = IdleRuntime;     // don't serve a prior device's runtime
+        _slewingUnread = _trackingUnread = true; // nothing is read yet
         _sideOfPier = PierSide.pierUnknown; // #1229 — nor its pier side
         _sideOfPierUnsupported = false;      // the new device may answer it
         _latchedSlewHoldSince = null;
@@ -311,10 +327,17 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         return SlewAdmittedAsync(request, idempotencyKey, ct);
     }
 
+    public Task<OperationAcceptedDto> SlewWhileHoldingAsync(SlewRequestDto request, string holder, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(request);
+        ThrowUnlessPersonAdmitted(MoveKind.Slew, "slew", forced: request.Force == true, holder);
+        return SlewAdmittedAsync(request, idempotencyKey: null, ct);
+    }
+
     /// <summary>#2139, #2140 — a person's park, home or GoTo: Polar Align turning the mount, a routine holding its motion
     /// owner, then anything that holds the mount in Rig Occupancy (record 0025; <paramref name="forced"/> skips only a
-    /// Session, for a GoTo), where the person row binds them, before the connection check.</summary>
-    private void ThrowUnlessPersonAdmitted(MoveKind kind, string what, bool forced = false) {
+    /// Session, for a GoTo; <paramref name="asker"/> is the holder that sends the move itself), where the person row binds
+    /// them, before the connection check.</summary>
+    private void ThrowUnlessPersonAdmitted(MoveKind kind, string what, bool forced = false, string? asker = null) {
         if (MoveAdmission.Binds(MoveAsker.Person, kind, MoveRule.PolarAlignMoving)) {
             MoveAdmission.ThrowIfPolarAlignMovesTheMount(_polarAlignResolver?.Invoke(), what);
         }
@@ -322,7 +345,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             MoveAdmission.ThrowIfPolarAlignMovesTheMount(null, what, this);
         }
         if (MoveAdmission.Binds(MoveAsker.Person, kind, MoveRule.MountHeld)
-                && MoveAdmission.MountHeldRefusal(_occupancyResolver?.Invoke()?.Holders(RigHolding.Mount) ?? [], forced, kind) is { } held) {
+                && MoveAdmission.MountHeldRefusal(_occupancyResolver?.Invoke()?.Holders(RigHolding.Mount).Where(h => h != asker) ?? [], forced, kind) is { } held) {
             throw held;
         }
     }
@@ -1570,7 +1593,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             needEquatorialSystem = !_equatorialSystemKnown;
             readPierSide = !_sideOfPierUnsupported;
         }
-        var runtime = ReadRuntime(client, out var readError, out var positionError, out var slewingUnknown, out var trackingUnknown);
+        var runtime = ReadRuntime(client, out var readError, out var positionError, out var slewingError, out var trackingError);
+        var slewingUnknown = slewingError is not null;
+        var trackingUnknown = trackingError is not null;
         // #1732 — asked only while tracking reads off on an unparked mount; the watch ignores a parked one.
         var pulseGuiding = !runtime.Tracking && !runtime.Parked && ReadPulseGuiding(client);
         var (sideOfPier, pierSideUnsupported) = readPierSide ? ReadSideOfPier(client) : (PierSide.pierUnknown, true);
@@ -1642,6 +1667,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                 _runtime = TargetLatch.Observe(runtime.TargetRightAscensionHours, runtime.TargetDeclinationDegrees)
                     ? runtime with { TargetRightAscensionHours = null, TargetDeclinationDegrees = null }
                     : runtime;
+                // A driver that does not have the read answered: a mount like that must not read as busy for good.
+                _slewingUnread = slewingError is not (null or ASCOM.NotImplementedException);
+                _trackingUnread = trackingError is not (null or ASCOM.NotImplementedException);
                 _sideOfPier = sideOfPier;
                 if (pierSideUnsupported && !_sideOfPierUnsupported) {
                     _sideOfPierUnsupported = true;
@@ -1950,12 +1978,12 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     // as-is, several as an AggregateException), so the refresh can recognise a driver-reported
     // latched fault (#1193) even when an unrelated read (a not-implemented AtHome) threw first
     // (#1246), without changing the per-field fallback semantics. The target registers are left
-    // out of it: they legitimately throw before the first target is set. slewingUnknown: the
-    // Slewing read itself threw, so the "slewing" state is a fallback, not an answer. positionError: the
+    // out of it: they legitimately throw before the first target is set. slewingError: what the
+    // Slewing read itself threw (the "slewing" state is then a fallback, not an answer). positionError: the
     // first exception the RA/Dec reads threw (the mount's essential read), null when both answered.
-    // trackingUnknown: the Tracking read threw, so its false is a fallback, not an answer (2026-12-03 review).
+    // trackingError: what the Tracking read threw; its false is then a fallback, not an answer (2026-12-03 review).
     private static TelescopeStateDto ReadRuntime(ITelescopeDevice c, out Exception? readError, out Exception? positionError,
-            out bool slewingUnknown, out bool trackingUnknown) {
+            out Exception? slewingError, out Exception? trackingError) {
         List<Exception>? errors = null;
         T Read<T>(Func<T> read, T fallback) {
             try {
@@ -1968,11 +1996,11 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         bool slewing;
         try {
             slewing = c.Slewing;
-            slewingUnknown = false;
+            slewingError = null;
         } catch (Exception ex) {
             errors = [ex]; // the first read: nothing has failed yet
             slewing = false;
-            slewingUnknown = true; // its own try/catch: not inferred from the error count (#1246)
+            slewingError = ex; // its own try/catch: not inferred from the error count (#1246)
         }
         var errorsBeforePosition = errors?.Count ?? 0;
         var ra = Read<double?>(() => c.RightAscension, null);
@@ -1991,7 +2019,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         try { trackingRate = c.TrackingRate.ToString(); } catch (Exception) { trackingRate = null; }
         var errorsBeforeTracking = errors?.Count ?? 0;
         var tracking = Read(() => c.Tracking, false);
-        trackingUnknown = (errors?.Count ?? 0) > errorsBeforeTracking;
+        trackingError = errors is not null && errors.Count > errorsBeforeTracking ? errors[errorsBeforeTracking] : null;
         var parked = Read(() => c.AtPark, false);
         var atHome = Read(() => c.AtHome, false);
         readError = errors is null ? null : errors.Count == 1 ? errors[0] : new AggregateException(errors);

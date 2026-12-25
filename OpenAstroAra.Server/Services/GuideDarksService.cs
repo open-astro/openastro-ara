@@ -218,6 +218,10 @@ public sealed partial class GuideDarksService : IDisposable {
 
     private bool RunningLocked => _state is WaitingCap or ClosingCover or Checking or Building or OpeningCover;
 
+    /// <summary>A build runs, its last steps included (the binning put back, the cover opened again). A build that only waits
+    /// for the person's cap does not run: nothing is using the guide camera.</summary>
+    public bool IsRunning => !RunTask.IsCompleted;
+
     public GuideDarksRecordDto? Record() => ReadQuietly(() => _store?.GetCalibrationState().GuideDarks);
 
     /// <summary>
@@ -377,7 +381,8 @@ public sealed partial class GuideDarksService : IDisposable {
         _run = Task.Run(() => RunAsync(useCover, token), CancellationToken.None);
     }
 
-    /// <summary>Stop a build (or the wait for the cap). A cover Ara closed is opened again.</summary>
+    /// <summary>Stop a build (or the wait for the cap). A cover Ara closed is opened again. The guider has no cancel for the
+    /// library it shoots: that one finishes first, then the cover opens and this returns.</summary>
     public async Task StopAsync() {
         Task run;
         CancellationTokenSource? cts;
