@@ -268,4 +268,12 @@ void main() {
     );
     expect(seq.bodies.single.toString(), contains('ExposureTime: 90.0'));
   });
+
+  test('two taps make one sequence, also while the settings are still read', () async {
+    final c = await plan(load: false);
+    final run = c.read(simpleRunProvider.notifier);
+    expect(await Future.wait([run.create(), run.create()]), [true, false]);
+    expect(seq.bodies, hasLength(1));
+    expect(c.read(simpleRunProvider).targets, hasLength(1));
+  });
 }
