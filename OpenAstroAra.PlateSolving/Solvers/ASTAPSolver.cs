@@ -110,8 +110,14 @@ namespace OpenAstroAra.PlateSolving.Solvers {
             if (!dict.TryGetValue("PLTSOLVD", out var solved) || solved != "T") {
                 dict.TryGetValue("ERROR", out var error);
                 Logger.Error($"ASTAP - Plate solve failed.{Environment.NewLine}{warning}{Environment.NewLine}{error}");
-                if (!parameter.DisableNotifications && !(parameter.QuietWhenUnsolved && IsPlainlyUnsolved(solved, error))) {
-                    Notifier.ShowError(String.Format(CultureInfo.CurrentCulture, Loc.Instance["LblASTAPSolveFailed"], warning, error));
+                // ASTAP's advice ("increase downsampling!!") is for its own window: it stays in the log.
+                if (!parameter.DisableNotifications) {
+                    if (!IsPlainlyUnsolved(solved, error)) {
+                        Notifier.ShowError(String.Format(CultureInfo.CurrentCulture, Loc.Instance["LblASTAPSolveFailed"], error, "").TrimEnd());
+                    } else if (!parameter.QuietWhenUnsolved) {
+                        // A picture that does not match the sky is no equipment fault.
+                        Notifier.ShowExternalWarning("A picture could not be matched to the sky. The stars may be blurred, or there may be too few of them.", "Plate solving");
+                    }
                 }
                 return result;
             }
