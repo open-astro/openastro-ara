@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,23 +17,62 @@ import '../../theme/ara_metrics.dart';
 String bestMinute(int m) =>
     '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
 
-/// The eight sides of the sky, clockwise from north, for either look to lay out.
-/// Letters on the chip, the whole word for a screen reader.
-List<BestChip> bestDirectionChips(
-  AppLocalizations l10n,
-  BestChoices choices,
-  TonightsBestChoicesNotifier n,
-) => [
-  for (final d in CompassPoint.values)
-    BestChip(
-      key: Key('best-direction-${d.name}'),
-      group: l10n.bestDirection,
-      label: l10n.deviceCompass(d.name),
-      spoken: l10n.compassWord(d.name),
-      selected: choices.directions.contains(d),
-      onTap: () => n.toggleDirection(d),
-    ),
-];
+/// The eight sides of the sky, clockwise from north, in both looks: letters on
+/// the chip, the whole word for a screen reader. As many across as keep their
+/// letters whole, of eight, four and two: a cut "NW" reads "N".
+class BestDirections extends StatelessWidget {
+  const BestDirections({super.key, required this.choices, required this.onTap});
+
+  final BestChoices choices;
+  final ValueChanged<CompassPoint> onTap;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final l10n = context.l10n;
+      final least = math.max(
+        44,
+        2 * BestChip._side(context) +
+            26 * MediaQuery.textScalerOf(context).scale(1),
+      );
+      double wide(int across) =>
+          ((box.maxWidth - AraSpace.s8 * (across - 1)) / across).floorToDouble();
+      final width = wide(
+        [8, 4].firstWhere((n) => wide(n) >= least, orElse: () => 2),
+      );
+      return Wrap(
+        spacing: AraSpace.s8,
+        runSpacing: AraSpace.s8,
+        children: [
+          for (final d in CompassPoint.values)
+            SizedBox(
+              width: width,
+              child: BestChip(
+                key: Key('best-direction-${d.name}'),
+                group: l10n.bestDirection,
+                label: l10n.deviceCompass(d.name),
+                spoken: l10n.compassWord(d.name),
+                selected: choices.directions.contains(d),
+                onTap: () => onTap(d),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+}
+
+/// Under the directions: the hours that count for one ([standsIn]).
+String bestDirectionNote(AppLocalizations l10n, BestChoices c) =>
+    l10n.bestDirectionNote(switch ((
+      c.show == BestShow.upNow,
+      c.windowFromMin != null,
+    )) {
+      (true, true) => 'both',
+      (true, false) => 'now',
+      (false, true) => 'hours',
+      (false, false) => 'night',
+    });
 
 /// Sort and the filters of Tonight's Best, folded, in the full UI's Planning
 /// panel. Simple Mode's page sets the same choices from its own sheets.
@@ -53,7 +94,6 @@ class BestControls extends ConsumerWidget {
       (BestType.planetary, l10n.bestTypePlanetary, 'planetary'),
       (BestType.other, l10n.bestTypeOther, 'other'),
     ];
-    final directions = bestDirectionChips(l10n, choices, n);
     // Each group only as wide as its segments need (the full width when they
     // need more), so the Wrap can put groups side by side.
     Widget group(String label, Widget child) => Column(
@@ -201,27 +241,17 @@ class BestControls extends ConsumerWidget {
             ),
           ),
         ),
-        group(
-          l10n.bestDirection,
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: AraSpace.s8,
-            children: [
-              for (final half in [
-                directions.sublist(0, 4),
-                directions.sublist(4),
-              ])
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: AraSpace.s8,
-                  children: [
-                    for (final chip in half) SizedBox(width: 60, child: chip),
-                  ],
-                ),
-            ],
-          ),
+        // No [group]: it asks its child for a width, and these take the room
+        // there is.
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 2,
+          children: [
+            Text(l10n.bestDirection, style: kSimpleCaption),
+            BestDirections(choices: choices, onTap: n.toggleDirection),
+          ],
         ),
-        Text(l10n.bestDirectionNote, style: kSimpleCaption),
+        Text(bestDirectionNote(l10n, choices), style: kSimpleCaption),
         Text(l10n.bestKept, style: kSimpleCaption),
       ],
     );
@@ -229,10 +259,10 @@ class BestControls extends ConsumerWidget {
 }
 
 /// "12 of 30 Targets", counted after the cut of what never rises; null until
-/// the list is ranked.
+/// the list is ranked. With directions the 30 are the best of those.
 String? bestCount(BuildContext context, WidgetRef ref) {
   final shown = ref.watch(tonightsBestListProvider).value?.length;
-  final ranked = ref.watch(tonightsBestProvider).value;
+  final ranked = ref.watch(tonightsBestRankedProvider).value;
   final total = ranked == null
       ? null
       : oneRowPerTarget(ranked).where((o) => o.maxAltitudeDeg > 0).length;
@@ -294,6 +324,9 @@ class BestChip extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
+  /// Beside the words.
+  static double _side(BuildContext context) => PhoneLook.of(context) ? 6 : 14;
+
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
@@ -307,9 +340,7 @@ class BestChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(AraRadius.container),
         child: Container(
           constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
-          padding: EdgeInsets.symmetric(
-            horizontal: PhoneLook.of(context) ? 6 : 14,
-          ),
+          padding: EdgeInsets.symmetric(horizontal: _side(context)),
           child: Center(
             widthFactor: 1,
             heightFactor: 1,

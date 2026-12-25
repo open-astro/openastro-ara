@@ -5,14 +5,16 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/stats/stats_target.dart';
+import 'package:openastroara/services/dso_catalog_service.dart';
 import 'package:openastroara/services/tonight_sky_api.dart';
+import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
+import 'package:openastroara/state/sky_atlas/dso_catalog_state.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart';
 import 'package:openastroara/state/sky_atlas/tonights_best_list_state.dart';
 import 'package:openastroara/state/stats/stats_targets_state.dart';
 import 'package:openastroara/util/sky_tonight.dart';
-import 'package:openastroara/util/tonight_sky_local.dart';
 
 import '../../support/settings_values.dart';
 
@@ -447,10 +449,15 @@ void main() {
       to: _now.add(const Duration(hours: 6)),
       intervals: 144,
     );
-    TonightSkyObject t(int eastMin, int westMin, {bool tracked = true}) =>
+    TonightSkyObject t(
+      int eastMin,
+      int westMin, {
+      bool tracked = true,
+      String id = 'T',
+    }) =>
         TonightSkyObject(
-          id: 'T',
-          name: 'T',
+          id: id,
+          name: id,
           type: 'G',
           magnitude: 9,
           raDeg: ra,
@@ -464,6 +471,11 @@ void main() {
     bool kept(TonightSkyObject o, Set<CompassPoint> chosen) =>
         _rows([o], BestChoices(directions: chosen)).isNotEmpty;
     const east = {CompassPoint.e};
+    const west = {CompassPoint.w};
+    int minute(int fromNow) {
+      final t = _now.add(Duration(minutes: fromNow)).toLocal();
+      return t.hour * 60 + t.minute;
+    }
 
     test('a Target stays when it stands there for an hour, wherever it is highest', () {
       expect(kept(t(60, 180), east), isTrue);
@@ -492,23 +504,217 @@ void main() {
       expect(kept(t(180, 180, tracked: false), east), isFalse);
     });
 
-    test('a direction keeps the same Targets from the afternoon until dawn', () {
-      Set<String> at(CompassPoint d, DateTime utc) => {
-        for (final o in computeTonightSkyLocal(
-          site: const TestSiteSettings(latitudeDeg: 41, longitudeDeg: -74),
-          optics: null,
-          atUtc: utc,
-          limit: 0,
-          restOfNight: true,
-        ))
-          if (standsIn(o, {d})) o.id,
-      };
-      for (final d in CompassPoint.values) {
-        final noon = at(d, DateTime.utc(2026, 12, 25, 18));
-        expect(noon, isNotEmpty, reason: d.name);
-        expect(at(d, DateTime.utc(2026, 12, 25, 23, 30)), noon, reason: d.name);
-        expect(at(d, DateTime.utc(2026, 12, 26, 10)), noon, reason: d.name);
+    test('Up now counts a direction from now on, All night the hours gone too', () {
+      final o = t(180, 180);
+      for (final (show, inEast) in [
+        (BestShow.upNow, false),
+        (BestShow.allNight, true),
+      ]) {
+        List<BestRow> rows(Set<CompassPoint> d) =>
+            _rows([o], BestChoices(directions: d, show: show));
+        expect(rows(east), inEast ? hasLength(1) : isEmpty, reason: show.name);
+        expect(rows(west), hasLength(1), reason: show.name);
       }
+    });
+
+    test('with imaging hours only those count for a direction', () {
+      final o = t(180, 180);
+      bool during(int from, int to, Set<CompassPoint> d) => _rows([
+        o,
+      ], BestChoices(
+        directions: d,
+        windowFromMin: minute(from),
+        windowToMin: minute(to),
+      )).isNotEmpty;
+      expect(during(-120, 0, east), isTrue);
+      expect(during(-120, 0, west), isFalse);
+      expect(during(0, 120, east), isFalse);
+      expect(during(0, 120, west), isTrue);
+      // An hour on either side.
+      expect(during(-60, 65, east), isTrue);
+      expect(during(-60, 65, west), isTrue);
+      // From 23 hours ago to now: the range runs past midnight.
+      expect(during(60, 0, east), isTrue);
+    });
+
+    test('with Up now and imaging hours, what is left of the hours counts', () {
+      bool kept(Set<CompassPoint> d, BestShow show) => _rows([
+        t(180, 180),
+      ], BestChoices(
+        directions: d,
+        show: show,
+        windowFromMin: minute(-60),
+        windowToMin: minute(30),
+      )).isNotEmpty;
+      // Overhead, where it is now, reads as south.
+      const gone = {CompassPoint.s, CompassPoint.w};
+      expect(kept(east, BestShow.allNight), isTrue);
+      expect(kept(gone, BestShow.allNight), isFalse);
+      // Half an hour is left, none of it in the east.
+      expect(kept(east, BestShow.upNow), isFalse);
+      expect(kept(gone, BestShow.upNow), isTrue);
+    });
+
+    test('a Target that has left the direction is not one still to come', () {
+      const c = BestChoices(directions: east, show: BestShow.upNow);
+      final gone = t(180, 180);
+      expect(_rows([gone], c), isEmpty);
+      expect(onlyNotUpYet([gone], c, nowUtc: _now), isNull);
+      // Its transit six hours from now, in the east until then.
+      final opens = _now.add(const Duration(hours: 2));
+      final later = TonightSkyObject(
+        id: 'L',
+        name: 'L',
+        type: 'G',
+        magnitude: 9,
+        raDeg: ra + 90,
+        decDeg: 0,
+        altitudeDeg: 0,
+        maxAltitudeDeg: 90,
+        windowStartUtc: opens,
+        windowEndUtc: _now.add(const Duration(hours: 5)),
+        track: targetTrack(
+          site,
+          ra + 90,
+          0,
+          from: _now,
+          to: _now.add(const Duration(hours: 5)),
+          intervals: 60,
+        ),
+      );
+      expect(_rows([gone, later], c), isEmpty);
+      expect(onlyNotUpYet([gone, later], c, nowUtc: _now)?.opensUtc, opens);
+    });
+
+    test('the best of a direction are the ones up, or without any the ones to come', () {
+      const upNow = BestChoices(directions: west, show: BestShow.upNow);
+      // Transits in two hours, and stands in the west from then on.
+      TonightSkyObject later(int i) => TonightSkyObject(
+        id: 'L$i',
+        name: 'L$i',
+        type: 'G',
+        magnitude: 9,
+        raDeg: ra + 30,
+        decDeg: 0,
+        altitudeDeg: 60,
+        maxAltitudeDeg: 90,
+        windowStartUtc: _now.add(const Duration(hours: 1)),
+        windowEndUtc: _now.add(const Duration(hours: 6)),
+        track: targetTrack(
+          site,
+          ra + 30,
+          0,
+          from: _now,
+          to: _now.add(const Duration(hours: 6)),
+          intervals: 72,
+        ),
+      );
+      // The ones to come score better, and are as many as a ranking lists.
+      final toCome = [for (var i = 0; i < 40; i++) later(i)];
+      final up = t(60, 180, id: 'UP');
+      List<String> best(List<TonightSkyObject> ranked, BestChoices c) => [
+        for (final o in bestInDirections(ranked, c, _now)) o.id,
+      ];
+      expect(best([...toCome, up], upNow), ['UP']);
+      expect(best(toCome, upNow), [for (var i = 0; i < 30; i++) 'L$i']);
+      expect(
+        best([up, ...toCome], upNow.copyWith(show: BestShow.allNight)),
+        ['UP', for (var i = 0; i < 29; i++) 'L$i'],
+      );
+    });
+
+    test('a direction lists the best there, however many others score better, and follows the sky clock', () async {
+      const site = TestSiteSettings(latitudeDeg: 41, longitudeDeg: -74);
+      var now = DateTime.utc(2026, 12, 26, 3, 40);
+      final ra = localSiderealTimeDeg(DateTime.utc(2026, 12, 26, 5), -74);
+      PlanningDso star(String id, double raDeg, double decDeg) => PlanningDso(
+        id: id,
+        name: id,
+        type: 'G',
+        magnitude: 9,
+        raDeg: raDeg,
+        decDeg: decDeg,
+      );
+      final tick = StreamController<int>();
+      final c = ProviderContainer(
+        overrides: [
+          tonightsBestPrefsServiceProvider.overrideWithValue(_GatedPrefs()),
+          activeServerFutureProvider.overrideWith((ref) async => null),
+          statsTargetsProvider.overrideWith(() => _Stats(const [])),
+          siteSettingsProvider.overrideWith(() => _Site(site)),
+          dsoCatalogProvider.overrideWith(
+            (ref) async => [
+              // High in the north, and lower in the south.
+              for (var i = 0; i < 40; i++) star('N$i', ra + i / 10, 65),
+              for (var i = 0; i < 3; i++) star('S$i', ra + i, 0),
+            ],
+          ),
+          clockProvider.overrideWithValue(() => now),
+          skyClockProvider.overrideWith((ref) => tick.stream),
+        ],
+      );
+      addTearDown(() {
+        c.dispose();
+        tick.close();
+      });
+      c.listen(tonightsBestListProvider, (_, _) {});
+      final n = c.read(tonightsBestChoicesProvider.notifier)
+        ..setShow(BestShow.allNight);
+      final all = await c.read(tonightsBestProvider.future);
+      expect(all, hasLength(30));
+      expect(all.where((o) => o.id.startsWith('S')), isEmpty);
+      n.toggleDirection(CompassPoint.s);
+      Future<List<TonightSkyObject>> south() async {
+        await c.read(tonightsBestInDirectionsProvider.future);
+        return [
+          for (final r in c.read(tonightsBestListProvider).value!) r.object,
+        ];
+      }
+
+      final first = await south();
+      final ids = [for (final o in first) o.id];
+      expect(ids, containsAll(['S0', 'S1', 'S2']));
+      expect(ids.where((id) => id.startsWith('N')), isEmpty);
+      expect(c.read(tonightsBestRankedProvider).value, hasLength(ids.length));
+      now = DateTime.utc(2026, 12, 26, 6);
+      tick.add(1);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect((await south()).first.hoursLeft, lessThan(first.first.hoursLeft));
+      // Without one the whole sky's best are back.
+      n.toggleDirection(CompassPoint.s);
+      expect(c.read(tonightsBestListProvider).value, hasLength(30));
+    });
+
+    test('while a direction is ranked its known rows stay, and none is not said yet', () async {
+      final gate = Completer<List<TonightSkyObject>>();
+      final c = ProviderContainer(
+        overrides: [
+          tonightsBestPrefsServiceProvider.overrideWithValue(_GatedPrefs()),
+          statsTargetsProvider.overrideWith(() => _Stats(const [])),
+          clockProvider.overrideWithValue(() => _now),
+          skyClockProvider.overrideWith((ref) => const Stream<int>.empty()),
+          tonightsBestProvider.overrideWith(
+            (ref) async => [t(120, 0, id: 'E'), t(0, 120, id: 'W')],
+          ),
+          tonightsBestInDirectionsProvider.overrideWith((ref) => gate.future),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.listen(tonightsBestListProvider, (_, _) {});
+      final n = c.read(tonightsBestChoicesProvider.notifier)
+        ..setShow(BestShow.allNight);
+      await c.read(tonightsBestProvider.future);
+      AsyncValue<List<BestRow>> list() => c.read(tonightsBestListProvider);
+      n.toggleDirection(CompassPoint.e);
+      expect(_ids(list().value!), ['E']);
+      n
+        ..toggleDirection(CompassPoint.e)
+        ..toggleDirection(CompassPoint.n);
+      expect(list().isLoading, isTrue);
+      expect(list().value, isNull);
+      gate.complete(const []);
+      await Future<void>.delayed(Duration.zero);
+      expect(list().value, isEmpty);
     });
   });
 
@@ -543,6 +749,44 @@ void main() {
       ),
     );
     expect(await night(const TestSiteSettings()), isNull);
+  });
+
+  test('past dawn the curves run over the next night', () async {
+    const site = TestSiteSettings(latitudeDeg: 41, longitudeDeg: -74);
+    var now = DateTime.utc(2026, 12, 26, 3, 40);
+    final tick = StreamController<int>();
+    addTearDown(tick.close);
+    final c = ProviderContainer(
+      overrides: [
+        tonightsBestPrefsServiceProvider.overrideWithValue(_GatedPrefs()),
+        tonightsBestProvider.overrideWith((ref) async => [_o('A')]),
+        statsTargetsProvider.overrideWith(() => _Stats(const [])),
+        siteSettingsProvider.overrideWith(() => _Site(site)),
+        clockProvider.overrideWithValue(() => now),
+        skyClockProvider.overrideWith((ref) => tick.stream),
+      ],
+    );
+    addTearDown(c.dispose);
+    c.listen(tonightsBestListProvider, (_, _) {});
+    c.read(tonightsBestChoicesProvider.notifier).setShow(BestShow.allNight);
+    await c.read(tonightsBestProvider.future);
+    List<DateTime> night() {
+      final s = c.read(tonightsBestListProvider).value!.single.night!.samples;
+      return [s.first.utc, s.last.utc];
+    }
+
+    List<DateTime?> dark() {
+      final d = darkSpan(site, now);
+      return [d.start, d.end];
+    }
+
+    expect(night(), dark());
+    final last = night();
+    now = DateTime.utc(2026, 12, 26, 17);
+    tick.add(1);
+    await Future<void>.delayed(Duration.zero);
+    expect(night(), dark());
+    expect(night().first.isAfter(last.last), isTrue);
   });
 
   group('kept choices', () {

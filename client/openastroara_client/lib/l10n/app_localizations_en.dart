@@ -7455,7 +7455,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bestDirection => 'Direction';
 
   @override
-  String get bestDirectionNote => 'Stands there for an hour or more tonight.';
+  String bestDirectionNote(String counted) {
+    String _temp0 = intl.Intl.selectLogic(counted, {
+      'now': 'Stands there for an hour or more from now on.',
+      'hours': 'Stands there for an hour or more in your imaging hours.',
+      'both': 'Stands there for an hour or more from now on, in your imaging hours.',
+      'other': 'Stands there for an hour or more of the whole night.',
+    });
+    return '$_temp0';
+  }
 
   @override
   String bestCurve(String time, int deg, String direction) {

@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -678,12 +676,9 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
       rows: [
         PhoneCell(
           padding: const EdgeInsets.all(AraSpace.s8),
-          child: _Chips(
-            letters: true,
-            children: bestDirectionChips(l10n, choices, n),
-          ),
+          child: BestDirections(choices: choices, onTap: n.toggleDirection),
         ),
-        PhoneNote(l10n.bestDirectionNote),
+        PhoneNote(bestDirectionNote(l10n, choices)),
       ],
     );
     final field = <Widget>[
@@ -1102,31 +1097,23 @@ class _HeadChoice extends StatelessWidget {
   );
 }
 
-/// Chips of one width, three across, or two where the words need the room. Of
-/// [letters] (N to NW) as many as fit of eight, four and two.
+/// Chips of one width, three across, or two where the words need the room.
 class _Chips extends StatelessWidget {
-  const _Chips({this.letters = false, required this.children});
+  const _Chips({required this.children});
 
-  final bool letters;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final scale = MediaQuery.textScalerOf(context).scale(1);
-      double wide(int across) =>
-          ((box.maxWidth - AraSpace.s8 * (across - 1)) / across).floorToDouble();
-      final across = letters
-          ? [8, 4].firstWhere(
-              (n) => wide(n) >= math.max(44, 34 * scale),
-              orElse: () => 2,
-            )
-          : scale > 1.6
+      final across = scale > 1.6
           ? 1
           : box.maxWidth / scale < 300
           ? 2
           : 3;
-      final width = wide(across);
+      final width =
+          ((box.maxWidth - AraSpace.s8 * (across - 1)) / across).floorToDouble();
       return Wrap(
         spacing: AraSpace.s8,
         runSpacing: AraSpace.s8,

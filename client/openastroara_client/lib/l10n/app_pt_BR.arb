@@ -2060,7 +2060,7 @@
   "bestFieldUnknown": "Campo desconhecido. Defina a câmera e o telescópio em Ajustes.",
   "bestCount": "{shown} de {total} Alvos",
   "bestDirection": "Direção",
-  "bestDirectionNote": "Fica ali por uma hora ou mais esta noite.",
+  "bestDirectionNote": "{counted, select, now{Fica ali por uma hora ou mais a partir de agora.} hours{Fica ali por uma hora ou mais no seu horário de imagem.} both{Fica ali por uma hora ou mais a partir de agora, no seu horário de imagem.} other{Fica ali por uma hora ou mais ao longo da noite toda.}}",
   "bestCurve": "Mais alto esta noite às {time}: {deg}°, {direction}",
   "bestCurveRising": "Subindo agora",
   "bestCurveSinking": "Descendo agora",

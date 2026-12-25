@@ -7455,7 +7455,15 @@ class AppLocalizationsPt extends AppLocalizations {
   String get bestDirection => 'Direction';
 
   @override
-  String get bestDirectionNote => 'Stands there for an hour or more tonight.';
+  String bestDirectionNote(String counted) {
+    String _temp0 = intl.Intl.selectLogic(counted, {
+      'now': 'Stands there for an hour or more from now on.',
+      'hours': 'Stands there for an hour or more in your imaging hours.',
+      'both': 'Stands there for an hour or more from now on, in your imaging hours.',
+      'other': 'Stands there for an hour or more of the whole night.',
+    });
+    return '$_temp0';
+  }
 
   @override
   String bestCurve(String time, int deg, String direction) {
@@ -18560,7 +18568,15 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get bestDirection => 'Direção';
 
   @override
-  String get bestDirectionNote => 'Fica ali por uma hora ou mais esta noite.';
+  String bestDirectionNote(String counted) {
+    String _temp0 = intl.Intl.selectLogic(counted, {
+      'now': 'Fica ali por uma hora ou mais a partir de agora.',
+      'hours': 'Fica ali por uma hora ou mais no seu horário de imagem.',
+      'both': 'Fica ali por uma hora ou mais a partir de agora, no seu horário de imagem.',
+      'other': 'Fica ali por uma hora ou mais ao longo da noite toda.',
+    });
+    return '$_temp0';
+  }
 
   @override
   String bestCurve(String time, int deg, String direction) {

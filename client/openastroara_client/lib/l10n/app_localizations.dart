@@ -12467,11 +12467,11 @@ abstract class AppLocalizations {
   /// **'Direction'**
   String get bestDirection;
 
-  /// Under the direction chips: which Targets a picked direction keeps
+  /// Under the direction chips: which Targets a picked direction keeps. now = Up now is on, hours = Imaging hours are set, both = both, other = neither
   ///
   /// In en, this message translates to:
-  /// **'Stands there for an hour or more tonight.'**
-  String get bestDirectionNote;
+  /// **'{counted, select, now{Stands there for an hour or more from now on.} hours{Stands there for an hour or more in your imaging hours.} both{Stands there for an hour or more from now on, in your imaging hours.} other{Stands there for an hour or more of the whole night.}}'**
+  String bestDirectionNote(String counted);
 
   /// Screen reader words for a Target's small height curve; direction is a compassWord
   ///

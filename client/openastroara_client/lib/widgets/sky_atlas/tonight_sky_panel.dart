@@ -237,7 +237,7 @@ class _TonightSkyPanelState extends ConsumerState<TonightSkyPanel> {
                       tonightsBestChoicesProvider.notifier,
                     );
                     final later = onlyNotUpYet(
-                      all,
+                      ref.watch(tonightsBestRankedProvider).value ?? const [],
                       choices,
                       nowUtc: ref.read(clockProvider)().toUtc(),
                     );

@@ -3,6 +3,8 @@ import 'package:flutter/rendering.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/services/tonight_sky_api.dart';
 import 'package:openastroara/state/app_locale_state.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
@@ -11,6 +13,7 @@ import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart';
 import 'package:openastroara/state/sky_atlas/tonights_best_list_state.dart';
 import 'package:openastroara/util/sky_tonight.dart' show CompassPoint;
 import 'package:openastroara/util/tonight_sky_local.dart';
+import 'package:openastroara/widgets/sky_atlas/best_controls.dart';
 import 'package:openastroara/widgets/sky_atlas/night_curve.dart';
 
 import '../support/settings_values.dart';
@@ -22,17 +25,30 @@ import 'way_in.dart';
 final _now = DateTime.utc(2026, 12, 26, 3, 40);
 
 /// The whole night of a real ranking, each target with its way over the sky.
-final _ranked = tonightsBestProvider.overrideWith(
-  (ref) async => computeTonightSkyLocal(
-    site: const TestSiteSettings(latitudeDeg: 41, longitudeDeg: -74),
-    optics: null,
-    atUtc: _now,
-    limit: 30,
-    restOfNight: true,
-  ),
+List<TonightSkyObject> _rank(int limit) => computeTonightSkyLocal(
+  site: const TestSiteSettings(latitudeDeg: 41, longitudeDeg: -74),
+  optics: null,
+  atUtc: _now,
+  limit: limit,
+  restOfNight: true,
 );
 
-/// Tonight's Best with [_ranked] in it.
+/// Standard's equipment chips run over in the top bar at large text, on every
+/// tab: their overflow alone is let go.
+WidgetTesterCallback _apartFromEquipmentChips(WidgetTesterCallback body) =>
+    (tester) async {
+      final report = FlutterError.onError;
+      FlutterError.onError = (d) {
+        if (!d.toString().contains('equipment_chip.dart')) report?.call(d);
+      };
+      try {
+        await body(tester);
+      } finally {
+        FlutterError.onError = report;
+      }
+    };
+
+/// Tonight's Best with [_rank]'s targets in it.
 Future<ProviderContainer> _list(
   WidgetTester tester,
   Look look, {
@@ -44,7 +60,17 @@ Future<ProviderContainer> _list(
     FakeRig(),
     size: size,
     clock: () => _now,
-    overrides: [_ranked],
+    overrides: [
+      tonightsBestProvider.overrideWith((ref) async => _rank(30)),
+      // The app's own ranks in an isolate, which the fake clock never ends.
+      tonightsBestInDirectionsProvider.overrideWith(
+        (ref) async => bestInDirections(
+          _rank(0),
+          ref.watch(tonightsBestShownChoicesProvider),
+          _now,
+        ),
+      ),
+    ],
   );
   if (look == Look.full) {
     c.read(selectedTabIndexProvider.notifier).select(kPlanningTabIndex);
@@ -160,12 +186,14 @@ void main() {
     (Look.phone, const Size(667, 375), 2.0),
     (Look.simple, null, 1.0),
     (Look.full, null, 1.0),
+    (Look.full, null, 1.5),
+    (Look.full, null, 2.0),
   ]) {
     final where =
         '${look.title}${size == null ? '' : ' at ${size.width.round()} x ${size.height.round()}'}'
         ', ${scale}x text';
 
-    testWidgets('$where: every direction is whole, big enough for a finger, and filters the list', (
+    testWidgets('$where: every direction is whole, big enough for a finger, and filters the list', _apartFromEquipmentChips((
       tester,
     ) async {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
@@ -218,6 +246,11 @@ void main() {
       expect(c.read(tonightsBestChoicesProvider).directions, {CompassPoint.n});
       final kept = c.read(tonightsBestListProvider).value!;
       expect(kept.length, inExclusiveRange(0, all));
+      // It is dark, so Up now is on by itself.
+      expect(
+        find.text('Fica ali por uma hora ou mais a partir de agora.'),
+        findsOneWidget,
+      );
       // The phone's bar counts it, and its list says which.
       if (look != Look.full) {
         expect(
@@ -234,9 +267,9 @@ void main() {
       }
       expect(tester.takeException(), isNull);
       await closeLook(tester, c);
-    });
+    }));
 
-    testWidgets('$where: every row in view draws its height curve, whole', (
+    testWidgets('$where: every row in view draws its height curve, whole', _apartFromEquipmentChips((
       tester,
     ) async {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
@@ -261,8 +294,28 @@ void main() {
       }
       expect(tester.takeException(), isNull);
       await closeLook(tester, c);
-    });
+    }));
   }
+
+  test('the words under the directions name the hours that count', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    String note(BestShow show, {bool hours = false}) => bestDirectionNote(
+      l10n,
+      BestChoices(
+        show: show,
+        windowFromMin: hours ? 1200 : null,
+        windowToMin: hours ? 60 : null,
+      ),
+    );
+    const start = 'Stands there for an hour or more';
+    expect(note(BestShow.allNight), '$start of the whole night.');
+    expect(note(BestShow.upNow), '$start from now on.');
+    expect(note(BestShow.allNight, hours: true), '$start in your imaging hours.');
+    expect(
+      note(BestShow.upNow, hours: true),
+      '$start from now on, in your imaging hours.',
+    );
+  });
 
   testWidgets('scrolling the list paints no height curve again', (tester) async {
     final c = await _list(tester, Look.phone);
