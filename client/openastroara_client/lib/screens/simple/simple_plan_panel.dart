@@ -2113,9 +2113,11 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
               ],
             );
       final note = editing != null
-          ? Text(
-              l10n.planEditTarget(editing.name),
-              style: kPhoneText.copyWith(fontWeight: FontWeight.w600),
+          ? withFit(
+              Text(
+                l10n.planEditTarget(editing.name),
+                style: kPhoneText.copyWith(fontWeight: FontWeight.w600),
+              ),
             )
           : _added != null
           ? withFit(

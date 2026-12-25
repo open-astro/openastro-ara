@@ -308,6 +308,24 @@ void main() {
     await closeLook(tester, shell);
   });
 
+  for (final size in const [Size(844, 390), Size(667, 375), Size(1280, 800)]) {
+    testWidgets('sideways (${_at(size)}) an edit says too that its sub is too short (#1532)', (tester) async {
+      final shell = await _open(tester, size: size, queue: _queue(), rig: _optics);
+      await _tap(tester, 'simple-run-queue-open');
+      await _tap(tester, 'simple-run-queue-edit');
+      await _tap(tester, 'simple-run-edit-1');
+      expect(find.text('Edit Pleiades').hitTestable(), findsOneWidget);
+      expect(_key('simple-run-sub-outside'), findsNothing, reason: '120 s');
+      shell.read(simpleRunPlanProvider.notifier).setExposure(0, 1);
+      await settle(tester);
+      expect(_key('simple-run-sub-outside').hitTestable(), findsOneWidget);
+      expect(find.text('Edit Pleiades').hitTestable(), findsOneWidget);
+      _expectWholeWords(tester);
+      expect(tester.takeException(), isNull);
+      await closeLook(tester, shell);
+    });
+  }
+
   testWidgets('on a phone sideways one tap sets the seconds and the frames of every filter', (tester) async {
     final shell = await _open(tester);
     List<FilterPlanStep> rows() => shell.read(simpleRunPlanProvider);
