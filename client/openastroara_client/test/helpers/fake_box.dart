@@ -78,6 +78,9 @@ class FakeBox implements HttpClientAdapter {
   /// Answers this for `suite/status`, whatever the knobs say.
   Map<String, dynamic>? sample;
 
+  /// The next [client] fails with an error that no caller foresaw.
+  bool clientIsOdd = false;
+
   final told = <String>[];
   int? clockSet;
 
@@ -162,11 +165,17 @@ class FakeBox implements HttpClientAdapter {
   }
 
   /// [BoxApi] itself, over this box instead of a network.
-  BoxClient client(String host) => BoxApi(
-    host,
-    dio: Dio(BaseOptions(baseUrl: 'http://$host:6800'))
-      ..httpClientAdapter = this,
-  );
+  BoxClient client(String host) {
+    if (clientIsOdd) {
+      clientIsOdd = false;
+      return _OddClient(host);
+    }
+    return BoxApi(
+      host,
+      dio: Dio(BaseOptions(baseUrl: 'http://$host:6800'))
+        ..httpClientAdapter = this,
+    );
+  }
 
   @override
   Future<ResponseBody> fetch(
@@ -241,4 +250,10 @@ class FakeBox implements HttpClientAdapter {
       newRigInfoProvider.overrideWithValue(rigInfo),
     ];
   }
+}
+
+class _OddClient extends BoxApi {
+  _OddClient(super.host);
+  @override
+  Future<SuiteStatus?> suite() async => throw StateError('odd');
 }

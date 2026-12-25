@@ -203,6 +203,12 @@ void main() {
       app.askForNew();
       expect(app.found(const Duration(seconds: 5)), ['OpenAstro-65CD']);
     }));
+
+    test('an error that nobody foresaw does not stop the search', _with((app) {
+      app.box.clientIsOdd = true;
+      expect(app.found(), isEmpty);
+      expect(app.found(const Duration(seconds: 5)), hasLength(1));
+    }));
   });
 
   group('setting up', () {

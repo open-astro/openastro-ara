@@ -123,6 +123,10 @@ class NewBoxesNotifier extends Notifier<List<FoundBox>> {
       _tell();
     } on BoxTrouble {
       // It went away between two questions.
+      // ignore: avoid_catches_without_on_clauses
+    } catch (e) {
+      // An answer that nobody foresaw must not stop the search.
+      debugPrint('Search for a new SBC: $e');
     } finally {
       client.close();
     }
