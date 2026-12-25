@@ -21,7 +21,7 @@ curl -fsSL https://apt.openastro.net/repo/openastro-archive-keyring.gpg \
     | sudo gpg --dearmor -o /usr/share/keyrings/openastro-archive-keyring.gpg
 echo "deb [arch=arm64 signed-by=/usr/share/keyrings/openastro-archive-keyring.gpg] https://apt.openastro.net trixie main" \
     | sudo tee /etc/apt/sources.list.d/openastro.list
-#    To try betas too, write "trixie main beta" there in place of "trixie main".
+#    To try betas too, see "Betas" below.
 
 # 2. Install Ara Server (apt brings what it needs, such as libcfitsio10; the plate
 #    solver is inside)
@@ -55,6 +55,23 @@ That's it. The Flutter client auto-discovers the daemon via mDNS (`_openastroara
 The package recommends the sibling packages the full experience expects — the AlpacaBridge
 equipment hub and the guider daemon. They are in the same apt repository, so apt installs them
 too. Pass `--no-install-recommends` for a daemon-only install.
+
+### Betas
+
+A beta is only in the beta area of the apt repository. Add that area in its own file, then go on
+with step 2 of the Quick start:
+
+```bash
+printf '%s\n' 'Types: deb' 'URIs: https://apt.openastro.net' 'Suites: trixie' \
+    'Components: beta' 'Architectures: arm64' \
+    'Signed-By: /usr/share/keyrings/openastro-archive-keyring.gpg' \
+    | sudo tee /etc/apt/sources.list.d/alpacabridge-beta.sources
+```
+
+Leave `openastro.list` at `trixie main`. AlpacaBridge writes the same file when you set **Update
+channel** to **Beta** in its Software Update card, so you can use the card instead. The beta area also
+brings betas of AlpacaBridge. To go back, choose **Stable** in the card, or delete the file and run
+`sudo apt update`. apt then keeps the beta you have until a newer stable version is out.
 
 ### Build the package yourself
 

@@ -15,11 +15,11 @@ scripts/version.py.
   --preview [--version V]    print the section --release would write (no date;
                              the heading defaults to the --bump result)
   --bump [--version V]       print the proposed next version: major for
-                             Breaking changes, minor for an unqualified Added,
-                             else patch, from the newest dated release (none
-                             yet: from a stable VERSION, else 0.0.0); the
-                             current VERSION (or V) is a floor, a beta counts
-                             as its base version
+                             Breaking changes (before 1.0: minor), minor for
+                             an unqualified Added, else patch, from the newest
+                             dated release (none yet: from a stable VERSION,
+                             else 0.0.0); the current VERSION (or V) is a
+                             floor, a beta counts as its base version
   --is-beta V                exit 0 if V is X.Y.Z~betaN, 1 if X.Y.Z, 2 otherwise
   --release X.Y.Z --date D   write the dated section, collapse the previous
                              release, and delete the fragments (a bare X.Y.Z
@@ -276,10 +276,13 @@ def latest_released(lines: list[str]) -> str | None:
 
 
 def bump_from(base: str, entries: Entries) -> tuple:
-    """AlpacaBridge's rule, the same before 1.0: Breaking -> major, unqualified Added -> minor, else patch."""
+    """Breaking -> major, unqualified Added -> minor, else patch (AlpacaBridge's rule).
+
+    Before 1.0 Breaking is a minor too: only a maintainer who names 1.0.0 makes it.
+    """
     major, minor, patch = version_tuple(base)
     if any(c == "Breaking changes" or c.startswith("Breaking changes (") for c in entries):
-        return (major + 1, 0, 0)
+        return (major + 1, 0, 0) if major else (0, minor + 1, 0)
     if "Added" in entries:
         return (major, minor + 1, 0)
     return (major, minor, patch + 1)
@@ -455,15 +458,17 @@ def self_test() -> int:
         expect(propose_bump(lines, d, "1.5.0~beta2") == "1.5.0", "a beta VERSION floor is not its base")
         expect(propose_bump(lines, d, "1.0.0~beta1") == "1.2.1", "a lower beta base lowered the bump")
         expect(propose_bump(lines, d, "1.4.0") == "1.4.0", "a stable VERSION is not a floor")
-        # before the first release: a stable VERSION is the last stable; pre-1.0 uses the same rules
+        # before the first release: a stable VERSION is the last stable; before 1.0 Breaking raises the minor
         none = ["# Changelog", "", "## Pre-release history"]
         expect(propose_bump(none, d, "0.0.1") == "0.0.2", "Fixed from VERSION 0.0.1 with no release is not 0.0.2")
         _write(d, "t.md", "### Added\n- x\n")
         expect(propose_bump(none, d, "0.0.1") == "0.1.0", "Added before 1.0 is not a minor")
         _write(d, "t.md", "### Breaking changes\n- x\n")
-        expect(propose_bump(none, d, "0.0.1") == "1.0.0", "Breaking before 1.0 is not a major")
+        expect(propose_bump(none, d, "0.0.1") == "0.1.0", "Breaking before 1.0 is not a minor")
+        expect(propose_bump(none, d, "0.9.0~beta1") == "0.9.0", "Breaking moved a first beta off its base")
         expect(propose_bump(none, d, "1.0.0~beta1") == "1.0.0", "a first beta does not floor at its base")
-        expect(propose_bump(none, d, None) == "1.0.0", "Breaking from nothing is not 1.0.0")
+        expect(propose_bump(none, d, None) == "0.1.0", "Breaking from nothing is not 0.1.0")
+        expect(propose_bump(["## [0.9.0] - 2026-01-02"], d) == "0.10.0", "Breaking after 0.9.0 is not 0.10.0")
         _write(d, "t.md", "### Fixed\n- x\n")
         expect(propose_bump(none, d, None) == "0.0.1", "Fixed from nothing is not 0.0.1")
         (d / "t.md").unlink()
@@ -555,7 +560,8 @@ def main() -> int:
     mode.add_argument("--preview", action="store_true", help="print the section --release would write, without a date")
     mode.add_argument(
         "--bump", action="store_true",
-        help="print the proposed next version: major for Breaking changes, minor for an unqualified Added, else patch",
+        help="print the proposed next version: major for Breaking changes (before 1.0: minor), minor for an unqualified "
+        "Added, else patch",
     )
     mode.add_argument(
         "--release", metavar="X.Y.Z", help="write the dated X.Y.Z section to the changelog and delete the fragments (needs --date)"

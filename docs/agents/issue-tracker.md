@@ -39,9 +39,9 @@ A release has one open milestone at a time, named for the next tag: `vX.Y.Z-beta
 
 Rules:
 
-- A regression found in a beta goes on the open milestone. Its fix PR targets `stable/X.Y` only when the defect is new since the previous stable release (the admission test in `docs/RELEASES.md`; for 1.0 every defect qualifies); otherwise it targets `master` and the issue leaves the milestone.
+- A regression found in a beta goes on the open milestone. Its fix PR targets `stable/X.Y` only when the defect is new since the previous stable release (the admission test in `docs/RELEASES.md`; for 0.9, the first release line, every defect qualifies); otherwise it targets `master` and the issue leaves the milestone.
 - Do not put feature work on a release milestone. Features ship from `master` in the next minor.
-- Add an issue with `gh issue edit <n> -R open-astro/openastro-ara --milestone "v1.0.0-beta.1"`. List what is left with `gh issue list -R open-astro/openastro-ara --milestone "v1.0.0-beta.1" --state open`.
+- Add an issue with `gh issue edit <n> -R open-astro/openastro-ara --milestone "vX.Y.Z-beta.N"`. List what is left with `gh issue list -R open-astro/openastro-ara --milestone "vX.Y.Z-beta.N" --state open`.
 - A PR merged into `stable/**` does not close its issues through GitHub; `.github/workflows/close-linked-issues.yml` closes the ones it names with `Closes`, `Fixes` or `Resolves`.
 
 ## Pull requests as a triage surface
