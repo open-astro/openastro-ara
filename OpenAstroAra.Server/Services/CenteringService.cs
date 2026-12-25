@@ -128,7 +128,7 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
             PlateSolveResult result;
             try {
                 var refocus = options?.RefocusWhenBlurred == true;
-                var starCheck = refocus ? StarCheck.StopWhenBlurred : StarCheck.NameTheCause;
+                var starCheck = refocus || options?.StopWhenBlurred == true ? StarCheck.StopWhenBlurred : StarCheck.NameTheCause;
                 result = await CenterCoreAsync(target, starCheck, options, solveProgress, progress, stoppable.Token);
                 if (refocus && result is { Success: false, Stars: FrameStars.Blurred } && await FocusOnceAsync(progress, stoppable.Token)) {
                     result = await CenterCoreAsync(target, starCheck, options, solveProgress, progress, stoppable.Token);
@@ -211,7 +211,7 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
             StarCheck = starCheck,
             // A sequence's step, the user's Center and the flip's check say themselves that it failed; the re-centre of a
             // dither only logs it, so there the solver's message stays.
-            QuietWhenUnsolved = options is not null || starCheck == StarCheck.StopWhenBlurred,
+            QuietWhenUnsolved = options is null ? starCheck == StarCheck.StopWhenBlurred : !options.StopWhenBlurred,
             // PlateSolveSettings.ReattemptDelay is in MINUTES (NINA's unit). Ara's default is 0 (retry at once);
             // the store's retry_delay_sec sets it (#1589).
             ReattemptDelay = TimeSpan.FromMinutes(settings.ReattemptDelay),

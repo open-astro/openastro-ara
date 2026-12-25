@@ -54,6 +54,7 @@ namespace OpenAstroAra.Test {
             public PlateSolveResult RotationSolve { get; init; } = new() { Success = true };
             public Action? AtSolve { get; init; }
             public AutofocusRunTracker AutofocusRuns { get; } = new();
+            public Mock<ITelescopeMediator> Mount { get; } = new();
             public CenteringService Service { get; }
 
             public Rig(RigOccupancy? occupancy = null, params PlateSolveResult[] centres) {
@@ -66,8 +67,7 @@ namespace OpenAstroAra.Test {
                 profile.SetupGet(p => p.ActiveProfile.PlateSolveSettings).Returns(settings);
                 profile.SetupGet(p => p.ActiveProfile.TelescopeSettings.FocalLength).Returns(448);
                 profile.SetupGet(p => p.ActiveProfile.CameraSettings.PixelSize).Returns(3.76);
-                var mount = new Mock<ITelescopeMediator>();
-                mount.Setup(t => t.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+                Mount.Setup(t => t.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
                 var centering = new Mock<ICenteringSolver>();
                 centering.Setup(s => s.Center(It.IsAny<CaptureSequence>(), It.IsAny<CenterSolveParameter>(),
                         It.IsAny<IProgress<PlateSolveProgress>>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
@@ -93,7 +93,7 @@ namespace OpenAstroAra.Test {
                 factory.Setup(f => f.GetCenteringSolver(It.IsAny<IPlateSolver>(), It.IsAny<IPlateSolver>(), It.IsAny<IImagingMediator>(),
                         It.IsAny<ITelescopeMediator>(), It.IsAny<IFilterWheelMediator>(), It.IsAny<IDomeMediator>(), It.IsAny<IDomeFollower>()))
                     .Returns(centering.Object);
-                Service = new CenteringService(profile.Object, factory.Object, Mock.Of<IImagingMediator>(), mount.Object, Mock.Of<IFilterWheelMediator>(),
+                Service = new CenteringService(profile.Object, factory.Object, Mock.Of<IImagingMediator>(), Mount.Object, Mock.Of<IFilterWheelMediator>(),
                     Mock.Of<IDomeMediator>(), Mock.Of<IDomeFollower>(), Mock.Of<IRotatorMediator>(), autofocus: Autofocus.Object, occupancy: occupancy, autofocusRuns: AutofocusRuns);
             }
 
@@ -145,6 +145,19 @@ namespace OpenAstroAra.Test {
             Assert.That(result, Is.EqualTo(new CenteringResult(CenteringStep.Centre, PictureMatched: true)));
         }
 
+        // After the autofocus: the mount stands at the target, and a go-to's slews are counted.
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Centering_again_takes_its_pictures_without_a_slew(bool rotate) {
+            using var rig = new Rig(centres: Solved);
+
+            var result = await rig.Service.CenterAgainAsync(Target, rotate ? 0 : null, NoProgress, CancellationToken.None);
+
+            Assert.That((result, rig.Seen.Count), Is.EqualTo((CenteringResult.Ok, rotate ? 2 : 1)), "the rotation solve comes first");
+            Assert.That(rig.Seen, Has.All.Matches<CaptureSolverParameter>(p => p!.StarCheck == StarCheck.StopWhenBlurred));
+            rig.Mount.Verify(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
         // The solver program answers "not solved" when a Stop kills it.
         [TestCase(false)]
         [TestCase(true)]
@@ -157,10 +170,23 @@ namespace OpenAstroAra.Test {
                 : rig.Service.CenterAsync(Target, NoProgress, stop.Token));
         }
 
-        // ─── the re-centre after a meridian flip, a resume, a lost star ───
+        // ─── the re-centre after a resume, a safety pause, a lost star, a long guiding gap ───
 
         [Test]
-        public async Task A_recentre_keeps_every_try_and_focuses_nothing() {
+        public async Task A_runs_recentre_ends_at_the_first_blurred_picture_and_focuses_nothing() {
+            using var rig = new Rig(centres: Unsolved(FrameStars.Blurred));
+
+            var result = await new TargetRecenter(() => rig.Service).RecenterAsync(Target, TimeSpan.FromMinutes(5), CancellationToken.None);
+
+            Assert.That(result.Outcome, Is.EqualTo(TargetRecenterOutcome.Failed));
+            Assert.That(rig.Calls, Is.EqualTo(CentreOnly), "the go-to that follows decides about an autofocus");
+            Assert.That((rig.Seen[0].StarCheck, rig.Seen[0].QuietWhenUnsolved), Is.EqualTo((StarCheck.StopWhenBlurred, false)), "a dither's re-centre tells nobody itself");
+        }
+
+        // ─── the re-centre after a meridian flip, without and with its safety check ───
+
+        [Test]
+        public async Task The_flips_recentre_keeps_every_try_and_focuses_nothing() {
             using var rig = new Rig(null, Unsolved(FrameStars.Blurred), Unsolved(FrameStars.Blurred));
 
             var plain = await rig.Service.CenterOnTarget(Target, null, null, CancellationToken.None);
