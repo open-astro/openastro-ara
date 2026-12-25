@@ -1383,7 +1383,9 @@ jobs:
         os: [macos-latest, windows-latest]
         shard: [1, 2, 3]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # macOS shard 2 takes 18-29 minutes on a healthy runner. On 2026-12-25 slow
+    # runners cut it off at 30 twice, with no failed test.
+    timeout-minutes: 45
     defaults:
       run:
         # Use bash on both platforms so the version-reading + cd steps don't
