@@ -6,9 +6,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/stats/stats_target.dart';
 import 'package:openastroara/services/tonight_sky_api.dart';
+import 'package:openastroara/state/settings/loaded_section.dart';
+import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart';
 import 'package:openastroara/state/sky_atlas/tonights_best_list_state.dart';
 import 'package:openastroara/state/stats/stats_targets_state.dart';
+import 'package:openastroara/util/sky_tonight.dart';
+import 'package:openastroara/util/tonight_sky_local.dart';
+
+import '../../support/settings_values.dart';
 
 final _now = DateTime.utc(2026, 11, 17, 22);
 
@@ -61,6 +67,14 @@ class _Stats extends StatsTargetsNotifier {
   final List<StatsTarget> _v;
   @override
   Future<List<StatsTarget>?> build() async => _v;
+}
+
+class _Site extends SiteSettingsNotifier {
+  _Site(this._v);
+  final SiteSettings _v;
+  @override
+  LoadedSection<SiteSettings> build() =>
+      LoadedSection(value: _v, source: SectionSource.rig);
 }
 
 /// Loads a saved Transit only when [gate] opens; saves nothing.
@@ -420,6 +434,117 @@ void main() {
     });
   });
 
+  // From the equator a star on the celestial equator climbs due east, passes
+  // overhead at its transit and goes down due west.
+  group('directions', () {
+    const site = TestSiteSettings(longitudeDeg: 10);
+    final ra = localSiderealTimeDeg(_now, site.longitudeDeg);
+    final track = targetTrack(
+      site,
+      ra,
+      0,
+      from: _now.subtract(const Duration(hours: 6)),
+      to: _now.add(const Duration(hours: 6)),
+      intervals: 144,
+    );
+    TonightSkyObject t(int eastMin, int westMin, {bool tracked = true}) =>
+        TonightSkyObject(
+          id: 'T',
+          name: 'T',
+          type: 'G',
+          magnitude: 9,
+          raDeg: ra,
+          decDeg: 0,
+          altitudeDeg: 90,
+          maxAltitudeDeg: 90,
+          windowStartUtc: _now.subtract(Duration(minutes: eastMin)),
+          windowEndUtc: _now.add(Duration(minutes: westMin)),
+          track: tracked ? track : null,
+        );
+    bool kept(TonightSkyObject o, Set<CompassPoint> chosen) =>
+        _rows([o], BestChoices(directions: chosen)).isNotEmpty;
+    const east = {CompassPoint.e};
+
+    test('a Target stays when it stands there for an hour, wherever it is highest', () {
+      expect(kept(t(60, 180), east), isTrue);
+      expect(kept(t(55, 180), east), isFalse);
+      expect(kept(t(60, 180), {CompassPoint.s, CompassPoint.nw}), isFalse);
+    });
+
+    test('two chosen directions count together', () {
+      expect(kept(t(40, 45), east), isFalse);
+      expect(kept(t(40, 45), {CompassPoint.w}), isFalse);
+      expect(kept(t(40, 45), {CompassPoint.e, CompassPoint.w}), isTrue);
+    });
+
+    test('a dark window under an hour counts when all of it is there', () {
+      expect(kept(t(30, 0), east), isTrue);
+      expect(kept(t(30, 20), east), isFalse);
+    });
+
+    test('no direction keeps every Target, all eight too', () {
+      expect(kept(t(5, 5), const {}), isTrue);
+      expect(kept(t(5, 5), {...CompassPoint.values}), isTrue);
+    });
+
+    test('a Target whose way over the sky is not known goes under a direction', () {
+      expect(kept(t(180, 180, tracked: false), const {}), isTrue);
+      expect(kept(t(180, 180, tracked: false), east), isFalse);
+    });
+
+    test('a direction keeps the same Targets from the afternoon until dawn', () {
+      Set<String> at(CompassPoint d, DateTime utc) => {
+        for (final o in computeTonightSkyLocal(
+          site: const TestSiteSettings(latitudeDeg: 41, longitudeDeg: -74),
+          optics: null,
+          atUtc: utc,
+          limit: 0,
+          restOfNight: true,
+        ))
+          if (standsIn(o, {d})) o.id,
+      };
+      for (final d in CompassPoint.values) {
+        final noon = at(d, DateTime.utc(2026, 12, 25, 18));
+        expect(noon, isNotEmpty, reason: d.name);
+        expect(at(d, DateTime.utc(2026, 12, 25, 23, 30)), noon, reason: d.name);
+        expect(at(d, DateTime.utc(2026, 12, 26, 10)), noon, reason: d.name);
+      }
+    });
+  });
+
+  test('every row carries its height from dusk to dawn, and none without a site', () async {
+    Future<TargetTrack?> night(SiteSettings site) async {
+      final c = ProviderContainer(
+        overrides: [
+          tonightsBestPrefsServiceProvider.overrideWithValue(_GatedPrefs()),
+          tonightsBestProvider.overrideWith((ref) async => [_o('A')]),
+          statsTargetsProvider.overrideWith(() => _Stats(const [])),
+          siteSettingsProvider.overrideWith(() => _Site(site)),
+          clockProvider.overrideWithValue(() => _now),
+          skyClockProvider.overrideWith((ref) => const Stream<int>.empty()),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.listen(tonightsBestListProvider, (_, _) {});
+      await c.read(tonightsBestProvider.future);
+      return c.read(tonightsBestListProvider).value!.single.night;
+    }
+
+    const site = TestSiteSettings(latitudeDeg: 41, longitudeDeg: -74);
+    final dark = darkSpan(site, _now);
+    final track = (await night(site))!;
+    expect(track.samples.first.utc, dark.start);
+    expect(track.samples.last.utc, dark.end);
+    expect(
+      track.samples.first.altitudeDeg,
+      closeTo(
+        altitudeDegAt(10, 20, latitudeDeg: 41, longitudeDeg: -74, utc: dark.start!),
+        0.001,
+      ),
+    );
+    expect(await night(const TestSiteSettings()), isNull);
+  });
+
   group('kept choices', () {
     late Directory dir;
     setUp(() => dir = Directory.systemTemp.createTempSync('best_prefs'));
@@ -462,6 +587,43 @@ void main() {
       expect(got.fitsField, isTrue);
       expect(got.windowFromMin, 21 * 60);
       expect(got.windowToMin, 60);
+    });
+
+    test('the directions come back after a restart, and Clear filters drops them', () async {
+      Future<(TonightsBestChoicesNotifier, BestChoices)> start() async {
+        final c = make();
+        final n = c.read(tonightsBestChoicesProvider.notifier);
+        await n.ready;
+        return (n, c.read(tonightsBestChoicesProvider));
+      }
+
+      final (first, _) = await start();
+      first
+        ..toggleDirection(CompassPoint.e)
+        ..toggleDirection(CompassPoint.nw)
+        ..toggleDirection(CompassPoint.s)
+        ..toggleDirection(CompassPoint.s);
+      await first.saved;
+      final (second, got) = await start();
+      expect(got.directions, {CompassPoint.e, CompassPoint.nw});
+      expect(got.filtered, isTrue);
+      second.clearFilters();
+      await second.saved;
+      expect((await start()).$2.directions, isEmpty);
+    });
+
+    test('a stored direction that is none of the eight is dropped alone', () async {
+      File('${dir.path}/tonights_best.json').writeAsStringSync(
+        jsonEncode({
+          'directions': ['e', 'up', 7],
+          'fitsField': true,
+        }),
+      );
+      final c = make();
+      await c.read(tonightsBestChoicesProvider.notifier).ready;
+      final got = c.read(tonightsBestChoicesProvider);
+      expect(got.directions, {CompassPoint.e});
+      expect(got.fitsField, isTrue);
     });
 
     test(

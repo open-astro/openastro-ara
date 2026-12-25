@@ -7,6 +7,25 @@ import '../support/settings_values.dart';
 void main() {
   const site = TestSiteSettings(latitudeDeg: 34, longitudeDeg: -84);
 
+  test('a compass point is the 45° around it, north on both sides of 0', () {
+    expect(
+      [for (var a = 0; a < 360; a += 45) CompassPoint.at(a.toDouble())],
+      CompassPoint.values,
+    );
+    expect(
+      [337.4, 337.6, 359.9, 22.4, 22.6, 360.0, -45.0].map(CompassPoint.at),
+      [
+        CompassPoint.nw,
+        CompassPoint.n,
+        CompassPoint.n,
+        CompassPoint.n,
+        CompassPoint.ne,
+        CompassPoint.n,
+        CompassPoint.nw,
+      ],
+    );
+  });
+
   test(
     'the coming dark and the dark under way report the same dusk and dawn',
     () {

@@ -491,6 +491,21 @@ DateTime nearestTransitUtc(DateTime atUtc, double hourAngleDeg) {
   );
 }
 
+/// The eight compass points, clockwise from north, each for the 45° around it.
+enum CompassPoint {
+  n,
+  ne,
+  e,
+  se,
+  s,
+  sw,
+  w,
+  nw;
+
+  static CompassPoint at(double azimuthDeg) =>
+      values[(mod360(azimuthDeg) / 45).round() % values.length];
+}
+
 typedef TargetSample = ({DateTime utc, double altitudeDeg, double azimuthDeg});
 
 /// A target projection at a fixed site. Reuses the latitude and declination
