@@ -710,11 +710,11 @@ int? _ditherCadence(ProviderContainer container, TargetPlanChoice choice) {
 
 /// §38.9 — the live-append phase: when the selected sequence's run is ACTIVE,
 /// send [targetBlock] through the daemon's live-add (it joins the executing
-/// plan at the same slot [appendTargetToRunBody] would pick — before any
-/// session-end warm/park steps). Returns the appended result, or null to fall
-/// through: no active run (probe says idle — the ordinary append handles it),
-/// a failed probe, or a 409 refusal (the run ended or is winding down, so the
-/// compose-mood paths apply after all). Non-409 daemon errors and transport
+/// plan at the same slot [appendTargetToRunBody] would pick, before what closes
+/// the night: [targetAppendIndex]). Returns the appended result, or null to
+/// fall through: no active run (probe says idle — the ordinary append handles
+/// it), a failed probe, or a 409 refusal (the run ended or is winding down, so
+/// the compose-mood paths apply after all). Non-409 daemon errors and transport
 /// failures on the live-add itself rethrow — the edit may have been applied.
 Future<ImagingRunResult?> _tryLiveAppend(
   ProviderContainer container,
@@ -747,7 +747,7 @@ Future<ImagingRunResult?> _tryLiveAppend(
         detail = await api.addRunItem(
           id,
           parentPath: const [],
-          index: liveAppendIndex(serverBody),
+          index: targetAppendIndex(serverBody),
           item: inheritDawnStop(serverBody, block),
         );
         serverBody = detail.body;
@@ -768,8 +768,9 @@ Future<ImagingRunResult?> _tryLiveAppend(
       }
       // Nothing landed — the original single-block contract applies. 409: the
       // run ended/wound down — compose path. 422: the slot is locked (the
-      // session-end steps already started, so nothing can join this run) —
-      // fall through, where the still-active run makes it a fresh sequence.
+      // steps or blocks that close the night already started, so nothing can
+      // join this run) — fall through, where the still-active run makes it a
+      // fresh sequence.
       final code = e.response?.statusCode;
       if (code == 409 || code == 422) return null;
       rethrow;
