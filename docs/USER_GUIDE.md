@@ -208,8 +208,10 @@ time; with none, you see the drawn stars and objects, and the framing card says 
   order. The score counts what is left of the night, the hours above 30° from now to dawn, so a
   target that is about to set falls back. **Sort and filter** (always open in Simple Mode) sorts by
   best, most hours, transit or altitude now, and filters by type, peak altitude, the hours you image,
-  what fits your field and the direction in the sky (a target stays when it stands there for an hour
-  or more tonight). **Up now** switches itself on after dark until you choose yourself.
+  what fits your field and the direction in the sky. With a direction the list shows the best targets
+  of that side: those that stand there for an hour or more of the night, from now on with **Up now**,
+  and within your imaging hours when you set them. **Up now** switches itself on after dark until you
+  choose yourself.
   The small curve on a row is the target's height from dusk to dawn, over the line of the horizon; the
   bar with a dot is now.
   **Why?** on a row gives the reasons behind the score, the filter advice, the hours the target needs
