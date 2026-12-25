@@ -985,6 +985,85 @@ namespace OpenAstroAra.Test {
             await FinishedAsync(sut);
         }
 
+        // ─── the warm-up on a night colder than its +10 °C target (#1901) ───
+
+        /// <summary>A camera at -10 °C, warmed 1 °C a minute, whose reading follows from the last set-point (null before the
+        /// first). The list fills with the set-points it was given.</summary>
+        private List<double> WarmingCamera(Func<double?, CameraDto?> read) {
+            profiles.Setup(p => p.GetImagingDefaults()).Returns(new ImagingDefaultsDto(
+                ExposureSeconds: 60, Gain: 100, Offset: 10, Bin: 1, FrameKind: "light",
+                CoolerTargetC: -10, CoolerRampCPerMin: 1, WarmupAtSessionEnd: false));
+            var setpoints = new List<double>();
+            camera.Setup(c => c.SetCoolerAsync(true, It.IsAny<double?>(), It.IsAny<CancellationToken>()))
+                .Callback<bool, double?, CancellationToken>((_, target, _) => setpoints.Add(target!.Value))
+                .Returns(Task.CompletedTask);
+            camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => read(setpoints.Count == 0 ? null : setpoints[^1]));
+            return setpoints;
+        }
+
+        private static CameraDto Reading(double? temperature, double? power, EquipmentConnectionState state = EquipmentConnectionState.Connected) =>
+            new("cam-1", "Test Cam", state, null, new CameraStateDto("idle", temperature, power, true, null));
+
+        [Test]
+        public async Task The_warm_up_ends_when_the_sensor_stops_at_the_outside_temperature() {
+            var setpoints = WarmingCamera(setpoint => setpoint > -2 ? Reading(-2, 0) : Reading(setpoint ?? -10, 40));
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.Multiple(() => {
+                Assert.That(setpoints[^1], Is.EqualTo(0), "two minutes past the -2 °C it stopped at, and not on to +10 °C");
+                Assert.That(Calls(), Does.Contain("cooler-off").And.Contain("disconnect-camera"));
+                var warm = status.Steps.Single(s => s.Id == EndNightStepIds.WarmCooler);
+                Assert.That(warm.State, Is.EqualTo(EndNightStepStates.Done));
+                Assert.That(warm.Detail, Is.EqualTo("Cooler warmed from -10°C to -2°C, as warm as the night is, and switched off."));
+            });
+        }
+
+        [Test]
+        public async Task A_sensor_that_lags_while_the_cooler_still_works_is_warmed_to_the_end() {
+            var setpoints = WarmingCamera(_ => Reading(-10, 80));
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(setpoints[^1], Is.EqualTo(ShutdownLadder.WarmTargetC));
+            Assert.That(StepState(status, EndNightStepIds.WarmCooler), Is.EqualTo(EndNightStepStates.Done));
+        }
+
+        [Test]
+        public async Task A_camera_that_gives_no_power_reading_ends_the_warm_up_only_after_the_sensor_stood_still() {
+            // It stands still at first, then warms 3 °C behind the set-point all the way up to the -2 °C outside.
+            var setpoints = WarmingCamera(setpoint => Reading(setpoint is double sp ? Math.Clamp(sp - 3, -10, -2) : -10, null));
+            await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(setpoints[^1], Is.EqualTo(3), "-2 °C came at the set-point 1 °C; two minutes without a change follow");
+            Assert.That(Calls(), Does.Contain("cooler-off"));
+        }
+
+        [Test]
+        public async Task A_sensor_that_never_got_warmer_is_no_sign_of_a_cold_night_without_a_power_reading() {
+            var setpoints = WarmingCamera(_ => Reading(-10, null));
+            await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(setpoints[^1], Is.EqualTo(ShutdownLadder.WarmTargetC), "it may be a cold sensor that has not begun to warm");
+        }
+
+        [TestCase("throws")]
+        [TestCase("no camera")]
+        [TestCase("no temperature")]
+        [TestCase("no contact")]
+        public async Task A_camera_read_that_fails_does_not_end_the_warm_up(string fault) {
+            var setpoints = WarmingCamera(setpoint => (setpoint is null ? "" : fault) switch {
+                "throws" => throw new InvalidOperationException("the camera did not answer"),
+                "no camera" => null,
+                "no temperature" => Reading(null, null),
+                "no contact" => Reading(-10, 0, EquipmentConnectionState.Error),
+                _ => Reading(-10, 0),
+            });
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(setpoints[^1], Is.EqualTo(ShutdownLadder.WarmTargetC));
+            Assert.That(StepState(status, EndNightStepIds.WarmCooler), Is.EqualTo(EndNightStepStates.Done));
+        }
+
         // ─── the endpoint wiring ───
 
         [Test]

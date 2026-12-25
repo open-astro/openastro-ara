@@ -60,7 +60,8 @@ public sealed partial class ShutdownLadder {
 
     /// <summary>The set-point the warm-up ramps toward. +10 °C is a safely
     /// "warm" TEC target for any climate; the cooler turns OFF once reached, so
-    /// the sensor finishes settling to true ambient passively.</summary>
+    /// the sensor finishes settling to true ambient passively. On a night colder than
+    /// that the sensor stops short of it, and <see cref="AsWarmAsTheNight"/> ends the ramp there.</summary>
     internal const double WarmTargetC = 10.0;
 
     private readonly IProfileStore? _profiles;
@@ -375,7 +376,8 @@ public sealed partial class ShutdownLadder {
     /// §58.12 step "warm cooler": step the set-point from the current CCD
     /// temperature toward <see cref="WarmTargetC"/> at the profile's
     /// <c>CoolerRampCPerMin</c> (default 1 °C/min), then switch the cooler off.
-    /// Bounded by <see cref="WarmHardCap"/>. A camera with the cooler already
+    /// Bounded by <see cref="WarmHardCap"/>, and over sooner once the sensor is as warm as
+    /// the night (<see cref="AsWarmAsTheNight"/>). A camera with the cooler already
     /// off (or no readable temperature) skips the ramp entirely. An abandon during the
     /// (long) ramp leaves the cooler ON at its current set-point and answers
     /// <see cref="LadderOutcome.Cancelled"/>; an exception answers <see cref="LadderOutcome.Failed"/>.
@@ -406,6 +408,45 @@ public sealed partial class ShutdownLadder {
         } catch (Exception ex) {
             LogStepFailed("camera", ex);
             return new(LadderOutcome.Failed, "Camera warm-up/disconnect FAILED. ");
+        }
+    }
+
+    /// <summary>#1901 — whether the warm-up has nothing left to do: a cooler can only cool, so on a night colder than
+    /// <see cref="WarmTargetC"/> the sensor stops at the outside temperature while the set-point climbs on. That is so once
+    /// the set-point is <see cref="SetpointAheadC"/> above the sensor and the sensor got no warmer for
+    /// <see cref="CameraService.CoolingStallTimeout"/> of ramp time with the cooler idle all along. A cooler that still
+    /// works holds the sensor back itself, so its sensor only lags. A cooler whose power cannot be read counts as idle once
+    /// the sensor has warmed at all: before that, a sensor that stands still may be a cold one that has not begun to.</summary>
+    private sealed class AsWarmAsTheNight(double startTemp) {
+        private const double SetpointAheadC = 2.0;
+        private double _warmest = startTemp;
+        private bool _warmed;
+        private TimeSpan _still;
+
+        /// <summary>One look at the camera, <paramref name="elapsed"/> of ramp time after the last one.</summary>
+        public bool Look(double sensor, double? coolerPowerPct, double setpoint, TimeSpan elapsed) {
+            if (sensor - _warmest >= CameraService.CoolingProgressC) {
+                _warmest = sensor;
+                _warmed = true;
+                _still = TimeSpan.Zero;
+                return false;
+            }
+            var idle = CameraService.Saturated(coolerPowerPct, cooling: false) && (_warmed || coolerPowerPct is not null);
+            _still = idle ? _still + elapsed : TimeSpan.Zero;
+            return _still >= CameraService.CoolingStallTimeout && setpoint - sensor >= SetpointAheadC;
+        }
+    }
+
+    /// <summary>The camera's reading during the warm-up; null when there is none, which says nothing about the sensor.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A failed look at the camera must not end the warm-up: the ramp goes on to its target without it.")]
+    private async Task<CameraStateDto?> ReadWarmingAsync(ICameraService camera) {
+        try {
+            var dto = await camera.GetAsync(CancellationToken.None).ConfigureAwait(false);
+            return dto is { State: EquipmentConnectionState.Connected } ? dto.Runtime : null;
+        } catch (Exception ex) {
+            LogStepFailed("camera-read", ex);
+            return null;
         }
     }
 
@@ -444,6 +485,8 @@ public sealed partial class ShutdownLadder {
         var setpoint = startTemp;
         var started = DateTimeOffset.UtcNow;
         var stepFailed = false;
+        var night = new AsWarmAsTheNight(startTemp);
+        double? asWarmAs = null;
         while (setpoint < WarmTargetC && DateTimeOffset.UtcNow - started < WarmHardCap) {
             setpoint = Math.Min(WarmTargetC, setpoint + stepC);
             try {
@@ -466,6 +509,11 @@ public sealed partial class ShutdownLadder {
                 // the race the abandon signal prevents) and keep the camera connected.
                 return new(LadderOutcome.Cancelled, $"Cooler warm-up abandoned at {setpoint:F0}°C set-point — cooler left ON. ");
             }
+            if (await ReadWarmingAsync(camera).ConfigureAwait(false) is { CcdTemperature: double sensor } reading
+                    && night.Look(sensor, reading.CoolerPowerPct, setpoint, TimeSpan.FromMinutes(1))) {
+                asWarmAs = sensor;
+                break;
+            }
         }
         await camera.SetCoolerAsync(false, null, CancellationToken.None).ConfigureAwait(false);
         // Be honest about WHICH condition ended the ramp: a hard-cap exit cut
@@ -474,6 +522,8 @@ public sealed partial class ShutdownLadder {
         // completed warm-up (the sensor may still have been cold at power cut).
         var text = stepFailed
             ? $"Cooler warm-up step to {setpoint:F0}°C FAILED — cooler switched off early. "
+            : asWarmAs is double reached
+                ? $"Cooler warmed from {startTemp:F0}°C to {reached:F0}°C, as warm as the night is, and switched off. "
             : setpoint >= WarmTargetC
                 ? $"Cooler warmed from {startTemp:F0}°C and switched off. "
                 : $"Cooler warm-up HIT THE {WarmHardCap.TotalMinutes:F0}-minute cap at {setpoint:F0}°C set-point (target {WarmTargetC:F0}°C) — switched off early. ";
