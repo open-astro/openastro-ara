@@ -1776,17 +1776,16 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
           : off
           ? null
           : () async {
+              final plan = ref.read(simpleRunProvider.notifier);
               // Not while imaging: Start now only reorders.
               if (!imaging && !await simpleAskPolarAlign(ref)) {
                 return;
               }
-              if (!mounted) return;
-              final ok = await ref
-                  .read(simpleRunProvider.notifier)
-                  .createAndStart(
-                    startAt: imaging ? null : startAt,
-                  );
-              if (ok) widget.onCreated();
+              // Upright the question closed this sheet: it starts without it.
+              final ok = await plan.createAndStart(
+                startAt: imaging ? null : startAt,
+              );
+              if (ok && mounted) widget.onCreated();
             },
       child: Text(
         inPreflight
