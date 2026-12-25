@@ -94,18 +94,31 @@ namespace OpenAstroAra.Server.Services {
             return watch.Shifted;
         }
 
-        /// <summary>A Polar Aligner's motors stop following a readout that can no longer be trusted, until the next measurement
-        /// (<see cref="PolarAlignCorrectionCauses.MountShifted"/>). One worked by hand, or stopped already, is left as it is.</summary>
+        /// <summary>After each measurement of a readout that can no longer be trusted: a Polar Aligner's motors stop following it,
+        /// until the next measurement of the axis (<see cref="PolarAlignCorrectionCauses.MountShifted"/>). One worked by hand,
+        /// or stopped already, is left as it is, but a Stop that is still owed goes out again, as on a good readout.</summary>
         private async Task HoldAlignerAfterShiftAsync(int gen) {
-            AlignerRun run;
+            AlignerRun? run;
+            bool correcting;
             lock (_gate) {
-                if (_generation != gen || _alignerRun is not { Stopped: false } live
-                        || _aligner is null or { State: PolarAlignCorrectionStates.Manual }) {
-                    return;
-                }
-                run = live;
+                run = _generation == gen ? _alignerRun : null;
+                correcting = run is { Stopped: false } && _aligner is not (null or { State: PolarAlignCorrectionStates.Manual });
+            }
+            if (run is null) {
+                return;
+            }
+            if (!correcting) {
+                await ResendOwedStopAsync(gen, run).ConfigureAwait(false);
+                return;
             }
             await StopCorrectingAsync(gen, run, PolarAlignCorrectionCauses.MountShifted, deviceText: null).ConfigureAwait(false);
+            lock (_gate) {
+                if (run is { StopOwed: true, LastStop.Cause: PolarAlignCorrectionCauses.MountShifted }) {
+                    // Motors that would not stop do not start again by themselves (NoteOwedStopConfirmedLocked): once their
+                    // Stop is confirmed they wait for the user's Resume, not only for the new measurement.
+                    run.LastStop = (PolarAlignCorrectionCauses.StopNotConfirmed, null, null);
+                }
+            }
         }
 
         [LoggerMessage(EventId = 4597, Level = LogLevel.Information, Message = "§45 polar-align: watching for a shift: camera {AwayDeg:F1}° from the mount axis, one degree of roll is worth {ArcminPerDegree:F1}′ of readout, the measured point's roll scatters {SpreadDeg}° over {Solves} solves")]

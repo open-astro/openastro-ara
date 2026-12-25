@@ -450,6 +450,89 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task Motors_the_person_stops_after_a_shift_stay_stopped_through_Measure_again() {
+            var aligner = new FakeAligner(azOffset: 1, altOffset: 1);
+            var (svc, ws, camera, _) = await ShiftedWithAlignerAsync(aligner, PolarAlignCorrectionCauses.MountShifted).ConfigureAwait(false);
+            using var _svc = svc;
+            var moves = aligner.Moves.Length;
+
+            await svc.StopAlignerAsync(null, CancellationToken.None).ConfigureAwait(false);
+            Assert.That((await AlignerStatusAsync(svc).ConfigureAwait(false))!.Cause, Is.EqualTo(PolarAlignCorrectionCauses.StoppedByUser));
+            camera.CameraTurnDeg = 0.0;
+            await MeasureAgainToAdjustingAsync(svc, ws, photos: 4).ConfigureAwait(false);
+
+            Assert.That((await AlignerStatusAsync(svc).ConfigureAwait(false))!.Cause, Is.EqualTo(PolarAlignCorrectionCauses.StoppedByUser));
+            Assert.That(aligner.Moves, Has.Length.EqualTo(moves), "until Resume");
+            await svc.ResumeAlignerAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        /// <summary>A run whose motors were done, and then a camera that turned in its holder: up to the stop of the motors with
+        /// <paramref name="cause"/>.</summary>
+        private static async Task<(PolarAlignService Svc, WsRecorder Ws, AlignerRigCamera Camera, InMemoryProfileStore Store)> ShiftedWithAlignerAsync(
+                FakeAligner aligner, string cause, bool stopFails = false) {
+            var camera = new AlignerRigCamera(aligner);
+            var ws = new WsRecorder();
+            var store = NewStore();
+            var svc = NewService(NewFake(), camera, null, ws, store, aligner: aligner);
+            svc.AlignerPoll = TimeSpan.FromMilliseconds(5);
+            svc.AlignerStopWindow = TimeSpan.FromMilliseconds(60);
+            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await AlignerEventAsync(ws, PolarAlignCorrectionStates.Converged).ConfigureAwait(false);
+            aligner.StopFails = stopFails;
+            camera.CameraTurnDeg = 4.0;
+            await AlignerEventAsync(ws, e => IsStoppedWith(e, cause)).ConfigureAwait(false);
+            return (svc, ws, camera, store);
+        }
+
+        [Test]
+        public async Task A_Stop_the_motors_did_not_confirm_goes_out_again_while_the_readout_is_shifted_and_they_then_wait_for_Resume() {
+            var aligner = new FakeAligner(azOffset: 1, altOffset: 1);
+            var (svc, ws, camera, _) = await ShiftedWithAlignerAsync(aligner, PolarAlignCorrectionCauses.StopNotConfirmed, stopFails: true).ConfigureAwait(false);
+            using var _svc = svc;
+            var (stops, moves) = (aligner.Stops, aligner.Moves.Length);
+
+            // The link comes back: the app says that Ara sends Stop again at each measurement.
+            var mark = ws.Events.Count;
+            aligner.StopFails = false;
+            var photos = Progress(ws).Length;
+            await ws.WhenCountAsync(WsEventCatalog.PolarAlignProgress, photos + 4).WaitAsync(SignalTimeout).ConfigureAwait(false);
+
+            Assert.That(aligner.Stops, Is.EqualTo(stops + 1), "sent once, and confirmed");
+            Assert.That(aligner.SourceStopOwed, Is.False);
+            var told = ws.Events.Skip(mark).Where(e => e.Type == WsEventCatalog.PolarAlignCorrection).Select(e => e.Payload).ToArray();
+            Assert.That(told, Has.Length.EqualTo(1));
+            Assert.That(IsStoppedWith(told[0], PolarAlignCorrectionCauses.StopConfirmed), Is.True);
+
+            // Motors that would not stop do not start again by themselves, a new measurement or not.
+            camera.CameraTurnDeg = 0.0;
+            await MeasureAgainToAdjustingAsync(svc, ws, photos: 4).ConfigureAwait(false);
+            Assert.That((await AlignerStatusAsync(svc).ConfigureAwait(false))!.Cause, Is.EqualTo(PolarAlignCorrectionCauses.StopConfirmed));
+            Assert.That(aligner.Moves, Has.Length.EqualTo(moves));
+            await svc.ResumeAlignerAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        [Test]
+        public async Task Measure_again_that_confirms_an_owed_Stop_says_so() {
+            var aligner = new FakeAligner(azOffset: 1, altOffset: 1);
+            var (svc, ws, camera, store) = await ShiftedWithAlignerAsync(aligner, PolarAlignCorrectionCauses.StopNotConfirmed, stopFails: true).ConfigureAwait(false);
+            using var _svc = svc;
+            // Photo by photo, so no measurement sends the Stop before Measure again does.
+            store.PutPolarAlignSettings(store.GetPolarAlignSettings() with { LoopMode = PolarAlignLoopModes.SingleFrame });
+            while (!(await svc.GetStatusAsync(CancellationToken.None).ConfigureAwait(false)).WaitingForCapture) {
+                await Task.Delay(5).ConfigureAwait(false);
+            }
+            aligner.StopFails = false;
+            camera.CameraTurnDeg = 0.0;
+
+            await MeasureAgainToAdjustingAsync(svc, ws).ConfigureAwait(false);
+
+            Assert.That((await AlignerStatusAsync(svc).ConfigureAwait(false))!.Cause, Is.EqualTo(PolarAlignCorrectionCauses.StopConfirmed));
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        [Test]
         public async Task Measure_again_fails_the_run_before_the_mount_moves_when_the_motors_do_not_confirm_their_stop() {
             var aligner = new FakeAligner(azOffset: 20, altOffset: 10);
             var camera = new AlignerRigCamera(aligner);
