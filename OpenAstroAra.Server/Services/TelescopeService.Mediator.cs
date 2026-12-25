@@ -53,9 +53,10 @@ namespace OpenAstroAra.Server.Services;
 /// as the focuser/rotator/dome mediators do. The tracking writes are prompt synchronous calls.
 /// The §28 centering loop also drives <see cref="Sync(Coordinates)"/> (a real
 /// <c>SyncToCoordinates</c>, epoch-transformed + capability/parked-guarded), and the §58.4
-/// <see cref="MeridianFlip"/> is the pier-side hint + goto the flip executor runs (#1238). Members no
-/// registered consumer reaches (MoveAxis, PulseGuide, the topocentric slews, custom tracking rates,
-/// snap port) stay no-op stubs — each is documented at its declaration.
+/// <see cref="MeridianFlip"/> is the pier-side hint + goto the flip executor runs (#1238).
+/// <see cref="SlewToTopocentricCoordinates"/> aims twilight sky flats (#1185): an ordinary goto to an
+/// altitude and azimuth. Members no registered consumer reaches (MoveAxis, PulseGuide, custom tracking
+/// rates, snap port) stay no-op stubs — each is documented at its declaration.
 /// </summary>
 public sealed partial class TelescopeService : ITelescopeMediator {
 
@@ -350,6 +351,39 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             }
             return arrived;
         }
+    }
+
+    // Test knob: the altitude and azimuth to RA/Dec conversion (a test stands in for a missing astronomy library).
+    internal Func<TopocentricCoordinates, Coordinates> ToEquatorial { get; set; } = coords => coords.Transform(Epoch.JNOW);
+
+    /// <summary>#1185 — a goto to an altitude and azimuth (SlewScopeToAltAz: twilight sky flats). The place becomes the RA/Dec
+    /// it has at this moment and goes the way of every goto, so the asker's Move Admission rules, the position limits, the
+    /// parked and clock checks and the settle apply. With nothing to work the place out from it is refused: never a guess.</summary>
+    public Task<bool> SlewToTopocentricCoordinates(TopocentricCoordinates coords, MoveAsker asker, CancellationToken token) {
+        ArgumentNullException.ThrowIfNull(coords);
+        if (ConnectedClientOrNull() is null) {
+            return Task.FromResult(false); // before the conversion, as in GotoAsync: it calls the native library
+        }
+        if (!HasSite(coords.Latitude.Degree, coords.Longitude.Degree)) {
+            throw AltAzRefused("The site has no location, so there is no way to tell where that part of the sky is. Set the location in Settings.");
+        }
+        Coordinates target;
+        try {
+            target = ToEquatorial(coords);
+        } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException
+                or BadImageFormatException or TypeInitializationException) {
+            throw AltAzRefused("The astronomy library is missing on the server, so there is no way to tell where that part of the sky is. Install the server again.", ex);
+        }
+        return SlewToCoordinatesAsync(target, asker, token);
+    }
+
+    [Obsolete("Use SlewToTopocentricCoordinates instead.")]
+    public Task<bool> SlewToCoordinatesAsync(TopocentricCoordinates coords, MoveAsker asker, CancellationToken token) =>
+        SlewToTopocentricCoordinates(coords, asker, token);
+
+    private SequenceEntityFailedException AltAzRefused(string reason, Exception? cause = null) {
+        LogSlewTargetRefused("telescope.slew", reason);
+        return cause is null ? new SequenceEntityFailedException(reason) : new SequenceEntityFailedException(reason, cause);
     }
 
     // The goto alone: drive the slew and wait for arrival, no settle. The flip goto uses it directly —
@@ -1140,19 +1174,11 @@ public sealed partial class TelescopeService : ITelescopeMediator {
 
     // ── Unconsumed mediator surface — documented no-op stubs ─────────────────────────────────────
     // No registered headless instruction reaches these: MoveAxis/PulseGuide are interactive-GUI /
-    // guider-calibration aids; the topocentric slews back SlewScopeToAltAz (not registered); custom
-    // tracking rates and the snap port have no headless consumer. Each reports "didn't succeed"
-    // like the stub.
+    // guider-calibration aids; custom tracking rates and the snap port have no headless consumer.
+    // Each reports "didn't succeed" like the stub.
 
     public void MoveAxis(TelescopeAxes axis, double rate) { }
     public void PulseGuide(GuideDirections direction, int duration) { }
-
-    [Obsolete("Use SlewToTopocentricCoordinates instead.")]
-    public Task<bool> SlewToCoordinatesAsync(TopocentricCoordinates coords, MoveAsker asker, CancellationToken token) =>
-        Task.FromResult(false);
-
-    public Task<bool> SlewToTopocentricCoordinates(TopocentricCoordinates coords, MoveAsker asker, CancellationToken token) =>
-        Task.FromResult(false);
 
     public bool SetCustomTrackingRate(SiderealShiftTrackingRate rate) => false;
     public bool SendToSnapPort(bool start) => false;

@@ -15,10 +15,11 @@
 using Newtonsoft.Json;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Locale;
+using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Core.Utility.Notification;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -31,8 +32,11 @@ using System.Windows;
 
 namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
 
+    /// <summary>Points the mount at an altitude and azimuth (twilight sky flats, #1185). When the mount does not get there the
+    /// run pauses and says why, for every reason the mount can have: the flats after it would be taken at the wrong place. It
+    /// never unparks the mount.</summary>
     [JsonObject(MemberSerialization.OptIn)]
-    public class SlewScopeToAltAz : SequenceItem, IValidatable {
+    public class SlewScopeToAltAz : SequenceItem, IValidatable, IGoToTargetStep {
 
         public SlewScopeToAltAz(IProfileService profileService, ITelescopeMediator telescopeMediator, IGuiderMediator guiderMediator) {
             this.profileService = profileService;
@@ -43,7 +47,9 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
             profileService.LocationChanged += ProfileService_LocationChanged;
         }
 
-        private void ProfileService_LocationChanged(object? sender, EventArgs e) {
+        private void ProfileService_LocationChanged(object? sender, EventArgs e) => TakeSiteFromProfile();
+
+        private void TakeSiteFromProfile() {
             Coordinates?.SetPosition(Angle.ByDegree(profileService.ActiveProfile.AstrometrySettings.Latitude), Angle.ByDegree(profileService.ActiveProfile.AstrometrySettings.Longitude), profileService.ActiveProfile.AstrometrySettings.Elevation);
         }
 
@@ -75,14 +81,26 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            if (telescopeMediator.GetInfo().AtPark) {
-                Notifier.ShowError(Loc.Instance["LblTelescopeParkedWarning"]);
-                throw new SequenceEntityFailedException(Loc.Instance["LblTelescopeParkedWarning"]);
-            }
-            var stoppedGuiding = await guiderMediator.StopGuiding(token);
-            await telescopeMediator.SlewToTopocentricCoordinates(Coordinates.Coordinates, MoveAsker.Session, token);
+            // A patch of sky under the horizon limit pauses too. It is no target of the night to skip to the next one from.
+            var skips = ErrorBehavior == InstructionErrorBehavior.SkipInstructionSetOnError;
+            var gate = skips || ErrorBehavior == InstructionErrorBehavior.ContinueOnError ? ItemUtility.GetPauseGate(Parent) : null;
+            var stoppedGuiding = false;
+            await GoToOrPause.RunAsync(gate, endsBelowHorizon: skips, async () => {
+                var info = telescopeMediator.GetInfo();
+                if (!info.Connected) {
+                    throw new SequenceEntityFailedException(Loc.Instance["LblTelescopeNotConnected"]);
+                }
+                if (info.AtPark) {
+                    throw new SequenceEntityFailedException(Loc.Instance["LblTelescopeParkedWarning"]);
+                }
+                stoppedGuiding |= await guiderMediator.StopGuiding(token);
+                TakeSiteFromProfile();
+                if (!await telescopeMediator.SlewToTopocentricCoordinates(Coordinates.Coordinates, MoveAsker.Session, token)) {
+                    throw new SequenceEntityFailedException("The mount did not make the slew. Check that it is connected and not parked.");
+                }
+            }, progress, token);
             if (stoppedGuiding) {
-                await guiderMediator.StartGuiding(false, progress, token);
+                await Guider.StartGuiding.RestartAfterSlew(guiderMediator, Parent, progress, token);
             }
         }
 
@@ -100,13 +118,15 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
             base.Teardown();
         }
 
+        /// <summary>Says when the mount is not connected, but lets the step run: it then pauses the run with that reason. A step
+        /// that fails here is passed over with no word to the user.</summary>
         public bool Validate() {
             var i = new List<string>();
             if (!telescopeMediator.GetInfo().Connected) {
                 i.Add(Loc.Instance["LblTelescopeNotConnected"]);
             }
             Issues = i;
-            return i.Count == 0;
+            return true;
         }
 
         public override string ToString() {
