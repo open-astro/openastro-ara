@@ -1,10 +1,10 @@
 # Releases, betas and stable branches
 
 This page says how OpenAstro Ara is versioned and released. The scheme is
-AlpacaBridge's (its `docs/beta-channel.md`), with one big difference: an Ara
-release is **source only**. A release is a git tag, plain-language notes and a
-full source tarball. No `.deb`, apt package or app binary is published. You
-build the daemon and the app yourself (see [RUNNING.md](RUNNING.md)).
+AlpacaBridge's (its `docs/beta-channel.md`). A release is a git tag,
+plain-language notes, a ready-made package of Ara Server for the rig and the
+full source. Everything is free for everyone. There is no ready-made app yet:
+you build the app yourself (see [RUNNING.md](RUNNING.md)).
 
 Development stays on `master`. Each minor or major release is cut onto a stable
 branch `stable/X.Y`, tested as a beta, hardened with bug fixes only, and then
@@ -165,9 +165,10 @@ stable branch). It follows every beta tag, the stable tag and every hotfix.
 2. **Beta.** A maintainer tags the release PR's merge commit on `stable/X.Y`
    with an annotated tag `vX.Y.0-beta.N` and pushes it. `release.yml` checks the
    tag sits on its own `stable/X.Y` and matches `VERSION`, then makes a GitHub
-   pre-release from the notes file with the source tarball attached. Then merge
-   down into `master`. If the publish job fails, re-run it the same day: the
-   tarball it reads is kept for 1 day. After that, re-run the whole workflow.
+   pre-release from the notes file with the server package and the source
+   tarball attached. Then merge down into `master`. If the publish job fails,
+   re-run it the same day: the files it reads are kept for 1 day. After that,
+   re-run the whole workflow.
 3. **Fix.** A bug found in the beta that the previous stable release did not
    have is fixed by a PR against `stable/X.Y` (see the admission test). It is not
    fixed on `master` first and cherry-picked. A defect the previous release also
@@ -180,7 +181,8 @@ stable branch). It follows every beta tag, the stable tag and every hotfix.
    `python3 scripts/changelog-fragments.py --release X.Y.0 --date YYYY-MM-DD`
    writes the dated `CHANGELOG.md` section and deletes the fragments, and the
    merge commit is tagged `vX.Y.0`. `release.yml` makes a normal (Latest)
-   release.
+   release. It refuses a stable tag on a commit that is not on `stable/X.Y` or
+   `master`, so a tag on an unmerged branch publishes nothing.
 6. **Final merge down.** Merge `stable/X.Y` into `master` once more. It carries
    the dated changelog section, the new `VERSION`, badge, `pubspec.yaml`
    version and `kAraAppVersion` (the exception above), and the deleted fragments. If `master`
@@ -224,13 +226,19 @@ All of these hold before a beta is promoted to stable:
 
 A hotfix needs none of these.
 
-## What a release contains (source only)
+## What a release contains
 
 A GitHub Release for tag `vX.Y.Z` (or `vX.Y.Z-beta.N`, marked pre-release) holds:
 
 - **The notes**: `docs/releases/<semver>.md`, written in plain language (see
   [releases/README.md](releases/README.md)), with a link to the
   `CHANGELOG.md` section.
+- **`openastroara-server_<semver>_arm64.deb`**: Ara Server for the rig's
+  computer (64-bit ARM, Debian 13 trixie or newer), with the plate solver and
+  the sky catalogs inside. [DEPLOY.md](DEPLOY.md#quick-start) says how to
+  install it. `release.yml` builds it from the tag, installs it on a clean
+  Debian and checks that the server starts. Only then does the Release appear.
+- **`openastroara-server_<semver>_arm64.deb.sha256`**: its checksum.
 - **`openastro-ara-<semver>-source.tar.gz`**: the full source with every git
   submodule (`third_party/erfa`, `third_party/supernovas`,
   `third_party/astap`), unpacking into one folder `openastro-ara-<semver>/`.
@@ -240,11 +248,48 @@ A GitHub Release for tag `vX.Y.Z` (or `vX.Y.Z-beta.N`, marked pre-release) holds
 GitHub also adds its own "Source code (zip)" and "(tar.gz)" links to every
 release. **Do not use them**: they leave out the submodules, so the build fails.
 
-Nothing else is attached. There is no `.deb`, no apt upload and no app package.
+There is no ready-made app yet.
+
+A published package is never replaced, and a fix gets the next version number. A
+re-run of the workflow keeps a published package and uploads only what is
+missing or did not finish uploading. If the package came from another commit
+(the tag was moved), the run stops with an error and changes nothing on the
+Release: use the next version.
+
+### The package and the apt repository
+
+**The OpenAstro apt repository has no Ara release yet.** The `0.0.0-dev` build of
+`openastroara-server` that it still lists is an old test build: do not install
+it. A change to that repository is planned that makes it take the package from
+the GitHub Release. It will find the file by name and check it against its
+`.sha256`, so these forms are a contract between the two repositories:
+
+| Tag             | File on the Release                            | `Version:` in the package |
+| --------------- | ---------------------------------------------- | ------------------------- |
+| `v1.0.0-beta.1` | `openastroara-server_1.0.0-beta.1_arm64.deb`   | `1.0.0~beta1`             |
+| `v1.0.0`        | `openastroara-server_1.0.0_arm64.deb`          | `1.0.0`                   |
+
+The file name has the tag's spelling because GitHub does not keep a `~` in a file
+name. A beta will go to the beta area of the repository and a stable release to
+the main one.
+
+After it publishes a Release, `release.yml` can start the apt repository's
+release run: target `server-beta` for a beta, `server` for a stable release. This
+needs the repository variable `APT_RELEASE_APP_CLIENT_ID` and the secret
+`APT_RELEASE_APP_PRIVATE_KEY`, and is skipped while the variable is not set.
+
+**Set the variable only after the change above is merged in the apt repository.**
+Before that the start looks fine, but the run it starts waits for a build machine
+that is offline. While it waits, it also blocks AlpacaBridge's releases to apt.
+
+When the start is skipped or fails, the Release is still complete. Do not tag
+again for it. Once the change is merged, the apt repository also looks for new
+Ara releases by itself every few hours. Today it does not.
 
 ## Building a release
 
-Either download the tarball and check it:
+You need this for the app, or to build the server yourself. Either download the
+tarball and check it:
 
 ```bash
 sha256sum -c openastro-ara-1.0.0-beta.1-source.tar.gz.sha256
@@ -260,11 +305,11 @@ cd openastro-ara
 ```
 
 Then follow [RUNNING.md](RUNNING.md) to build and run the daemon and the app,
-and [DEPLOY.md](DEPLOY.md) to set the daemon up on a Raspberry Pi.
+and [DEPLOY.md](DEPLOY.md#build-the-package-yourself) to make the server package.
 
 ## The app and the daemon must match
 
-Build the app and the daemon from the **same release**. The app reads the
+Use the app and the daemon of the **same release**. The app reads the
 daemon's version when it connects. When the major or minor number differs (for
 example app `1.1.0`, daemon `1.0.2`), the About panel and the first-run screen
 show a warning that blocks nothing: "Server 1.0.2 and app 1.1.0 differ; update
@@ -282,7 +327,8 @@ after beta N and before beta N+1. On `master` it is never below `X.(Y+1).0`
 once `stable/X.Y` or a `vX.Y.*` tag exists, because `master` is already past
 that line. CI builds the package only to prove it builds and keeps no copy
 (stored artifacts are billed). Build one locally with `packaging/build-deb.sh`.
-These packages are **never published** as a release, to apt or anywhere else.
+These packages are **never published**, on a GitHub Release, on apt or anywhere
+else. Only `release.yml` publishes a package, and only for a release tag.
 
 ## Who does what
 

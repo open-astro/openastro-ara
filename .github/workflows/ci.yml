@@ -1145,8 +1145,8 @@ jobs:
 
       # === Phase 10.5: .deb packaging ===
       # Assemble an arm64 .deb on every push to prove the packaging still works.
-      # Ara releases are source only (docs/RELEASES.md): this .deb is not kept
-      # and is never published to a Release or to apt.
+      # This .deb is not kept and is never published to a Release or to apt. The
+      # package of a release is built by release.yml (docs/RELEASES.md).
       - name: Compute .deb version
         id: deb-version
         env:

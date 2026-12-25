@@ -33,17 +33,20 @@ namespace OpenAstroAra.Test {
     /// <summary>#1122 — the upload route over real Kestrel on a loopback port: a ~40 MB .deb
     /// (bigger than Kestrel's 30 MB default body cap) must get through, and an oversized
     /// declared length must be refused with the <c>too_large</c> token before any body is read.
-    /// The service is a fake that just counts the bytes it was handed.</summary>
+    /// With <see cref="PushedUpdateSetting"/> off, which is how a rig ships, nothing may be pushed or
+    /// applied. The service is a fake that just counts what it was handed.</summary>
     [TestFixture]
     [Category("IO")] // #1265 — real disk, loopback HTTP or a simulator: not part of the quick unit run
     public class ServerUpdateEndpointsTest {
 
         private sealed class CountingService : IServerUpdateService {
             public long Received;
+            public int Calls;
 
             public bool IsApplying => false;
 
             public async Task<ServerUpdateStagedDto> StageAsync(Stream body, long? declaredLength, string? expectedSha256, CancellationToken ct) {
+                Calls++;
                 var buffer = new byte[1 << 16];
                 int n;
                 while ((n = await body.ReadAsync(buffer, ct)) > 0) {
@@ -52,33 +55,70 @@ namespace OpenAstroAra.Test {
                 return new ServerUpdateStagedDto("id", ServerUpdateService.PackageName, "2", "1", Received);
             }
 
-            public Task<ServerUpdateStatusDto> ApplyAsync(string id, CancellationToken ct) => throw new NotSupportedException();
+            public Task<ServerUpdateStatusDto> ApplyAsync(string id, CancellationToken ct) {
+                Calls++;
+                return Task.FromResult(new ServerUpdateStatusDto(id, "pending", null, null, false, ""));
+            }
 
-            public Task<ServerUpdateStatusDto?> GetStatusAsync(string id, CancellationToken ct) => Task.FromResult<ServerUpdateStatusDto?>(null);
+            public Task<ServerUpdateStatusDto?> GetStatusAsync(string id, CancellationToken ct) =>
+                Task.FromResult<ServerUpdateStatusDto?>(new ServerUpdateStatusDto(id, "applied", "1", "2", true, ""));
         }
 
         private WebApplication app = null!;
+        private WebApplication appWithPushesOff = null!;
         private CountingService service = null!;
         private HttpClient http = null!;
+        private HttpClient httpWithPushesOff = null!;
 
         [OneTimeSetUp]
         public async Task StartKestrel() {
             service = new CountingService();
+            (app, http) = await StartAsync(pushedUpdates: true);
+            (appWithPushesOff, httpWithPushesOff) = await StartAsync(pushedUpdates: false);
+        }
+
+        private async Task<(WebApplication App, HttpClient Http)> StartAsync(bool pushedUpdates) {
             var builder = WebApplication.CreateSlimBuilder();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Services.AddSingleton<IServerUpdateService>(service);
+            builder.Services.AddSingleton(new PushedUpdateSetting(pushedUpdates));
             builder.Services.AddProblemDetails();
-            app = builder.Build();
-            app.MapServerUpdateEndpoints();
-            await app.StartAsync();
-            http = new HttpClient { BaseAddress = new Uri(app.Urls.First()), Timeout = TimeSpan.FromMinutes(2) };
+            var host = builder.Build();
+            host.MapServerUpdateEndpoints();
+            await host.StartAsync();
+            return (host, new HttpClient { BaseAddress = new Uri(host.Urls.First()), Timeout = TimeSpan.FromMinutes(2) });
         }
 
         [OneTimeTearDown]
         public async Task StopKestrel() {
             http.Dispose();
-            await app.StopAsync();
+            httpWithPushesOff.Dispose();
             await app.DisposeAsync();
+            await appWithPushesOff.DisposeAsync();
+        }
+
+        [TestCase("/api/v1/server/update")]
+        [TestCase("/api/v1/server/update/0123abcd/apply")]
+        public async Task With_pushed_updates_off_nothing_is_taken_and_the_answer_says_how_to_go_on(string route) {
+            service.Calls = 0;
+            using var content = new ByteArrayContent(new byte[1024]);
+            using var response = await httpWithPushesOff.PostAsync(new Uri(route, UriKind.Relative), content);
+            using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var detail = problem.RootElement.GetProperty("detail").GetString();
+            Assert.Multiple(() => {
+                Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "a refusal, not a missing route");
+                Assert.That(problem.RootElement.GetProperty("title").GetString(), Is.EqualTo("pushed_updates_off"));
+                Assert.That(detail, Does.Contain("sudo apt install ./<file>.deb"), "the way that always works");
+                Assert.That(detail, Does.Contain("OPENASTROARA_PUSHED_UPDATE=1 in /etc/openastroara/server.env"), "the switch");
+                Assert.That(service.Calls, Is.Zero);
+            });
+        }
+
+        [Test]
+        public async Task With_pushed_updates_off_the_outcome_of_an_update_can_still_be_read() {
+            using var response = await httpWithPushesOff.GetAsync(new Uri("/api/v1/server/update/0123abcd", UriKind.Relative));
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK),
+                "an older daemon with the route on can install one with it off, which then answers for that update");
         }
 
         [Test]

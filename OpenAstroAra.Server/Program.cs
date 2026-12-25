@@ -400,6 +400,7 @@ public partial class Program {
         builder.Services.AddSingleton<IStorageCopyService, StorageCopyService>();
         // §33 client-pushed update (#1122): same root-helper escalation shape as storage.
         builder.Services.AddSingleton(new ServerListenPort(port));
+        builder.Services.AddSingleton(new PushedUpdateSetting(IsSwitchedOn(PushedUpdateSetting.EnvVar)));
         builder.Services.AddSingleton<IServerUpdateService, ServerUpdateService>();
         // Registered (not just constructed at startup) so POST /storage/rescan
         // can run the same scan on demand — see the endpoint for why that
@@ -1918,8 +1919,11 @@ public partial class Program {
     /// indistinguishable from the user's own data once written, and the Stats
     /// dashboard would credit them with a night they never had.
     /// </summary>
-    private static bool ShouldSeedSampleData() {
-        var raw = System.Environment.GetEnvironmentVariable("OPENASTROARA_SEED_SAMPLE_DATA");
+    private static bool ShouldSeedSampleData() => IsSwitchedOn("OPENASTROARA_SEED_SAMPLE_DATA");
+
+    /// <summary>An on/off environment setting: on for <c>1</c>, <c>true</c> or <c>yes</c>, off for anything else.</summary>
+    internal static bool IsSwitchedOn(string envVar) {
+        var raw = System.Environment.GetEnvironmentVariable(envVar);
         if (string.IsNullOrWhiteSpace(raw)) return false;
         raw = raw.Trim();
         return raw.Equals("1", StringComparison.Ordinal)

@@ -174,6 +174,28 @@ namespace OpenAstroAra.Test {
             Assert.That(occupancy.Holder(), Is.Null);
         }
 
+        [Test]
+        public void The_composed_daemon_takes_no_pushed_update_until_it_is_switched_on() {
+            Assert.That(app.Services.GetRequiredService<PushedUpdateSetting>().On, Is.False,
+                "the route has no login and no signature check, and the package installs as root");
+        }
+
+        [TestCase("1", true)]
+        [TestCase(" TRUE ", true)]
+        [TestCase("yes", true)]
+        [TestCase("0", false)]
+        [TestCase("no", false)]
+        [TestCase("", false)]
+        public void An_environment_switch_is_on_only_for_1_true_or_yes(string value, bool on) {
+            const string Name = "OPENASTROARA_TEST_SWITCH";
+            Environment.SetEnvironmentVariable(Name, value);
+            try {
+                Assert.That(Program.IsSwitchedOn(Name), Is.EqualTo(on));
+            } finally {
+                Environment.SetEnvironmentVariable(Name, null);
+            }
+        }
+
         private static readonly string[] ComposedRoutines = {
             RigOccupancy.Session, "polar alignment", "centering", RigOccupancy.EndNight, "the mount position check",
             "filter-offset calibration", "autofocus", "the Bahtinov focus readout", "guide-camera focus", "the rotation readout", "Live View", "a disk-to-disk copy",
