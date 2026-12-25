@@ -323,6 +323,20 @@ void main() {
       expect(app.setup.bridgeFirst, isTrue, reason: 'step 2 of 2');
     }, box: _oldBox));
 
+    test('an answer that gets lost right after the update does not read as if nothing was changed', _with((app) {
+      app.setups.open(_box);
+      app.settle();
+      app.start();
+      app.box
+        ..knowsSuite = true
+        ..losesSuite = 2 // the first one ends the wait for AlpacaBridge
+        ..updater = 'succeeded';
+      app.wait();
+      expect(app.box.told, ['update/check', 'update/install']);
+      expect(app.problem, BoxProblem.noAnswer);
+      expect(app.setup.trouble!.failed, isTrue);
+    }, box: _oldBox));
+
     test('an old AlpacaBridge with no newer one says so and changes nothing', _with((app) {
       app.start();
       expect(app.problem, BoxProblem.bridgeTooOld);

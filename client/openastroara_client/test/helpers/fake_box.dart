@@ -48,6 +48,9 @@ class FakeBox implements HttpClientAdapter {
 
   /// The answer to the next press of an install gets lost on the way.
   bool losesAnswer = false;
+
+  /// Which of the next `suite/status` answers gets lost: 1 is the first.
+  int losesSuite = 0;
   bool serverInstalled = false;
   bool guiderInstalled = false;
 
@@ -192,8 +195,10 @@ class FakeBox implements HttpClientAdapter {
     }
     final (status, body) = answer(options.method, options.path, options.data);
     if (slow > Duration.zero) await Future<void>.delayed(slow);
-    if (losesAnswer && options.path.endsWith('/install')) {
-      losesAnswer = false;
+    final lost = losesAnswer && options.path.endsWith('/install');
+    if (lost ||
+        options.path.endsWith('suite/status') && losesSuite > 0 && --losesSuite == 0) {
+      if (lost) losesAnswer = false;
       throw DioException.receiveTimeout(
         timeout: Duration.zero,
         requestOptions: options,

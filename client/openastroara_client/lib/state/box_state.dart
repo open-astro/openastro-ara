@@ -455,28 +455,38 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
   }
 
   /// Until AlpacaBridge has started again and can install Ara.
-  Future<void> _followBridge(FoundBox box, BoxClient client) =>
-      _ask((silent) {
-        _set(
-          BoxSetup(
-            box,
-            BoxStage.running,
-            bridgeFirst: true,
-            updatingBridge: true,
-            silent: silent,
-          ),
-        );
-      }, () async {
-        final update = await client.bridge();
-        if (update.running) return false;
-        if (await client.suite() != null) return true;
-        throw BoxTrouble(
-          update.state == BoxInstallerState.succeeded
-              ? BoxProblem.bridgeTooOld
-              : BoxProblem.bridgeUpdateFailed,
-          failed: true,
-        );
-      });
+  Future<void> _followBridge(FoundBox box, BoxClient client) async {
+    await _ask((silent) {
+      _set(
+        BoxSetup(
+          box,
+          BoxStage.running,
+          bridgeFirst: true,
+          updatingBridge: true,
+          silent: silent,
+        ),
+      );
+    }, () async {
+      final update = await client.bridge();
+      if (update.running) return false;
+      if (await client.suite() != null) return true;
+      throw BoxTrouble(
+        update.state == BoxInstallerState.succeeded
+            ? BoxProblem.bridgeTooOld
+            : BoxProblem.bridgeUpdateFailed,
+        failed: true,
+      );
+    });
+    // From here on nothing reads as a refusal that changed nothing.
+    _set(
+      BoxSetup(
+        box,
+        BoxStage.running,
+        bridgeFirst: true,
+        step: SuiteStep.check,
+      ),
+    );
+  }
 
   Future<void> _followInstall(
     FoundBox box,
