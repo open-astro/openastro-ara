@@ -176,8 +176,10 @@ namespace OpenAstroAra.Test {
 
         private async Task<SwitchService> ConnectedAsync(FakeSwitchDevice device, DiscoveredDeviceDto? record = null, IProfileStore? profiles = null) {
             var svc = new SwitchService(faults: _faults, profileStore: profiles) { DeviceFactory = _ => device };
-            await svc.ConnectAsync(new ConnectRequestDto(record ?? HeaterSwitch), null, CancellationToken.None);
-            await WaitForAsync(() => svc.IsCleanlyConnected, "the switch's first clean read");
+            record ??= HeaterSwitch;
+            await svc.ConnectAsync(new ConnectRequestDto(record), null, CancellationToken.None);
+            // Not IsCleanlyConnected: with several switches it is also true while this one still connects.
+            await WaitForAsync(() => svc.HasCleanReadSinceConnect(record.UniqueId), "the switch's first clean read");
             return svc;
         }
 
