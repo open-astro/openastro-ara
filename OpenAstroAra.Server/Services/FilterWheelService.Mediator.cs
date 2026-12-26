@@ -232,6 +232,7 @@ public sealed partial class FilterWheelService : IFilterWheelMediator {
                 }
                 return polled is short position ? position == target : null;
             },
+            Rests: () => polled >= 0,
             Polled: () => {
                 if (polled is not short position) {
                     return;

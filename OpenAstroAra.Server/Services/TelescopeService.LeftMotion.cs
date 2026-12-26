@@ -25,13 +25,13 @@ namespace OpenAstroAra.Server.Services;
 public sealed partial class TelescopeService {
 
     // Instance (not const) so tests shrink them. The values of Polar Align's stop (#2048): a stop is never confirmed within
-    // 2 s of the last command, needs still readings 1.5 s apart, and is sent three times at most.
+    // 2 s of the last command, needs still readings 1.5 s apart, and is sent three times at most, and once more when the
+    // mount answers the move only after them.
     internal TimeSpan LeftMotionPoll { get; set; } = TimeSpan.FromMilliseconds(250);
     internal TimeSpan LeftMotionStillFor { get; set; } = TimeSpan.FromSeconds(1.5);
     internal TimeSpan LeftMotionNotBefore { get; set; } = TimeSpan.FromSeconds(2);
 
-    private sealed class LeftMotion(long token, PendingMotion note, bool arrived) {
-        public long Token => token;
+    private sealed class LeftMotion(PendingMotion note, bool arrived) {
         public PendingMotion Note => note;
         /// <summary>The move ended by itself: only its tracking may still be on.</summary>
         public bool Arrived => arrived;
@@ -66,7 +66,7 @@ public sealed partial class TelescopeService {
                 if (_motionTaken > left.Note.Order) {
                     return; // somebody has moved the mount since
                 }
-                callIsOver = !_pendingMotions.ContainsKey(left.Token);
+                callIsOver = !_pendingMotions.Values.Any(n => n.Order > 0 && n.Order <= left.Note.Order); // it, and one before it
                 // A stop that went out while the move's own call was still open may have reached the mount first: once more.
                 var due = sends == 0 || (callIsOver && !callWasOver)
                     || (sends < PolarAlignService.StopSends && Stopwatch.GetElapsedTime(sentAt) >= LeftMotionNotBefore

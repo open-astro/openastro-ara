@@ -726,7 +726,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             EndPoseMove(poseMove, arrived);
             // A GoTo that arrived leaves its tracking on; a park or a Home that did leaves nothing.
             if (LeftMoves.Current is { } left && noted is not null && (!arrived || op == "telescope.slew")) {
-                var last = new LeftMotion(motion!.Value, noted, arrived) { TrackingWrites = TrackingWriteCount };
+                var last = new LeftMotion(noted, arrived) { TrackingWrites = TrackingWriteCount };
                 left.Add(mount: true, limit => StopLeftMotionAsync(last, limit));
             }
         }

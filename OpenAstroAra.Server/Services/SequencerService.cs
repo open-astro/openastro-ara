@@ -290,7 +290,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             return;
         }
         if (run.NextDawnOnly) {
-            LeftMoves.Enter(run.LeftMoves);
+            LeftMoves.Enter(_skyFlatsMoves);
         }
         // §28 — checkpoint from start-of-run so the §28.2 reconciler can spot an
         // interrupted run. Claim ownership first so this run's writes/clear win.
@@ -2046,8 +2046,6 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         }
         /// <summary>#1185 — sky flats that Ara started by itself (<see cref="SequenceRootContainer.NextDawnOnly"/>).</summary>
         public bool NextDawnOnly { get; init; }
-        /// <summary>#1185 — what the canceled steps of such flats left moving.</summary>
-        public LeftMoves LeftMoves { get; } = new();
         /// <summary>#1185 — the frames are taken: what is left only ends the night.</summary>
         public bool OnlyEndsTheNight() => Leaves is { Count: > 0 } leaves && leaves.All(l =>
             l is OpenAstroAra.Sequencer.SequenceItem.Telescope.ParkScope or OpenAstroAra.Sequencer.SequenceItem.Camera.WarmCamera

@@ -89,8 +89,8 @@ namespace OpenAstroAra.Test {
         }
 
         /// <summary>A mount that turns from each GoTo, park, Home or unpark on, until an AbortSlew or the test ends it.</summary>
-        private static async Task<FakeMountRig> TurningMountAsync(IProfileStore? store = null) {
-            var rig = await FakeMountRig.ConnectAsync(store);
+        private static async Task<FakeMountRig> TurningMountAsync(IProfileStore? store = null, IWsBroadcaster? ws = null) {
+            var rig = await FakeMountRig.ConnectAsync(store, ws: ws);
             rig.Service.LeftMotionPoll = TimeSpan.FromMilliseconds(5);
             rig.Service.LeftMotionStillFor = TimeSpan.FromMilliseconds(30);
             rig.Service.LeftMotionNotBefore = TimeSpan.FromMilliseconds(60);
@@ -112,7 +112,8 @@ namespace OpenAstroAra.Test {
             var store = new Mock<IProfileStore>();
             store.Setup(p => p.GetSiteSettings()).Returns(new SiteSettingsDto("site", site.Latitude, site.Longitude, 0, "UTC", false, 20, 4, 2.0, "astronomical"));
             store.Setup(p => p.GetCustomHorizon()).Returns(new CustomHorizonDto(Array.Empty<CustomHorizonPointDto>()));
-            using var rig = await TurningMountAsync(store.Object);
+            var events = new RecordingWsBroadcaster();
+            using var rig = await TurningMountAsync(store.Object, events);
             // The mount needs a moment to slow down.
             rig.Fake.OnAbort = () => _ = Task.Delay(150).ContinueWith(_ => rig.Fake.IsSlewing = false, TaskScheduler.Default);
             var profile = new HeadlessProfileService();
@@ -125,7 +126,7 @@ namespace OpenAstroAra.Test {
                 body: CalibrationSequenceBuilder.BuildSkyFlatsBody("Sky flats", [new SkyFlatStepSpec(null, 3, 25000, 10, 50000, 5000, null, null, null)], new SkyFlatEnvelope(-9, 90, 75)));
             await night.TheNightEnds();
             await rig.SlewedAsync();
-            await FakeMountRig.WaitForAsync(() => rig.Fake.IsSlewing, "the mount to turn");
+            await FakeMountRig.WaitForAsync(() => events.Events.Contains("telescope.slew_started"), "the mount to turn");
 
             await night.Service.StartAsync(night.OtherPlanId, StartReq, null, CancellationToken.None);
             var plan = await WaitForTerminalAsync(night.Service, night.OtherPlanId);
@@ -133,6 +134,8 @@ namespace OpenAstroAra.Test {
             Assert.That(plan!.State, Is.EqualTo(SequenceRunState.Completed), plan.ReasonText);
             Assert.That(found, Is.EqualTo((false, false)), "at rest, and not tracking on for the flats, before the plan's first step");
             Assert.That(rig.Fake.Aborts, Is.Not.Zero);
+            Assert.That(events.Records.First(e => e.Type == "telescope.slew_aborted").Payload.GetProperty("reason").GetString(), Is.EqualTo("sky_flats"),
+                "the app asks nobody about this stop (stop_mount_overlay.dart)");
         }
 
         [Test]
@@ -156,6 +159,29 @@ namespace OpenAstroAra.Test {
             Assert.That((found, rig.Fake.Parks, rig.Fake.Aborts, rig.Fake.TrackingOn), Is.EqualTo((false, 1, 1, false)));
         }
 
+        // As in the flats that Ara writes: a GoTo that arrived, then a park. This mount answers a park only when it has ended.
+        [Test]
+        public async Task A_park_that_the_mount_has_not_answered_is_stopped_too_after_a_GoTo_of_the_sky_flats_that_arrived() {
+            using var it = await FlatsThatMove.BeginAsync(async (mount, ct) => { await GoTo(mount, ct); await Park(mount, ct); }, mount => {
+                mount.AtParkScript = () => false;
+                mount.OnCommand = () => {
+                    if (mount.Parks > 0) {
+                        mount.IsSlewing = true;
+                        SpinWait.SpinUntil(() => !mount.IsSlewing, TimeSpan.FromSeconds(20));
+                    }
+                };
+            });
+            await FakeMountRig.WaitForAsync(() => it.Rig.Fake.IsSlewing, "the park");
+            it.Service.SkyFlatsStopLimit = TimeSpan.FromSeconds(4);
+
+            await it.StartThePlan();
+            var plan = await it.ThePlanEnds();
+
+            Assert.That(plan.State, Is.EqualTo(SequenceRunState.Completed), plan.ReasonText);
+            Assert.That((it.Found?.Slewing, it.Found?.Tracking, it.Rig.Fake.Parks), Is.EqualTo(((bool?)false, (bool?)false, 1)));
+            Assert.That(it.Rig.Fake.Aborts, Is.Not.Zero);
+        }
+
         // The mount answers the GoTo only after the first stop, and turns then.
         [Test]
         public async Task A_plan_does_not_begin_while_the_mount_may_still_take_the_GoTo_of_the_sky_flats() {
@@ -173,6 +199,52 @@ namespace OpenAstroAra.Test {
             Assert.That(early, Is.Null, "a mount that stands still may still take the GoTo");
             Assert.That(it.Found, Is.Not.Null);
             Assert.That((it.Found!.Value.Slewing, it.Found.Value.Aborts), Is.EqualTo((false, 2)));
+        }
+
+        // The mount has not answered the first GoTo and refused the one after it (a Resume): it may still take the first.
+        [Test]
+        public async Task A_plan_does_not_begin_while_the_mount_may_still_take_an_earlier_GoTo_of_the_sky_flats() {
+            using var answer = new ManualResetEventSlim();
+            using var it = await FlatsThatMove.BeginAsync(async (mount, ct) => {
+                using var gaveUp = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                gaveUp.CancelAfter(100);
+                await GoTo(mount, gaveUp.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await GoTo(mount, ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }, mount => mount.OnSlew = (_, _) => {
+                if (mount.Slews > 1) {
+                    throw new InvalidOperationException("refused");
+                }
+                answer.Wait();
+            });
+            await FakeMountRig.WaitForAsync(() => it.Rig.Fake.Slews == 2, "the second GoTo");
+
+            await it.StartThePlan();
+            await FakeMountRig.WaitForAsync(() => it.Rig.Fake.Aborts > 0, "the first stop");
+            await Task.Delay(300);
+            var early = it.Found;
+            answer.Set();
+            await it.ThePlanEnds();
+
+            Assert.That(early, Is.Null, "a mount that stands still may still take the GoTo");
+            Assert.That(it.Found?.Slewing, Is.False);
+        }
+
+        // The person stops the flats and starts the same ones again: the mount still turns for the first time.
+        [Test]
+        public async Task What_the_sky_flats_left_moving_is_stopped_too_when_a_person_starts_the_same_flats_again() {
+            var times = 0;
+            using var it = await FlatsThatMove.BeginAsync((mount, ct) => Interlocked.Increment(ref times) == 1 ? GoTo(mount, ct) : Task.CompletedTask);
+            await FakeMountRig.WaitForAsync(() => it.Rig.Fake.IsSlewing, "the flats' GoTo");
+            await it.ThePersonStopsTheFlats();
+
+            await it.Service.StartAsync(it.Night.FlatsId, StartReq, null, CancellationToken.None);
+            await FakeMountRig.WaitForAsync(() => Volatile.Read(ref times) == 2, "the flats again");
+            var again = it.Rig.Fake.IsSlewing;
+            await it.ThePersonStopsTheFlats();
+            await it.StartThePlan();
+            await it.ThePlanEnds();
+
+            Assert.That((again, it.Found?.Slewing), Is.EqualTo((false, (bool?)false)));
         }
 
         [TestCase("a GoTo", true)]
@@ -323,9 +395,7 @@ namespace OpenAstroAra.Test {
         public async Task A_plan_begins_when_the_filter_wheel_that_the_sky_flats_had_turned_is_at_rest() {
             var turning = true;
             using var wheel = new FakeFilterWheelDevice();
-            using var wheels = new FilterWheelService { DeviceFactory = _ => wheel };
-            await wheels.ConnectAsync(new ConnectRequestDto(new DiscoveredDeviceDto("wheel-1", "Bench Wheel", DeviceType.FilterWheel, "127.0.0.1", "127.0.0.1", 11111, 0, false)), null, CancellationToken.None);
-            await FakeMountRig.WaitForAsync(() => ((IFilterWheelMediator)wheels).GetInfo().Connected, "the filter wheel");
+            using var wheels = await ConnectedAsync(wheel);
             using var it = await FlatsThatMove.BeginAsync((_, ct) => {
                 wheel.PositionScript = () => (short)(Volatile.Read(ref turning) ? -1 : 0);
                 return ((IFilterWheelMediator)wheels).ChangeFilter(new FilterInfo("L", 0, 0), token: ct);
@@ -341,6 +411,35 @@ namespace OpenAstroAra.Test {
 
             Assert.That(early, Is.Null, "the wheel still turns");
             Assert.That(it.Found, Is.Not.Null);
+        }
+
+        // The person stopped the flats during a filter change and has chosen another filter since.
+        [Test]
+        public async Task A_plan_begins_when_the_filter_wheel_rests_at_a_filter_that_a_person_chose_since() {
+            var position = -1;
+            using var wheel = new FakeFilterWheelDevice();
+            using var wheels = await ConnectedAsync(wheel);
+            using var it = await FlatsThatMove.BeginAsync((_, ct) => {
+                wheel.PositionScript = () => (short)Volatile.Read(ref position);
+                return ((IFilterWheelMediator)wheels).ChangeFilter(new FilterInfo("L", 0, 0), token: ct);
+            });
+            await FakeMountRig.WaitForAsync(() => wheel.PositionScript is not null, "the filter change");
+            await Task.Delay(150);
+            await it.ThePersonStopsTheFlats();
+            Volatile.Write(ref position, 1);
+            it.Service.SkyFlatsStopLimit = TimeSpan.FromSeconds(5);
+
+            await it.StartThePlan();
+            var plan = await it.ThePlanEnds();
+
+            Assert.That(plan.State, Is.EqualTo(SequenceRunState.Completed), plan.ReasonText);
+        }
+
+        private static async Task<FilterWheelService> ConnectedAsync(FakeFilterWheelDevice wheel) {
+            var wheels = new FilterWheelService { DeviceFactory = _ => wheel };
+            await wheels.ConnectAsync(new ConnectRequestDto(new DiscoveredDeviceDto("wheel-1", "Bench Wheel", DeviceType.FilterWheel, "127.0.0.1", "127.0.0.1", 11111, 0, false)), null, CancellationToken.None);
+            await FakeMountRig.WaitForAsync(() => ((IFilterWheelMediator)wheels).GetInfo().Connected, "the filter wheel");
+            return wheels;
         }
 
         [Test]

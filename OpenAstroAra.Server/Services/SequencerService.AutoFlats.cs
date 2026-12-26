@@ -16,6 +16,7 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -250,6 +251,9 @@ public sealed partial class SequencerService : IAutoFlatsService {
     /// to come to rest.</summary>
     internal TimeSpan SkyFlatsStopLimit { get; set; } = TimeSpan.FromSeconds(30);
 
+    // #1185 — what the canceled steps of such flats left moving.
+    private readonly LeftMoves _skyFlatsMoves = new();
+
     /// <summary>#1185 — a plan starts: sky flats that Ara started by itself end first, or they would turn the telescope away
     /// from it at dawn. Comes back when their last step has ended, the mount stands still if they had turned it, and a filter
     /// wheel, focuser or rotator they had moved is at rest; or when the new run is stopped.</summary>
@@ -259,6 +263,7 @@ public sealed partial class SequencerService : IAutoFlatsService {
     private async Task<string?> EndOwnSkyFlatsAsync(Guid startedId, RunState started) {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(started.Cts.Token);
         limit.CancelAfter(SkyFlatsStopLimit);
+        var workers = new List<Task>();
         foreach (var (id, flats) in _runs) {
             if (id == startedId || !flats.NextDawnOnly) {
                 continue;
@@ -267,33 +272,35 @@ public sealed partial class SequencerService : IAutoFlatsService {
             if (await RequestCancelAsync(id, SequenceRunState.Stopped).ConfigureAwait(false) && !framesTaken) {
                 await SkyFlatsGiveWayAsync(id).ConfigureAwait(false);
             }
-            var letGo = LetGoAsync(flats.Worker, flats.LeftMoves, limit.Token);
+            if (flats.Worker is { } worker) {
+                workers.Add(worker);
+            }
+        }
+        try {
+            var letGo = LetGoAsync(workers, limit.Token);
             if (!letGo.IsCompleted) {
                 started.SetDescription(WaitsForSkyFlatsDescription);
                 await EmitAsync(WsEventCatalog.SequenceProgress, startedId, started).ConfigureAwait(false);
             }
-            try {
-                await letGo.ConfigureAwait(false);
-            } catch (Exception ex) {
-                if (started.Cts.IsCancellationRequested) {
-                    return null; // the worker's own end says that it was stopped
-                }
-                var mount = flats.Worker is not { IsCompleted: false } && flats.LeftMoves.HasMountMove;
-                LogAutoFlatsNotOver(ex, id, mount);
-                return mount ? SkyFlatsMountNotAtRest : SkyFlatsNotOver;
+            await letGo.ConfigureAwait(false);
+            return null;
+        } catch (Exception ex) {
+            if (started.Cts.IsCancellationRequested) {
+                return null; // the worker's own end says that it was stopped
             }
+            var mount = workers.TrueForAll(w => w.IsCompleted) && _skyFlatsMoves.HasMountMove;
+            LogAutoFlatsNotOver(ex, startedId, mount);
+            return mount ? SkyFlatsMountNotAtRest : SkyFlatsNotOver;
         }
-        return null;
     }
 
-    private static async Task LetGoAsync(Task? worker, LeftMoves moves, CancellationToken limit) {
-        if (worker is not null) {
-            await worker.WaitAsync(limit).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            if (!worker.IsCompleted) {
-                limit.ThrowIfCancellationRequested();
-            }
+    private async Task LetGoAsync(List<Task> workers, CancellationToken limit) {
+        var steps = Task.WhenAll(workers);
+        await steps.WaitAsync(limit).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (!steps.IsCompleted) {
+            limit.ThrowIfCancellationRequested();
         }
-        await moves.EndAsync(limit).ConfigureAwait(false);
+        await _skyFlatsMoves.EndAsync(limit).ConfigureAwait(false);
     }
 
     // The flats whose notice is out: a plan that starts at the same moment sees them, and they see it.
@@ -395,6 +402,6 @@ public sealed partial class SequencerService : IAutoFlatsService {
     [LoggerMessage(EventId = 4811, Level = LogLevel.Information, Message = "§48 sky flats {FlatsSequenceId} not taken: another plan is running")]
     private partial void LogAutoFlatsGiveWay(Guid flatsSequenceId);
 
-    [LoggerMessage(EventId = 4812, Level = LogLevel.Error, Message = "§48 a plan was not started: the sky flats {FlatsSequenceId} did not let go in time (the mount did not come to rest: {Mount})")]
-    private partial void LogAutoFlatsNotOver(Exception exception, Guid flatsSequenceId, bool mount);
+    [LoggerMessage(EventId = 4812, Level = LogLevel.Error, Message = "§48 the plan {SequenceId} was not started: the sky flats did not let go in time (the mount did not come to rest: {Mount})")]
+    private partial void LogAutoFlatsNotOver(Exception exception, Guid sequenceId, bool mount);
 }

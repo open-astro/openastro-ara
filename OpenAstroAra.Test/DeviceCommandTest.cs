@@ -64,10 +64,10 @@ namespace OpenAstroAra.Test {
             new(DeviceType.Rotator, TimeSpan.FromMilliseconds(hardMs), TimeSpan.FromMilliseconds(1), maxPolls, optional, unreadable);
 
         private Task Run(DeviceCommandPolicy policy, Action call, Func<bool?>? terminal = null, bool live = true, bool current = true,
-                Action? dispatched = null, CancellationToken ct = default) {
+                Action? dispatched = null, Func<bool>? rests = null, CancellationToken ct = default) {
             var command = new DeviceCommand(policy, _faults, _log);
             return command.RunAsync(new DeviceCommandRequest("rotator move to 90°", call, () => live, () => current ? Device : null,
-                terminal, dispatched), ct);
+                terminal, dispatched, Rests: rests), ct);
         }
 
         private static async Task WaitForAsync(Func<bool> condition, string what) {
@@ -144,6 +144,22 @@ namespace OpenAstroAra.Test {
             await over.WaitAsync(TimeSpan.FromSeconds(10));
 
             Assert.That((beforeTheAnswer, beforeTheEnd, _faults.Faults.Count), Is.EqualTo((false, false, 0)));
+        }
+
+        // A filter wheel that a person sent to another filter since. Its first reads may be from before it started to turn.
+        [Test]
+        public async Task What_a_canceled_command_left_moving_is_over_too_when_the_device_rests_somewhere_else() {
+            var left = new LeftMoves();
+            LeftMoves.Enter(left);
+            using var cancel = new CancellationTokenSource();
+            var reads = new Queue<bool>([true, true, false, true, true, true, true, true]);
+            var command = Run(Policy(maxPolls: 100_000, hardMs: 10_000), () => { }, terminal: () => false, ct: cancel.Token, rests: reads.Dequeue);
+            await cancel.CancelAsync();
+            await Assert.CatchAsync<OperationCanceledException>(() => command);
+
+            await left.EndAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That(reads, Has.Count.EqualTo(2), "over at the third still read in a row");
         }
 
         [Test]
