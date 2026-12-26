@@ -85,6 +85,10 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
   // guard can't catch that, both reads share the generation.
   int _readIssue = 0;
 
+  /// A push came while a read was on its way: the state can be older than what
+  /// the push told, and the next read follows at once.
+  bool get readsAgain => _pushPending;
+
   /// When the state was read from the rig, by this device's clock: a progress
   /// in it is that old. Null before the first read.
   DateTime? get readAt => _readAt;
@@ -108,6 +112,10 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
       event.type == 'equipment.state_changed' &&
       DiscoveredDevice.tryParseDeviceType(event.payload['device_type']) ==
           deviceType;
+
+  /// The rig answered a read, maybe with the same as before: [state] is new.
+  @protected
+  void onRead() {}
 
   @override
   Future<T?> build() async {
@@ -303,6 +311,7 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
           _consecutiveReadFailures = 0;
           _readAt = ref.read(clockProvider)();
           state = next;
+          onRead();
           _syncPolls(value);
         } else if (next case AsyncError<T?>(:final error, :final stackTrace)) {
           // A real outage must not hold stale "connected" green forever: after

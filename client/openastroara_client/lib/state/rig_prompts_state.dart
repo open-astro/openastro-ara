@@ -99,8 +99,8 @@ class RigPrompt {
   final String? rigWords;
 
   /// [RigPromptKind.planTargetGone]: its name on the list.
-  /// [RigPromptKind.filterSwap]: the filter to put in; null for one the
-  /// profile gives no name.
+  /// [RigPromptKind.filterSwap]: the filter to put in; null when the rig
+  /// gives no name.
   final String? target;
 
   /// [RigPromptKind.filterSwap]: the slot to put in, and the filter that is in
@@ -184,6 +184,10 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
     ref.listen(rigRunsProvider, (_, _) => _onRuns());
     ref.listen(planEditLostProvider, (_, target) => _onPlanEdit(target));
     ref.listen(filterWheelProvider, (_, next) => _onWheel(next));
+    ref.listen(
+      filterWheelReadsProvider,
+      (_, _) => _onWheel(ref.read(filterWheelProvider)),
+    );
     ref.listen(wsEventsProvider, (_, next) {
       final event = next.value;
       if (event?.type == WsEventTypes.filterWheelManualSwap) {
@@ -301,7 +305,11 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
     });
   }
 
+  /// The read decides, whatever the last event said: an event can come late or
+  /// get lost.
   void _onWheel(AsyncValue<FilterWheelStatus?> read) {
+    // Asked before the event: the read that follows it decides.
+    if (ref.read(filterWheelProvider.notifier).readsAgain) return;
     // A wheel that cannot be read may still wait.
     if (read case AsyncData(value: final wheel)) {
       _onSwap(

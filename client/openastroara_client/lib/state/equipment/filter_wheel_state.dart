@@ -51,6 +51,9 @@ class FilterWheelNotifier extends EquipmentDeviceNotifier<FilterWheelStatus> {
   bool isPush(WsEvent event) =>
       event.type == WsEventTypes.filterWheelManualSwap || super.isPush(event);
 
+  @override
+  void onRead() => ref.read(filterWheelReadsProvider.notifier).count();
+
   /// Select the filter at [position]. 202-accepted; the device reports `moving`
   /// and the busy poll tracks it to the new slot.
   Future<bool> changeFilter(int position) =>
@@ -66,6 +69,19 @@ class FilterWheelNotifier extends EquipmentDeviceNotifier<FilterWheelStatus> {
   Future<bool> cancelManualSwap() =>
       performAction((api) => api.command('swap/cancel'));
 }
+
+/// How often the rig answered a read of the wheel. [filterWheelProvider] tells
+/// nobody of a read that says the same as the last; who heard a swap event in
+/// between listens here, because that read has the last word.
+class FilterWheelReads extends Notifier<int> {
+  @override
+  int build() => 0;
+  void count() => state++;
+}
+
+final filterWheelReadsProvider = NotifierProvider<FilterWheelReads, int>(
+  FilterWheelReads.new,
+);
 
 final filterWheelProvider =
     AsyncNotifierProvider<FilterWheelNotifier, FilterWheelStatus?>(

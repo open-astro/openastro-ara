@@ -158,6 +158,32 @@ class _Wheel extends FilterWheelNotifier {
   }
 }
 
+/// The rig behind the real wheel notifier: what a read of the wheel answers.
+class _WheelRig implements EquipmentDeviceClient<FilterWheelStatus> {
+  _WheelRig(this.says);
+  FilterWheelStatus? says;
+  bool answers = true;
+  int reads = 0;
+
+  /// Holds the next read; it answers what the rig said when it was asked.
+  Completer<void>? gate;
+
+  @override
+  Future<FilterWheelStatus?> getStatus() async {
+    reads++;
+    final then = says;
+    final wait = gate;
+    gate = null;
+    await wait?.future;
+    return answers ? then : throw StateError('no answer');
+  }
+
+  @override
+  void close() {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Guider extends GuiderStatusNotifier {
   @override
   Future<GuiderStatus?> build() async => null;
@@ -248,6 +274,7 @@ void main() {
     Set<String> open = const {},
     Future<List<SwitchDevice>>? switches,
     FilterWheelStatus? wheelSays,
+    _WheelRig? wheelRig,
   }) async {
     diagnostics = _Diagnostics(open);
     camera = _Camera();
@@ -270,7 +297,10 @@ void main() {
         sequenceRunStateProvider.overrideWith(() => run),
         rigRunsProvider.overrideWith(() => runs),
         sequenceApiProvider.overrideWithValue(api),
-        filterWheelProvider.overrideWith(() => wheel),
+        if (wheelRig == null)
+          filterWheelProvider.overrideWith(() => wheel)
+        else
+          filterWheelApiProvider.overrideWithValue(wheelRig),
         guiderStatusProvider.overrideWith(() => guider),
         wsEventsProvider.overrideWith((ref) => events.stream),
       ],
@@ -539,7 +569,7 @@ void main() {
       await pumpEventQueue();
       expect(prompts(), [
         const RigPrompt(RigPromptKind.filterSwap, slot: 2, current: 'Ha'),
-      ], reason: 'the profile gives slot 2 no name');
+      ], reason: 'the rig gives slot 2 no name');
       wheel.now(null);
       await pumpEventQueue();
       expect(prompts(), isEmpty, reason: 'the wheel is gone');
@@ -674,6 +704,62 @@ void main() {
       // The read after it finds the retry: the wheel never looked idle.
       expect(await module().cancelSwap(swapToHa), isTrue);
       expect(prompts(), [swapToHa]);
+    });
+  });
+
+  // The module and the real wheel notifier: every read counts, also one that
+  // says the same as the read before the event.
+  group('a hand swap, when the event and the read of the wheel differ', () {
+    Future<void> poll() => c.read(filterWheelProvider.notifier).refresh();
+
+    test('a late word that the last swap is over does not take away the next one', () async {
+      final rig = _WheelRig(_Wheel.waits(2, current: 0));
+      await start(wheelRig: rig);
+      rig.says = _Wheel.waits(1); // the last filter is in, and the plan wants Ha
+      swapEvent(1, name: 'Ha', current: 'L');
+      await pumpEventQueue();
+      expect(prompts(), [swapToHa]);
+      swapEvent(null, current: 'L');
+      await pumpEventQueue();
+      expect(prompts(), [swapToHa], reason: 'the wheel still waits');
+      close(swapToHa);
+      await poll();
+      await pumpEventQueue();
+      expect(prompts(), isEmpty, reason: 'Later holds through the next reads');
+    });
+
+    test('one that was only heard of goes when the wheel, read again, waits for nothing', () async {
+      final rig = _WheelRig(_Wheel.waits(null));
+      await start(wheelRig: rig);
+      final reads = rig.reads;
+      rig.answers = false;
+      swapEvent(1, name: 'Ha', current: 'L');
+      await pumpEventQueue();
+      expect(rig.reads, reads + 1);
+      expect(prompts(), [swapToHa], reason: 'the read failed');
+      rig.answers = true; // it ended while the link was lost: no event
+      await poll();
+      await pumpEventQueue();
+      expect(prompts(), isEmpty);
+    });
+
+    test('a read from before the swap was asked for does not take it away', () async {
+      final rig = _WheelRig(_Wheel.waits(null));
+      await start(wheelRig: rig);
+      final reads = rig.reads;
+      final gate = rig.gate = Completer<void>();
+      final before = poll();
+      rig.says = _Wheel.waits(1);
+      swapEvent(1, name: 'Ha', current: 'L');
+      await pumpEventQueue();
+      final told = <List<RigPrompt>>[];
+      c.listen(rigPromptsProvider, (_, now) => told.add(now));
+      gate.complete();
+      await before;
+      await pumpEventQueue();
+      expect(rig.reads, reads + 2, reason: 'the event had it read once more');
+      expect(prompts(), [swapToHa]);
+      expect(told, isEmpty, reason: 'and the question never left the screen');
     });
   });
 
