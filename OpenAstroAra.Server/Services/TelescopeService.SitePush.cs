@@ -14,6 +14,7 @@
 
 using ASCOM.Alpaca.Clients;
 using Microsoft.Extensions.Logging;
+using OpenAstroAra.Astrometry;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -104,7 +105,7 @@ public sealed partial class TelescopeService {
     }
 
     /// <summary>Whether the profile holds a site: the unset default (0°, 0°) is never pushed.</summary>
-    internal static bool HasSite(double lat, double lng) => lat != 0 || lng != 0;
+    internal static bool HasSite(double lat, double lng) => ObserverInfo.HasSite(lat, lng);
 
     /// <summary>Follow the profile: push its site into the connected mount on every change (the push on
     /// connect is in ConnectAsync).</summary>
