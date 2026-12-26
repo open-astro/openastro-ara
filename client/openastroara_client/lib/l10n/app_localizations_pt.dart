@@ -23634,7 +23634,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String sequenceImportDevice(String device, String step) {
-    return 'O dispositivo \"$device\" de \"$step\" não é um dos equipamentos deste setup. Ele ficou como estava; atribua-o no editor.';
+    return 'O dispositivo \"$device\" de \"$step\" não é um dos deste setup. Ele ficou como estava; atribua-o no editor.';
   }
 
   @override

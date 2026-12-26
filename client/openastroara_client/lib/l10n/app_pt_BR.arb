@@ -2667,7 +2667,7 @@
   "sequenceImportConfirmBody": "Confira estes pontos antes de importar:",
   "sequenceImportStep": "O OpenAstro Ara não tem suporte a \"{type}\", e isso não foi importado. Fica na sequência como um marcador, que é pulado quando a sequência roda.",
   "sequenceImportLoop": "O Ara não conhece a condição de repetição \"{type}\", então \"{set}\" não roda: tudo o que há ali é pulado. Remova a condição no editor ou use outra.",
-  "sequenceImportDevice": "O dispositivo \"{device}\" de \"{step}\" não é um dos equipamentos deste setup. Ele ficou como estava; atribua-o no editor.",
+  "sequenceImportDevice": "O dispositivo \"{device}\" de \"{step}\" não é um dos deste setup. Ele ficou como estava; atribua-o no editor.",
   "sequenceImportConfirm": "Importar",
   "sequenceImportCancel": "Cancelar",
   "paResidualChipMeasuring": "Resíduo de PA · medindo {elapsed} / {target}",
