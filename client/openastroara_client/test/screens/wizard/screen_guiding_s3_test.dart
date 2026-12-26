@@ -1,6 +1,9 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/guider_equipment_choices.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/screens/wizard/screens/screen_guiding.dart';
@@ -14,6 +17,7 @@ import 'package:openastroara/state/settings/phd2_settings_state.dart';
 import 'package:openastroara/state/wizard_state.dart';
 import 'package:openastroara/widgets/guider/guider_setup_wizard.dart'
     show alpacaDeviceNamesApiProvider;
+import '../../support/real_fonts.dart';
 import '../../support/settings_values.dart';
 
 /// §76 S3 — records the pixel-size lookup and answers with a scripted value.
@@ -40,6 +44,7 @@ class _FakeGuiderEquipment implements GuiderEquipmentClient {
 
 /// A fresh guider: it offers an Alpaca camera and "None", and has none picked.
 class _FreshGuiderEquipment extends _FakeGuiderEquipment {
+  _FreshGuiderEquipment({super.pixelSize});
   @override
   Future<GuiderEquipmentChoicesResponse> getChoices() async =>
       const GuiderEquipmentChoicesResponse(
@@ -76,6 +81,7 @@ class _NoAlpacaNames extends AlpacaDeviceNamesClient {
 Future<ProviderContainer> _pump(WidgetTester tester,
     {GuiderEquipmentClient? equipment,
     ProfileApi? profile,
+    Locale locale = const Locale('en'),
     void Function(ProviderContainer)? seedDraft}) async {
   final container = ProviderContainer(overrides: [
     guiderEquipmentApiProvider.overrideWithValue(equipment),
@@ -87,7 +93,12 @@ Future<ProviderContainer> _pump(WidgetTester tester,
   seedDraft?.call(container);
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
-    child: const MaterialApp(home: Scaffold(body: ScreenGuider())),
+    child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: const Scaffold(body: ScreenGuider()),
+    ),
   ));
   await tester.pump();
   return container;
@@ -316,6 +327,133 @@ void main() {
       await tester.pumpAndSettle();
       expect(container.read(wizardStepValidProvider), isFalse);
       expect(find.textContaining('separate Guide Camera'), findsOneWidget);
+    });
+  });
+
+  group('in Brazilian Portuguese (#1751)', () {
+    setUpAll(loadRealFonts);
+    const pt = Locale('pt', 'BR');
+
+    // Every text of the page and every entry of its menus.
+    Set<String> words(WidgetTester tester) => {
+      for (final s in [
+        for (final t in tester.widgetList<Text>(find.byType(Text))) ?t.data,
+        for (final m in tester.widgetList<DropdownMenu>(
+          find.byWidgetPredicate((w) => w is DropdownMenu),
+        ))
+          for (final e in m.dropdownMenuEntries) e.label,
+      ])
+        if (s.contains(RegExp('[A-Za-z]'))) s,
+    };
+    // A guider with a camera to pick, none picked yet, and Advanced open.
+    Future<void> show(WidgetTester tester, Locale locale) async {
+      await _pump(
+        tester,
+        equipment: _FreshGuiderEquipment(),
+        profile: _BaseProfileApi(''),
+        locale: locale,
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(ExpansionTile));
+      await tester.tap(find.byType(ExpansionTile));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the guiding page is in Brazilian Portuguese', (tester) async {
+      await show(tester, const Locale('en'));
+      final english = words(tester);
+      await tester.pumpWidget(const SizedBox());
+      await show(tester, pt);
+      for (final text in [
+        'Três decisões: como você guia, sua faixa de exposição e se quer capturar a biblioteca de darks agora (o telescópio já está tampado — clima perfeito para darks). O resto já tem valores padrão em Avançado.',
+        'host:porta do OpenAstro Guider', 'Testar conexão', //
+        'Câmera de guiagem', 'Escolha uma câmera de guiagem',
+        'Nenhuma câmera de guiagem escolhida. Um guiador novo não tem câmera própria; por isso, a guiagem, o foco da câmera de guiagem e o alinhamento polar falham até você escolher uma. Escolha "Nenhuma" ("None") se este setup não tem câmera de guiagem.',
+        'Nenhuma', '(manter o atual do guiador)', //
+        'Montagem (recebe os pulsos)', 'Montagem auxiliar (opcional)',
+        'Rotador (opcional)', 'Atualizar opções', //
+        'Tipo de guiagem', 'Luneta de guiagem', 'Guia fora do eixo (OAG)',
+        'Distância focal da luneta guia (mm)',
+        'Faixa de exposição da guiagem', 'Mais curta', 'Mais longa', //
+        '0,05 s', '15,0 s',
+        'Uma escolha, dois usos: a biblioteca de darks cobre exatamente esta faixa e a guiagem fica dentro dela — as duas nunca divergem. Montagens rápidas (classe iOptron) costumam guiar melhor com exposições curtas (0,5–2 s); montagens mais lentas podem pedir 2–4 s.',
+        'Avançado', 'Pixel da câmera de guiagem (µm)',
+        'Normalmente lido do driver da câmera — só é necessário para uma câmera de guiagem sem Alpaca.',
+        'Dithering (pixels da câmera principal)',
+        'Tolerância de estabilização (arcsec)', 'Tempo de estabilização (s)',
+      ]) {
+        expect(words(tester), contains(text));
+      }
+      // Nothing else is left in English: what both pages hold is a name or an
+      // address.
+      expect(words(tester).intersection(english), {
+        'OpenAstro Guider',
+        'Alpaca Camera [localhost:6800/0]',
+        'localhost:4400',
+      });
+    });
+
+    testWidgets('a range the wrong way round is said in Brazilian Portuguese', (tester) async {
+      await _pump(tester, locale: pt, seedDraft: (c) {
+        c.read(wizardControllerProvider).draft.guider
+          ..darkMinExposureMs = 2500
+          ..darkMaxExposureMs = 1000;
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('A exposição mais curta não pode passar da mais longa.'), findsOneWidget);
+    });
+
+    testWidgets('the kept camera and its pixel size read in Brazilian Portuguese', (tester) async {
+      final fake = _FreshGuiderEquipment(pixelSize: 2.9);
+      await _pump(tester,
+          equipment: fake, profile: _BaseProfileApi('QHY5-II'), locale: pt);
+      await tester.pumpAndSettle();
+      expect(words(tester), contains('(manter QHY5-II)'));
+      tester
+          .widget<DropdownMenu<String>>(find.byType(DropdownMenu<String>).first)
+          .onSelected!('Alpaca Camera [localhost:6800/0]');
+      await tester.pumpAndSettle();
+      expect(find.text('Tamanho do pixel: 2,9 µm — lido do driver da câmera.'), findsOneWidget);
+    });
+
+    testWidgets('a profile that has no guide camera on purpose keeps "Nenhuma"', (tester) async {
+      await _pump(tester,
+          equipment: _FreshGuiderEquipment(),
+          profile: _BaseProfileApi('None'),
+          locale: pt);
+      await tester.pumpAndSettle();
+      expect(words(tester), contains('(manter Nenhuma)'));
+    });
+
+    testWidgets('an off-axis guider gets its focal length in Brazilian Portuguese', (tester) async {
+      final container = await _pump(tester, locale: pt, seedDraft: (c) {
+        c.read(wizardControllerProvider).draft.guider.setupType = 'oag';
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Distância focal da guiagem: vem da ótica principal — corrija antes a distância focal do telescópio na tela Seu equipamento.'), findsOneWidget);
+      container.read(wizardControllerProvider).draft.telescope.focalLengthMm = 530;
+      tester.element(find.byType(ScreenGuider)).markNeedsBuild();
+      await tester.pumpAndSettle();
+      expect(find.text('Distância focal da guiagem: 530 mm (vem da ótica principal).'), findsOneWidget);
+    });
+
+    testWidgets('the guiding page fits a 390 px phone in Brazilian Portuguese', (tester) async {
+      // As tall as the page, so that every label is on the screen.
+      tester.view.physicalSize = const Size(390, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await show(tester, pt);
+      // With the pixel size beside its button.
+      tester
+          .widget<DropdownMenu<String>>(find.byType(DropdownMenu<String>).first)
+          .onSelected!('Alpaca Camera [localhost:6800/0]');
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      // No label, note or button is cut with "…"; the closed menus do not count.
+      for (final e in find.byType(RichText).hitTestable().evaluate()) {
+        final text = e.renderObject! as RenderParagraph;
+        expect(text.didExceedMaxLines, isFalse, reason: text.text.toPlainText());
+      }
     });
   });
 }
