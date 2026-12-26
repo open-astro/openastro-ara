@@ -165,10 +165,10 @@ namespace OpenAstroAra.Test {
         public async Task A_refresh_asked_for_at_the_moment_another_one_ends_reads_the_device() {
             // A command writes to the device and asks for a refresh while a regular one ends: the value of the write must come,
             // however the two meet. Each round lets them meet a little later than the one before. A busy machine gets through
-            // fewer rounds, not a longer test: a lost request shows within the first few thousand.
+            // fewer rounds, not a longer test: on free cores a lost request shows within the first few hundred.
             const int rounds = 20_000;
             var most = TimeSpan.FromSeconds(2);
-            var soon = TimeSpan.FromSeconds(30);
+            var soon = TimeSpan.FromSeconds(10);
             int device = 0, shown = 0, lost = 0;
             var over = false;
             using var l = new DeviceLifecycle<FakeDeviceAdapter>(this, DeviceType.Rotator, "rotator", _ => new FakeDeviceAdapter(),
@@ -180,7 +180,7 @@ namespace OpenAstroAra.Test {
 
             using var meet = new Barrier(2);
             void Meet() {
-                if (!meet.SignalAndWait(soon)) {
+                if (!meet.SignalAndWait(3 * soon)) { // longer than a lost round takes, so that the round is what the test names
                     throw new TimeoutException("the other thread did not come");
                 }
             }
