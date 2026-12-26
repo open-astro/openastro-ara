@@ -7747,6 +7747,19 @@
       }
     }
   },
+  "wizardNoteDeviceGone": "{device}: assigned device is no longer on the Alpaca bridge.",
+  "@wizardNoteDeviceGone": {
+    "description": "One of the notes of wizardSavedWithNotes; device is a kind of device, for example Filter wheel",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardNoteGuiderNotPushed": "The guider profile push didn't complete — push it from Settings → OpenAstro Guider (the top-bar Guider button) when the guider is reachable.",
+  "@wizardNoteGuiderNotPushed": {
+    "description": "One of the notes of wizardSavedWithNotes: the guider did not answer when Ara sent it the new profile"
+  },
   "wizardSavedLocally": "\"{name}\" is saved on this device. It will be applied to your rig the next time you connect.",
   "@wizardSavedLocally": {
     "description": "Wizard: snack bar after saving a profile offline",
@@ -8847,6 +8860,34 @@
       }
     }
   },
+  "mountSpecRow": "Mount spec sheet",
+  "@mountSpecRow": {
+    "description": "Settings → Imaging → Unguided: label of the row with the mount's published tracking figures"
+  },
+  "mountSpecPec": "PEC available",
+  "@mountSpecPec": {
+    "description": "Settings → Imaging → Unguided, end of the value of Mount spec sheet: the mount can correct its periodic error itself"
+  },
+  "mountSpecThisMount": "This mount",
+  "@mountSpecThisMount": {
+    "description": "Settings → Imaging → Unguided, value of Mount spec sheet: in place of a model the sheet does not name"
+  },
+  "mountSpecNone": "No spec sheet for this mount — the first unguided run measures the ceiling from the ladder.",
+  "@mountSpecNone": {
+    "description": "Settings → Imaging → Unguided, value of Mount spec sheet: the ladder is a row of longer and longer exposures; the ceiling is the longest one with round stars"
+  },
+  "mountSpecNoMount": "Mount not connected.",
+  "@mountSpecNoMount": {
+    "description": "Settings → Imaging → Unguided, value of Mount spec sheet"
+  },
+  "mountSpecReading": "Reading the mount…",
+  "@mountSpecReading": {
+    "description": "Settings → Imaging → Unguided, value of Mount spec sheet"
+  },
+  "mountSpecUnreadable": "Couldn't read the mount — check its connection.",
+  "@mountSpecUnreadable": {
+    "description": "Settings → Imaging → Unguided, value of Mount spec sheet"
+  },
   "wizardGapSensor": "Pixel size + sensor geometry",
   "@wizardGapSensor": {
     "description": "Wizard step 3 (your equipment), a value the device did not give: label"
@@ -8946,7 +8987,7 @@
   },
   "wizardCameraReadNoiseNote": "Spec-sheet value — Alpaca doesn't report it. Feeds exposure planning; leave blank to set later in Settings.",
   "@wizardCameraReadNoiseNote": {
-    "description": "Wizard step 3 (your equipment), Details of a device: under the read noise field; at most 3 lines on a phone"
+    "description": "Wizard step 3 (your equipment), Details of a device: under the read noise field"
   },
   "wizardCameraPeakQe": "Peak QE (%)",
   "@wizardCameraPeakQe": {

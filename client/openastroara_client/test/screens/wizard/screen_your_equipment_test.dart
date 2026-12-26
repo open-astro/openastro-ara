@@ -31,6 +31,7 @@ import 'package:openastroara/models/switch_device.dart' show CoolingFan, SwitchC
 import 'package:openastroara/state/wizard/equipment_readiness_state.dart';
 import 'package:openastroara/state/wizard_state.dart';
 import '../../support/fake_section_rig.dart';
+import '../../support/field_notes.dart';
 import '../../support/real_fonts.dart';
 import '../../support/settings_values.dart';
 // ignore: depend_on_referenced_packages
@@ -588,18 +589,20 @@ void main() {
       ])
         type: [device(type, name)],
     };
+    const wholeCamera = CameraGeometry(
+      sensorWidthPx: 6248,
+      sensorHeightPx: 4176,
+      pixelSizeUm: 3.76,
+      maxBin: 4,
+    );
     // A camera that says everything, and a mount, a wheel and a focuser that
     // leave out what they should say.
-    Future<void> show(WidgetTester tester, Locale locale, {Size? size}) async {
+    Future<void> show(WidgetTester tester, Locale locale,
+        {Size? size, CameraGeometry? camera = wholeCamera}) async {
       await _pump(
         tester,
         byType: rig,
-        camera: const CameraGeometry(
-          sensorWidthPx: 6248,
-          sensorHeightPx: 4176,
-          pixelSizeUm: 3.76,
-          maxBin: 4,
-        ),
+        camera: camera,
         mount: const MountProps(maxSlewRateDegPerSec: 4.5),
         profile: FakeSectionRig({...rigDefaults}).api(),
         locale: locale,
@@ -641,12 +644,12 @@ void main() {
         // The fields under Details.
         'Temperatura alvo (°C)', 'ex.: -10', 'Ganho padrão', 'Offset padrão', //
         'Ruído de leitura (e⁻)', 'QE de pico (%)',
-        'Distância focal (mm) — valor manual', 'Abertura (mm) — valor manual',
+        'Distância focal (mm) — manual', 'Abertura (mm) — manual',
         'Só é necessária porque o driver não a informou.',
         'Fator do redutor ou Barlow', '1 = nenhum',
-        'Nomes dos filtros — valor manual',
+        'Nomes dos filtros — manual',
         'Só são necessários porque a roda não informou suas posições. Separados por vírgula, na ordem das posições.',
-        'Tamanho do passo (µm) — opcional',
+        'Passo (µm) — opcional',
         'Melhora o ponto de partida do autofoco; pode ficar em branco.',
         'Folga para dentro (passos)', 'Folga para fora (passos)',
       ]) {
@@ -705,7 +708,7 @@ void main() {
       await tester.ensureVisible(find.text('Detalhes').first);
       await tester.tap(find.text('Detalhes').first);
       await tester.pumpAndSettle();
-      expect(find.text('Tamanho do pixel (µm) — valor manual'), findsOneWidget);
+      expect(find.text('Tamanho do pixel (µm) — manual'), findsOneWidget);
       expect(find.text('Só é necessário porque a câmera não o informou.'), findsOneWidget);
     });
 
@@ -806,16 +809,42 @@ void main() {
       expect(find.text('Digite um fator entre 0.1 e 5× (mantido 1×).'), findsOneWidget);
     });
 
-    testWidgets('the equipment page fits a 390 px phone in Brazilian Portuguese', (tester) async {
-      await show(tester, pt, size: const Size(390, 844));
-      expect(tester.takeException(), isNull);
-      // No label, note or button is cut with "…".
-      for (final e in find.byType(RichText).evaluate()) {
-        final text = e.renderObject! as RenderParagraph;
-        expect(text.didExceedMaxLines, isFalse, reason: text.text.toPlainText());
-        expect(tester.getRect(find.byElementPredicate((x) => x == e)).right, lessThanOrEqualTo(390 - 24));
-      }
-    });
+    for (final size in const [Size(360, 740), Size(390, 844)]) {
+      testWidgets('the equipment page fits a ${size.width.round()} px phone in Brazilian Portuguese', (tester) async {
+        // The second camera did not give its pixel size, so there is a field.
+        for (final said in [wholeCamera, null]) {
+          await show(tester, pt, size: size, camera: said);
+          expect(tester.takeException(), isNull);
+          // No label, note or button is cut with "…".
+          for (final e in find.byType(RichText).evaluate()) {
+            final text = e.renderObject! as RenderParagraph;
+            expect(text.didExceedMaxLines, isFalse, reason: text.text.toPlainText());
+            expect(tester.getRect(find.byElementPredicate((x) => x == e)).right, lessThanOrEqualTo(size.width - 24));
+          }
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+    }
+
+    for (final size in const [Size(360, 740), Size(844, 390), Size(1280, 800)]) {
+      testWidgets('large letters cut no note of the equipment page at ${size.width.round()} px in Brazilian Portuguese', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await show(tester, pt, size: size);
+        expect(fieldNotes(tester), hasLength(greaterThanOrEqualTo(6)));
+        expect(cutNotes(tester), isEmpty);
+        // Nor what is wrong with a number.
+        await tester.enterText(key('details-mount-reducer'), '9');
+        await tester.enterText(
+          find.descendant(of: key('details-mount-settle'), matching: find.byType(TextField)),
+          '121',
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Digite um fator entre'), findsOneWidget);
+        expect(find.text('Digite de 0 a 120 ou deixe vazio.'), findsOneWidget);
+        expect(cutNotes(tester), isEmpty);
+      });
+    }
   });
 }
 

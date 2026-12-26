@@ -10572,6 +10572,18 @@ abstract class AppLocalizations {
   /// **'Profile saved. {notes}'**
   String wizardSavedWithNotes(String notes);
 
+  /// One of the notes of wizardSavedWithNotes; device is a kind of device, for example Filter wheel
+  ///
+  /// In en, this message translates to:
+  /// **'{device}: assigned device is no longer on the Alpaca bridge.'**
+  String wizardNoteDeviceGone(String device);
+
+  /// One of the notes of wizardSavedWithNotes: the guider did not answer when Ara sent it the new profile
+  ///
+  /// In en, this message translates to:
+  /// **'The guider profile push didn\'t complete — push it from Settings → OpenAstro Guider (the top-bar Guider button) when the guider is reachable.'**
+  String get wizardNoteGuiderNotPushed;
+
   /// Wizard: snack bar after saving a profile offline
   ///
   /// In en, this message translates to:
@@ -11964,6 +11976,48 @@ abstract class AppLocalizations {
   /// **'{source, select, manufacturer{manufacturer} measured{measured} community{community} other{{source}}}'**
   String mountSpecSource(String source);
 
+  /// Settings → Imaging → Unguided: label of the row with the mount's published tracking figures
+  ///
+  /// In en, this message translates to:
+  /// **'Mount spec sheet'**
+  String get mountSpecRow;
+
+  /// Settings → Imaging → Unguided, end of the value of Mount spec sheet: the mount can correct its periodic error itself
+  ///
+  /// In en, this message translates to:
+  /// **'PEC available'**
+  String get mountSpecPec;
+
+  /// Settings → Imaging → Unguided, value of Mount spec sheet: in place of a model the sheet does not name
+  ///
+  /// In en, this message translates to:
+  /// **'This mount'**
+  String get mountSpecThisMount;
+
+  /// Settings → Imaging → Unguided, value of Mount spec sheet: the ladder is a row of longer and longer exposures; the ceiling is the longest one with round stars
+  ///
+  /// In en, this message translates to:
+  /// **'No spec sheet for this mount — the first unguided run measures the ceiling from the ladder.'**
+  String get mountSpecNone;
+
+  /// Settings → Imaging → Unguided, value of Mount spec sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Mount not connected.'**
+  String get mountSpecNoMount;
+
+  /// Settings → Imaging → Unguided, value of Mount spec sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Reading the mount…'**
+  String get mountSpecReading;
+
+  /// Settings → Imaging → Unguided, value of Mount spec sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read the mount — check its connection.'**
+  String get mountSpecUnreadable;
+
   /// Wizard step 3 (your equipment), a value the device did not give: label
   ///
   /// In en, this message translates to:
@@ -12102,7 +12156,7 @@ abstract class AppLocalizations {
   /// **'Read noise (e⁻)'**
   String get wizardCameraReadNoise;
 
-  /// Wizard step 3 (your equipment), Details of a device: under the read noise field; at most 3 lines on a phone
+  /// Wizard step 3 (your equipment), Details of a device: under the read noise field
   ///
   /// In en, this message translates to:
   /// **'Spec-sheet value — Alpaca doesn\'t report it. Feeds exposure planning; leave blank to set later in Settings.'**

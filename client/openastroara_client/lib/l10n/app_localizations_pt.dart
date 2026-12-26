@@ -6357,6 +6357,15 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String wizardNoteDeviceGone(String device) {
+    return '$device: assigned device is no longer on the Alpaca bridge.';
+  }
+
+  @override
+  String get wizardNoteGuiderNotPushed =>
+      'The guider profile push didn\'t complete — push it from Settings → OpenAstro Guider (the top-bar Guider button) when the guider is reachable.';
+
+  @override
   String wizardSavedLocally(String name) {
     return '\"$name\" is saved on this device. It will be applied to your rig the next time you connect.';
   }
@@ -7161,6 +7170,29 @@ class AppLocalizationsPt extends AppLocalizations {
     });
     return '$_temp0';
   }
+
+  @override
+  String get mountSpecRow => 'Mount spec sheet';
+
+  @override
+  String get mountSpecPec => 'PEC available';
+
+  @override
+  String get mountSpecThisMount => 'This mount';
+
+  @override
+  String get mountSpecNone =>
+      'No spec sheet for this mount — the first unguided run measures the ceiling from the ladder.';
+
+  @override
+  String get mountSpecNoMount => 'Mount not connected.';
+
+  @override
+  String get mountSpecReading => 'Reading the mount…';
+
+  @override
+  String get mountSpecUnreadable =>
+      'Couldn\'t read the mount — check its connection.';
 
   @override
   String get wizardGapSensor => 'Pixel size + sensor geometry';
@@ -18393,6 +18425,15 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
+  String wizardNoteDeviceGone(String device) {
+    return '$device: o dispositivo atribuído não está mais no AlpacaBridge.';
+  }
+
+  @override
+  String get wizardNoteGuiderNotPushed =>
+      'O perfil não foi enviado ao guiador. Quando ele responder, envie-o em Configurações → OpenAstro Guider (o botão do guiador na barra superior).';
+
+  @override
   String wizardSavedLocally(String name) {
     return '\"$name\" foi salvo neste dispositivo. Ele será aplicado ao seu setup na próxima vez que você se conectar.';
   }
@@ -19201,6 +19242,29 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
+  String get mountSpecRow => 'Ficha técnica da montagem';
+
+  @override
+  String get mountSpecPec => 'PEC disponível';
+
+  @override
+  String get mountSpecThisMount => 'Esta montagem';
+
+  @override
+  String get mountSpecNone =>
+      'Sem ficha técnica para esta montagem — a primeira execução sem guiagem mede o limite com exposições cada vez mais longas.';
+
+  @override
+  String get mountSpecNoMount => 'Montagem não conectada.';
+
+  @override
+  String get mountSpecReading => 'Lendo a montagem…';
+
+  @override
+  String get mountSpecUnreadable =>
+      'Não foi possível ler a montagem — verifique a conexão dela.';
+
+  @override
   String get wizardGapSensor => 'Tamanho do pixel + geometria do sensor';
 
   @override
@@ -19243,24 +19307,24 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
-  String get wizardManualPixelSize => 'Tamanho do pixel (µm) — valor manual';
+  String get wizardManualPixelSize => 'Tamanho do pixel (µm) — manual';
 
   @override
   String get wizardManualPixelSizeNote =>
       'Só é necessário porque a câmera não o informou.';
 
   @override
-  String get wizardManualFocalLength => 'Distância focal (mm) — valor manual';
+  String get wizardManualFocalLength => 'Distância focal (mm) — manual';
 
   @override
   String get wizardManualFocalLengthNote =>
       'Só é necessária porque o driver não a informou.';
 
   @override
-  String get wizardManualAperture => 'Abertura (mm) — valor manual';
+  String get wizardManualAperture => 'Abertura (mm) — manual';
 
   @override
-  String get wizardManualFilterNames => 'Nomes dos filtros — valor manual';
+  String get wizardManualFilterNames => 'Nomes dos filtros — manual';
 
   @override
   String get wizardManualFilterNamesNote =>
@@ -19289,7 +19353,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wizardCameraPeakQe => 'QE de pico (%)';
 
   @override
-  String get wizardFocuserStep => 'Tamanho do passo (µm) — opcional';
+  String get wizardFocuserStep => 'Passo (µm) — opcional';
 
   @override
   String get wizardFocuserStepNote =>
@@ -23232,7 +23296,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Cuidado: o Ara não inverte nem para a montagem no meridiano, e o telescópio pode bater no tripé.';
 
   @override
-  String get rigSettleLabel => 'Estabilização após movimento (s)';
+  String get rigSettleLabel => 'Estabilização após mover (s)';
 
   @override
   String get rigSettleNote =>

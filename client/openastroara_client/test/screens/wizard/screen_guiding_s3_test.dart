@@ -17,6 +17,7 @@ import 'package:openastroara/state/settings/phd2_settings_state.dart';
 import 'package:openastroara/state/wizard_state.dart';
 import 'package:openastroara/widgets/guider/guider_setup_wizard.dart'
     show alpacaDeviceNamesApiProvider;
+import '../../support/field_notes.dart';
 import '../../support/real_fonts.dart';
 import '../../support/settings_values.dart';
 
@@ -437,25 +438,40 @@ void main() {
       expect(find.text('Distância focal da guiagem: 530 mm (vem da óptica principal).'), findsOneWidget);
     });
 
-    testWidgets('the guiding page fits a 390 px phone in Brazilian Portuguese', (tester) async {
-      tester.view.physicalSize = const Size(390, 844);
+    void screen(WidgetTester tester, Size size) {
+      tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
+    }
+
+    for (final size in const [Size(360, 740), Size(390, 844)]) {
+      testWidgets('the guiding page fits a ${size.width.round()} px phone in Brazilian Portuguese', (tester) async {
+        screen(tester, size);
+        await show(tester, pt);
+        // With the pixel size beside its button.
+        tester
+            .widget<DropdownMenu<String>>(find.byType(DropdownMenu<String>).first)
+            .onSelected!('Alpaca Camera [localhost:6800/0]');
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        // No label, note or button is cut with "…"; the closed menus do not count.
+        final menus = find
+            .descendant(of: find.byType(MenuItemButton), matching: find.byType(RichText))
+            .evaluate();
+        for (final e in find.byType(RichText).evaluate().toSet().difference(menus.toSet())) {
+          final text = e.renderObject! as RenderParagraph;
+          expect(text.didExceedMaxLines, isFalse, reason: text.text.toPlainText());
+        }
+      });
+    }
+
+    testWidgets('large letters cut no note of the guiding page in Brazilian Portuguese', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      screen(tester, const Size(360, 740));
       await show(tester, pt);
-      // With the pixel size beside its button.
-      tester
-          .widget<DropdownMenu<String>>(find.byType(DropdownMenu<String>).first)
-          .onSelected!('Alpaca Camera [localhost:6800/0]');
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      // No label, note or button is cut with "…"; the closed menus do not count.
-      final menus = find
-          .descendant(of: find.byType(MenuItemButton), matching: find.byType(RichText))
-          .evaluate();
-      for (final e in find.byType(RichText).evaluate().toSet().difference(menus.toSet())) {
-        final text = e.renderObject! as RenderParagraph;
-        expect(text.didExceedMaxLines, isFalse, reason: text.text.toPlainText());
-      }
+      expect(fieldNotes(tester), isNotEmpty);
+      expect(cutNotes(tester), isEmpty);
     });
   });
 }

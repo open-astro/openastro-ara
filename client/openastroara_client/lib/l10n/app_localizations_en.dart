@@ -6357,6 +6357,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String wizardNoteDeviceGone(String device) {
+    return '$device: assigned device is no longer on the Alpaca bridge.';
+  }
+
+  @override
+  String get wizardNoteGuiderNotPushed =>
+      'The guider profile push didn\'t complete — push it from Settings → OpenAstro Guider (the top-bar Guider button) when the guider is reachable.';
+
+  @override
   String wizardSavedLocally(String name) {
     return '\"$name\" is saved on this device. It will be applied to your rig the next time you connect.';
   }
@@ -7161,6 +7170,29 @@ class AppLocalizationsEn extends AppLocalizations {
     });
     return '$_temp0';
   }
+
+  @override
+  String get mountSpecRow => 'Mount spec sheet';
+
+  @override
+  String get mountSpecPec => 'PEC available';
+
+  @override
+  String get mountSpecThisMount => 'This mount';
+
+  @override
+  String get mountSpecNone =>
+      'No spec sheet for this mount — the first unguided run measures the ceiling from the ladder.';
+
+  @override
+  String get mountSpecNoMount => 'Mount not connected.';
+
+  @override
+  String get mountSpecReading => 'Reading the mount…';
+
+  @override
+  String get mountSpecUnreadable =>
+      'Couldn\'t read the mount — check its connection.';
 
   @override
   String get wizardGapSensor => 'Pixel size + sensor geometry';
