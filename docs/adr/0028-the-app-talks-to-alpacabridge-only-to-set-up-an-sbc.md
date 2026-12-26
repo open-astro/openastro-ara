@@ -10,7 +10,7 @@ AlpacaBridge already answers on the network, runs its own updates from the packa
 
 ## Decision
 
-The app talks to AlpacaBridge itself for three things: to find an SBC that has no Ara Server, to set it up, and to update what is installed on it. AlpacaBridge does the work and holds the package names, the download server and the root helper. The app sends no package name and no version. It asks for the status, starts the check or the installation, follows it, and says in its own words what AlpacaBridge reports by code.
+The app talks to AlpacaBridge itself for three things: to find an SBC that has no Ara Server, to set it up, and to update what is installed on it. AlpacaBridge does the work and holds the package names, the download server and the root helper. The app sends no package name and no version. It asks for the status, starts the check or the installation, follows it, and says in its own words what AlpacaBridge reports by code. A reason that only AlpacaBridge can name, for example which package is broken, is shown in its words.
 
 Everything else goes through Ara Server, as before: equipment, sequences, settings, pictures. The app does not read a device from AlpacaBridge and does not command one.
 

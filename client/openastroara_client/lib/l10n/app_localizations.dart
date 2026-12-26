@@ -18891,7 +18891,7 @@ abstract class AppLocalizations {
   /// Set-up page, the reason
   ///
   /// In en, this message translates to:
-  /// **'The SBC refused to install the packages. Restart the SBC, then try again.'**
+  /// **'The SBC could not install the packages.'**
   String get boxProblemApt;
 
   /// Set-up page, the reason
@@ -18948,7 +18948,7 @@ abstract class AppLocalizations {
   /// **'Ara is installed, but it does not answer yet. Restart the SBC, then try again.'**
   String get boxProblemSilent;
 
-  /// Set-up page, the reason in the SBC's own English words, when the app does not know its code
+  /// Set-up page, the reason in the SBC's own English words, where only it knows more
   ///
   /// In en, this message translates to:
   /// **'The SBC says: {words}'**
@@ -19005,7 +19005,7 @@ abstract class AppLocalizations {
   /// Software & updates page, before Update now
   ///
   /// In en, this message translates to:
-  /// **'Your settings are saved first. The rig can’t be used until the update is done. If it does not work, the old versions come back by themselves.'**
+  /// **'Your settings are saved first. The rig can’t be used until the update is done. If it does not work, the old versions come back by themselves where possible.'**
   String get softwareReadyHint;
 
   /// Software & updates page, the button
@@ -19157,6 +19157,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'A new version did not start.'**
   String get softwareStartFailed;
+
+  /// Software & updates page, the headline when everything else is installed and runs
+  ///
+  /// In en, this message translates to:
+  /// **'A part does not answer'**
+  String get softwarePartSilent;
+
+  /// Software & updates page, under the headline that a part does not answer
+  ///
+  /// In en, this message translates to:
+  /// **'{part} does not answer. Restart the SBC, then try again.'**
+  String softwarePartSilentHint(String part);
 
   /// Software & updates page, why the update failed
   ///

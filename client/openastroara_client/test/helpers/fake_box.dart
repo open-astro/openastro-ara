@@ -135,18 +135,21 @@ class FakeBox implements HttpClientAdapter {
   String installer = 'idle';
   String? step;
   String? failure;
+
+  /// What it says of [failure] in its own words.
+  String? detail;
   String? putBack;
   int? startedAt;
+
+  /// The next press goes on with an update that a power cut broke off, so its
+  /// run keeps [startedAt].
+  bool repairs = false;
 
   /// The next press of an install never arrives.
   bool losesPress = false;
 
   /// Answers this for `suite/status`, whatever the knobs say.
   Map<String, dynamic>? sample;
-
-  /// The next press goes on with an update that a power cut broke off, so its
-  /// run keeps [startedAt].
-  bool repairs = false;
 
   /// The next [client] fails with an error that no caller foresaw.
   bool clientIsOdd = false;
@@ -272,6 +275,7 @@ class FakeBox implements HttpClientAdapter {
         'StartedAt': startedAt,
         'PutBack': putBack,
         'FailureCode': failure,
+        'Detail': detail ?? '',
       };
     if (contract < 2) {
       value
@@ -294,10 +298,12 @@ class FakeBox implements HttpClientAdapter {
     checkedAt = null;
   }
 
-  /// The run failed for [code], and [back]: the way back to the old versions.
-  void breakOff(String code, {String? back}) {
+  /// The run failed for [code], in its own [words], and [back]: the
+  /// way back to the old versions.
+  void breakOff(String code, {String? back, String? words}) {
     installer = 'failed';
     failure = code;
+    detail = words;
     putBack = back;
     rigUp = back != 'failed';
   }

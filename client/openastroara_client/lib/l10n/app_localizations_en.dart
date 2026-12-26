@@ -11570,8 +11570,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'The SBC has too little free space. Free some space or use a larger card, then try again.';
 
   @override
-  String get boxProblemApt =>
-      'The SBC refused to install the packages. Restart the SBC, then try again.';
+  String get boxProblemApt => 'The SBC could not install the packages.';
 
   @override
   String get boxProblemStart =>
@@ -11646,7 +11645,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get softwareReadyHint =>
-      'Your settings are saved first. The rig can’t be used until the update is done. If it does not work, the old versions come back by themselves.';
+      'Your settings are saved first. The rig can’t be used until the update is done. If it does not work, the old versions come back by themselves where possible.';
 
   @override
   String get softwareUpdateNow => 'Update now';
@@ -11733,6 +11732,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get softwareStartFailed => 'A new version did not start.';
+
+  @override
+  String get softwarePartSilent => 'A part does not answer';
+
+  @override
+  String softwarePartSilentHint(String part) {
+    return '$part does not answer. Restart the SBC, then try again.';
+  }
 
   @override
   String get softwareInterrupted =>

@@ -281,12 +281,28 @@ void main() {
     for (final l10n in [AppLocalizationsEn(), AppLocalizationsPtBr()]) {
       final words = {
         for (final problem in BoxProblem.values)
-          problem: boxProblemWords(l10n, BoxTrouble(problem, words: 'Odd.')),
+          problem: boxProblemWords(
+            l10n,
+            BoxTrouble(problem, words: problem == BoxProblem.unknown ? 'Odd.' : null),
+          ),
       };
       expect(words[BoxProblem.unknown], contains('Odd.'));
       // Installed already, yet no Ara Server answers: the same for the person.
       expect(words.remove(BoxProblem.nothingMissing), words[BoxProblem.araSilent]);
       expect(words.values.toSet(), hasLength(words.length));
+    }
+  });
+
+  test('what only the SBC knows is said in its words', () {
+    final l10n = AppLocalizationsEn();
+    for (final problem in BoxProblem.values) {
+      expect(
+        boxProblemWords(l10n, BoxTrouble(problem, words: 'The package odd is broken.')),
+        const {BoxProblem.aptRefused, BoxProblem.internal, BoxProblem.unknown}.contains(problem)
+            ? 'The SBC says: The package odd is broken.'
+            : isNot(contains('odd')),
+        reason: '$problem',
+      );
     }
   });
 

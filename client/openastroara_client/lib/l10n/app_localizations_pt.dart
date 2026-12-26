@@ -11570,8 +11570,7 @@ class AppLocalizationsPt extends AppLocalizations {
       'The SBC has too little free space. Free some space or use a larger card, then try again.';
 
   @override
-  String get boxProblemApt =>
-      'The SBC refused to install the packages. Restart the SBC, then try again.';
+  String get boxProblemApt => 'The SBC could not install the packages.';
 
   @override
   String get boxProblemStart =>
@@ -11646,7 +11645,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get softwareReadyHint =>
-      'Your settings are saved first. The rig can’t be used until the update is done. If it does not work, the old versions come back by themselves.';
+      'Your settings are saved first. The rig can’t be used until the update is done. If it does not work, the old versions come back by themselves where possible.';
 
   @override
   String get softwareUpdateNow => 'Update now';
@@ -11733,6 +11732,14 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get softwareStartFailed => 'A new version did not start.';
+
+  @override
+  String get softwarePartSilent => 'A part does not answer';
+
+  @override
+  String softwarePartSilentHint(String part) {
+    return '$part does not answer. Restart the SBC, then try again.';
+  }
 
   @override
   String get softwareInterrupted =>
@@ -23429,8 +23436,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'O SBC tem pouco espaço livre. Libere espaço ou use um cartão maior e tente de novo.';
 
   @override
-  String get boxProblemApt =>
-      'O SBC recusou a instalação dos pacotes. Reinicie o SBC e tente de novo.';
+  String get boxProblemApt => 'O SBC não conseguiu instalar os pacotes.';
 
   @override
   String get boxProblemStart =>
@@ -23505,7 +23511,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get softwareReadyHint =>
-      'Seus ajustes são salvos antes. O setup não pode ser usado até a atualização terminar. Se ela não funcionar, as versões antigas voltam sozinhas.';
+      'Seus ajustes são salvos antes. O setup não pode ser usado até a atualização terminar. Se ela não funcionar, as versões antigas voltam sozinhas, quando possível.';
 
   @override
   String get softwareUpdateNow => 'Atualizar agora';
@@ -23592,6 +23598,14 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get softwareStartFailed => 'Uma versão nova não iniciou.';
+
+  @override
+  String get softwarePartSilent => 'Uma parte não responde';
+
+  @override
+  String softwarePartSilentHint(String part) {
+    return '$part não responde. Reinicie o SBC e tente de novo.';
+  }
 
   @override
   String get softwareInterrupted =>

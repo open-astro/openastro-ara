@@ -88,6 +88,14 @@ class _SoftwarePanelState extends ConsumerState<SoftwarePanel> {
     );
   }
 
+  /// Nothing the person can do about it here, and pressing would not help.
+  static const _waits = {
+    BoxProblem.busy,
+    BoxProblem.tracking,
+    BoxProblem.otherUpdateRunning,
+    BoxProblem.rigUnclear,
+  };
+
   (List<Widget>, List<Widget>) _running(
     AppLocalizations l10n,
     BoxLook look,
@@ -145,7 +153,15 @@ class _SoftwarePanelState extends ConsumerState<SoftwarePanel> {
         ? null
         : run?.trouble ?? (putBack == null ? null : suite?.failure);
     final failed = trouble != null || putBack != null;
-    final refused = trouble != null && !trouble.failed;
+    final changed = putBack != null || (run?.bridgeFirst ?? false);
+    // The SBC looks at the rig itself too, and stops before it changes anything.
+    final refused =
+        trouble != null &&
+        (!trouble.failed || !changed && _waits.contains(trouble.problem));
+    // Nothing went back, so no new version is the reason: a part that was silent
+    // before still is, or one that was missing does not start.
+    final partSilent =
+        putBack == null && trouble?.problem == BoxProblem.startFailed;
     final blocked = refused || silent ? null : software.blocked;
     final wants = software.wantsUpdate && !silent;
     final missing = suite?.missing.isNotEmpty ?? false;
@@ -185,14 +201,19 @@ class _SoftwarePanelState extends ConsumerState<SoftwarePanel> {
         ? BoxTitle(
             key: const Key('software-title'),
             look: look,
-            // The rig works with the old versions, or was never touched.
-            level: refused || putBack == PutBack.done
+            // The rig works with the old versions, or was never touched, or
+            // everything but one part is as it should be.
+            level: refused || partSilent || putBack == PutBack.done
                 ? StatusLevel.busy
                 : StatusLevel.error,
-            icon: refused || putBack == PutBack.done
+            icon: refused || partSilent || putBack == PutBack.done
                 ? Icons.warning_amber_rounded
                 : Icons.error_outline,
-            text: refused ? l10n.softwareRefused : l10n.softwareFailed,
+            text: refused
+                ? l10n.softwareRefused
+                : partSilent
+                ? l10n.softwarePartSilent
+                : l10n.softwareFailed,
           )
         : silent
         ? null
@@ -231,13 +252,7 @@ class _SoftwarePanelState extends ConsumerState<SoftwarePanel> {
           )
         : null;
 
-    // Nothing the person can do about it here, and pressing would not help.
-    final waits = const {
-      BoxProblem.busy,
-      BoxProblem.tracking,
-      BoxProblem.otherUpdateRunning,
-      BoxProblem.rigUnclear,
-    }.contains(blocked?.problem);
+    final waits = _waits.contains(blocked?.problem);
     return (
       [
         ?title,
@@ -247,7 +262,12 @@ class _SoftwarePanelState extends ConsumerState<SoftwarePanel> {
           Text(
             [
               if (trouble != null)
-                boxProblemWords(l10n, trouble, update: true),
+                switch (suite?.silentPart) {
+                  final part? when partSilent => l10n.softwarePartSilentHint(
+                    partName(l10n, part),
+                  ),
+                  _ => boxProblemWords(l10n, trouble, update: !partSilent),
+                },
               if (putBack == PutBack.done) l10n.softwareBack,
               if (putBack == PutBack.failed) l10n.softwareNotBack,
             ].join(' '),

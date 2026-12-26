@@ -10,13 +10,17 @@ import 'status_indicator.dart';
 /// What the set-up of a new SBC and the update of a rig share on the screen:
 /// how far it is, why it did not work, and the room they are laid out in.
 
-/// Why it did not work, and what to do, in the app's own words. [update]: of a
-/// rig, which has everything already, and not of a new SBC.
+/// Why it did not work, and what to do, in the app's own words, or in those of
+/// the SBC where only it knows. [update]: of a rig, which has everything already,
+/// and not of a new SBC.
 String boxProblemWords(
   AppLocalizations l10n,
   BoxTrouble trouble, {
   bool update = false,
 }) => switch (trouble.problem) {
+      BoxProblem.aptRefused || BoxProblem.internal || BoxProblem.unknown
+          when trouble.words != null =>
+        l10n.boxProblemUnknown(trouble.words!),
       BoxProblem.startFailed when update => l10n.softwareStartFailed,
       BoxProblem.interrupted when update => l10n.softwareInterrupted,
       BoxProblem.bridgeTooOld when update => l10n.softwareTooOld,
@@ -32,7 +36,8 @@ String boxProblemWords(
       BoxProblem.aptRefused => l10n.boxProblemApt,
       BoxProblem.startFailed => l10n.boxProblemStart,
       BoxProblem.interrupted => l10n.boxProblemInterrupted,
-      BoxProblem.internal => l10n.boxProblemInternal,
+      BoxProblem.internal ||
+      BoxProblem.unknown => l10n.boxProblemInternal,
       BoxProblem.noAnswer => l10n.boxProblemNoAnswer,
       BoxProblem.bridgeTooOld => l10n.boxProblemBridgeOld,
       BoxProblem.bridgeUpdateFailed => l10n.boxProblemBridgeUpdate,
@@ -42,10 +47,6 @@ String boxProblemWords(
       BoxProblem.notStarted => l10n.boxProblemNotStarted,
       BoxProblem.araSilent ||
       BoxProblem.nothingMissing => l10n.boxProblemSilent,
-      BoxProblem.unknown => switch (trouble.words) {
-        final words? => l10n.boxProblemUnknown(words),
-        null => l10n.boxProblemInternal,
-      },
     };
 
 /// The sizes of the look on screen (DESIGN.md, the Two Densities Rule).

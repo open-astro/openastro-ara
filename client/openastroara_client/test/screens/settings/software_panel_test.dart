@@ -17,6 +17,8 @@ import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart' show kOptionsTabIndex;
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
+import 'package:openastroara/widgets/box_parts.dart' show BoxTitle;
+import 'package:openastroara/widgets/status_indicator.dart' show StatusLevel;
 
 import '../../helpers/fake_box.dart';
 
@@ -189,7 +191,7 @@ void main() {
 
   testWidgets('an update that did not work says whether the old versions are back', (tester) async {
     for (final (back, words) in [
-      (null, 'A new version did not start.'),
+      (null, 'The SBC has too little free space. Free some space or use a larger card, then try again.'),
       ('done', 'A new version did not start. The old versions and your settings are back.'),
       ('failed', 'A new version did not start. Not every old version came back, so the rig may not work. Update again to repair it.'),
     ]) {
@@ -201,7 +203,7 @@ void main() {
         await _settle(tester, 2);
         expect(find.text('The update did not work. The old versions are coming back.'), findsOneWidget);
       }
-      box.breakOff('start_failed', back: back);
+      box.breakOff(back == null ? 'not_enough_space' : 'start_failed', back: back);
       await _settle(tester, 3);
       expect(find.text('The update did not work'), findsOneWidget);
       expect(_problem(tester), words);
@@ -212,6 +214,64 @@ void main() {
       // Another device, later.
       await _show(tester, box);
       expect(_problem(tester), words, reason: 'told on every device');
+      await _next(tester);
+    }
+  });
+
+  testWidgets('a part that was silent before and still is gets its name, and is no update that did not work', (tester) async {
+    for (final (says, words) in [
+      ('Ara Guider is installed but does not answer.', 'Ara Guider does not answer. Restart the SBC, then try again.'),
+      ('Ara Server is installed but does not start.', 'Ara Server with Ara Solver does not answer. Restart the SBC, then try again.'),
+      (null, 'Ara is installed, but it did not start. Restart the SBC, then try again.'),
+    ]) {
+      final box = FakeBox.rig();
+      await _show(tester, box);
+      await _press(tester);
+      box
+        ..finish()
+        ..breakOff('start_failed', words: says);
+      await _settle(tester, 3);
+      expect(find.text('A part does not answer'), findsOneWidget);
+      expect(tester.widget<BoxTitle>(_key('software-title')).level, StatusLevel.busy);
+      expect(_problem(tester), words);
+      expect(find.text('Try again'), findsOneWidget);
+      await _next(tester);
+    }
+  });
+
+  testWidgets('a run that the SBC stopped before it changed anything did not start', (tester) async {
+    for (final (code, words) in [
+      ('busy', 'The SBC is working with your equipment. Wait until it has finished, then try again.'),
+      ('tracking', 'The mount is tracking. Stop its tracking or park it, then try again.'),
+      ('other_update_running', 'The SBC is installing another update. Wait a few minutes, then try again.'),
+    ]) {
+      final box = FakeBox.rig();
+      await _show(tester, box);
+      await _press(tester);
+      box.breakOff(code);
+      await _settle(tester, 3);
+      expect(find.text('The update did not start'), findsOneWidget, reason: code);
+      expect(tester.widget<BoxTitle>(_key('software-title')).level, StatusLevel.busy);
+      expect(_problem(tester), words);
+      expect(find.text('Try again'), findsOneWidget);
+      await _next(tester);
+    }
+  });
+
+  testWidgets('a reason that only the SBC knows is shown in its words, but not beside what went back', (tester) async {
+    const broken = 'The package odd on this computer is broken.';
+    for (final (code, back, says, words) in [
+      ('apt_refused', null, broken, 'The SBC says: $broken'),
+      ('internal', null, broken, 'The SBC says: $broken'),
+      ('apt_refused', null, null, 'The SBC could not install the packages.'),
+      ('apt_refused', 'done', '$broken The old version is back.', 'The SBC could not install the packages. The old versions and your settings are back.'),
+    ]) {
+      final box = FakeBox.rig();
+      await _show(tester, box);
+      await _press(tester);
+      box.breakOff(code, back: back, words: says);
+      await _settle(tester, 3);
+      expect(_problem(tester), words);
       await _next(tester);
     }
   });

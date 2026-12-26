@@ -5,7 +5,8 @@ import 'package:dio/dio.dart';
 import 'server_discovery_service.dart' show ServerDiscoveryService;
 
 /// Why an SBC does not install, or did not finish. The words are in the arb
-/// files; only [unknown] shows the box's own ([BoxTrouble.words]).
+/// files; [unknown], [aptRefused] and [internal] show the box's own, when it
+/// gives some ([BoxTrouble.words]): only it knows which package or setting it is.
 enum BoxProblem {
   // The box's own codes, as `suite/*` sends them.
   busy('busy'),
@@ -49,9 +50,8 @@ enum BoxProblem {
   final String? code;
 }
 
-/// A [problem] that stops a set-up. [words] are the box's own, for
-/// [BoxProblem.unknown]. [failed]: it broke off; otherwise the box said no
-/// before it changed anything.
+/// A [problem] that stops a set-up. [words] are the box's own. [failed]: it
+/// broke off; otherwise the box said no before it changed anything.
 class BoxTrouble implements Exception {
   const BoxTrouble(this.problem, {this.words, this.failed = false});
 
@@ -65,7 +65,11 @@ class BoxTrouble implements Exception {
     final known = BoxProblem.values.where((p) => p.code == code).firstOrNull;
     return BoxTrouble(
       known ?? BoxProblem.unknown,
-      words: words is String && words.isNotEmpty ? words : code,
+      words: words is String && words.isNotEmpty
+          ? words
+          : known == null
+          ? code
+          : null,
       failed: failed,
     );
   }
@@ -110,7 +114,15 @@ DateTime? _time(Object? seconds) => seconds is num
 /// One package on the box. [latest] is what the download server has, null until
 /// a check found it. AlpacaBridge alone compares the two ([newer]).
 class SuitePart {
-  const SuitePart({this.installed, this.latest, this.newer = false});
+  const SuitePart({
+    this.title,
+    this.installed,
+    this.latest,
+    this.newer = false,
+  });
+
+  /// Its name where the box writes sentences.
+  final String? title;
   final String? installed;
   final String? latest;
 
@@ -134,6 +146,7 @@ class SuiteStatus {
       parts = {
         for (final p in _list(value['Packages']))
           '${_map(p)['Name']}': SuitePart(
+            title: _text(_map(p)['Title']),
             installed: _text(_map(p)['InstalledVersion']),
             latest: _text(_map(p)['LatestVersion']),
             newer: _map(p)['UpdateAvailable'] == true,
@@ -166,7 +179,10 @@ class SuiteStatus {
           .firstOrNull,
       failure = BoxTrouble.fromCode(
         _map(value['Installer'])['FailureCode'],
-        words: _map(value['Installer'])['Detail'],
+        // After the way back they are about that too, which [putBack] says.
+        words: _map(value['Installer'])['PutBack'] == null
+            ? _map(value['Installer'])['Detail']
+            : null,
         failed: true,
       );
 
@@ -202,6 +218,22 @@ class SuiteStatus {
   final BoxTrouble? failure;
 
   bool get running => state == BoxInstallerState.running;
+
+  /// The part that does not answer after a run that changed it, or left it as it
+  /// was: the box's words for `start_failed` begin with its name.
+  String? get silentPart {
+    if (failure case BoxTrouble(
+      problem: BoxProblem.startFailed,
+      :final words?,
+    )) {
+      for (final MapEntry(:key, :value) in parts.entries) {
+        if (value.title case final title? when words.startsWith(title)) {
+          return key;
+        }
+      }
+    }
+    return null;
+  }
 
   Set<String> get installed => {
     for (final MapEntry(:key, :value) in parts.entries)
@@ -449,7 +481,9 @@ class BoxApi implements BoxClient {
   @override
   Future<SuiteStatus> installSuite() async {
     try {
-      await _ask('suite/install', write: true, wait: _checkTime);
+      return SuiteStatus(
+        _map(await _ask('suite/install', write: true, wait: _checkTime)),
+      );
     } on _Refused catch (no) {
       final now = await suite();
       if (now != null && now.running) return now; // another app was first

@@ -856,7 +856,7 @@ would move the mount without asking you, so Ara says that the rig needs an updat
 and AlpacaBridge. A small dot on the settings gear says that something newer is there. **Update now**
 updates everything on the rig's computer (the SBC) in one go: it saves your settings, installs the new
 versions and tests that they answer. If they do not, the old versions and your settings come back by
-themselves, and the page says so.
+themselves where possible, and the page says so.
 
 - An update does not start while the rig works or the mount tracks. Ara says why, and never stops
   anything for it.
