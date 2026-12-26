@@ -121,6 +121,31 @@ void main() {
       expect(looksLikeCoordinates('5h35m17.3s/-5°23\'28"'), isTrue);
     });
 
+    test('reads decimal commas, and commas between the halves', () {
+      for (final (text, ra, dec) in [
+        ('83,82208 -5,39111', 83.82208, -5.39111),
+        ('10,5 20,5', 10.5, 20.5),
+        ('83,82208, 5,39111', 83.82208, 5.39111),
+        ('05 35 17,3 -05 23 28,5', 83.822083, -5.391250),
+        // A comma that separates: with points beside it, a sign or fields.
+        ('83.82208,5.39111', 83.82208, 5.39111),
+        ('83.82208,-5.39111', 83.82208, -5.39111),
+        ('05:35,12:20', 83.75, 12.333333),
+        ('05 35 17,05 23 28', 83.820833, 5.391111),
+      ]) {
+        final p = parseRaDec(text);
+        expect(p, isNotNull, reason: text);
+        expect(p!.raDeg, closeTo(ra, 1e-5), reason: text);
+        expect(p.decDeg, closeTo(dec, 1e-5), reason: text);
+      }
+    });
+
+    test('one number with a decimal comma is no pair', () {
+      expect(parseRa('83,82'), closeTo(83.82, 1e-9));
+      expect(splitRaDec('83,82'), isNull);
+      expect(looksLikeCoordinates('83,82'), isFalse);
+    });
+
     test('rejects odd field counts and single values', () {
       expect(splitRaDec('05 35 17'), isNull);
       expect(parseRaDec('83.8'), isNull);

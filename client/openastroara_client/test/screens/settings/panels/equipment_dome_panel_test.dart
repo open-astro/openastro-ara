@@ -310,6 +310,29 @@ void main() {
     expect(api.calls.where((c) => c.startsWith('command:follow')), isEmpty);
   });
 
+  testWidgets('a comma marks thousands in millimetres, not in degrees', (
+    tester,
+  ) async {
+    final profile = _FakeProfileApi(const DomeSettings(domeRadiusMm: 2500));
+    await _pump(tester, _status(), profile: profile);
+    for (final (label, text) in [
+      ('Dome radius (mm)', '3,250'),
+      ('Azimuth tolerance (°)', '2,125'),
+    ]) {
+      final field = _field(label);
+      await tester.scrollUntilVisible(
+        field,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.enterText(field, text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+    final saved = profile.settings;
+    expect((saved.domeRadiusMm, saved.azimuthToleranceDegrees), (3250, 2.125));
+  });
+
   testWidgets('the geometry is saved, and a refusal says why', (tester) async {
     final profile = _FakeProfileApi(const DomeSettings(domeRadiusMm: 2500));
     await _pump(tester, _status(), profile: profile);

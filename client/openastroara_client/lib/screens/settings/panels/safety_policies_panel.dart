@@ -186,7 +186,7 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
             currentValue: s.minDewDeltaC.toStringAsFixed(1),
             getCanonical: () => now().minDewDeltaC.toStringAsFixed(1),
             parse: (str) {
-              final v = double.tryParse(str);
+              final v = context.l10n.readNumber(str);
               if (v != null) n.setMinDewDeltaC(v);
             },
           ),
@@ -275,7 +275,7 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
             getCanonical: () =>
                 now().clearanceMaxAltitudeDeg.toStringAsFixed(1),
             parse: (str) {
-              final v = double.tryParse(str);
+              final v = context.l10n.readNumber(str);
               if (v != null) n.setClearanceMaxAltitudeDeg(v);
             },
           ),
@@ -306,7 +306,7 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
             currentValue: s.meridianRefocusTempThresholdC.toString(),
             getCanonical: () => now().meridianRefocusTempThresholdC.toString(),
             parse: (str) {
-              final v = double.tryParse(str);
+              final v = context.l10n.readNumber(str);
               if (v != null) n.setMeridianRefocusTempThresholdC(v);
             },
           ),

@@ -170,6 +170,7 @@ class _OptimalSubCalculatorState extends State<OptimalSubCalculatorForm> {
     void Function(double) apply, {
     String? hint,
     int digits = 2,
+    bool thousands = false,
   }) {
     // Only a fractional tail is trimmed: with digits 0 there is no point, and
     // stripping the integer's own zeros turned 50000 into 5 — which the
@@ -181,7 +182,7 @@ class _OptimalSubCalculatorState extends State<OptimalSubCalculatorForm> {
       getCanonical: fmt,
       hint: hint,
       parse: (s) {
-        final v = double.tryParse(s.trim());
+        final v = context.l10n.readNumber(s, thousands: thousands);
         if (v != null) apply(v);
       },
     );
@@ -264,12 +265,14 @@ class _OptimalSubCalculatorState extends State<OptimalSubCalculatorForm> {
           'Aperture (mm)',
           () => _in.apertureMm,
           (v) => _set(_in.copyWith(apertureMm: v)),
+          thousands: true,
           digits: 1,
         ),
         _num(
           'Focal length (mm)',
           () => _in.focalLengthMm,
           (v) => _set(_in.copyWith(focalLengthMm: v)),
+          thousands: true,
           digits: 1,
         ),
         _num(
@@ -295,6 +298,7 @@ class _OptimalSubCalculatorState extends State<OptimalSubCalculatorForm> {
           'Full well (e⁻)',
           () => _in.fullWellE,
           (v) => _set(_in.copyWith(fullWellE: v)),
+          thousands: true,
           digits: 0,
         ),
         _num(

@@ -138,7 +138,7 @@ class _SettleTimeFieldState extends State<SettleTimeField> {
 
   void _typed(String text) {
     final draft = widget.draft;
-    final seconds = int.tryParse(text.trim());
+    final seconds = context.l10n.readWhole(text);
     final empty = text.trim().isEmpty;
     final bad = !empty && (seconds == null || !settleSecondsAllowed(seconds));
     if (empty) {
@@ -220,7 +220,7 @@ class _RotatorLimitFieldsState extends State<RotatorLimitFields> {
     final draft = widget.draft;
     double? angle(String text) => text.trim().isEmpty
         ? null
-        : double.tryParse(text.trim()) ?? double.nan; // "-" is no angle yet
+        : context.l10n.readNumber(text) ?? double.nan; // "-" is no angle yet
     final min = angle(_min), max = angle(_max);
     final problem = rotatorLimitsProblem(min, max);
     if (problem == null) {

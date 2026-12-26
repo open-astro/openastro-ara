@@ -774,6 +774,64 @@ void main() {
     }
   });
 
+  for (final (step, label, text, good) in [
+    (1, 'Bortle class (1-9)', '4,5', '7'),
+    (3, 'Backlash in (steps)', '12,5', '77'),
+    (3, 'Backlash out (steps)', '6.0', '77'),
+    (3, 'Focal length (mm)', '6,0,0', '77'),
+    (3, 'Reducer or Barlow factor', '0,6,3', '0,7'),
+    (4, 'Guide scope focal length (mm)', '240,5', '77'),
+    (4, 'Settle time (s)', '1,5', '77'),
+  ]) {
+    testWidgets('($label) unreadable holds the step and keeps the saved number', (
+      tester,
+    ) async {
+      final b = _Bench();
+      await b.open(tester);
+      await b.step(tester, step);
+      await tester.enterText(_field(label), text);
+      await tester.pumpAndSettle();
+      expect(find.textContaining(RegExp(r'^Enter a (whole )?number\.$')), findsOneWidget);
+      await press(tester, find.text('Back to review'));
+      expect(find.text('Save changes'), findsNothing);
+      final edit = b.container.read(wizardControllerProvider).edit!;
+      expect(edit.plan().changed, isEmpty);
+
+      await tester.enterText(_field(label), good);
+      await tester.pumpAndSettle();
+      await press(tester, find.text('Back to review'));
+      expect(find.text('Save changes'), findsOneWidget);
+      expect(edit.plan().changed, hasLength(1));
+    });
+  }
+
+  testWidgets('an unreadable number folded away holds nothing', (tester) async {
+    final b = _Bench();
+    await b.open(tester);
+    await b.step(tester, 4);
+    await tester.enterText(_field('Settle time (s)'), '1,5');
+    await tester.pumpAndSettle();
+    await press(tester, find.text('Advanced'));
+    expect(_field('Settle time (s)'), findsNothing);
+    await press(tester, find.text('Back to review'));
+    expect(find.text('Save changes'), findsOneWidget);
+    final edit = b.container.read(wizardControllerProvider).edit!;
+    expect(edit.plan().changed, isEmpty);
+  });
+
+  testWidgets('dither and settle take three decimals behind a comma', (
+    tester,
+  ) async {
+    final b = _Bench();
+    await b.open(tester);
+    await b.step(tester, 4);
+    await tester.enterText(_field('Dither (main-camera pixels)'), '3,125');
+    await tester.enterText(_field('Settle tolerance (arc-seconds)'), '1,250');
+    await tester.pumpAndSettle();
+    final guider = b.container.read(wizardControllerProvider).draft.guider;
+    expect((guider.ditherMainPx, guider.settleArcsec), (3.125, 1.25));
+  });
+
   testWidgets('emptied guiding numbers come back as they were saved', (
     tester,
   ) async {

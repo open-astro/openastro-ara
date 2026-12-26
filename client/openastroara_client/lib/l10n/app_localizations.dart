@@ -10416,6 +10416,24 @@ abstract class AppLocalizations {
   /// **'Put the screen or light box over the scope, then press Resume to take the flats.'**
   String get calibrationLightPrompt;
 
+  /// Build dark library: label of the list of exposures. A language that writes 0,5 with a comma asks for a semicolon between the numbers
+  ///
+  /// In en, this message translates to:
+  /// **'Exposures (s, comma-separated)'**
+  String get calibrationDarkExposures;
+
+  /// Build dark library: the list of exposures cannot be read. The sign between the numbers is the one calibrationDarkExposures asks for
+  ///
+  /// In en, this message translates to:
+  /// **'Exposures: comma-separated seconds, e.g. 60, 300'**
+  String get calibrationDarkExposuresBad;
+
+  /// Build dark library: label of the list of sensor temperatures. The sign between the numbers is the one calibrationDarkExposures asks for
+  ///
+  /// In en, this message translates to:
+  /// **'Sensor temperatures (°C, comma-separated)'**
+  String get calibrationDarkTemperatures;
+
   /// Standard's flats window, Twilight sky picked: when the next twilight starts, at dusk (HH:MM, local)
   ///
   /// In en, this message translates to:
@@ -11699,6 +11717,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Reset to default on Save'**
   String get wizardKitResetOnSave;
+
+  /// Under a number field whose text is no number
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a number.'**
+  String get numberUnreadable;
+
+  /// Under a field for whole numbers whose text is none, for example 1.5
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a whole number.'**
+  String get numberNotWhole;
 
   /// Wizard step 1: introduction
   ///

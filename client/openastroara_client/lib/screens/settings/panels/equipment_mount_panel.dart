@@ -531,8 +531,8 @@ class _ManualControlState extends ConsumerState<_ManualControl> {
 
   Future<void> _dispatchGoTo() async {
     final messenger = ScaffoldMessenger.of(context);
-    final ra = double.tryParse(_ra.text.trim());
-    final dec = double.tryParse(_dec.text.trim());
+    final ra = context.l10n.readNumber(_ra.text);
+    final dec = context.l10n.readNumber(_dec.text);
     if (ra == null ||
         dec == null ||
         ra < 0 ||

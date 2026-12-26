@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/calibration/calibration_models.dart';
 import 'package:openastroara/models/cursor_page.dart';
 import 'package:openastroara/screens/calibration/calibration_screen.dart';
@@ -177,7 +179,7 @@ class _FakeSequences implements SequenceClient {
 }
 
 Future<ProviderContainer> _pump(WidgetTester tester,
-    _FakeCalibrationClient fake, {List<Override> more = const []}) async {
+    _FakeCalibrationClient fake, {List<Override> more = const [], Locale? locale}) async {
   final container = ProviderContainer(overrides: [
     calibrationApiProvider.overrideWithValue(fake),
     // The flats dialog seeds its frames per filter from the rig's copy.
@@ -187,7 +189,12 @@ Future<ProviderContainer> _pump(WidgetTester tester,
   addTearDown(container.dispose);
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
-    child: const MaterialApp(home: CalibrationScreen()),
+    child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: locale == null ? null : appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: const CalibrationScreen(),
+    ),
   ));
   await tester.pumpAndSettle();
   return container;
@@ -658,5 +665,48 @@ void main() {
     expect(req.targetTemperatureCList, [-10]);
     expect(req.framesPerCombination, 30);
     expect(req.reuseExistingFrames, isTrue);
+  });
+
+  testWidgets('the dark build form takes decimal commas, apart from the commas of the list', (tester) async {
+    const en = 'Exposures (s, comma-separated)';
+    const pt = 'Exposições (s), separadas por ponto e vírgula';
+    for (final (locale, field, typed, seconds) in [
+      (const Locale('en'), en, '0,5; 60', [0.5, 60.0]),
+      (const Locale('en'), en, '60,120', [60.0, 120.0]),
+      (const Locale('pt', 'BR'), pt, '0,5; 60', [0.5, 60.0]),
+      (const Locale('pt', 'BR'), pt, '0,5, 60', [0.5, 60.0]),
+      (const Locale('pt', 'BR'), pt, null, [60.0, 120.0, 300.0]),
+      // Three numbers or a mistake: it asks.
+      (const Locale('pt', 'BR'), pt, '60,120,300', null),
+    ]) {
+      final fake = _FakeCalibrationClient(sessions: [_session()]);
+      await _pump(tester, fake, locale: locale);
+      await tester.tap(find.byType(Tab).last);
+      await tester.pumpAndSettle();
+      if (typed != null) {
+        await tester.enterText(find.widgetWithText(TextField, field), typed);
+      }
+      await tester.ensureVisible(find.text('Generate build sequence'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Generate build sequence'));
+      await tester.pumpAndSettle();
+      expect(fake.buildRequest?.exposureSecondsList, seconds, reason: '$locale $typed');
+      expect(
+        find.text('Exposições: segundos separados por ponto e vírgula, por exemplo 60; 300'),
+        seconds == null ? findsOneWidget : findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('the temperature to cool to takes a decimal comma', (tester) async {
+    final fake = _FakeCalibrationClient(sessions: [_session(coolerSetpointC: -10)]);
+    await _pump(tester, fake);
+    await tester.tap(find.text('Capture Flats'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Cool to (°C)'), '-7,5');
+    await tester.tap(find.text('Generate & open'));
+    await tester.pumpAndSettle();
+    expect(fake.flatsCoolTo, -7.5);
   });
 }
