@@ -102,6 +102,7 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final switches = ref.watch(switchListProvider);
     final serverUp = ref.watch(serverLinkUpProvider);
     // Only offer Reconnect while no switch is currently connected/connecting —
@@ -122,21 +123,28 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        Row(
+        // On a small phone or with large text the buttons go under the title.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            const Expanded(child: SettingsSectionHeader('Connected switches')),
-            // Reconnect every switch the daemon remembers (e.g. after a gear
-            // power-cycle) without re-discovering each one.
-            if (canReconnect)
-              TextButton.icon(
-                onPressed: () => _reconnectAll(context),
-                icon: const Icon(Icons.refresh, size: 18),
-                label: const Text('Reconnect'),
-              ),
-            TextButton.icon(
-              onPressed: () => _addSwitch(context),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Add switch'),
+            SettingsSectionHeader(l10n.switchesTitle),
+            Wrap(
+              children: [
+                // Reconnect every switch the daemon remembers (e.g. after a gear
+                // power-cycle) without re-discovering each one.
+                if (canReconnect)
+                  TextButton.icon(
+                    onPressed: () => _reconnectAll(context),
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: Text(l10n.shellReconnect),
+                  ),
+                TextButton.icon(
+                  onPressed: () => _addSwitch(context),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: Text(l10n.wizardEquipmentAddSwitch),
+                ),
+              ],
             ),
           ],
         ),
@@ -145,17 +153,16 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
         // Stale-guard: with the server link down the switch list is stale and
         // nothing can be reconnected — show a clear offline state.
         if (!serverUp)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
               children: [
-                Icon(Icons.cloud_off, color: AraColors.textSecondary, size: 20),
-                SizedBox(width: 8),
+                const Icon(Icons.cloud_off, color: AraColors.textSecondary, size: 20),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Server disconnected — switch status is unavailable until the '
-                    'connection is restored.',
-                    style: TextStyle(color: AraColors.textSecondary),
+                    l10n.switchesOffline,
+                    style: const TextStyle(color: AraColors.textSecondary),
                   ),
                 ),
               ],
@@ -174,7 +181,7 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
                 _MessageRow(
                   icon: Icons.sync_problem,
                   color: AraColors.accentWarning,
-                  text: "Switch status may be stale: ${_msg(error)}",
+                  text: l10n.switchesStale(_msg(l10n, error)),
                   onRetry: () => ref.read(switchListProvider.notifier).refresh(),
                 ),
               if (value.isEmpty)
@@ -186,7 +193,7 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
               _MessageRow(
                 icon: Icons.error_outline,
                 color: AraColors.accentError,
-                text: "Couldn't read the switch list: ${_msg(error)}",
+                text: l10n.switchesUnread(_msg(l10n, error)),
                 onRetry: () => ref.read(switchListProvider.notifier).refresh(),
               ),
             ],
@@ -202,6 +209,7 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
   }
 
   Future<void> _reconnectAll(BuildContext context) async {
+    final l10n = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     try {
       final performed = await ref
@@ -211,15 +219,13 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
         // Re-entrancy guard fired (a port write/connect is still in flight) —
         // tell the user instead of swallowing the tap.
         messenger.showSnackBar(
-          const SnackBar(
-            content: Text('Another connect/disconnect is still in progress.'),
-          ),
+          SnackBar(content: Text(l10n.equipmentBusy)),
         );
       }
     } catch (e) {
       final text = isNotFoundEquipmentError(e)
-          ? 'No previous switches to reconnect — use “Add switch” first.'
-          : "Couldn't reconnect switches: ${_msg(e)}";
+          ? l10n.switchesNonePrevious
+          : '${l10n.errorCouldnt(l10n.switchesActionReconnect)}: ${_msg(l10n, e)}';
       messenger.showSnackBar(
         SnackBar(content: Text(text), backgroundColor: AraColors.accentError),
       );
@@ -227,6 +233,7 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
   }
 
   Future<void> _addSwitch(BuildContext context) {
+    final l10n = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     return showAlpacaChooserDialog(
       context,
@@ -243,7 +250,7 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
         } catch (e) {
           messenger.showSnackBar(
             SnackBar(
-              content: Text("Couldn't connect ${device.name}: ${_msg(e)}"),
+              content: Text('${l10n.errorCouldnt(l10n.switchesActionConnectOne(device.name))}: ${_msg(l10n, e)}'),
               backgroundColor: AraColors.accentError,
             ),
           );
@@ -261,8 +268,9 @@ class _SwitchCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final title = device.name.isEmpty
-        ? 'Switch ${device.alpacaDeviceNumber}'
+        ? l10n.switchUnnamed(device.alpacaDeviceNumber)
         : device.name;
     final live =
         device.connectionState == SwitchConnectionState.connected ||
@@ -291,13 +299,13 @@ class _SwitchCard extends ConsumerWidget {
                 // down) or re-picking the device via Add switch.
                 if (live)
                   IconButton(
-                    tooltip: 'Disconnect',
+                    tooltip: l10n.shellDisconnect,
                     icon: const Icon(Icons.link_off, size: 18),
                     onPressed: () => _disconnect(context, ref),
                   )
                 else
                   IconButton(
-                    tooltip: 'Connect',
+                    tooltip: l10n.shellConnect,
                     icon: const Icon(Icons.link, size: 18),
                     onPressed: () => _connect(context, ref),
                   ),
@@ -314,14 +322,14 @@ class _SwitchCard extends ConsumerWidget {
                   )
                 else if (!live)
                   IconButton(
-                    tooltip: 'Remove this switch',
+                    tooltip: l10n.switchRemoveTip,
                     icon: const Icon(Icons.delete_outline, size: 18),
                     onPressed: () => _remove(context, ref),
                   ),
               ],
             ),
             Text(
-              'device #${device.alpacaDeviceNumber}',
+              l10n.switchNumber(device.alpacaDeviceNumber),
               style: Theme.of(
                 context,
               ).textTheme.bodySmall?.copyWith(color: AraColors.textSecondary),
@@ -339,8 +347,8 @@ class _SwitchCard extends ConsumerWidget {
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Text(
                   device.isConnected
-                      ? 'No ports reported by this switch.'
-                      : 'Ports appear once the switch is connected.',
+                      ? l10n.switchNoPorts
+                      : l10n.switchPortsLater,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: AraColors.textSecondary,
                   ),
@@ -371,6 +379,7 @@ class _SwitchCard extends ConsumerWidget {
     double value,
   ) async {
     final messenger = ScaffoldMessenger.of(context);
+    final l10n = context.l10n;
     // §25.5.6 / #1065 — the fan-off interlock (no stopping the Thermal-Switch
     // Fan while the TEC is or may be cooling) lives in the DAEMON; a refused
     // write comes back as a 409 whose reason the catch below shows verbatim.
@@ -391,16 +400,14 @@ class _SwitchCard extends ConsumerWidget {
         // server", so word this for either — claiming another change is in
         // flight would be wrong in the second case.
         messenger.showSnackBar(
-          const SnackBar(
-            content: Text("The switch change wasn't sent — try again."),
-          ),
+          SnackBar(content: Text(l10n.switchNotSent)),
         );
       }
       return performed;
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(
-          content: Text("Couldn't set ${port.label}: ${_msg(e)}"),
+          content: Text('${l10n.errorCouldnt(l10n.switchActionSet(port.label))}: ${_msg(l10n, e)}'),
           backgroundColor: AraColors.accentError,
         ),
       );
@@ -409,29 +416,27 @@ class _SwitchCard extends ConsumerWidget {
   }
 
   Future<void> _remove(BuildContext context, WidgetRef ref) async {
+    final l10n = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     final name = device.name.isEmpty
-        ? 'switch ${device.alpacaDeviceNumber}'
+        ? l10n.switchUnnamed(device.alpacaDeviceNumber).toLowerCase()
         : device.name;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Remove $name?'),
-        content: const Text(
-          'The switch is dropped from the list and will no longer '
-          'auto-connect on boot. Reconnect it any time via Add switch.',
-        ),
+        title: Text(l10n.equipmentRemoveTitle(name)),
+        content: Text(l10n.switchRemoveBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+            child: Text(l10n.deviceCancel),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: AraColors.accentError,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Remove'),
+            child: Text(l10n.planRemove),
           ),
         ],
       ),
@@ -442,7 +447,7 @@ class _SwitchCard extends ConsumerWidget {
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(
-          content: Text("Couldn't remove: ${_msg(e)}"),
+          content: Text('${l10n.errorCouldnt(l10n.equipmentActionRemove)}: ${_msg(l10n, e)}'),
           backgroundColor: AraColors.accentError,
         ),
       );
@@ -455,6 +460,7 @@ class _SwitchCard extends ConsumerWidget {
   /// this client that lacks the route — an empty 404 either way, so the copy
   /// covers both and points at Add switch.
   Future<void> _connect(BuildContext context, WidgetRef ref) async {
+    final l10n = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     try {
       final performed = await ref
@@ -462,16 +468,13 @@ class _SwitchCard extends ConsumerWidget {
           .reconnectDevice(device.deviceId);
       if (!performed) {
         messenger.showSnackBar(
-          const SnackBar(
-            content: Text('Another connect/disconnect is still in progress.'),
-          ),
+          SnackBar(content: Text(l10n.equipmentBusy)),
         );
       }
     } catch (e) {
       final text = isNotFoundEquipmentError(e)
-          ? 'The server could not reconnect this switch — it may need updating; '
-              'otherwise use Add switch.'
-          : "Couldn't connect: ${_msg(e)}";
+          ? l10n.switchReconnectOld
+          : '${l10n.errorCouldnt(l10n.actionConnect)}: ${_msg(l10n, e)}';
       messenger.showSnackBar(
         SnackBar(content: Text(text), backgroundColor: AraColors.accentError),
       );
@@ -479,13 +482,14 @@ class _SwitchCard extends ConsumerWidget {
   }
 
   Future<void> _disconnect(BuildContext context, WidgetRef ref) async {
+    final l10n = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     try {
       await ref.read(switchListProvider.notifier).disconnect(device.deviceId);
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(
-          content: Text("Couldn't disconnect: ${_msg(e)}"),
+          content: Text('${l10n.errorCouldnt(l10n.equipmentActionDisconnect)}: ${_msg(l10n, e)}'),
           backgroundColor: AraColors.accentError,
         ),
       );
@@ -499,22 +503,23 @@ class _StateChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final (color, text) = switch (state) {
       SwitchConnectionState.connected => (
         AraColors.accentConnected,
-        'Connected',
+        l10n.shellConnected,
       ),
-      SwitchConnectionState.connecting => (AraColors.accentInfo, 'Connecting'),
+      SwitchConnectionState.connecting => (AraColors.accentInfo, l10n.equipmentConnectingChip),
       SwitchConnectionState.waiting => (
         AraColors.accentInfo,
-        context.l10n.equipmentWaitingChip,
+        l10n.equipmentWaitingChip,
       ),
-      SwitchConnectionState.error => (AraColors.accentError, 'Error'),
+      SwitchConnectionState.error => (AraColors.accentError, l10n.equipmentErrorChip),
       SwitchConnectionState.disconnected => (
         AraColors.textSecondary,
-        'Disconnected',
+        l10n.monitorDisconnected,
       ),
-      SwitchConnectionState.unknown => (AraColors.textSecondary, 'Unknown'),
+      SwitchConnectionState.unknown => (AraColors.textSecondary, l10n.guiderStateUnknown),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -543,12 +548,12 @@ class _EmptyState extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'No switches connected',
+              context.l10n.switchesNone,
               style: Theme.of(context).textTheme.titleSmall,
             ),
             const SizedBox(height: 4),
             Text(
-              'Use “Add switch” to discover and connect a power/relay box.',
+              context.l10n.switchesNoneHint,
               style: Theme.of(
                 context,
               ).textTheme.bodySmall?.copyWith(color: AraColors.textSecondary),
@@ -581,7 +586,7 @@ class _MessageRow extends StatelessWidget {
           Icon(icon, color: color, size: 20),
           const SizedBox(width: 8),
           Expanded(child: Text(text)),
-          TextButton(onPressed: onRetry, child: const Text('Retry')),
+          TextButton(onPressed: onRetry, child: Text(context.l10n.deviceChooserRetry)),
         ],
       ),
     );
@@ -593,19 +598,18 @@ class _MessageRow extends StatelessWidget {
 /// connected") over raw exception text — and strips friendlyError's
 /// "Couldn't \`action\`" prefix because every call site here already supplies
 /// its own "Couldn't …" wording.
-String _msg(Object? e) {
-  if (e == null) return 'unknown error';
+String _msg(AppLocalizations l, Object e) {
   if (e is DioException ||
       e is SocketException ||
       e is FileSystemException ||
       e is FormatException ||
       e is StateError) {
-    final full = friendlyError(lookupAppLocalizations(const Locale('en')), e);
+    final full = friendlyError(l, e);
     // Strip only friendlyError's own generic lead-in. Splitting on the first
     // ' — ' would also cut a server message that happens to contain one
     // ('port is locked — stop the sequence first' → 'stop the sequence
     // first'), throwing away the half that says what went wrong.
-    const lead = "Couldn't do that — ";
+    final lead = '${l.errorCouldnt(l.errorActionDefault)} — ';
     return full.startsWith(lead) ? full.substring(lead.length) : full;
   }
   return e.toString().replaceFirst('Exception: ', '');

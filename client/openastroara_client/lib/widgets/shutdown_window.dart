@@ -1080,8 +1080,8 @@ class _Steps extends StatelessWidget {
         switch (cameraC) {
           final c? when step.id == EndNightSteps.warmCooler =>
             switch (now.status?.warmMinutesLeft) {
-              final left? => l.shutdownStepWarming(simpleCelsius(c), left),
-              null => l.shutdownStepWarmingNow(simpleCelsius(c)),
+              final left? => l.shutdownStepWarming(simpleCelsius(l, c), left),
+              null => l.shutdownStepWarmingNow(simpleCelsius(l, c)),
             },
           _ => l.shutdownStepNow,
         },

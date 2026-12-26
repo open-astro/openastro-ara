@@ -15,17 +15,18 @@ class EquipmentStateChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final (color, text) = switch (state) {
-      EquipmentConnectionState.connected => (AraColors.accentConnected, 'Connected'),
-      EquipmentConnectionState.connecting => (AraColors.accentInfo, 'Connecting'),
+      EquipmentConnectionState.connected => (AraColors.accentConnected, l10n.shellConnected),
+      EquipmentConnectionState.connecting => (AraColors.accentInfo, l10n.equipmentConnectingChip),
       EquipmentConnectionState.waiting => (
         AraColors.accentInfo,
-        context.l10n.equipmentWaitingChip,
+        l10n.equipmentWaitingChip,
       ),
-      EquipmentConnectionState.error => (AraColors.accentError, 'Error'),
+      EquipmentConnectionState.error => (AraColors.accentError, l10n.equipmentErrorChip),
       EquipmentConnectionState.disconnected =>
-        (AraColors.textSecondary, 'Disconnected'),
-      EquipmentConnectionState.unknown => (AraColors.textSecondary, 'Unknown'),
+        (AraColors.textSecondary, l10n.monitorDisconnected),
+      EquipmentConnectionState.unknown => (AraColors.textSecondary, l10n.guiderStateUnknown),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
