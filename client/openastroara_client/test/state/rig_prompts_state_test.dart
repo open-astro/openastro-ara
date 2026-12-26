@@ -277,6 +277,7 @@ void main() {
   late _Api api;
   late _Wheel wheel;
   late _Guider guider;
+  var guiderIsRead = false; // now and then
   late StreamController<WsEvent> events;
   late ProviderContainer c;
 
@@ -312,6 +313,10 @@ void main() {
         else
           filterWheelApiProvider.overrideWithValue(wheelRig),
         guiderStatusProvider.overrideWith(() => guider),
+        guiderPollProvider.overrideWith((ref) {
+          guiderIsRead = true;
+          ref.onDispose(() => guiderIsRead = false);
+        }),
         wsEventsProvider.overrideWith((ref) {
           ref.watch(_linkProvider);
           return events.stream;
@@ -858,18 +863,18 @@ void main() {
       await start();
       guider.now(GuiderRuntimeState.calibrating);
       await pumpEventQueue();
-      expect(c.exists(guiderPollProvider), isFalse);
+      expect(guiderIsRead, isFalse);
       for (final over in [
         () => close(prompts().single),
         () => guider.now(GuiderRuntimeState.guiding),
       ]) {
         fails('star lost');
         await pumpEventQueue();
-        expect(c.exists(guiderPollProvider), isTrue);
+        expect(guiderIsRead, isTrue);
         over();
         await pumpEventQueue();
         expect(prompts(), isEmpty);
-        expect(c.exists(guiderPollProvider), isFalse);
+        expect(guiderIsRead, isFalse);
       }
     });
 
