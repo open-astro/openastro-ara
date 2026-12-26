@@ -128,7 +128,11 @@ namespace OpenAstroAra.Test {
         public void A_tile_written_into_a_subdirectory_invalidates_the_cached_scan() {
             var pkg = Path.Combine(_solverRoot, "astap-d80");
             Touch(pkg, "d80_0101.1476");
+            foreach (var d in new[] { pkg, _solverRoot }) {
+                Directory.SetLastWriteTimeUtc(d, DateTime.UtcNow.AddMinutes(-1)); // only the scan of a directory at rest is kept
+            }
             var first = AstapStarDatabase.Scan(_solverRoot);
+            Assert.That(ReferenceEquals(AstapStarDatabase.Scan(_solverRoot), first), Is.True, "precondition: the scan is cached");
             Assert.That(first.Partial, Is.EqualTo(D80));
 
             Touch(pkg, "d80_0102.1476");

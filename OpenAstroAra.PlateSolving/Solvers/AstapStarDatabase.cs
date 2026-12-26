@@ -123,6 +123,11 @@ namespace OpenAstroAra.PlateSolving.Solvers {
         // add or remove bumps. A partial download in progress therefore re-scans as it grows.
         private static readonly ConcurrentDictionary<string, (long Stamp, AstapDatabaseScan Scan)> Cache = new(StringComparer.Ordinal);
 
+        // A last-write time is only as fine as its file system's clock (some milliseconds on ext4, 2 s on FAT). A file
+        // that lands in the same tick as a scan leaves the time as it was, so the scan of a directory that changed
+        // less than this long ago is not kept: it would go on saying "no database".
+        private static readonly TimeSpan SettledAfter = TimeSpan.FromSeconds(3);
+
         /// <summary>Drop the cached scans (tests, or after a download the daemon ran itself).</summary>
         public static void InvalidateCache() => Cache.Clear();
 
@@ -161,7 +166,9 @@ namespace OpenAstroAra.PlateSolving.Solvers {
 
         /// <summary>The directory's cached scan, re-read when its last-write time (or a package
         /// subdirectory's) changed.</summary>
-        public static AstapDatabaseScan Scan(string? dir) {
+        public static AstapDatabaseScan Scan(string? dir) => Scan(dir, DateTime.UtcNow);
+
+        internal static AstapDatabaseScan Scan(string? dir, DateTime nowUtc) {
             if (string.IsNullOrWhiteSpace(dir)) {
                 return AstapDatabaseScan.Empty;
             }
@@ -171,12 +178,14 @@ namespace OpenAstroAra.PlateSolving.Solvers {
                     Cache.TryRemove(key, out _);
                     return AstapDatabaseScan.Empty;
                 }
-                var stamp = Stamp(key);
+                var (stamp, settled) = Stamp(key, nowUtc);
                 if (Cache.TryGetValue(key, out var cached) && cached.Stamp == stamp) {
                     return cached.Scan;
                 }
                 var scan = ScanNow(key);
-                Cache[key] = (stamp, scan);
+                if (settled) {
+                    Cache[key] = (stamp, scan);
+                }
                 return scan;
             } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
                 return AstapDatabaseScan.Empty;
@@ -187,15 +196,22 @@ namespace OpenAstroAra.PlateSolving.Solvers {
         // subdirectory bumps that subdirectory, not the root. Built from all of their mtimes (and
         // their names, so an added or removed subdirectory changes it), not the newest one, so a
         // subdirectory carrying a future mtime (clock jump, `cp -p`) cannot mask later changes
-        // elsewhere.
-        private static long Stamp(string dir) {
+        // elsewhere. Settled: none of those mtimes is so near to now that the next change could carry it too (a future
+        // one is not: the next change gets the time of today).
+        private static (long Stamp, bool Settled) Stamp(string dir, DateTime nowUtc) {
             var hash = new HashCode();
-            hash.Add(Directory.GetLastWriteTimeUtc(dir).Ticks);
+            var settled = true;
+            void Add(string directory) {
+                var written = Directory.GetLastWriteTimeUtc(directory);
+                hash.Add(written.Ticks);
+                settled &= (nowUtc - written).Duration() > SettledAfter;
+            }
+            Add(dir);
             foreach (var sub in PackageSubdirectories(dir).OrderBy(d => d, StringComparer.Ordinal)) {
                 hash.Add(Path.GetFileName(sub), StringComparer.Ordinal);
-                hash.Add(Directory.GetLastWriteTimeUtc(sub).Ticks);
+                Add(sub);
             }
-            return hash.ToHashCode();
+            return (hash.ToHashCode(), settled);
         }
 
         // #1136 — the Data Manager installs each database package as {dir}/{package-id}/; its
