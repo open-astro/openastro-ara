@@ -1,6 +1,7 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/guide_focus.dart';
 import '../../theme/ara_colors.dart';
 
@@ -14,13 +15,14 @@ class HfrTrendChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final measured = samples.where((s) => s.hfr > 0).toList(growable: false);
     if (measured.length < 2) {
       return Center(
         child: Text(
           samples.isEmpty
-              ? 'The HFR trend appears after the first frames.'
-              : 'No stars measured yet — point at a star field or lengthen the exposure.',
+              ? l10n.guideFocusTrendEmpty
+              : l10n.guideFocusTrendNoStars,
           style: Theme.of(context)
               .textTheme
               .bodySmall
@@ -56,16 +58,20 @@ class HfrTrendChart extends StatelessWidget {
             getDrawingHorizontalLine: (_) =>
                 const FlLine(color: AraColors.border, strokeWidth: 0.5),
           ),
-          titlesData: const FlTitlesData(
+          titlesData: FlTitlesData(
             leftTitles: AxisTitles(
-              axisNameWidget: Text('HFR (px)', style: TextStyle(fontSize: 11)),
-              sideTitles: SideTitles(showTitles: true, reservedSize: 36),
+              axisNameWidget: const Text('HFR (px)', style: TextStyle(fontSize: 11)), // l10n-ok
+              sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 36,
+                getTitlesWidget: (_, meta) => SideTitleWidget(meta: meta, child: Text(l10n.decimalSign(meta.formattedValue))),
+              ),
             ),
             bottomTitles: AxisTitles(
-              axisNameWidget: Text('frames', style: TextStyle(fontSize: 11)),
+              axisNameWidget: Text(l10n.focusChartFrames, style: const TextStyle(fontSize: 11)),
             ),
-            topTitles: AxisTitles(),
-            rightTitles: AxisTitles(),
+            topTitles: const AxisTitles(),
+            rightTitles: const AxisTitles(),
           ),
           extraLinesData: ExtraLinesData(
             horizontalLines: [
@@ -79,7 +85,7 @@ class HfrTrendChart extends StatelessWidget {
                     show: true,
                     alignment: Alignment.topLeft,
                     style: const TextStyle(fontSize: 10, color: AraColors.accentConnected),
-                    labelResolver: (_) => 'best ${bestHfr!.toStringAsFixed(2)}',
+                    labelResolver: (_) => l10n.focusChartBest(l10n.decimal(bestHfr!, 2)),
                   ),
                 ),
             ],
