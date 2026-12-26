@@ -90,7 +90,7 @@ class _SessionCalibrationPanelState
           currentValue: _percent(s.flatTargetPercent),
           getCanonical: () => _percent(now().flatTargetPercent),
           parse: (str) {
-            final v = context.l10n.readNumber(str);
+            final v = context.l10n.readNumber(str, max: 100);
             if (v != null) n.setFlatTargetPercent(v);
           },
         ),
@@ -100,7 +100,7 @@ class _SessionCalibrationPanelState
           currentValue: s.flatTargetAduTolerancePct.toString(),
           getCanonical: () => now().flatTargetAduTolerancePct.toString(),
           parse: (str) {
-            final v = context.l10n.readNumber(str);
+            final v = context.l10n.readNumber(str, max: 100);
             if (v != null) n.setFlatTargetAduTolerancePct(v);
           },
         ),

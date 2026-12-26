@@ -481,7 +481,7 @@ class _MatchingFlatsDialogState extends ConsumerState<MatchingFlatsDialog> {
       setState(() => _error = 'Flats per filter must be a positive number.');
       return;
     }
-    final coolTo = context.l10n.readNumber(_coolTo.text);
+    final coolTo = context.l10n.readNumber(_coolTo.text, max: 100);
     if (_cool && coolTo == null) {
       setState(() => _error = 'Cooling temperature must be a number in °C.');
       return;

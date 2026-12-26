@@ -79,6 +79,18 @@ abstract final class NumberInput {
   static final unsignedInt = [NumberFormatter._(r'[0-9.,]', whole: true)];
   static final signedInt = [NumberFormatter._(r'[0-9.,\-]', whole: true)];
 
+  /// A count of at most [max]: its digits and no more. A sign takes no place,
+  /// or "1,000" would lose its last key in a field for four digits.
+  static List<TextInputFormatter> count(int max) => [
+    ...unsignedInt,
+    TextInputFormatter.withFunction(
+      (old, typed) =>
+          RegExp(r'\d').allMatches(typed.text).length > '$max'.length
+          ? old
+          : typed,
+    ),
+  ];
+
   static List<NumberFormatter> of({
     required bool decimal,
     required bool signed,

@@ -281,6 +281,37 @@ void main() {
         expect(tester.widget<TextField>(exposure).controller!.text, text);
       }
     });
+
+    for (final (step, field) in [
+      ('Platesolving.CenterAndRotate', 'PositionAngle'),
+      ('Rotator.MoveRotatorMechanical', 'MechanicalPosition'),
+      ('Camera.CoolCamera', 'Temperature'),
+    ]) {
+      testWidgets('$field has no thousands', (tester) async {
+        final c = await _pump(
+          tester,
+          detail: _detailWith(
+            'OpenAstroAra.Sequencer.SequenceItem.$step, OpenAstroAra.Sequencer',
+          ),
+          select: const [0],
+        );
+        for (final (text, value) in [
+          ('45,1', 45.1),
+          ('45,125', 45.125),
+          ('-45,125', -45.125),
+        ]) {
+          await tester.enterText(
+            find.descendant(
+              of: find.byKey(ValueKey('0/$field')),
+              matching: find.byType(TextField),
+            ),
+            text,
+          );
+          await tester.pump();
+          expect(_nodeAt(c, [0])[field], value, reason: text);
+        }
+      });
+    }
   });
 
   testWidgets('the Annotation note field grows to multiple lines',

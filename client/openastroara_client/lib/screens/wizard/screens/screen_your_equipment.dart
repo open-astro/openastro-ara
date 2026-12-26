@@ -44,13 +44,14 @@ void _assignInt(
 void _assignDouble(
   AppLocalizations l10n,
   String raw,
-  void Function(double?) set,
-) {
+  void Function(double?) set, {
+  num? max,
+}) {
   if (raw.trim().isEmpty) {
     set(null);
     return;
   }
-  final v = l10n.readNumber(raw);
+  final v = l10n.readNumber(raw, max: max);
   if (v != null) set(v);
 }
 
@@ -867,7 +868,7 @@ class _DetailsDisclosure extends StatelessWidget {
               : l.wizardManualPixelSizeNote,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: WizardInput.unsignedDecimal,
-          onChanged: (v) => _assignDouble(l, v, (d) => c.pixelSizeMicrons = d),
+          onChanged: (v) => _assignDouble(l, v, (d) => c.pixelSizeMicrons = d, max: 100),
         ),
       WizardTextField(
         key: const ValueKey('details-camera-cooling'),
@@ -877,7 +878,7 @@ class _DetailsDisclosure extends StatelessWidget {
         keyboardType:
             const TextInputType.numberWithOptions(decimal: true, signed: true),
         inputFormatters: WizardInput.signedDecimal,
-        onChanged: (v) => _assignDouble(l, v, (d) => c.coolingTargetC = d),
+        onChanged: (v) => _assignDouble(l, v, (d) => c.coolingTargetC = d, max: 100),
       ),
       WizardTextField(
         key: const ValueKey('details-camera-gain'),
@@ -902,7 +903,7 @@ class _DetailsDisclosure extends StatelessWidget {
         helperText: l.wizardCameraReadNoiseNote,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         inputFormatters: WizardInput.unsignedDecimal,
-        onChanged: (v) => _assignDouble(l, v, (d) => c.readNoiseE = d),
+        onChanged: (v) => _assignDouble(l, v, (d) => c.readNoiseE = d, max: 100),
       ),
       WizardTextField(
         key: const ValueKey('details-camera-qe'),
@@ -910,7 +911,7 @@ class _DetailsDisclosure extends StatelessWidget {
         initialValue: c.qePeakPct?.toString(),
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         inputFormatters: WizardInput.unsignedDecimal,
-        onChanged: (v) => _assignDouble(l, v, (d) => c.qePeakPct = d),
+        onChanged: (v) => _assignDouble(l, v, (d) => c.qePeakPct = d, max: 100),
       ),
     ];
   }

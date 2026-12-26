@@ -676,7 +676,7 @@ class _FieldControl extends StatelessWidget {
               decimal: true,
               signed: true,
             ),
-            parse: context.l10n.readNumber,
+            parse: (s) => context.l10n.readNumber(s, max: field.readMax),
           ),
         );
       case InstructionFieldType.integer:

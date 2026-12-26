@@ -283,7 +283,7 @@ class _CoolerControlsState extends ConsumerState<CoolerControls> {
   }
 
   Future<void> _setCustomTarget() async {
-    final t = context.l10n.readNumber(_target.text);
+    final t = context.l10n.readNumber(_target.text, max: 100);
     if (t == null) {
       _toast('Enter a target temperature.');
       return;

@@ -84,6 +84,19 @@ void main() {
     expect(find.text('Saved.'), findsOneWidget);
   });
 
+  testWidgets('a rotator limit takes three decimals behind a comma', (
+    tester,
+  ) async {
+    final rig = FakeSectionRig({'rig-setup': _held});
+    await _pump(tester, rig);
+    await _type(tester, _min, '-90,125');
+    await _type(tester, _max, '45,125');
+    await _save(tester);
+    final body = rig.puts.single.body as Map;
+    expect(body['rotator_min_angle_deg'], -90.125);
+    expect(body['rotator_max_angle_deg'], 45.125);
+  });
+
   testWidgets('one rotator angle alone, or a bad address, is said and not saved', (
     tester,
   ) async {

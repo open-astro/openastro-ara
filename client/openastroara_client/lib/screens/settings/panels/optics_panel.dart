@@ -142,7 +142,7 @@ class _OpticsPanelState extends ConsumerState<OpticsPanel>
           currentValue: _fmt(o.reducerFactor),
           getCanonical: () => _fmt(now().reducerFactor),
           parse: (s) {
-            final v = context.l10n.readNumber(s);
+            final v = context.l10n.readNumber(s, max: 100);
             if (v != null) n.setReducerFactor(v);
           },
         ),
@@ -182,7 +182,7 @@ class _OpticsPanelState extends ConsumerState<OpticsPanel>
           currentValue: _fmt(o.pixelSizeUm),
           getCanonical: () => _fmt(now().pixelSizeUm),
           parse: (s) {
-            final v = context.l10n.readNumber(s);
+            final v = context.l10n.readNumber(s, max: 100);
             if (v != null) n.setPixelSizeUm(v);
           },
         ),

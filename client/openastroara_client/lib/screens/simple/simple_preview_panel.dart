@@ -4,8 +4,7 @@ import 'dart:math' as math;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
-import 'package:flutter/services.dart'
-    show LengthLimitingTextInputFormatter, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
@@ -1546,10 +1545,7 @@ class _SimpleCountFieldState extends State<SimpleCountField> {
     enabled: enabled,
     keyboardType: TextInputType.number,
     textInputAction: TextInputAction.done,
-    inputFormatters: [
-      ...NumberInput.unsignedInt,
-      LengthLimitingTextInputFormatter('${widget.max}'.length),
-    ],
+    inputFormatters: NumberInput.count(widget.max),
     style: kSimpleText.copyWith(
       color: dim,
       fontFeatures: const [FontFeature.tabularFigures()],

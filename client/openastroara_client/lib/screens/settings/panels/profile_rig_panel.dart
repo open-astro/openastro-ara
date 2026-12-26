@@ -67,6 +67,7 @@ class _ProfileRigPanelState extends ConsumerState<ProfileRigPanel>
     final v = ref.watch(rigSetupProvider).value!;
     final n = ref.read(rigSetupProvider.notifier);
     RigSetup now() => ref.read(rigSetupProvider).value!;
+    double? degrees(String text) => l.readNumber(text, max: 360);
     String angle(double? deg) => deg == null ? '' : plainNumber(deg);
     final dim = Theme.of(
       context,
@@ -110,14 +111,14 @@ class _ProfileRigPanelState extends ConsumerState<ProfileRigPanel>
           helpKey: 'profile.rig.rotator_limits',
           currentValue: angle(v.rotatorMinDeg),
           getCanonical: () => angle(now().rotatorMinDeg),
-          parse: (s) => number(s, l.readNumber, n.setRotatorMin),
+          parse: (s) => number(s, degrees, n.setRotatorMin),
         ),
         EditableNumberRow(
           label: l.rigRotatorMax,
           helpKey: 'profile.rig.rotator_limits',
           currentValue: angle(v.rotatorMaxDeg),
           getCanonical: () => angle(now().rotatorMaxDeg),
-          parse: (s) => number(s, l.readNumber, n.setRotatorMax),
+          parse: (s) => number(s, degrees, n.setRotatorMax),
         ),
         if (rotatorLimitsProblem(v.rotatorMinDeg, v.rotatorMaxDeg)
             case final problem?)

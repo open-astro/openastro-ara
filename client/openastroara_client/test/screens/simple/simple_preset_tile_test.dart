@@ -299,6 +299,33 @@ void main() {
       expect(find.text('10'), findsOneWidget, reason: 'the last count is back');
     });
 
+    testWidgets('a thousand typed with its comma, key by key, is a thousand', (
+      tester,
+    ) async {
+      final sets = await pumpCount(tester);
+      Future<void> type(String text) async {
+        for (var i = 1; i <= text.length; i++) {
+          await tester.enterText(
+            find.byKey(const Key('n')),
+            text.substring(0, i),
+          );
+          await tester.pump();
+        }
+      }
+
+      await type('1,000');
+      expect(sets.last, 1000);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(find.text('1000'), findsOneWidget);
+
+      await type('9,999');
+      expect(sets.last, 9999);
+      await tester.enterText(find.byKey(const Key('n')), '9,9999');
+      await tester.pump();
+      expect(find.text('9,999'), findsOneWidget, reason: 'no fifth digit');
+    });
+
     testWidgets('after typing a count, + steps from it and the field shows the new count', (
       tester,
     ) async {

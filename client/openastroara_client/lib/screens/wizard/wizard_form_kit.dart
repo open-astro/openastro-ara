@@ -146,6 +146,11 @@ class WizardTextField extends StatefulWidget {
   /// [onChanged].
   final VoidCallback? onCleared;
 
+  /// Told when the text of a number field becomes unreadable (true) and when
+  /// it no longer is, or the field goes away (false). Without it the
+  /// [WizardScreenScaffold] around the field is told.
+  final void Function(Object field, bool bad)? onUnreadable;
+
   const WizardTextField({
     super.key,
     required this.label,
@@ -159,6 +164,7 @@ class WizardTextField extends StatefulWidget {
     this.keyboardType,
     this.inputFormatters,
     this.onCleared,
+    this.onUnreadable,
   });
 
   @override
@@ -177,9 +183,11 @@ class _WizardTextFieldState extends State<WizardTextField> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _hold = context
-        .findAncestorWidgetOfExactType<WizardScreenScaffold>()
-        ?.onUnreadable;
+    _hold =
+        widget.onUnreadable ??
+        context
+            .findAncestorWidgetOfExactType<WizardScreenScaffold>()
+            ?.onUnreadable;
   }
 
   @override
@@ -229,7 +237,7 @@ class _WizardTextFieldState extends State<WizardTextField> {
           labelText: widget.required ? '${widget.label} *' : widget.label,
           hintText: widget.hint,
           helperText: widget.helperText,
-          errorText: widget.errorText ?? _unreadable(),
+          errorText: _unreadable() ?? widget.errorText,
           helperMaxLines: kWizardNoteLines,
           errorMaxLines: kWizardNoteLines,
           filled: true,

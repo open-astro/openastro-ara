@@ -368,6 +368,9 @@ void main() {
       expect(draft.camera.coolingTargetC, -7.5);
       await type(tester, 'mount-reducer', '0,63');
       expect(draft.telescope.reducerFactor, 0.63);
+      // A pixel cannot be 3760 µm wide.
+      await type(tester, 'camera-pixel-size', '3,760');
+      expect(draft.camera.pixelSizeMicrons, 3.76);
       // In English that is a thousand, as it was.
       await type(tester, 'mount-fl', '1,000');
       expect(

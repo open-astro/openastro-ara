@@ -272,7 +272,7 @@ class _ImagingDefaultsPanelState extends ConsumerState<ImagingDefaultsPanel>
         getCanonical: () =>
             ref.read(imagingDefaultsProvider).value?.coolerTargetC.toString() ?? '',
         parse: (s) {
-          final v = context.l10n.readNumber(s);
+          final v = context.l10n.readNumber(s, max: 100);
           if (v != null) n.setCoolerTargetC(v);
         },
       ),

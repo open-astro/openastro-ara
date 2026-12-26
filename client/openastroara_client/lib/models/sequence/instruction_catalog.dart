@@ -180,6 +180,11 @@ class InstructionField {
   final num? min;
   final num? max;
 
+  /// The most that a `number` field can sensibly hold, for reading only: the
+  /// editor clamps nothing to it. Under a thousand, a typed "45,125" is 45.125
+  /// in English too (`readNumber`), not 45125.
+  final num? readMax;
+
   /// Optional relevance predicate over the field's **sibling node** (the
   /// instruction/condition/trigger map this field belongs to). When it returns
   /// false the editor greys out and disables the field because the other fields'
@@ -200,6 +205,7 @@ class InstructionField {
     this.requiresUserInput = false,
     this.min,
     this.max,
+    this.readMax,
     this.enabledWhen,
   }) : assert(
          enumLabels == null || enumValues == null,
@@ -571,6 +577,7 @@ const List<InstructionDef> instructionCatalog = [
         'Target (°C)',
         InstructionFieldType.number,
         defaultValue: 0.0,
+        readMax: 100,
       ),
       // A 5-minute ramp by default — a 0-min duration tells the daemon to jump
       // straight to the target, which thermally shocks the sensor.
@@ -660,6 +667,7 @@ const List<InstructionDef> instructionCatalog = [
         'Angle (°)',
         InstructionFieldType.number,
         defaultValue: 0.0,
+        readMax: 360,
       ),
     ],
   ),
@@ -681,6 +689,7 @@ const List<InstructionDef> instructionCatalog = [
         'Target (% of camera range)',
         InstructionFieldType.number,
         defaultValue: 50.0,
+        readMax: 100,
       ),
       // 0 = automatic (TargetPercent); a positive value is a fixed level.
       InstructionField(
@@ -694,6 +703,7 @@ const List<InstructionDef> instructionCatalog = [
         'Tolerance (%)',
         InstructionFieldType.number,
         defaultValue: 5.0,
+        readMax: 100,
       ),
       InstructionField(
         'FrameCount',
@@ -744,6 +754,7 @@ const List<InstructionDef> instructionCatalog = [
         'Tolerance (%)',
         InstructionFieldType.number,
         defaultValue: 5.0,
+        readMax: 100,
       ),
       InstructionField(
         'FrameCount',
@@ -835,6 +846,7 @@ const List<InstructionDef> instructionCatalog = [
         'Position angle (°)',
         InstructionFieldType.number,
         defaultValue: 0.0,
+        readMax: 360,
       ),
       InstructionField(
         'Inherited',

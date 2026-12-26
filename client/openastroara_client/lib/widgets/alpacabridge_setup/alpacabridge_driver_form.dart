@@ -51,7 +51,11 @@ class _AlpacaBridgeDriverFormState extends State<AlpacaBridgeDriverForm> {
   final _secrets = <String, String>{};
   Map<String, String> _errors = const {};
 
+  /// The fields on show whose text is no number. They say so themselves.
+  final _unreadable = <Object>{};
+
   void _submit() {
+    if (_unreadable.isNotEmpty) return;
     final all = {..._values, ..._secrets};
     final errors = _form.errors(all);
     if (errors.isNotEmpty) {
@@ -165,16 +169,17 @@ class _AlpacaBridgeDriverFormState extends State<AlpacaBridgeDriverForm> {
                 signed: true,
               )
             : null,
+        onUnreadable: (field, bad) =>
+            bad ? _unreadable.add(field) : _unreadable.remove(field),
         onChanged: (t) {
           if (f.secret) {
             _secrets[f.key] = t;
           } else if (numeric) {
-            set(
-              f.key,
-              f.type == BridgeFieldType.integer
-                  ? context.l10n.readWhole(t)
-                  : context.l10n.readNumber(t),
-            );
+            final v = f.type == BridgeFieldType.integer
+                ? context.l10n.readWhole(t)
+                : context.l10n.readNumber(t);
+            // Unreadable text leaves the number that was there.
+            if (v != null || t.trim().isEmpty) set(f.key, v);
           } else if (f.type == BridgeFieldType.stringList) {
             set(f.key, [
               for (final s in t.split(','))

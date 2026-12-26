@@ -187,6 +187,7 @@ void main() {
                   {
                     'key': key,
                     'type': type,
+                    if (key == 'maxStep') 'default': 60000,
                     'required': false,
                     'secret': false,
                     'role': 'Plain',
@@ -213,11 +214,79 @@ void main() {
     await type('maxStep', '1,5');
     expect(find.text('Enter a number.'), findsNothing);
     expect(find.text('Enter a whole number.'), findsOneWidget);
+    // The form waits, and keeps the number that was there.
+    await tester.tap(find.byKey(const Key('form-submit')));
+    await tester.pump();
+    expect(sent, isEmpty);
+    expect(find.text('Enter a whole number.'), findsOneWidget);
     await type('maxStep', '15');
     expect(find.text('Enter a whole number.'), findsNothing);
     await tester.tap(find.byKey(const Key('form-submit')));
     await tester.pump();
     expect(sent.single['stepSize'], 2.5);
     expect(sent.single['maxStep'], 15);
+  });
+
+  testWidgets('a number of a driver that nobody sees holds nothing', (
+    tester,
+  ) async {
+    final sent = <Map<String, Object?>>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AlpacaBridgeDriverForm(
+            driver: BridgeDriver.fromJson({
+              'vendor': 'acme',
+              'deviceType': 'focuser',
+              'displayName': 'Acme focuser',
+              'vendorLabel': 'Acme',
+              'available': true,
+              'fields': [
+                {
+                  'key': 'limited',
+                  'type': 'bool',
+                  'default': true,
+                  'required': false,
+                  'secret': false,
+                  'role': 'Plain',
+                },
+                {
+                  'key': 'maxStep',
+                  'type': 'int',
+                  'default': 60000,
+                  'required': true,
+                  'secret': false,
+                  'role': 'Plain',
+                  'appliesWhen': {'key': 'limited', 'value': true},
+                },
+              ],
+            }),
+            onSubmit: (v, _) => sent.add(v),
+          ),
+        ),
+      ),
+    );
+    final text = find.descendant(
+      of: find.byKey(const Key('form-field-maxStep')),
+      matching: find.byType(TextField),
+    );
+    final submit = find.byKey(const Key('form-submit'));
+    // Empty is an answer the form refuses by itself; unreadable text says why.
+    await tester.enterText(text, '');
+    await tester.tap(submit);
+    await tester.pump();
+    expect(find.text('Required'), findsOneWidget);
+    await tester.enterText(text, '60,00');
+    await tester.pump();
+    expect(find.text('Enter a whole number.'), findsOneWidget);
+    await tester.tap(submit);
+    await tester.pump();
+    expect(sent, isEmpty);
+
+    await tester.tap(find.byType(Switch));
+    await tester.pump();
+    await tester.tap(submit);
+    await tester.pump();
+    expect(sent.single, {'limited': false});
   });
 }
