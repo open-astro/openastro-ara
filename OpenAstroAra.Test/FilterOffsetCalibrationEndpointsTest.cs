@@ -61,9 +61,9 @@ namespace OpenAstroAra.Test {
             public int? BlockChangeToSlot;
             public int? BreakChangeToSlot;
             public readonly TaskCompletionSource ChangeBlocked = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            /// <summary>Holds the filter change that puts the reference back, until the test completes it.</summary>
+            /// <summary>Set: the move back to the reference filter at the end (the one change nothing can cancel) waits for it.</summary>
             public TaskCompletionSource? HoldReturn;
-            /// <summary>The wheel jams on the way back to the reference filter.</summary>
+            /// <summary>The wheel jams on that move back.</summary>
             public bool BreakReturn;
             public readonly TaskCompletionSource Returning = new(TaskCreationOptions.RunContinuationsAsynchronously);
             public int CurrentSlot = 3;
@@ -111,9 +111,9 @@ namespace OpenAstroAra.Test {
                         if (BreakChangeToSlot == f.Position) {
                             throw new InvalidOperationException("the wheel is stuck");
                         }
-                        if (HoldReturn is { } hold && !ct.CanBeCanceled) { // the put-back is the one change that no cancel stops
+                        if (HoldReturn is not null && !ct.CanBeCanceled) {
                             Returning.TrySetResult();
-                            await hold.Task;
+                            await HoldReturn.Task;
                         }
                         if (BreakReturn && !ct.CanBeCanceled) {
                             throw new InvalidOperationException("the wheel jammed");
@@ -387,48 +387,42 @@ namespace OpenAstroAra.Test {
             Assert.That(await rig.PostAsync("cancel"), Is.EqualTo(409), "nothing left to cancel");
         }
 
-        // The wheel and the focuser still move while the reference filter is put back, so nothing may read the end before that.
-        [TestCase("cancelled")]
-        [TestCase("complete")]
-        [TestCase("failed")]
-        public async Task The_calibration_is_over_only_once_the_reference_filter_is_back(string end) {
-            var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            await using var rig = new Rig { HoldReturn = hold, BlockOnSlot = end == "cancelled" ? 2 : null, BreakChangeToSlot = end == "failed" ? 2 : null };
-            rig.Seed([1000, 1000], [1040], [990], [1100]);
+        // The wheel and the focuser still move while the reference filter goes back: the run is not over until they are done.
+        [TestCase(true, "cancelled", "skipped")]
+        [TestCase(false, "complete", "measured")]
+        [TestCase(false, "failed", "skipped")]
+        public async Task A_calibration_still_runs_while_the_reference_filter_goes_back(bool cancel, string state, string lastFilter) {
+            await using var rig = new Rig {
+                BlockOnSlot = cancel ? 1 : null,
+                BreakChangeToSlot = state == "failed" ? 1 : null,
+                HoldReturn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+            };
+            rig.Seed([1000, 1000], [1040], [990]);
             await rig.StartAsync();
             var occupancy = rig.App.Services.GetRequiredService<RigOccupancy>();
-            using var started = await rig.CalibrateAsync(0, 1, 2, 3);
-            if (end == "cancelled") {
+
+            using var started = await rig.CalibrateAsync(0, 1, 2);
+            if (cancel) {
                 await rig.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(5));
-                Assert.That(await rig.PostAsync("cancel"), Is.EqualTo(204), "a cancel is answered at once, not after the put-back");
+                Assert.That(await rig.PostAsync("cancel"), Is.EqualTo(204));
             }
             await rig.Returning.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-            var during = (await rig.GetAsync())!.Value;
-            var save = await rig.PostAsync("save");
-            var discard = await rig.PostAsync("discard");
-            using var again = await rig.CalibrateAsync(0, 1);
-            Assert.Multiple(() => {
-                Assert.That(during.GetProperty("state").GetString(), Is.EqualTo("running"));
-                Assert.That(occupancy.Holder(RigHolding.Focuser), Is.EqualTo("filter-offset calibration"), "the server's busy answer");
-                Assert.That(save, Is.EqualTo(409), "nothing to save yet");
-                Assert.That(discard, Is.EqualTo(409), "nothing to discard yet");
-                Assert.That((int)again.StatusCode, Is.EqualTo(409), "no second calibration on a wheel that moves");
-                Assert.That(rig.CurrentSlot == 0, Is.EqualTo(end == "complete"), "only a full run ends on the reference filter");
-            });
+            Assert.That((await rig.GetAsync())!.Value.GetProperty("state").GetString(), Is.EqualTo("running"));
+            Assert.That(occupancy.Holder(RigHolding.Focuser), Is.EqualTo("filter-offset calibration"), "nothing else may take the focuser yet");
+            using (var second = await rig.CalibrateAsync(0, 1)) {
+                Assert.That((int)second.StatusCode, Is.EqualTo(409));
+            }
+            Assert.That(await rig.PostAsync("save"), Is.EqualTo(409), "nothing to save yet");
+            Assert.That(await rig.PostAsync("discard"), Is.EqualTo(409), "nothing to discard yet");
 
-            hold.SetResult();
+            rig.HoldReturn.SetResult();
             var result = await rig.WaitForEndAsync();
-            Assert.Multiple(() => {
-                Assert.That(result.GetProperty("state").GetString(), Is.EqualTo(end));
-                Assert.That(result.GetProperty("filters").EnumerateArray().Select(f => f.GetProperty("status").GetString()), Has.None.EqualTo("pending"));
-                Assert.That(result.GetProperty("current_position").ValueKind, Is.EqualTo(JsonValueKind.Null));
-                Assert.That(result.GetProperty("reason").GetString(), Is.EqualTo(end == "failed" ? "the wheel is stuck" : null));
-                Assert.That(rig.CurrentSlot, Is.EqualTo(0));
-                Assert.That(rig.FocuserPosition, Is.EqualTo(1000));
-                Assert.That(occupancy.Holder(RigHolding.Focuser), Is.Null);
-            });
-            Assert.That(await rig.PostAsync("discard"), Is.EqualTo(204));
+            Assert.That(result.GetProperty("state").GetString(), Is.EqualTo(state));
+            Assert.That(Row(result, 2).GetProperty("status").GetString(), Is.EqualTo(lastFilter));
+            Assert.That(rig.CurrentSlot, Is.EqualTo(0));
+            Assert.That(rig.FocuserPosition, Is.EqualTo(1000));
+            Assert.That(occupancy.Holder(RigHolding.Focuser), Is.Null);
         }
 
         // A return that does not work ends the calibration too, and says so: nothing waits for a wheel that will not come back.

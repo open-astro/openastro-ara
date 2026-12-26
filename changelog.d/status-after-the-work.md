@@ -1,5 +1,4 @@
 ### Fixed (focus offsets)
-- **A calibration of the filter offsets is over only when the reference filter is back**: after a Cancel, a failure or the last measurement the calibration already read "cancelled", "failed" or "complete" while the filter wheel and the focuser still moved, and filters that were not reached could stay on "Waiting". It now reads "running" until both are back in place. Until then Ara does not start autofocus or a new calibration, does not save the offsets, and tells an updater that the rig is busy. A Cancel is still answered at once.
 - **Calibrate pressed again right after a Cancel does not get stuck**: the new calibration was refused, but it stayed on "running" for ever and could not be cancelled, and autofocus was refused until Ara Server restarted. A refused calibration now leaves nothing behind.
 
 ### Fixed (run)

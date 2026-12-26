@@ -167,16 +167,30 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
         public bool SolveInFlight => Volatile.Read(ref solveInFlight) is { IsCompleted: false };
 
         public override void SequenceBlockInitialize() {
+            // The new generation first, then the reset: a solve of the block before that lands in between is cleared by it.
+            Interlocked.Increment(ref blockGeneration);
             ResetSolveState();
             // Frames saved before this block (another target's lights) are not this target's drift.
             lastSeenSequence = feed?.LatestLight?.Sequence ?? -1;
-            Interlocked.Increment(ref blockGeneration);
         }
 
         public override void SequenceBlockTeardown() {
             // Orphan any solve still running for this block: its result must not carry into the next target.
             Interlocked.Increment(ref blockGeneration);
             ResetSolveState();
+        }
+
+        /// <summary>Keeps a measured drift, unless its block ended meanwhile. One step under the gate: a block that ends
+        /// after the check waits with its reset, and clears this value.</summary>
+        private bool TryKeepDrift(double arcMinutes, int generation) {
+            lock (gate) {
+                if (Volatile.Read(ref blockGeneration) != generation) {
+                    return false;
+                }
+                lastDistanceArcMinutes = arcMinutes;
+            }
+            RaisePropertyChanged(nameof(LastDistanceArcMinutes));
+            return true;
         }
 
         private void ResetSolveState() {
@@ -240,7 +254,9 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
                 }
                 var separation = solved.Transform(Epoch.J2000) - target.Transform(Epoch.J2000);
                 var distance = separation.Distance.ArcMinutes;
-                LastDistanceArcMinutes = distance;
+                if (!TryKeepDrift(distance, generation)) {
+                    return; // the block ended while measuring
+                }
                 Logger.Info(string.Create(CultureInfo.InvariantCulture, $"Drift: {distance:0.##} / {DistanceArcMinutes:0.##} arc minutes"));
             } catch (Exception ex) {
                 Logger.Error($"Center after drift: measuring frame {frameId} failed", ex);
