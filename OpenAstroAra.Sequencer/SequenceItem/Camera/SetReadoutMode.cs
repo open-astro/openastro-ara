@@ -67,12 +67,13 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
         public bool Validate() {
             var i = new List<string>();
             var info = cameraMediator.GetInfo();
-            // No list: a camera with one mode, or a list not read yet. The camera itself answers that in Execute.
+            // No list: a camera with one mode, or a list that could not be read or is not read yet. Execute asks the
+            // camera itself, so only a number that no camera has is refused here.
             var modes = info.ReadoutModes.Count();
             if (!info.Connected) {
                 i.Add(Loc.Instance["LblCameraNotConnected"]);
-            } else if (modes > 0 && (Mode < 0 || Mode >= modes)) {
-                i.Add(String.Format(CultureInfo.CurrentCulture, Loc.Instance["Lbl_SequenceItem_Validation_InvalidReadoutMode"], modes - 1));
+            } else if (Mode < 0 || (modes > 0 && Mode >= modes)) {
+                i.Add(String.Format(CultureInfo.CurrentCulture, Loc.Instance["Lbl_SequenceItem_Validation_InvalidReadoutMode"], Math.Max(modes, 1) - 1));
             }
 
             Issues = i;

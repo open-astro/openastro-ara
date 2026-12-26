@@ -379,7 +379,7 @@ namespace OpenAstroAra.Test {
         public bool ImageReady => HoldsImage;
         public object ImageArray => throw new InvalidOperationException("the fake camera holds no image");
         public SensorType SensorType => SensorType.Monochrome;
-        public int CameraXSize => 100;
+        public int CameraXSize { get; set; } = 100;
         public int CameraYSize => 100;
         public double PixelSizeX => 3.76;
         public double PixelSizeY => 3.76;

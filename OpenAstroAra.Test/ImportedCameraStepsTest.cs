@@ -55,8 +55,8 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        private async Task<CameraService> ConnectedAsync(FakeCameraDevice camera, SwitchService? switches = null) {
-            var svc = new CameraService(frames: Mock.Of<IFrameRepository>(), faults: _faults, dewHeater: () => switches) {
+        private async Task<CameraService> ConnectedAsync(FakeCameraDevice camera, SwitchService? switches = null, IProfileStore? profiles = null) {
+            var svc = new CameraService(frames: Mock.Of<IFrameRepository>(), profileStore: profiles, faults: _faults, dewHeater: () => switches) {
                 RefreshPeriod = TimeSpan.FromMilliseconds(20),
                 DeviceFactory = _ => camera,
             };
@@ -113,6 +113,19 @@ namespace OpenAstroAra.Test {
             Assert.That(camera.ReadoutModeWrites, Is.Empty);
         }
 
+        // No camera has such a mode, with or without a list.
+        [Test]
+        public async Task A_negative_readout_mode_never_passes_the_check() {
+            foreach (var modes in new string[]?[] { null, ["Photographic", "High Gain"] }) {
+                using var camera = new FakeCameraDevice { Modes = modes };
+                using var svc = await ConnectedAsync(camera);
+                var step = new SetReadoutMode(svc) { Mode = -1 };
+
+                Assert.That(step.Validate(), Is.False);
+                Assert.That(step.Issues.Single(), Does.EndWith($"between 0 and {(modes?.Length ?? 1) - 1}"));
+            }
+        }
+
         [Test]
         public async Task A_readout_mode_the_driver_fails_to_set_fails_the_step_with_one_fault() {
             using var camera = ThreeModes();
@@ -166,6 +179,21 @@ namespace OpenAstroAra.Test {
                 release.Set();
             }
             await WaitForAsync(() => svc.GetAsync(CancellationToken.None).Result?.Capabilities?.ElectronsPerAdu == 2, "the new mode's electronics");
+        }
+
+        // The same as after a mode change by hand: exposure advice and the frame size come from the profile.
+        [Test]
+        public async Task After_a_new_readout_mode_the_profile_holds_the_new_modes_electronics_and_sensor_size() {
+            var profiles = new InMemoryProfileStore();
+            using var camera = ThreeModes();
+            using var svc = await ConnectedAsync(camera, profiles: profiles);
+            await WaitForAsync(() => profiles.GetCameraElectronics().ElectronsPerAdu == 1, "the first mode's electronics");
+            camera.OnReadoutModeWrite = _ => camera.CameraXSize = 50;
+
+            await Run(new SetReadoutMode(svc) { Mode = 1 });
+
+            await WaitForAsync(() => profiles.GetCameraElectronics().ElectronsPerAdu == 2, "the new mode's electronics");
+            Assert.That(profiles.GetOpticsSettings().SensorWidthPx, Is.EqualTo(50));
         }
 
         // ── Dew Heater ───────────────────────────────────────────────────────────────────────────
