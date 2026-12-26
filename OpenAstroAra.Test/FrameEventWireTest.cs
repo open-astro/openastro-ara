@@ -89,23 +89,23 @@ namespace OpenAstroAra.Test {
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase",
-            Justification = "The old template, word for word: the wire has frame types in lower case.")]
+            Justification = "As the old template did: the wire has frame types in lower case.")]
         private static string OldComplete(FrameDto frame) {
             var filter = frame.FilterName is null
                 ? "null"
                 : JsonSerializer.Serialize(frame.FilterName, AraJsonSerializerContext.Default.String);
-            return $$"""
-                {"frame_id":"{{frame.Id:D}}","session_id":"{{frame.SessionId:D}}","frame_type":"{{frame.FrameType.ToString().ToLowerInvariant()}}","filter_name":{{filter}}}
-                """;
+            return $"{{\"frame_id\":\"{frame.Id:D}\",\"session_id\":\"{frame.SessionId:D}\",\"frame_type\":\"{frame.FrameType.ToString().ToLowerInvariant()}\",\"filter_name\":{filter}}}";
         }
 
-        private static string OldAnalyzed(Guid frameId, double hfr, int starCount) => $$"""
-            {"frame_id":"{{frameId:D}}","hfr":{{hfr.ToString("0.####", CultureInfo.InvariantCulture)}},"star_count":{{starCount}}}
-            """;
+        private static string OldAnalyzed(Guid frameId, double hfr, int starCount) {
+            var rounded = hfr.ToString("0.####", CultureInfo.InvariantCulture);
+            return $"{{\"frame_id\":\"{frameId:D}\",\"hfr\":{rounded},\"star_count\":{starCount}}}";
+        }
 
-        private static string OldEvicted(string fitsPath, string stretchId, string reason) => $$"""
-            {"frame_path":"{{fitsPath.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)}}","stretch_id":"{{stretchId}}","reason":"{{reason}}"}
-            """;
+        private static string OldEvicted(string fitsPath, string stretchId, string reason) {
+            var path = fitsPath.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
+            return $"{{\"frame_path\":\"{path}\",\"stretch_id\":\"{stretchId}\",\"reason\":\"{reason}\"}}";
+        }
 
         /// <summary>The bytes WebSocketEndpoints sends, with a fixed time and number.</summary>
         private static string Wire(string type, JsonElement payload) => Encoding.UTF8.GetString(JsonSerializer.SerializeToUtf8Bytes(
