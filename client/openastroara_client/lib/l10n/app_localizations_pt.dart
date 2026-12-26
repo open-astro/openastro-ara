@@ -9962,7 +9962,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get shutdownMountLost =>
-      'Ara has no contact with the mount now, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount is back. If the mount has no power, disconnect it in Ara first.';
+      'Ara has no contact with the mount now, so it cannot see that its tracking is off. Nothing can start here until the mount is back. If the mount has no power, disconnect it in Ara first.';
 
   @override
   String get shutdownWillWarm =>
@@ -10279,7 +10279,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get shutdownMountWaiting =>
-      'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.';
+      'Ara is still waiting for the mount, so it cannot see that its tracking is off. Nothing can start here until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.';
 
   @override
   String get solveFrameButton => 'Solve frame';
@@ -22694,7 +22694,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get shutdownMountLost =>
-      'O Ara está sem contato com a montagem agora, então não vê se o rastreamento dela está desligado. O computador do setup continua ligado até a montagem voltar. Se a montagem estiver sem energia, desconecte-a no Ara primeiro.';
+      'O Ara está sem contato com a montagem agora, então não vê se o rastreamento dela está desligado. Nada pode ser iniciado aqui até a montagem voltar. Se a montagem estiver sem energia, desconecte-a no Ara primeiro.';
 
   @override
   String get shutdownWillWarm =>
@@ -23012,7 +23012,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get shutdownMountWaiting =>
-      'O Ara ainda está aguardando a montagem, então não vê se o rastreamento dela está desligado. O computador do setup continua ligado até a montagem responder. Se ela não for responder, toque antes em “Parar de aguardar” na montagem, em Ajustes.';
+      'O Ara ainda está aguardando a montagem, então não vê se o rastreamento dela está desligado. Nada pode ser iniciado aqui até a montagem responder. Se ela não for responder, toque antes em “Parar de aguardar” na montagem, em Ajustes.';
 
   @override
   String get solveFrameButton => 'Resolver quadro';

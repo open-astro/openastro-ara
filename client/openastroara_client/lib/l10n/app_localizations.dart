@@ -16214,7 +16214,7 @@ abstract class AppLocalizations {
   /// In the shutdown window in place of everything else: Ara lost the mount, or is still connecting to it, so no shutdown can start
   ///
   /// In en, this message translates to:
-  /// **'Ara has no contact with the mount now, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount is back. If the mount has no power, disconnect it in Ara first.'**
+  /// **'Ara has no contact with the mount now, so it cannot see that its tracking is off. Nothing can start here until the mount is back. If the mount has no power, disconnect it in Ara first.'**
   String get shutdownMountLost;
 
   /// A step in the shutdown window's list: the camera's cooler is on
@@ -16748,7 +16748,7 @@ abstract class AppLocalizations {
   /// In the shutdown window in place of everything else: the mount has not answered since the rig's computer started, so no shutdown can start. The quoted words are equipmentStopWaiting
   ///
   /// In en, this message translates to:
-  /// **'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.'**
+  /// **'Ara is still waiting for the mount, so it cannot see that its tracking is off. Nothing can start here until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.'**
   String get shutdownMountWaiting;
 
   /// Simple Mode, beside the last frame's numbers (Info): plate-solves the frame on screen

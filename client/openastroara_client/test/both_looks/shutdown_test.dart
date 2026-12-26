@@ -688,6 +688,21 @@ void main() {
         }
       });
 
+      testWidgets('with no contact with the mount, a night with the computer kept on is not told that it goes off later', (tester) async {
+        for (final waiting in [false, true]) {
+          final shell = await showLook(tester, look, _rig({
+            _statusPath: {'state': 'idle', 'steps': <Object?>[], 'host_actions': <Object?>[]},
+            '/api/v1/equipment/telescope': {'device_id': 'd', 'name': 'Mount', 'state': 'error', 'waiting_for_device': waiting},
+          }));
+          if (!waiting) await _closeDialog(tester);
+          await _open(tester);
+          expect(_in(find.text('End the night')), findsOneWidget, reason: '$waiting');
+          expect(_in(find.textContaining('Nothing can start here until the mount')), findsOneWidget, reason: '$waiting');
+          expect(_in(find.textContaining('computer stays on')), findsNothing, reason: '$waiting');
+          await closeLook(tester, shell);
+        }
+      });
+
       testWidgets('a camera Ara lost contact with may still be cold: the window says so before the start', (tester) async {
         for (final state in ['error', 'connecting']) {
           final rig = _rig({

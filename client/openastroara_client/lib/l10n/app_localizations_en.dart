@@ -9962,7 +9962,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shutdownMountLost =>
-      'Ara has no contact with the mount now, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount is back. If the mount has no power, disconnect it in Ara first.';
+      'Ara has no contact with the mount now, so it cannot see that its tracking is off. Nothing can start here until the mount is back. If the mount has no power, disconnect it in Ara first.';
 
   @override
   String get shutdownWillWarm =>
@@ -10279,7 +10279,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shutdownMountWaiting =>
-      'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.';
+      'Ara is still waiting for the mount, so it cannot see that its tracking is off. Nothing can start here until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.';
 
   @override
   String get solveFrameButton => 'Solve frame';
