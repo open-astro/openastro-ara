@@ -486,6 +486,16 @@ void main() {
       expect(c.read(guideStartLateFailureProvider)?.reason, 'new failure');
     });
 
+    test('asking for a new start takes back the failure of the last one', () async {
+      final (c, _, ws) = await calibratingRig();
+      await c.read(guiderStatusProvider.notifier).startGuiding();
+      ws.add(complete('op-1', ok: false, error: 'star lost'));
+      await settle();
+      expect(c.read(guideStartLateFailureProvider), isNotNull);
+      await c.read(guiderStatusProvider.notifier).startGuiding();
+      expect(c.read(guideStartLateFailureProvider), isNull);
+    });
+
     test('a late refused answer is a failure with no reason, as a quick one is', () async {
       final (c, _, ws) = await calibratingRig();
       await c.read(guiderStatusProvider.notifier).startGuiding();
