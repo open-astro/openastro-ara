@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:dio/dio.dart' show DioException, RequestOptions, Response;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/discovered_device.dart';
 import 'package:openastroara/models/equipment_device_status.dart';
 import 'package:openastroara/models/mount_status.dart';
@@ -26,6 +28,7 @@ import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
+import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/stop_mount_overlay.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/models/sequence/nina_dom.dart';
@@ -75,6 +78,9 @@ class _FakeSolveApi extends PlateSolveApi {
   _FakeSolveApi() : super(const AraServer(hostname: 'h', port: 5555));
   int calls = 0;
   Object? error;
+
+  /// When set, the photo takes until this completes.
+  Future<void>? gate;
   VerifyPositionResult answer = const VerifyPositionResult(
     success: true, solvedRaHours: 9.93, solvedDecDegrees: 69.07,
     mountRaHours: 9.93, mountDecDegrees: 69.57, intendedRaHours: 9.93, intendedDecDegrees: 69.07,
@@ -82,6 +88,7 @@ class _FakeSolveApi extends PlateSolveApi {
   @override
   Future<VerifyPositionResult> verifyPosition({double? exposureSeconds}) async {
     calls++;
+    if (gate case final g?) await g;
     if (error case final e?) throw e;
     return answer;
   }
@@ -215,7 +222,7 @@ void main() {
   late _FakeSolveApi solveApi;
   late ProviderContainer container;
 
-  Future<void> pump(WidgetTester tester, {Widget child = const Text('tab content'), bool quiet = false, List<Override> extra = const []}) async {
+  Future<void> pump(WidgetTester tester, {Widget child = const Text('tab content'), bool quiet = false, Locale? locale, List<Override> extra = const []}) async {
     ws = StreamController<WsEvent>.broadcast();
     addTearDown(ws.close);
     mountApi = _FakeMountApi();
@@ -234,6 +241,9 @@ void main() {
           ...extra,
         ],
         child: MaterialApp(
+          locale: locale,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
             body: StopMountListener(quiet: quiet, child: child),
           ),
@@ -715,5 +725,83 @@ void main() {
     expect(find.text('No camera is connected. Connect one in Camera settings, then try again.'), findsOneWidget,
         reason: 'the app words a known cause, not the daemon detail');
     expect(find.byKey(const ValueKey('stop_modal_verify')), findsOneWidget, reason: 'the user can try again');
+  });
+
+  group('in Brazilian Portuguese (#1751)', () {
+    const pt = Locale('pt', 'BR');
+
+    testWidgets('the slewing banner is in Brazilian Portuguese', (tester) async {
+      await pump(tester, locale: pt);
+      await fire(tester, _event(SlewWsEvents.started));
+      expect(find.text('A montagem está se movendo'), findsOneWidget);
+      await fire(tester, _event(SlewWsEvents.started, {'target_ra_hours': 9.92, 'target_dec_degrees': 69.1}));
+      expect(find.text('A montagem está indo para AR 9,92h, Dec +69,1°'), findsOneWidget);
+      expect(find.text('⛔ PARAR MONTAGEM'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('stop_mount_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('PARANDO…'), findsOneWidget);
+    });
+
+    testWidgets('the mount-stopped window is in Brazilian Portuguese', (tester) async {
+      await pump(tester, locale: pt);
+      await fire(tester, _event(SlewWsEvents.started));
+      await fire(tester, _event(SlewWsEvents.aborted, {'halted_ra_hours': 9.57, 'halted_dec_degrees': -61.0}));
+      expect([
+        for (final t in tester.widgetList<Text>(find.descendant(of: find.byType(AlertDialog), matching: find.byType(Text))))
+          t.data,
+      ], [
+        'Montagem parada a pedido do usuário',
+        'Posição atual: AR 9,57h, Dec -61,0°',
+        'Qualquer sequência em execução pausa; um quadro ou conjunto de flats em andamento termina antes. '
+            'A refrigeração, o guiador e os outros dispositivos continuam ligados. '
+            'Confirme que a montagem está em uma posição segura antes de retomar.',
+        'Verificar posição — quero ver uma imagem',
+        'Retomar a sequência',
+        'Pular este alvo',
+        'Encerrar a sessão',
+        'Fechar',
+      ]);
+
+      await tester.tap(find.byKey(const ValueKey('stop_modal_end')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Nenhuma execução pausada para controlar'), findsOneWidget);
+    });
+
+    testWidgets('a mount that stopped at an unknown position says so in Brazilian Portuguese', (tester) async {
+      await pump(tester, locale: pt);
+      await fire(tester, _event(SlewWsEvents.aborted));
+      expect(find.text('Posição atual: desconhecida'), findsOneWidget);
+    });
+
+    testWidgets('the position check answers in Brazilian Portuguese, and a photo that did not solve stands out',
+        (tester) async {
+      Color? colorOf(String line) => tester.widget<Text>(find.text(line)).style?.color;
+      await pump(tester, locale: pt);
+      await fire(tester, _event(SlewWsEvents.aborted));
+      final photo = Completer<void>();
+      solveApi.gate = photo.future;
+      await tester.tap(find.byKey(const ValueKey('stop_modal_verify')));
+      await tester.pump();
+      expect(find.text('Fazendo uma imagem de 2 s e resolvendo…'), findsOneWidget);
+      photo.complete();
+      await tester.pumpAndSettle();
+      expect(colorOf('Imagem resolvida: AR 9,93h, Dec +69,07°'), isNot(AraColors.accentBusy));
+
+      solveApi.answer = const VerifyPositionResult(
+          success: false, mountRaHours: 9.93, mountDecDegrees: 69.57, exposureSeconds: 2);
+      await tester.tap(find.byKey(const ValueKey('stop_modal_verify')));
+      await tester.pumpAndSettle();
+      expect(colorOf('A imagem não foi resolvida.'), AraColors.accentBusy);
+      expect(colorOf('A montagem indica: AR 9,93h, Dec +69,57°'), isNot(AraColors.accentBusy),
+          reason: 'only the line that says so');
+    });
+
+    testWidgets('no rig to take the check photo is said in Brazilian Portuguese', (tester) async {
+      await pump(tester, locale: pt, extra: [plateSolveApiProvider.overrideWithValue(null)]);
+      await fire(tester, _event(SlewWsEvents.aborted));
+      await tester.tap(find.byKey(const ValueKey('stop_modal_verify')));
+      await tester.pumpAndSettle();
+      expect(find.text('Sem conexão com o servidor — não é possível tirar a imagem de verificação.'), findsOneWidget);
+    });
   });
 }

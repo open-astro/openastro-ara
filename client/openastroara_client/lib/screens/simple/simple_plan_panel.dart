@@ -4380,7 +4380,7 @@ class _VerifyPositionState extends ConsumerState<_VerifyPosition> {
       if (api == null) {
         error = l10n.stopMountNoServer;
       } else {
-        lines = (await api.verifyPosition()).lines;
+        lines = (await api.verifyPosition()).lines(l10n);
       }
     } catch (e) {
       error = friendlyError(l10n, e, action: l10n.actionTakeVerification);

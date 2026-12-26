@@ -48,6 +48,7 @@ import 'package:openastroara/models/sky_model_calibration.dart';
 import 'package:openastroara/screens/simple/phone_sheet.dart';
 import 'package:openastroara/screens/simple/simple_plan_panel.dart';
 import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/services/sequence_api.dart';
 import 'package:openastroara/services/server_api.dart';
 import 'package:openastroara/state/ws/client_session_state.dart' show serverApiFactoryProvider;
@@ -417,6 +418,7 @@ Future<ProviderContainer> _pump(
   List<TonightSkyObject> tonight = const [],
   // Aligned tonight, so a start asks no polar alignment question.
   SetupStepState polar = SetupStepState.done,
+  Locale? locale,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -440,15 +442,19 @@ Future<ProviderContainer> _pump(
   addTearDown(tester.view.reset);
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
-    child: _inSheet(child),
+    child: _inSheet(child, locale: locale),
   ));
   await tester.pumpAndSettle();
   return container;
 }
 
 /// [child] in the sheet a phone shows Plan in.
-Widget _inSheet(Widget child) =>
-    MaterialApp(home: Scaffold(body: Center(child: PhoneSheet(title: 'Plan', child: child))));
+Widget _inSheet(Widget child, {Locale? locale}) =>
+    MaterialApp(
+        locale: locale,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: Center(child: PhoneSheet(title: 'Plan', child: child))));
 
 /// With a target picked, the search and the lists are behind this row.
 Future<void> _openFind(WidgetTester tester) async {
@@ -3370,11 +3376,32 @@ void main() {
       final before = [...seq.calls];
       await tester.tap(find.text('Verify position'));
       await tester.pumpAndSettle();
-      for (final line in _Solver.found.lines) {
+      for (final line in _Solver.found.lines(_en)) {
         expect(find.text(line), findsOneWidget);
       }
       expect(seq.calls, before);
       expect(find.byKey(const Key('simple-run-stop')), findsOneWidget, reason: 'and End, as Stop plan…');
+    });
+
+    testWidgets('after a mount stop, Verify position answers in Brazilian Portuguese', (tester) async {
+      final ws = StreamController<WsEvent>.broadcast();
+      addTearDown(ws.close);
+      final seq = _Seq();
+      final c = await _pump(tester, seq, SimpleRunPanel(onAdd: () {}, onEdit: (_) {}),
+          locale: const Locale('pt', 'BR'),
+          overrides: [
+            wsEventsProvider.overrideWith((ref) => ws.stream),
+            plateSolveApiProvider.overrideWith((ref) => _Solver()),
+          ]);
+      c.read(selectedSequenceIdProvider.notifier).select('seq-1');
+      await imaging(tester, c, seq, _imaging(24));
+      ws.add(WsEvent(type: SlewWsEvents.aborted, ts: DateTime.utc(2026), seq: 1));
+      await tester.pumpAndSettle();
+      await imaging(tester, c, seq, _imaging(24, state: SequenceRunState.paused));
+      await tester.tap(find.byKey(const Key('simple-run-verify')));
+      await tester.pumpAndSettle();
+      expect(find.text('Imagem resolvida: AR 0,71h, Dec +41,30°'), findsOneWidget);
+      expect(find.text('A montagem indica: AR 0,70h, Dec +41,20° (diferença de 8,0′)'), findsOneWidget);
     });
 
     group('Stop plan… (#1911)', () {
