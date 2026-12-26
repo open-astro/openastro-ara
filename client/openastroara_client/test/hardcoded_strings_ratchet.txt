@@ -44,7 +44,7 @@ lib/screens/simple/simple_device_windows.dart 1
 lib/screens/simple/simple_message_pills.dart 1
 lib/screens/tabs/imaging_tab.dart 1
 lib/screens/tabs/sequencer_tab.dart 9
-lib/screens/tabs/setup_tab.dart 25
+lib/screens/tabs/setup_tab.dart 20
 lib/screens/tabs/support_tab.dart 10
 lib/services/target_resolve_api.dart 1
 lib/settings/registry.dart 418

@@ -6639,6 +6639,80 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get checklistConnect => 'Connect equipment';
+
+  @override
+  String get checklistMountCameraConnected => 'Mount and camera connected';
+
+  @override
+  String get checklistMountCameraNotConnected =>
+      'Mount and camera not connected';
+
+  @override
+  String get checklistCameraNotConnected => 'Camera not connected';
+
+  @override
+  String get checklistMountNotConnected => 'Mount not connected';
+
+  @override
+  String checklistInFocusAt(String hfr, String position) {
+    return 'In focus — HFR $hfr at $position';
+  }
+
+  @override
+  String get checklistFocusFailed => 'Autofocus failed — see the panel';
+
+  @override
+  String get checklistFocusPending => 'Main scope and guide camera';
+
+  @override
+  String checklistAlignedAt(String error) {
+    return 'Aligned — $error′ from the pole';
+  }
+
+  @override
+  String get checklistAligned => 'Aligned';
+
+  @override
+  String get checklistAligning => 'Alignment in progress…';
+
+  @override
+  String get checklistAlignFailed => 'Alignment failed — see the panel';
+
+  @override
+  String get checklistNotAligned => 'Not aligned this session';
+
+  @override
+  String get checklistCalibration => 'Calibration frames';
+
+  @override
+  String get checklistCalibrationAbout =>
+      'Optional — darks, flats & the dark library';
+
+  @override
+  String get checklistSleepUnread => 'Could not read the checklist';
+
+  @override
+  String get checklistSleepPending => 'The pre-flight check, once before bed';
+
+  @override
+  String get checklistSleepFailure =>
+      'Something needs attention — see the panel';
+
+  @override
+  String get checklistSleepAnsweredWarnings =>
+      'Answered tonight, with warnings';
+
+  @override
+  String get checklistSleepGood => 'All good tonight';
+
+  @override
+  String get checklistSleepWarnings => 'Warnings to look at before bed';
+
+  @override
+  String get checklistSleepOk => 'Everything checks out';
+
+  @override
   String faultGroupCount(int count) {
     return '$count times';
   }
@@ -19638,6 +19712,80 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     );
     return '$_temp0';
   }
+
+  @override
+  String get checklistConnect => 'Conectar os dispositivos';
+
+  @override
+  String get checklistMountCameraConnected => 'Montagem e câmera conectadas';
+
+  @override
+  String get checklistMountCameraNotConnected =>
+      'Montagem e câmera não conectadas';
+
+  @override
+  String get checklistCameraNotConnected => 'Câmera não conectada';
+
+  @override
+  String get checklistMountNotConnected => 'Montagem não conectada';
+
+  @override
+  String checklistInFocusAt(String hfr, String position) {
+    return 'Em foco — HFR $hfr em $position';
+  }
+
+  @override
+  String get checklistFocusFailed => 'O foco automático falhou — veja o painel';
+
+  @override
+  String get checklistFocusPending =>
+      'Telescópio principal e câmera de guiagem';
+
+  @override
+  String checklistAlignedAt(String error) {
+    return 'Alinhado — a $error′ do polo';
+  }
+
+  @override
+  String get checklistAligned => 'Alinhado';
+
+  @override
+  String get checklistAligning => 'Alinhamento em andamento…';
+
+  @override
+  String get checklistAlignFailed => 'O alinhamento falhou — veja o painel';
+
+  @override
+  String get checklistNotAligned => 'Não alinhado nesta sessão';
+
+  @override
+  String get checklistCalibration => 'Quadros de calibração';
+
+  @override
+  String get checklistCalibrationAbout =>
+      'Opcional — darks, flats e a biblioteca de darks';
+
+  @override
+  String get checklistSleepUnread => 'Não foi possível ler a verificação';
+
+  @override
+  String get checklistSleepPending =>
+      'A verificação pré-voo, uma vez antes de dormir';
+
+  @override
+  String get checklistSleepFailure => 'Algo precisa de atenção — veja o painel';
+
+  @override
+  String get checklistSleepAnsweredWarnings => 'Respondida hoje, com avisos';
+
+  @override
+  String get checklistSleepGood => 'Tudo certo esta noite';
+
+  @override
+  String get checklistSleepWarnings => 'Há avisos para ver antes de dormir';
+
+  @override
+  String get checklistSleepOk => 'Nenhum problema encontrado';
 
   @override
   String faultGroupCount(int count) {

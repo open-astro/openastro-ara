@@ -11016,6 +11016,138 @@ abstract class AppLocalizations {
   /// **'{count, plural, =2{Also at the top of Checklist until both are done.} other{Also at the top of Checklist until all four are done.}}'**
   String rigSetupAlsoInChecklist(int count);
 
+  /// Standard, Checklist: row title of the step that connects the devices
+  ///
+  /// In en, this message translates to:
+  /// **'Connect equipment'**
+  String get checklistConnect;
+
+  /// Standard, Checklist: status line under Connect equipment
+  ///
+  /// In en, this message translates to:
+  /// **'Mount and camera connected'**
+  String get checklistMountCameraConnected;
+
+  /// Standard, Checklist: status line under Connect equipment
+  ///
+  /// In en, this message translates to:
+  /// **'Mount and camera not connected'**
+  String get checklistMountCameraNotConnected;
+
+  /// Standard, Checklist: status line under Connect equipment
+  ///
+  /// In en, this message translates to:
+  /// **'Camera not connected'**
+  String get checklistCameraNotConnected;
+
+  /// Standard, Checklist: status line under Connect equipment
+  ///
+  /// In en, this message translates to:
+  /// **'Mount not connected'**
+  String get checklistMountNotConnected;
+
+  /// Standard, Checklist: status line under Smart Focus; position is the focuser's step
+  ///
+  /// In en, this message translates to:
+  /// **'In focus — HFR {hfr} at {position}'**
+  String checklistInFocusAt(String hfr, String position);
+
+  /// Standard, Checklist: status line under Smart Focus
+  ///
+  /// In en, this message translates to:
+  /// **'Autofocus failed — see the panel'**
+  String get checklistFocusFailed;
+
+  /// Standard, Checklist: status line under Smart Focus before a run
+  ///
+  /// In en, this message translates to:
+  /// **'Main scope and guide camera'**
+  String get checklistFocusPending;
+
+  /// Standard, Checklist: status line under Polar align; error in arcminutes
+  ///
+  /// In en, this message translates to:
+  /// **'Aligned — {error}′ from the pole'**
+  String checklistAlignedAt(String error);
+
+  /// Standard, Checklist: status line under Polar align
+  ///
+  /// In en, this message translates to:
+  /// **'Aligned'**
+  String get checklistAligned;
+
+  /// Standard, Checklist: status line under Polar align
+  ///
+  /// In en, this message translates to:
+  /// **'Alignment in progress…'**
+  String get checklistAligning;
+
+  /// Standard, Checklist: status line under Polar align
+  ///
+  /// In en, this message translates to:
+  /// **'Alignment failed — see the panel'**
+  String get checklistAlignFailed;
+
+  /// Standard, Checklist: status line under Polar align
+  ///
+  /// In en, this message translates to:
+  /// **'Not aligned this session'**
+  String get checklistNotAligned;
+
+  /// Standard, Checklist: row title of the darks, flats and bias step
+  ///
+  /// In en, this message translates to:
+  /// **'Calibration frames'**
+  String get checklistCalibration;
+
+  /// Standard, Checklist: line under Calibration frames
+  ///
+  /// In en, this message translates to:
+  /// **'Optional — darks, flats & the dark library'**
+  String get checklistCalibrationAbout;
+
+  /// Standard, Checklist: status line under Before you sleep
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read the checklist'**
+  String get checklistSleepUnread;
+
+  /// Standard, Checklist: status line under Before you sleep
+  ///
+  /// In en, this message translates to:
+  /// **'The pre-flight check, once before bed'**
+  String get checklistSleepPending;
+
+  /// Standard, Checklist: status line under Before you sleep
+  ///
+  /// In en, this message translates to:
+  /// **'Something needs attention — see the panel'**
+  String get checklistSleepFailure;
+
+  /// Standard, Checklist: status line under Before you sleep
+  ///
+  /// In en, this message translates to:
+  /// **'Answered tonight, with warnings'**
+  String get checklistSleepAnsweredWarnings;
+
+  /// Standard, Checklist: status line under Before you sleep, once answered
+  ///
+  /// In en, this message translates to:
+  /// **'All good tonight'**
+  String get checklistSleepGood;
+
+  /// Standard, Checklist: status line under Before you sleep
+  ///
+  /// In en, this message translates to:
+  /// **'Warnings to look at before bed'**
+  String get checklistSleepWarnings;
+
+  /// Standard, Checklist: status line under Before you sleep, not answered yet
+  ///
+  /// In en, this message translates to:
+  /// **'Everything checks out'**
+  String get checklistSleepOk;
+
   /// Fault log: how many times one device dropped within one run of faults, shown on the collapsed row
   ///
   /// In en, this message translates to:
