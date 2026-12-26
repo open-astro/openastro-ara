@@ -1,7 +1,7 @@
 // The device-event members (Connected/Disconnected/Synced/Moved/MovedMechanical) satisfy the
 // equipment mediator interface but are never raised server-side (the Flutter client drives state over
 // REST/WS), so CS0067 "event is never used" is expected here and intentionally suppressed for the
-// whole file — same as SafetyMonitorService.Mediator.cs / HeadlessRotatorMediator.
+// whole file — same as HeadlessRotatorMediator.
 #pragma warning disable CS0067
 
 #region "copyright"
