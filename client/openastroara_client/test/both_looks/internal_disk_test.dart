@@ -248,6 +248,27 @@ void main() {
     );
   }
 
+  for (final look in Look.values) {
+    testWidgets(
+      '${look.title}: a frames folder on a disk that gives no size is not called internal storage',
+      (tester) async {
+        final rig = _rig([_root]);
+        rig.answers['/api/v1/storage/space'] = {
+          'save_directory': '/media/openastroara',
+          'is_fallback': false,
+          'free_bytes': 0,
+          'total_bytes': 0,
+        };
+        final container = await showLook(tester, look, rig);
+        expect(await follow(tester, look, _storage(look)), isNull);
+        expect(find.text('Unknown disk'), findsOneWidget);
+        expect(find.text('Internal storage'), findsNothing);
+        expect(_wears, findsNothing);
+        await closeLook(tester, container);
+      },
+    );
+  }
+
   testWidgets(
     'a copy can go to the internal disk, and its end does not say to unplug it',
     (tester) async {

@@ -375,8 +375,9 @@ class SequenceEditorController extends Notifier<SequenceEditorState?> {
     return friendlyError(l10n, e, action: l10n.actionChangeRunningPlan);
   }
 
-  String get _noConnectionNotice =>
-      l10nFor(ref.read(appLocaleProvider)).shellRigNotConnected;
+  // No rig to ask: the words of a request that got no answer.
+  String get _noConnectionNotice => _liveReason(DioException.connectionError(
+      requestOptions: RequestOptions(), reason: 'no server selected'));
   static const String _busyNotice =
       'Hold on — the previous change is still being applied.';
 

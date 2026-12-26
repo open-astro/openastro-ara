@@ -671,6 +671,15 @@ void main() {
       expect(c.read(liveEditNoticeProvider), startsWith("Couldn't change the running plan — your rig didn't answer."));
     });
 
+    test('a live save with no rig to ask says the change was not made and what to check', () async {
+      final c = ProviderContainer(overrides: [sequenceApiProvider.overrideWithValue(null)]);
+      addTearDown(c.dispose);
+      final n = c.read(sequenceEditorProvider.notifier)..load(sampleDetail());
+      n.setNodeField(const [1, 0], 'ExposureTime', 180.0);
+      expect(await n.applyLiveEdits(), isFalse);
+      expect(c.read(liveEditNoticeProvider), startsWith("Couldn't change the running plan — your rig didn't answer."));
+    });
+
     test('adding a condition while running is refused with a notice', () async {
       final c = liveContainer();
       final n = await liveCtrl(c);

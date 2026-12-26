@@ -415,7 +415,7 @@ class _DestinationCard extends ConsumerWidget {
     final folder = space.asData?.value;
     final free = folder?.freeBytes;
     final total = folder?.totalBytes;
-    final hasFigures = free != null && total != null;
+    final hasFigures = free != null && total != null && total > 0;
     // With no store, frames go to a folder on the server's own disk, once the
     // list says there is none and the folder is there.
     final wearing =

@@ -100,6 +100,7 @@ class Refusal implements Exception {
     'title',
     'status',
     'detail',
+    'error',
     'instance',
     'reason',
     'traceId',
