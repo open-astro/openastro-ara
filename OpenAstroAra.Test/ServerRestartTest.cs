@@ -187,7 +187,7 @@ namespace OpenAstroAra.Test {
             Assert.That(fake.Calls, Is.EqualTo(0), "a cancelled request must not restart when the work ends");
         }
 
-        // No routine on the register holds these: an immediate restart cut them off. One that never ends by itself (guiding
+        // No routine on the register holds these: the restart came in the middle of them. One that never ends (guiding
         // left on, a reading that always fails) stays visible and can be cancelled.
         [TestCase("one exposure")]
         [TestCase("a frame that is still being saved")]
