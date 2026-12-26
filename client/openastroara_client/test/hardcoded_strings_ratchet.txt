@@ -20,7 +20,6 @@ lib/screens/settings/panels/equipment_guider_panel.dart 49
 lib/screens/settings/panels/equipment_mount_panel.dart 26
 lib/screens/settings/panels/equipment_rotator_panel.dart 12
 lib/screens/settings/panels/equipment_safety_monitor_panel.dart 8
-lib/screens/settings/panels/equipment_switch_panel.dart 27
 lib/screens/settings/panels/equipment_weather_panel.dart 15
 lib/screens/settings/panels/filter_set_panel.dart 15
 lib/screens/settings/panels/imaging_autofocus_panel.dart 18

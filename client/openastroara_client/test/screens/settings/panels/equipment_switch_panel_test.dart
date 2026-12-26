@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/models/camera_status.dart';
 import 'package:openastroara/models/discovered_device.dart';
@@ -18,6 +20,8 @@ import 'package:openastroara/state/equipment/equipment_discovery_provider.dart';
 import 'package:openastroara/state/equipment/switch_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/equipment_connection_state.dart';
+
+import '../../../support/screen_words.dart';
 
 class _FakeSavedServerService implements SavedServerService {
   _FakeSavedServerService(this._stored);
@@ -132,12 +136,14 @@ Future<_FakeSwitchApi> _pump(
   List<SwitchDevice> devices, {
   CameraStatus? camera,
   Object? setValueError,
+  Locale? locale,
+  bool serverUp = true,
 }) async {
   final api = _FakeSwitchApi(devices, setValueError: setValueError);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        serverLinkUpProvider.overrideWith((ref) => true),
+        serverLinkUpProvider.overrideWith((ref) => serverUp),
         savedServerServiceProvider.overrideWithValue(
           _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)]),
         ),
@@ -150,7 +156,12 @@ Future<_FakeSwitchApi> _pump(
         ),
         cameraStatusProvider.overrideWith(() => _FixedCameraNotifier(camera)),
       ],
-      child: const MaterialApp(home: Scaffold(body: EquipmentSwitchPanel())),
+      child: MaterialApp(
+        locale: locale,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const Scaffold(body: EquipmentSwitchPanel()),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -158,6 +169,93 @@ Future<_FakeSwitchApi> _pump(
 }
 
 void main() {
+  testWidgets('the Switch page is in Brazilian Portuguese (#1751)', (tester) async {
+    const pt = Locale('pt', 'BR');
+    const top = ['Reconectar', 'Adicionar switch'];
+    Future<_FakeSwitchApi> show(List<SwitchDevice> devices, {Object? setValueError, bool serverUp = true}) async {
+      await tester.pumpWidget(const SizedBox());
+      return _pump(tester, devices, setValueError: setValueError, serverUp: serverUp, locale: pt);
+    }
+
+    List<String> words() => wordsIn(tester, find.byType(EquipmentSwitchPanel));
+    Future<void> tap(String tip, String says) async {
+      await tester.tap(find.byTooltip(tip));
+      await tester.pumpAndSettle();
+      expect(find.text(says), findsOneWidget);
+      ScaffoldMessenger.of(tester.element(find.byType(EquipmentSwitchPanel))).clearSnackBars();
+      await tester.pumpAndSettle();
+    }
+
+    await show(const []);
+    expect(find.text('SWITCHES CONECTADOS'), findsOneWidget);
+    expect(
+      words(),
+      containsAll([
+        ...top,
+        'Nenhum switch conectado',
+        'Use “Adicionar switch” para encontrar e conectar uma caixa de energia ou de relés.',
+      ]),
+    );
+    await show(const [], serverUp: false);
+    expect(
+      words(),
+      contains('Servidor desconectado — o estado dos switches fica indisponível até a conexão voltar.'),
+    );
+
+    for (final (state, chip, note) in [
+      (SwitchConnectionState.connected, 'Conectado', 'Este switch não informou nenhuma porta.'),
+      (SwitchConnectionState.connecting, 'Conectando', 'As portas aparecem quando o switch se conecta.'),
+      (SwitchConnectionState.error, 'Erro', 'As portas aparecem quando o switch se conecta.'),
+      (SwitchConnectionState.disconnected, 'Desconectado', 'As portas aparecem quando o switch se conecta.'),
+      (SwitchConnectionState.unknown, 'Desconhecido', 'As portas aparecem quando o switch se conecta.'),
+    ]) {
+      await show([
+        SwitchDevice(deviceId: 'x', alpacaDeviceNumber: 3, name: '', connectionState: state, ports: const []),
+      ]);
+      expect(words(), containsAllInOrder(['Switch 3', chip, 'dispositivo nº 3', note]));
+    }
+
+    final off = await show([_device(const [], state: SwitchConnectionState.disconnected)]);
+    off.reconnectDeviceError = Exception('x');
+    await tap('Conectar', 'Não foi possível conectar: x');
+    off.reconnectDeviceError = DioException.badResponse(
+      statusCode: 404,
+      requestOptions: RequestOptions(path: '/x'),
+      response: Response(requestOptions: RequestOptions(path: '/x'), statusCode: 404),
+    );
+    await tap(
+      'Conectar',
+      'O servidor não conseguiu reconectar este switch — ele pode precisar de atualização; '
+          'se não for isso, use Adicionar switch.',
+    );
+    await tap('Remover este switch', 'Remover PowerBox?');
+    expect(wordsIn(tester, find.byType(AlertDialog)), [
+      'Remover PowerBox?',
+      'O switch sai da lista e não se conecta mais sozinho ao ligar o setup. '
+          'Reconecte-o quando quiser em Adicionar switch.',
+      'Cancelar',
+      'Remover',
+    ]);
+
+    // The rig's answer is worded in the page's language too, without the generic lead-in.
+    await show(
+      [
+        _device(const [SwitchPort(id: 0, name: 'Dew A', value: 0, min: 0, max: 1, canWrite: true)]),
+      ],
+      setValueError: DioException(
+        requestOptions: RequestOptions(path: '/switch'),
+        type: DioExceptionType.receiveTimeout,
+      ),
+    );
+    expect(find.byTooltip('Desconectar'), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(Card), matching: find.byType(Switch)));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Não foi possível ajustar Dew A: ${lookupAppLocalizations(pt).errorTooSlow}'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('a connecting switch settles to connected via the poll', (
     tester,
   ) async {
