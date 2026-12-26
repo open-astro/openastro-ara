@@ -774,6 +774,49 @@ void main() {
     }
   });
 
+  for (final (step, label, text) in [
+    (3, 'Backlash in (steps)', '12,5'),
+    (3, 'Backlash out (steps)', '6.0'),
+    (3, 'Focal length (mm)', '6,0,0'),
+    (4, 'Guide scope focal length (mm)', '240,5'),
+    (4, 'Settle time (s)', '1,5'),
+  ]) {
+    testWidgets('($label) unreadable holds the step and keeps the saved number', (
+      tester,
+    ) async {
+      final b = _Bench();
+      await b.open(tester);
+      await b.step(tester, step);
+      await tester.enterText(_field(label), text);
+      await tester.pumpAndSettle();
+      expect(find.textContaining(RegExp(r'^Enter a (whole )?number\.$')), findsOneWidget);
+      await press(tester, find.text('Back to review'));
+      expect(find.text('Save changes'), findsNothing);
+      final edit = b.container.read(wizardControllerProvider).edit!;
+      expect(edit.plan().changed, isEmpty);
+
+      await tester.enterText(_field(label), '77');
+      await tester.pumpAndSettle();
+      await press(tester, find.text('Back to review'));
+      expect(find.text('Save changes'), findsOneWidget);
+      expect(edit.plan().changed, hasLength(1));
+    });
+  }
+
+  testWidgets('an unreadable number folded away holds nothing', (tester) async {
+    final b = _Bench();
+    await b.open(tester);
+    await b.step(tester, 4);
+    await tester.enterText(_field('Settle time (s)'), '1,5');
+    await tester.pumpAndSettle();
+    await press(tester, find.text('Advanced'));
+    expect(_field('Settle time (s)'), findsNothing);
+    await press(tester, find.text('Back to review'));
+    expect(find.text('Save changes'), findsOneWidget);
+    final edit = b.container.read(wizardControllerProvider).edit!;
+    expect(edit.plan().changed, isEmpty);
+  });
+
   testWidgets('emptied guiding numbers come back as they were saved', (
     tester,
   ) async {

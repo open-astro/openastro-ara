@@ -114,6 +114,36 @@ void main() {
     expect(site.sqmMagPerArcsec2, 0);
   });
 
+  testWidgets('a place and an SQM reading take three decimals behind a comma', (
+    tester,
+  ) async {
+    final container = await pump(tester);
+    final draft = container.read(wizardControllerProvider).draft;
+    Future<void> type(Finder field, String text) async {
+      await tester.ensureVisible(field);
+      await tester.enterText(field, text);
+      await tester.pump();
+    }
+
+    await type(find.widgetWithText(TextField, 'Latitude (°)'), '10,125');
+    await type(find.widgetWithText(TextField, 'Longitude (°)'), '-20,250');
+    expect((draft.latitudeDeg, draft.longitudeDeg), (10.125, -20.25));
+    expect(container.read(wizardStepValidProvider), isTrue);
+    // A height can be over a thousand metres.
+    await type(find.widgetWithText(TextField, 'Altitude (m)'), '1,500');
+    expect(draft.altitudeMeters, 1500);
+
+    final sqm = find.descendant(
+      of: find.byKey(const ValueKey('wiz-sky-mode')),
+      matching: find.text('SQM reading'),
+    );
+    await tester.ensureVisible(sqm);
+    await tester.tap(sqm);
+    await tester.pump();
+    await type(find.byKey(const ValueKey('wiz-sqm-sqm')), '21,350');
+    expect(draft.site.sqmMagPerArcsec2, 21.35);
+  });
+
   // A remount (Next then Back) shows the draft's mode; an entry that passes
   // through an invalid value ("2" on the way to "21.5") nulls the draft, which
   // must not flip the field to the saved settings' mode.

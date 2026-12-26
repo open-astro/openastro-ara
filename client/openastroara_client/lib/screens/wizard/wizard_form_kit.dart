@@ -23,11 +23,16 @@ class WizardScreenScaffold extends ConsumerWidget {
   /// line — keeps screens self-explanatory without a tooltip).
   final String? intro;
 
+  /// Hears of each number field of the step whose text cannot be read, and
+  /// when that is over, so that the step can wait for it.
+  final void Function(Object field, bool bad)? onUnreadable;
+
   const WizardScreenScaffold({
     super.key,
     required this.step,
     required this.children,
     this.intro,
+    this.onUnreadable,
   });
 
   @override
@@ -166,9 +171,28 @@ class _WizardTextFieldState extends State<WizardTextField> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _hold = context
+        .findAncestorWidgetOfExactType<WizardScreenScaffold>()
+        ?.onUnreadable;
+  }
+
+  @override
   void dispose() {
+    _report(false);
     _controller.dispose();
     super.dispose();
+  }
+
+  /// Told while the text is no number. The draft keeps its last good number
+  /// meanwhile, which must not be saved in place of what the field shows.
+  void Function(Object field, bool bad)? _hold;
+  bool _bad = false;
+
+  void _report(bool bad) {
+    if (bad != _bad) _hold?.call(this, bad);
+    _bad = bad;
   }
 
   NumberFormatter? get _number =>
@@ -193,7 +217,7 @@ class _WizardTextFieldState extends State<WizardTextField> {
         keyboardType: widget.keyboardType,
         inputFormatters: widget.inputFormatters,
         onChanged: (text) {
-          if (_number != null) setState(() {});
+          if (_number != null) setState(() => _report(_unreadable() != null));
           widget.onChanged(text);
         },
         style: const TextStyle(color: AraColors.textPrimary),

@@ -220,7 +220,7 @@ class _PolarAdvancedRowState extends ConsumerState<PolarAdvancedRow> {
           label: label,
           value: polarKnobText(read(current)),
           onCommit: (text) {
-            final v = context.l10n.readNumber(text);
+            final v = context.l10n.readNumber(text, max: range.max);
             if (v == null || v < range.min || v > range.max) {
               return l10n.polarAdvancedOutOfRange(
                 l10n.polarAdvancedRange(

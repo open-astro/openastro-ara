@@ -467,6 +467,26 @@ void main() {
       }
     });
 
+    testWidgets('the seconds of a coordinate have no thousands', (tester) async {
+      final c = await _pump(tester, detail: _detailWith(_slew), select: const [0]);
+      for (final (key, field) in [('ra_s', 'RASeconds'), ('dec_s', 'DecSeconds')]) {
+        final box = find.byKey(Key('Coordinates_$key'));
+        for (var i = 1; i <= '17,312'.length; i++) {
+          await tester.enterText(box, '17,312'.substring(0, i));
+          await tester.pump();
+        }
+        expect((_nodeAt(c, [0])['Coordinates'] as Map)[field], 17.312);
+        expect(
+          tester
+              .widget<TextField>(
+                  find.descendant(of: box, matching: find.byType(TextField)))
+              .controller!
+              .text,
+          '17,312',
+        );
+      }
+    });
+
     testWidgets('a trailing decimal point does not snap the field mid-edit',
         (tester) async {
       final c = await _pump(tester, detail: _detailWith(_slew), select: const [0]);

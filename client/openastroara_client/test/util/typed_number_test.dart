@@ -71,6 +71,19 @@ void main() {
     }
   });
 
+  test('a field that cannot hold a thousand has no thousands comma', () {
+    for (final (text, max, value) in <(String, num?, num?)>[
+      ('17,312', 59.999, 17.312),
+      ('-48,137', 90, -48.137),
+      ('2,500', 60, 2.5),
+      ('2,500', 9000, 2500),
+      ('2,500', null, 2500),
+      ('1,234,567', 90, null),
+    ]) {
+      expect(en.readNumber(text, max: max), value, reason: '"$text" to $max');
+    }
+  });
+
   test('a typed whole number never joins the digits around a sign', () {
     for (final (text, english, portuguese) in <(String, int?, int?)>[
       ('15', 15, 15),

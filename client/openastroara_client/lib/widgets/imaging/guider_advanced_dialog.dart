@@ -209,7 +209,7 @@ class _GuiderAdvancedPanelState extends ConsumerState<GuiderAdvancedPanel> {
   ) {
     final t = raw.trim();
     if (t.isEmpty) return (null, null);
-    final n = l10n.readNumber(t);
+    final n = l10n.readNumber(t, max: f.max);
     if (n == null || n < 0 || (n == 0 && !f.allowZero)) {
       return (null, f.allowZero ? '0 or more' : 'A positive number');
     }

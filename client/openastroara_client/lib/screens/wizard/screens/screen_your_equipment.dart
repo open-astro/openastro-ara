@@ -31,7 +31,15 @@ import '../../../widgets/adaptive_controls.dart';
 
 // ── shared parse helpers (same guards as the other wizard screens) ──────────
 
-int? _toInt(AppLocalizations l10n, String raw) => l10n.readWhole(raw);
+/// As [_assignDouble], for a whole number.
+void _assignInt(
+  AppLocalizations l10n,
+  String raw,
+  void Function(int?) set,
+) {
+  final v = l10n.readWhole(raw);
+  if (v != null || raw.trim().isEmpty) set(v);
+}
 
 void _assignDouble(
   AppLocalizations l10n,
@@ -120,11 +128,11 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
   String? _prepareError;
 
   /// The fields whose text cannot be saved; the step waits for them.
-  final _badFields = <String>{};
+  final _badFields = <Object>{};
 
   // A field that goes away reports from its dispose, where no provider may
   // change.
-  void _fieldError(String field, bool bad) => scheduleMicrotask(() {
+  void _fieldError(Object field, bool bad) => scheduleMicrotask(() {
     if (!mounted) return;
     bad ? _badFields.add(field) : _badFields.remove(field);
     ref.read(wizardStepValidProvider.notifier).setValid(_badFields.isEmpty);
@@ -360,6 +368,7 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
 
     return WizardScreenScaffold(
       step: 3,
+      onUnreadable: _fieldError,
       intro: edit != null ? context.l10n.wizardEditEquipmentIntro : 'ARA read your gear straight from AlpacaBridge — confirm it, '
           'don\'t re-type it. Anything marked ⚠ is fixed at the source: open '
           'the device in AlpacaBridge, correct it, then Recheck.',
@@ -866,7 +875,7 @@ class _DetailsDisclosure extends StatelessWidget {
         initialValue: c.defaultGain?.toString(),
         keyboardType: TextInputType.number,
         inputFormatters: WizardInput.unsignedInt,
-        onChanged: (v) => c.defaultGain = _toInt(l, v),
+        onChanged: (v) => _assignInt(l, v, (n) => c.defaultGain = n),
       ),
       WizardTextField(
         key: const ValueKey('details-camera-offset'),
@@ -874,7 +883,7 @@ class _DetailsDisclosure extends StatelessWidget {
         initialValue: c.defaultOffset?.toString(),
         keyboardType: TextInputType.number,
         inputFormatters: WizardInput.unsignedInt,
-        onChanged: (v) => c.defaultOffset = _toInt(l, v),
+        onChanged: (v) => _assignInt(l, v, (n) => c.defaultOffset = n),
       ),
       WizardTextField(
         key: const ValueKey('details-camera-readnoise'),
@@ -991,7 +1000,7 @@ class _DetailsDisclosure extends StatelessWidget {
         initialValue: f.backlashInSteps?.toString(),
         keyboardType: TextInputType.number,
         inputFormatters: WizardInput.unsignedInt,
-        onChanged: (v) => f.backlashInSteps = _toInt(l, v),
+        onChanged: (v) => _assignInt(l, v, (n) => f.backlashInSteps = n),
       ),
       WizardTextField(
         key: const ValueKey('details-focuser-backlash-out'),
@@ -999,7 +1008,7 @@ class _DetailsDisclosure extends StatelessWidget {
         initialValue: f.backlashOutSteps?.toString(),
         keyboardType: TextInputType.number,
         inputFormatters: WizardInput.unsignedInt,
-        onChanged: (v) => f.backlashOutSteps = _toInt(l, v),
+        onChanged: (v) => _assignInt(l, v, (n) => f.backlashOutSteps = n),
       ),
     ];
   }
@@ -1094,7 +1103,7 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
   static const double _maxFactor = 5;
 
   void _typed(String text) {
-    final l10n = context.l10n, v = l10n.readNumber(text);
+    final l10n = context.l10n, v = l10n.readNumber(text, max: _maxFactor);
     if (v != null || text.trim().isEmpty) return _set(v);
     setState(() => _rangeError = l10n.numberUnreadable);
   }

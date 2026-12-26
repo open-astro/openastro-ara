@@ -15,7 +15,13 @@ extension TypedNumbers on AppLocalizations {
   bool get _english => localeName.split('_').first == 'en';
 
   /// "3,76" and "3.76" are 3.76; null when [text] is no number.
-  double? readNumber(String text) => readTypedNumber(text, english: _english);
+  ///
+  /// [max] is the most that the field takes. Under a thousand, no comma in it
+  /// can mark thousands: the 17,312 seconds of a coordinate are 17.312.
+  double? readNumber(String text, {num? max}) => readTypedNumber(
+    text,
+    english: _english && (max == null || max >= 1000),
+  );
 
   /// "15" is 15; null for "1,5" too, so no sign ever joins the digits.
   int? readWhole(String text) {

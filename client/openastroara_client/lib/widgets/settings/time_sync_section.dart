@@ -218,8 +218,8 @@ class _TimeSyncManualDialogState extends State<_TimeSyncManualDialog> {
       );
       return;
     }
-    final lat = context.l10n.readNumber(_lat.text);
-    final lng = context.l10n.readNumber(_lng.text);
+    final lat = context.l10n.readNumber(_lat.text, max: 90);
+    final lng = context.l10n.readNumber(_lng.text, max: 180);
     final alt = context.l10n.readNumber(_alt.text);
     final latGiven = _lat.text.trim().isNotEmpty;
     final lngGiven = _lng.text.trim().isNotEmpty;

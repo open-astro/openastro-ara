@@ -79,7 +79,7 @@ class _ImagingPolarPanelState extends ConsumerState<ImagingPolarPanel>
       getCanonical: () =>
           polarKnobText(read(ref.read(polarAlignSettingsProvider).value ?? s)),
       parse: (text) {
-        final v = context.l10n.readNumber(text);
+        final v = context.l10n.readNumber(text, max: range.max);
         final now = ref.read(polarAlignSettingsProvider).value ?? s;
         if (v != null && v >= range.min && v <= range.max && v != read(now)) {
           save((x) => apply(x, v));

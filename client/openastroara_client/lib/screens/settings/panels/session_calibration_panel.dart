@@ -150,7 +150,7 @@ class _SessionCalibrationPanelState
           currentValue: s.skyFlatTargetAzimuth.toString(),
           getCanonical: () => now().skyFlatTargetAzimuth.toString(),
           parse: (str) {
-            final v = context.l10n.readNumber(str);
+            final v = context.l10n.readNumber(str, max: 360);
             if (v != null) n.setSkyFlatTargetAzimuth(v);
           },
         ),
@@ -160,7 +160,7 @@ class _SessionCalibrationPanelState
           currentValue: s.skyFlatTargetAltitude.toString(),
           getCanonical: () => now().skyFlatTargetAltitude.toString(),
           parse: (str) {
-            final v = context.l10n.readNumber(str);
+            final v = context.l10n.readNumber(str, max: 90);
             if (v != null) n.setSkyFlatTargetAltitude(v);
           },
         ),
@@ -190,7 +190,7 @@ class _SessionCalibrationPanelState
           currentValue: s.skyFlatSunAltitude.toString(),
           getCanonical: () => now().skyFlatSunAltitude.toString(),
           parse: (str) {
-            final v = context.l10n.readNumber(str);
+            final v = context.l10n.readNumber(str, max: 90);
             if (v != null) n.setSkyFlatSunAltitude(v);
           },
         ),

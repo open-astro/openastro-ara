@@ -255,7 +255,7 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
 
   // Parse + range-check [0, 360); returns null (with a SnackBar) on bad input.
   double? _parseAngle(ScaffoldMessengerState messenger) {
-    final v = context.l10n.readNumber(_target.text);
+    final v = context.l10n.readNumber(_target.text, max: 360);
     if (v == null || v < 0 || v >= 360) {
       messenger.showSnackBar(
         const SnackBar(content: Text('Enter an angle in 0–360.')),

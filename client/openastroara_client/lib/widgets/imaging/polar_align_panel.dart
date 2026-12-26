@@ -195,7 +195,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
   void _commitExposure() {
     final settings = ref.read(polarAlignSettingsProvider).value;
     if (settings == null) return; // the field shows only once loaded
-    final value = context.l10n.readNumber(_exposureCtrl.text);
+    final value = context.l10n.readNumber(_exposureCtrl.text, max: 60);
     if (!polarExposureValid(value)) {
       ref.read(polarAlignActionProvider.notifier).fail('Exposure must be more than 0 and at most 60 seconds.');
       _exposureCtrl.text = _exposureText(settings.exposureSeconds);

@@ -427,7 +427,7 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
     final messenger = ScaffoldMessenger.of(context);
     // ASCOM azimuth is [0, 360) — 360° ≡ 0° (North), so 360 is rejected (matches
     // the daemon's IsAzimuthOutOfRange).
-    final v = context.l10n.readNumber(_az.text);
+    final v = context.l10n.readNumber(_az.text, max: 360);
     if (v == null || v < 0 || v >= 360) {
       messenger.showSnackBar(
         const SnackBar(
@@ -442,7 +442,7 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
   Future<void> _sync() async {
     final messenger = ScaffoldMessenger.of(context);
     // Same [0, 360) rule as _slew — sync re-labels the current position, no motion.
-    final v = context.l10n.readNumber(_az.text);
+    final v = context.l10n.readNumber(_az.text, max: 360);
     if (v == null || v < 0 || v >= 360) {
       messenger.showSnackBar(
         const SnackBar(

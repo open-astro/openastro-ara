@@ -1539,7 +1539,7 @@ class _NumFieldState extends State<_NumField> {
 
   num? _read(String text) => widget.isInt
       ? context.l10n.readWhole(text)
-      : context.l10n.readNumber(text);
+      : context.l10n.readNumber(text, max: widget.max);
 
   @override
   void dispose() {

@@ -275,7 +275,7 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
             getCanonical: () =>
                 now().clearanceMaxAltitudeDeg.toStringAsFixed(1),
             parse: (str) {
-              final v = context.l10n.readNumber(str);
+              final v = context.l10n.readNumber(str, max: 90);
               if (v != null) n.setClearanceMaxAltitudeDeg(v);
             },
           ),
