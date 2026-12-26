@@ -21118,6 +21118,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ara on the SBC ({server}) and this app ({app}) have different versions, and one of them is a test build.'**
   String versionTestBuild(String server, String app);
+
+  /// Search, beside a hit that opens a help text
+  ///
+  /// In en, this message translates to:
+  /// **'Help'**
+  String get helpGroup;
+
+  /// Help sheet, over the note about the connected device; device is its name, such as ZWO EAF
+  ///
+  /// In en, this message translates to:
+  /// **'For your {device}'**
+  String helpForDevice(String device);
+
+  /// Help sheet, over the buttons that open a setting
+  ///
+  /// In en, this message translates to:
+  /// **'Related settings:'**
+  String get helpRelatedSettings;
 }
 
 class _AppLocalizationsDelegate

@@ -3499,5 +3499,8 @@
   "boxProblemNotStarted": "O SBC não recebeu o início. Tente de novo.",
   "versionAppOlder": "Este app ({app}) é mais antigo que o Ara no SBC ({server}). Atualize o app.",
   "versionServerOlder": "O Ara no SBC ({server}) é mais antigo que este app ({app}). Atualize o SBC em Ajustes, em Software e atualizações.",
-  "versionTestBuild": "O Ara no SBC ({server}) e este app ({app}) têm versões diferentes, e um deles é uma versão de teste."
+  "versionTestBuild": "O Ara no SBC ({server}) e este app ({app}) têm versões diferentes, e um deles é uma versão de teste.",
+  "helpGroup": "Ajuda",
+  "helpForDevice": "Para o seu {device}",
+  "helpRelatedSettings": "Configurações relacionadas:"
 }

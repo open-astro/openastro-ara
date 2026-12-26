@@ -1,0 +1,10 @@
+### Changed (every string in pt-BR)
+
+- **The help behind the info buttons speaks Brazilian Portuguese** (#1751), in Standard and in Simple: connecting, the profile, the site, optics and filters, focus, polar align, guiding and planning (98 of 226 texts). The name of a button in a help text is always the word on that button. The other help texts stay English for now.
+- **The search finds help by its Portuguese and by its English name** (#1751).
+
+### Fixed (help)
+
+- **A help text fits on a phone held sideways and with large text** (#1751): a long title was cut off, and the related settings took the place of the text. Now all of it scrolls, and the close button stays in view.
+- **The tip of an info button shows its whole first sentence** (#1751): some stopped in the middle, for example at "(e".
+- **Wrong help texts** (#1751): the commands that install and check AlpacaBridge had the wrong name, the custom horizon named a page that does not exist, the Bortle help had a broken sentence, and the permanent pier used the old name of Preflight.

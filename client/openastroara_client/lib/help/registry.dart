@@ -301,9 +301,9 @@ const Map<String, Help> helpRegistry = {
         "missing:\n\n"
         "1. It should have been installed alongside ARA Core via apt. If it "
         "wasn't, install it on the daemon host:\n\n"
-        "    sudo apt install alpaca-bridge\n\n"
+        "    sudo apt install alpacabridge\n\n"
         "2. Check the service is running on the daemon host:\n\n"
-        "    systemctl status alpaca-bridge\n\n"
+        "    systemctl status alpacabridge\n\n"
         "3. Devices are discovered over UDP port 32227 on the DAEMON's subnet "
         "— gear on a different network segment won't be found. A non-standard "
         "bridge, on a different host or port, can be entered as an address "
@@ -866,8 +866,8 @@ const Map<String, Help> helpRegistry = {
     body:
         'A measured azimuth/altitude polygon describing actual obstructions at your site (trees, roof line, neighbor\'s house). '
         'When on, target visibility checks use this polygon instead of the flat default-altitude floor — much more accurate for low-altitude targets.\n\n'
-        'The polygon import + measurement workflow lives in Sky Atlas → "Capture horizon mask".'
-        'Until you\'ve imported one, leave this off and the flat horizon will be used.',
+        'Type the points in here, with "Add vertex": one point for each obstruction. '
+        'Until there is a point, the flat horizon is used.',
     relatedSettings: [
       'safety.site.use_custom_horizon',
       'safety.site.default_horizon_altitude_deg',
@@ -892,7 +892,7 @@ const Map<String, Help> helpRegistry = {
         '* **5-6**: Suburban / bright suburban (most backyard astrophotographers)\n'
         '* **7-8**: Suburban-urban transition / urban\n'
         '* **9**: Inner city — narrowband filters required\n\n'
-        'Used by quality-score estimation + suggested exposure ranges in Don\'t know your class? lightpollutionmap.info or darkskies.org.',
+        'Used by quality-score estimation + suggested exposure ranges. Don\'t know your class? lightpollutionmap.info or darkskies.org.',
     learnMoreUrl: 'https://en.wikipedia.org/wiki/Bortle_scale',
     relatedSettings: ['safety.site.typical_seeing_arcsec'],
   ),
@@ -2029,7 +2029,7 @@ const Map<String, Help> helpRegistry = {
     title: 'Permanent pier',
     body:
         'Turn this on when the mount stays on a fixed pier and keeps its polar alignment from night to night. '
-        'Simple Mode\'s Night Setup then skips the polar alignment step. It is saved in the rig\'s site profile, '
+        'Simple Mode\'s Preflight then skips the polar alignment step. It is saved in the rig\'s site profile, '
         'so every device connected to the rig agrees, and Simple Mode\'s own switch is the same setting.',
   ),
   'safety.site.horizon_azimuth': Help(

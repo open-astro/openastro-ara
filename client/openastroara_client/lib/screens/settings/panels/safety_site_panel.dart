@@ -197,7 +197,7 @@ class _SafetySitePanelState extends ConsumerState<SafetySitePanel>
                         child: AdaptiveProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.gps_fixed, size: 18),
-                label: const Text('Fill from GPS'),
+                label: Text(context.l10n.wizardBasicsFillGps),
               ),
               if (_gpsStatus != null)
                 Padding(
