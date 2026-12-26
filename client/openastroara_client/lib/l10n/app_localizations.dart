@@ -3960,18 +3960,6 @@ abstract class AppLocalizations {
   /// **'Starts at {time}'**
   String planStartsAt(String time);
 
-  /// Plan sheet button: don't wait, start right away
-  ///
-  /// In en, this message translates to:
-  /// **'Start now instead'**
-  String get planStartNowInstead;
-
-  /// Plan sheet button: wait for dark to start (HH:MM)
-  ///
-  /// In en, this message translates to:
-  /// **'Wait for dark ({time})'**
-  String planWaitForDark(String time);
-
   /// Plan sheet button: choose a start time
   ///
   /// In en, this message translates to:

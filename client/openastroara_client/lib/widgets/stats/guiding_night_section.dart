@@ -52,7 +52,10 @@ class _GuidingNightSectionState extends ConsumerState<GuidingNightSection>
       children: [
         Text(
           l10n.frameNightTitle,
-          style: Theme.of(context).textTheme.titleMedium,
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            // As a heading of Simple is sideways.
+            color: simple ? AraColors.textSecondary : null,
+          ),
         ),
         const SizedBox(height: 8),
         switch (async) {

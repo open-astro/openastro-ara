@@ -2729,19 +2729,6 @@
       }
     }
   },
-  "planStartNowInstead": "Start now instead",
-  "@planStartNowInstead": {
-    "description": "Plan sheet button: don't wait, start right away"
-  },
-  "planWaitForDark": "Wait for dark ({time})",
-  "@planWaitForDark": {
-    "description": "Plan sheet button: wait for dark to start (HH:MM)",
-    "placeholders": {
-      "time": {
-        "type": "String"
-      }
-    }
-  },
   "planPickATime": "Pick a time",
   "@planPickATime": {
     "description": "Plan sheet button: choose a start time"

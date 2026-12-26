@@ -696,12 +696,13 @@ class _SimpleSettingsPopoverState extends ConsumerState<SimpleSettingsPopover> {
             label: role,
             sub: detail.isEmpty ? null : detail,
             dim: !on && !selected,
+            picked: selected,
             trailing: Padding(
               padding: const EdgeInsets.only(right: AraSpace.s8),
               child: Icon(
                 Icons.check,
                 size: 20,
-                color: selected ? AraColors.linkText : Colors.transparent,
+                color: selected ? AraColors.selectionFg : Colors.transparent,
               ),
             ),
           ),
@@ -1494,7 +1495,8 @@ class _SimpleCountFieldState extends State<SimpleCountField> {
         child: IconButton(
           key: Key('${widget.id}-$dir'),
           style: IconButton.styleFrom(
-            backgroundColor: AraColors.tileFill,
+            backgroundColor: AraColors.bgInput,
+            side: PhoneFoot.quietEdge,
             minimumSize: const Size(44, 48),
             padding: EdgeInsets.zero,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,

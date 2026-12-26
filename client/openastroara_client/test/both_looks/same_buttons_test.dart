@@ -5,10 +5,19 @@ import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/screens/simple/phone_pick.dart' show PhonePick;
 import 'package:openastroara/screens/simple/phone_sheet.dart' show PhoneLines;
 import 'package:openastroara/screens/simple/simple_device_windows.dart'
     show SimpleWindowButton;
+import 'package:openastroara/screens/simple/simple_plan_sideways.dart'
+    show SideChoice;
+import 'package:openastroara/screens/simple/simple_preview_panel.dart'
+    show SimpleStopSquare;
+import 'package:openastroara/screens/simple/simple_shell.dart'
+    show SimpleSegments;
 import 'package:openastroara/state/app_shell_state.dart';
+import 'package:openastroara/models/server.dart';
+import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
 import 'package:openastroara/state/setup/setup_readiness.dart'
@@ -36,73 +45,138 @@ const _tablet = (Size(820, 1180), Size(1180, 820));
 
 /// The same key on another kind of control: nothing to compare.
 const _anotherControl = {
-  // Upright one of two tabs, sideways a button or a line.
+  // Upright one of two tabs, sideways a line and an arrow back.
   'simple-guider-tab-tools',
-  // Upright a line of a list, sideways a segment beside the title.
-  'simple-preview-camera-guide',
-  // Upright a link, sideways a segment.
-  'simple-run-start-now',
-  // Upright inside the search field, sideways a button beside a line.
+  'simple-guider-tab-guide',
+  // Upright an icon inside the search field, sideways a button beside a line.
   'simple-run-coordinates',
-  // A choice, in a group of its own sideways.
-  'best-show-up',
-  // A choice: a list upright, segments side by side sideways.
-  'shutdown-mount-0',
-  'shutdown-mount-1',
-  'shutdown-mount-2',
-  // The bar's own: lit while what is behind them is open.
-  'simple-gear-button',
-  'simple-settings',
-  'shutdown-button',
-  // Upright the word Change at the end of a line, sideways the line itself.
-  'simple-rig-change-rig',
-  'simple-rig-change-profile',
+  // Settings' list and Best's: the one whose page is open beside it is lit,
+  // and upright no page is beside a list.
+  'simple-menu-nav-Rig',
+  'best-row-M42',
   // A page's header, its title and its arrow back.
   'page',
-  // Settings' list: lit sideways, where its page is open beside it.
-  'simple-menu-nav-Rig',
-  // Upright a tab of two, sideways an arrow back.
-  'simple-guider-tab-guide',
-  // Upright the middle of the dial, sideways a button beside it.
-  'simple-rotator-hub',
-  // A message, and as many as there is room for.
+  // Messages, as many as there is room for.
   'simple-status-pill',
+  // Upright all the devices in one button, sideways the ones that have no room
+  // for an icon of their own, and the mark on each icon.
+  'simple-gear-button',
+  'equipment-chip-dot',
+  // Upright a tile that starts with its name, sideways a picture or a line
+  // of one card (the tiles have a test of their own).
+  'simple-monitor-now',
+  'simple-monitor-conditions',
+  'simple-monitor-safety',
+};
+
+/// The same word in another place: nothing to compare.
+const _anotherPlace = {
+  // Upright the heading over a group, sideways the name of a line of it.
+  'Light',
+  'Dark library',
+  'Bad-pixel map',
+  'Build or refresh',
+  'Limits',
+  'Parked',
+  'Plan my night',
+  // Upright a choice's segment, sideways what a closed line has chosen.
+  'L',
+  'Normal',
+  'Off',
+  'Open',
+  'System',
+  // Upright a tab or a button, sideways the name of a line, or the other way.
+  'Tools',
+  'Shoot flats',
+  'Get guiding ready',
+  'Guiding',
+  // Upright a line's name, sideways the small print under one.
+  'Use while guiding',
+  // Upright a mark, sideways a line's name.
+  'On file',
+  // Upright small print, sideways a page's only line.
+  'Start a plan and this screen fills in.',
+  // Upright large numbers side by side, sideways the end of a line.
+  '0.0.1a',
+  '—',
+  // A step's number and a count.
+  '1',
+  // A dial's, and the end of a line.
+  '180°',
+  '10°',
+};
+
+/// What closes on a tap beside it, and the picture: a tap there does
+/// something, but it is no button with an edge to see.
+const _noButton = {
+  'simple-frame',
+  'simple-background-close',
+  'simple-menu-veil',
+  'side-over-shade',
+  'shutdown-beside',
+  'picture-layer',
 };
 
 String _name(Color? c) => c == null || c.a == 0
     ? 'none'
     : '#${c.toARGB32().toRadixString(16).padLeft(8, '0')}';
 
-/// What [button] is drawn in: its fill, its words (its icon when it has no
-/// words) and its outline.
-String _drawn(Element button) {
+/// What [button] is drawn in: its fill (and what paints it), its words (its
+/// icon when it has no words) and its outline.
+typedef _Paint = ({Color? fill, Element? by, Color? ink, Color? outline});
+
+/// The fill and the outline that [e] itself paints.
+(Color?, Color?) _painted(Element e) {
+  Color? seen(Color? c) => c == null || c.a == 0 ? null : c;
+  Color? side(BorderSide s) =>
+      s.style == BorderStyle.none || s.width == 0 ? null : seen(s.color);
+  return switch (e.widget) {
+    Material(:final type, :final color, :final shape)
+        when type != MaterialType.transparency =>
+      (
+        seen(color),
+        shape is OutlinedBorder ? side(shape.side) : null,
+      ),
+    DecoratedBox(decoration: BoxDecoration(:final color, :final border)) => (
+      seen(color),
+      border is Border ? side(border.top) : null,
+    ),
+    Ink(decoration: BoxDecoration(:final color, :final border)) => (
+      seen(color),
+      border is Border ? side(border.top) : null,
+    ),
+    Ink(decoration: ShapeDecoration(:final color)) => (seen(color), null),
+    ColoredBox(:final color) => (seen(color), null),
+    _ => (null, null),
+  };
+}
+
+bool _isIcon(RichText t) =>
+    (t.text.style?.fontFamily ?? '').contains('Icon');
+
+_Paint _paint(Element button) {
   Color? fill, words, icon, outline;
+  Element? by;
   void visit(Element e, double opacity) {
     Color? seen(Color? c) =>
         c == null || c.a == 0 ? null : c.withValues(alpha: c.a * opacity);
-    switch (e.widget) {
-      case Opacity(opacity: final o):
-        opacity *= o;
-      case Material(:final type, :final color, :final shape)
-          when type != MaterialType.transparency:
-        fill ??= seen(color);
-        if (shape case OutlinedBorder(:final side)
-            when side.style != BorderStyle.none && side.width > 0) {
-          outline ??= seen(side.color);
-        }
-      case DecoratedBox(decoration: BoxDecoration(:final color, :final border)):
-        fill ??= seen(color);
-        if (border case Border(:final top) when top.style != BorderStyle.none) {
-          outline ??= seen(top.color);
-        }
-      case RichText(:final text):
-        // An icon is a letter of its own font.
-        if (text.style?.fontFamily == 'MaterialIcons') {
-          icon ??= seen(text.style?.color);
-        } else {
-          words ??= seen(text.style?.color);
-        }
+    if (e.widget case Opacity(opacity: final o)) opacity *= o;
+    if (e.widget case final RichText t) {
+      // An icon is a letter of its own font.
+      if (_isIcon(t)) {
+        icon ??= seen(t.text.style?.color);
+      } else {
+        words ??= seen(t.text.style?.color);
+      }
     }
+    final (f, o) = _painted(e);
+    // The square of a Stop is its icon.
+    if (e.widget case SimpleStopSquare(:final color)) {
+      icon ??= seen(color);
+      return;
+    }
+    if (fill == null && f != null) (fill, by) = (seen(f), e);
+    outline ??= seen(o);
     e.visitChildren((c) => visit(c, opacity));
   }
 
@@ -114,26 +188,136 @@ String _drawn(Element button) {
       if (e.renderObject is! RenderBox || e.size != button.size) return false;
       // A row alone on its card: the fill is the card's.
       if (e.widget is PhoneLines) return false;
-      if (e.widget case Material(:final type, :final color)
+      if (e.widget case Material(:final type)
           when type != MaterialType.transparency) {
-        fill = color;
+        final (f, o) = _painted(e);
+        (fill, by, outline) = (f, e, o);
         return false;
       }
       return true;
     });
   }
-  return 'fill ${_name(fill)}, '
-      '${words == null ? 'icon ${_name(icon)}' : 'words ${_name(words)}'}, '
-      'outline ${_name(outline)}';
+  return (fill: fill, by: by, ink: words ?? icon, outline: outline);
+}
+
+String _drawn(Element button) {
+  final p = _paint(button);
+  return 'fill ${_name(p.fill)}, words ${_name(p.ink)}, '
+      'outline ${_name(p.outline)}';
+}
+
+/// The colours on the screen that are no button's: every icon (and the disc it
+/// stands on), every word and every tile with a key, by the key that they are
+/// under.
+Map<String, Set<String>> _loose() {
+  final out = <String, Set<String>>{};
+  void visit(Element e, String key, Element? keyed, String disc, double opacity) {
+    if (e.widget.key case ValueKey<String>(:final value)) {
+      (key, keyed, disc) = (value, e, '');
+    }
+    if (e.widget case Opacity(opacity: final o)) opacity *= o;
+    String seen(Color? c) =>
+        _name(c?.withValues(alpha: c.a * opacity));
+    if (e.widget case final RichText t) {
+      final said = t.text.toPlainText();
+      final id = _isIcon(t)
+          ? '$key: the icon ${said.runes.first.toRadixString(16)}'
+          : '$key: "$said"';
+      (out[id] ??= {}).add('${seen(t.text.style?.color)}$disc');
+    }
+    final (fill, outline) = _painted(e);
+    final round = switch (e.widget) {
+      DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle)) => true,
+      Material(shape: CircleBorder()) => true,
+      _ => false,
+    };
+    if (round && fill != null) disc = ' on a disc ${seen(fill)}';
+    if ((fill ?? outline) != null &&
+        keyed != null &&
+        keyed.renderObject is RenderBox &&
+        e.size == keyed.size) {
+      (out['$key: the tile'] ??= {}).add('${seen(fill)}, outline ${seen(outline)}');
+      // What is inside it is not the tile.
+      keyed = null;
+    }
+    e.debugVisitOnstageChildren((c) => visit(c, key, keyed, disc, opacity));
+  }
+
+  visit(WidgetsBinding.instance.rootElement!, 'the screen', null, '', 1);
+  return out;
+}
+
+Map<String, Set<String>> _words() {
+  final out = <String, Set<String>>{};
+  for (final MapEntry(key: id, value: drawn) in _loose().entries) {
+    if (id.split(': "') case [_, final said]) {
+      (out[said.substring(0, said.length - 1)] ??= {}).addAll(drawn);
+    }
+  }
+  return out;
+}
+
+double _contrast(Color a, Color b) {
+  final (x, y) = (a.computeLuminance() + 0.05, b.computeLuminance() + 0.05);
+  return x > y ? x / y : y / x;
+}
+
+/// What a person sees behind [e]: every fill around it, one on the other.
+Color _behind(Element e) {
+  final around = <Color>[];
+  e.visitAncestorElements((a) {
+    if (_painted(a).$1 case final fill?) around.add(fill);
+    return true;
+  });
+  return around.reversed.fold(
+    AraColors.bgPrimary,
+    (under, over) => Color.alphaBlend(over, under),
+  );
+}
+
+/// The buttons whose end does not show: a fill of nearly the colour that is
+/// behind it, and no outline that stands out from it.
+Set<String> _edgeless() {
+  final out = <String>{};
+  bool visit(Element e, String key) {
+    if (e.widget.key case ValueKey<String>(:final value)) key = value;
+    var inside = false;
+    e.debugVisitOnstageChildren((c) => inside = visit(c, key) || inside);
+    final button = switch (e.widget) {
+      ButtonStyleButton() || SimpleWindowButton() => true,
+      InkResponse(:final onTap) => onTap != null,
+      GestureDetector(:final onTap) => onTap != null,
+      // The mount's pad.
+      Semantics(:final properties) =>
+        properties.button == true && properties.enabled != false,
+      _ => false,
+    };
+    if (inside || !button || _noButton.contains(key)) return inside;
+    final p = _paint(e);
+    if (p case (fill: final fill?, by: final by?, :final outline, ink: _)) {
+      final behind = _behind(by);
+      final seen = Color.alphaBlend(fill, behind);
+      final edge = outline == null ? seen : Color.alphaBlend(outline, behind);
+      if (_contrast(seen, behind) < 1.15 && _contrast(edge, behind) < 1.15) {
+        out.add(
+          '"${_wordsOf(e)}" ($key) is ${_name(seen)} on ${_name(behind)}, '
+          'outline ${_name(outline)}',
+        );
+      }
+    }
+    return true;
+  }
+
+  visit(WidgetsBinding.instance.rootElement!, 'no key');
+  return out;
 }
 
 /// The words on [e], without its icons.
 String _wordsOf(Element e) {
   final said = <String>[];
   void visit(Element x) {
-    if (x.widget case RichText(:final text)
-        when text.style?.fontFamily != 'MaterialIcons') {
-      said.add(text.toPlainText());
+    if (x.widget case final RichText t when !_isIcon(t)) {
+      said.add(t.text.toPlainText());
     }
     x.visitChildren(visit);
   }
@@ -198,10 +382,25 @@ class _Walk {
   /// The buttons of each state that [look] saw.
   final seen = <String, Map<String, Set<String>>>{};
 
+  /// The other colours of each state.
+  final loose = <String, Map<String, Set<String>>>{};
+
+  /// The colours of each word, whatever it is under.
+  final words = <String, Map<String, Set<String>>>{};
+
+  /// The buttons without a visible edge.
+  final edgeless = <String>{};
+
   /// Notes the buttons now on the screen. [has] are there both ways: without
   /// them the comparison would be of nothing.
   void look(String state, List<String> has) {
     seen[state] = _buttons();
+    loose[state] = _loose();
+    words[state] = _words();
+    edgeless.addAll([
+      for (final b in _edgeless())
+        '$state, ${sideways ? 'sideways' : 'upright'}: $b',
+    ]);
     expect(
       seen[state]!.keys,
       containsAll(has),
@@ -307,12 +506,35 @@ void _same(
         final wrong = <String>{
           for (final MapEntry(key: state, value: buttons) in up.seen.entries)
             for (final MapEntry(key: id, value: drawn) in buttons.entries)
-              if (!_anotherControl.contains(id))
+              if (!_anotherControl.contains(id) && !_noButton.contains(id))
                 if (side.seen[state]?[id] case final other?)
                   if (!setEquals(drawn, other))
                     '$state: "$id" is ${drawn.join(' and ')} upright, '
                         '${other.join(' and ')} sideways',
         };
+        final other = <String>{
+          for (final MapEntry(key: state, value: all) in up.loose.entries)
+            for (final MapEntry(key: id, value: drawn) in all.entries)
+              if (!_anotherControl.contains(id.split(':').first) &&
+                  !_anotherPlace.any((said) => id.endsWith('"$said"')))
+                if (side.loose[state]?[id] case final other?)
+                if (!setEquals(drawn, other))
+                  '$state: $id is ${drawn.join(' and ')} upright, '
+                      '${other.join(' and ')} sideways',
+        };
+        // A word that is under one key upright and under another sideways.
+        for (final MapEntry(key: state, value: all) in up.words.entries) {
+          for (final MapEntry(key: said, value: drawn) in all.entries) {
+            if (side.words[state]?[said] case final other?
+                when !_anotherPlace.contains(said) &&
+                    drawn.length == 1 &&
+                    other.length == 1 &&
+                    drawn.single != other.single) {
+              wrong.add('$state: "$said" is $drawn upright, $other sideways');
+            }
+          }
+        }
+        wrong.addAll({...other, ...up.edgeless, ...side.edgeless});
         expect(wrong.join('\n'), isEmpty);
       },
     );
@@ -333,14 +555,16 @@ void _oneBlue(
     '$what has one blue button, the same one upright and sideways',
     (tester) async {
       for (final size in [_phone.$1, _phone.$2]) {
+        final link = RigLink();
         final shell = await showLook(
           tester,
           Look.phone,
           FakeRig({..._quiet, ...rig}),
           size: size,
+          socket: link.call,
           overrides: _plan(plan)(),
         );
-        final w = _Walk(tester, shell, RigLink(), sideways: size == _phone.$2);
+        final w = _Walk(tester, shell, link, sideways: size == _phone.$2);
         await steps(w);
         w.look('the panel', [main, quiet]);
         final fills = {
@@ -695,6 +919,23 @@ Map<String, Object?> _aligner({bool moving = false}) => {
 };
 
 /// A polar alignment up to its live readings.
+const _lostCamera = {
+  '/api/v1/equipment/camera': {
+    'device_id': 'd',
+    'name': 'ASI2600MC',
+    'state': 'disconnected',
+  },
+};
+
+/// Settings › Devices, where the camera's Remove asks.
+Future<void> _askRemove(_Walk w) async {
+  await w.tester.tap(find.byIcon(Icons.settings_outlined).first);
+  await settle(w.tester);
+  await w.tap('simple-menu-nav-Devices');
+  await w.tap('simple-gear-camera-more');
+  await w.tap('simple-gear-camera-remove');
+}
+
 Future<void> _turnTheBolts(_Walk w, {String? caution}) async {
   w.link.send('polar_align.started', {
     'state': 'seeding',
@@ -1133,6 +1374,42 @@ void main() {
     w.look('on its way', ['simple-sky-goto-stop']);
   });
 
+  _same('Monitor', (w) async {
+    await tapInPhoneMenu(w.tester, 'companion-section-monitor');
+    w.look('its tiles', ['simple-monitor-now']);
+  });
+  for (final (what, button) in [
+    ("the bar's notices", 'simple-bell'),
+    ("the bar's search", 'simple-search-button'),
+    ("the bar's Ara mark", 'simple-ara-mark'),
+    ("the bar's power button", 'shutdown-button'),
+  ]) {
+    _same(what, (w) async {
+      await w.tap(button);
+      w.look('open', [button]);
+    });
+  }
+  _same("the bar's list of devices", (w) async {
+    if (!w.shows('simple-gear-button')) return;
+    await w.tap('simple-gear-button');
+    w.look('open', ['simple-gear-button']);
+  });
+  _same('the Connect to your rig card', (w) async {
+    w.link.drop();
+    await w.tester.pump(const Duration(seconds: 5));
+    await settle(w.tester);
+    await w.shell
+        .read(savedServersProvider.notifier)
+        .add(const AraServer(hostname: 'other.test', port: 5555));
+    await settle(w.tester);
+    await w.tapIfThere('simple-rig-bar-connect');
+    w.look('its rigs', ['simple-rig-card-connect-rig.test:5555']);
+  });
+  _same('a device that is not connected', (w) async {
+    await _askRemove(w);
+    w.look('Remove asks', ['simple-gear-camera-remove-confirm']);
+  }, rig: _lostCamera);
+
   _same('Best', (w) async {
     await tapInPhoneMenu(w.tester, 'companion-section-best');
     w.look('the list', []);
@@ -1170,8 +1447,166 @@ void main() {
     }, plan: plan);
   }
 
+  // Polar Align: the next step is the blue one, and what else is there is quiet.
+  final single = {
+    '/api/v1/profile/polar-align': {
+      ...rigDefaults['polar-align']!,
+      'loop_mode': 'single',
+    },
+  };
+  for (final (name, rig, main, quiet, steps) in [
+    (
+      'with single frames',
+      single,
+      'simple-polar-done',
+      'simple-polar-capture',
+      _turnTheBolts,
+    ),
+    (
+      'after the mount shifted',
+      single,
+      'polar-align-measure-again',
+      'simple-polar-done',
+      (_Walk w) async {
+        await _turnTheBolts(w);
+        await _reading(w, caution: 'mount_shifted');
+      },
+    ),
+    (
+      'after its motors were stopped',
+      _aligner(),
+      'polar-aligner-resume',
+      'simple-polar-done',
+      (_Walk w) async {
+        await _turnTheBolts(w);
+        w.link.send('polar_align.correction', {
+          'state': 'stopped',
+          'cause': 'stopped_by_user',
+          'axis': 'azimuth',
+          'arcmin': 3.8,
+          'moves': 1,
+        });
+        await settle(w.tester);
+      },
+    ),
+  ]) {
+    _oneBlue('Polar Align $name', main, quiet, (w) async {
+      await w.open('polarAlign');
+      await steps(w);
+    }, rig: rig);
+  }
+
+  final red =
+      'fill ${_name(AraColors.emergencyStop)}, '
+      'words ${_name(AraColors.onEmergencyStop)}, outline none';
+  testWidgets('what takes a device away is red, upright and sideways', (
+    tester,
+  ) async {
+    for (final size in [_phone.$1, _phone.$2]) {
+      final shell = await showLook(
+        tester,
+        Look.phone,
+        FakeRig({..._quiet, ..._lostCamera}),
+        size: size,
+      );
+      final w = _Walk(tester, shell, RigLink(), sideways: size == _phone.$2);
+      await _askRemove(w);
+      expect(
+        _drawn(_key('simple-gear-camera-remove-confirm').evaluate().single),
+        red,
+        reason: '$size',
+      );
+      await closeLook(tester, shell);
+    }
+  });
+
+  for (final look in [Look.phone, Look.full]) {
+    testWidgets('${look.title}: a tile of Monitor is ${look == Look.full ? 'outlined' : 'the card that it is sideways'}', (
+      tester,
+    ) async {
+      final shell = await showLook(
+        tester,
+        look,
+        FakeRig(),
+        size: look == Look.phone ? _phone.$1 : null,
+      );
+      if (look == Look.full) {
+        await tester.tap(find.text('Monitor').hitTestable());
+        await settle(tester);
+      } else {
+        await tapInPhoneMenu(tester, 'companion-section-monitor');
+      }
+      for (final tile in ['now', 'target']) {
+        final p = _paint(_key('simple-monitor-$tile').evaluate().single);
+        expect(
+          (p.fill, p.outline),
+          look == Look.full
+              ? (AraColors.tileFill, AraColors.border)
+              : (AraColors.bgPanel, null),
+          reason: tile,
+        );
+      }
+      await closeLook(tester, shell);
+    });
+  }
+
+  testWidgets('the segments of a choice stand on the same grey everywhere', (
+    tester,
+  ) async {
+    const options = [(1, 'One', 'one'), (2, 'Two', 'two')];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Column(
+          children: [
+            SimpleSegments<int>(
+              keyPrefix: 'a',
+              options: options,
+              selected: 1,
+              onPick: (_) {},
+            ),
+            PhonePick<int>(
+              keyPrefix: 'b',
+              options: options,
+              selected: 1,
+              onPick: (_) {},
+            ),
+            PhonePick<int>.header(
+              keyPrefix: 'c',
+              options: options,
+              selected: 1,
+              onPick: (_) {},
+            ),
+            SideChoice<int>(
+              id: 'd',
+              label: 'Pick',
+              options: options,
+              selected: 1,
+              onPick: (_) {},
+            ),
+          ],
+        ),
+      ),
+    );
+    for (final type in [SimpleSegments<int>, PhonePick<int>, SideChoice<int>]) {
+      for (final e in find.byType(type).evaluate()) {
+        expect(
+          tester
+              .widgetList<DecoratedBox>(
+                find.descendant(
+                  of: find.byWidget(e.widget),
+                  matching: find.byType(DecoratedBox),
+                ),
+              )
+              .map((d) => (d.decoration as BoxDecoration).color),
+          contains(AraColors.tileFill),
+          reason: '$type',
+        );
+      }
+    }
+  });
+
   for (final size in [_phone.$1, _phone.$2]) {
-    testWidgets("the Guiding step's Stop shows on its card at $size", (
+    testWidgets("the Guiding step's Stop is red on its card at $size", (
       tester,
     ) async {
       final shell = await showLook(
@@ -1185,12 +1620,7 @@ void main() {
       );
       final w = _Walk(tester, shell, RigLink(), sideways: size == _phone.$2);
       await w.open('guide');
-      final card = tester.widget<Container>(_key('guiding-step-card'));
-      final fill = _name((card.decoration! as BoxDecoration).color);
-      expect(
-        _drawn(_key('guiding-step-stop').evaluate().single),
-        isNot(startsWith('fill $fill,')),
-      );
+      expect(_drawn(_key('guiding-step-stop').evaluate().single), red);
       await closeLook(tester, shell);
     });
   }

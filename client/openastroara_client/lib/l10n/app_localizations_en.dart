@@ -2303,14 +2303,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get planStartNowInstead => 'Start now instead';
-
-  @override
-  String planWaitForDark(String time) {
-    return 'Wait for dark ($time)';
-  }
-
-  @override
   String get planPickATime => 'Pick a time';
 
   @override

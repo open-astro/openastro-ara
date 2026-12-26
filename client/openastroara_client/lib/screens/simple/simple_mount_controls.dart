@@ -453,7 +453,7 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad> {
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: kSimpleCaption,
+              style: kSimpleCaption.copyWith(color: AraColors.textPrimary),
             ),
           ),
         );
@@ -898,7 +898,9 @@ class SimpleMountPointingRow extends ConsumerWidget {
                     children: [
                       Text(
                         solved ? l10n.pointingSolved : l10n.pointingLabel,
-                        style: kSimpleCaption,
+                        style: kSimpleCaption.copyWith(
+                          color: AraColors.textPrimary,
+                        ),
                       ),
                       Text(
                         '${formatRaHours(ra)} · ${formatDecDegrees(dec)}',

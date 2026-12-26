@@ -605,6 +605,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
       id: 'shutdown-mount',
       value: move,
       style: kSimpleText,
+      blue: ref.watch(simpleModeActiveProvider),
       options: [
         (ShutdownMount.leave, l.shutdownMountLeave),
         (ShutdownMount.home, l.shutdownMountHome),
@@ -651,8 +652,14 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: AraSpace.s4,
             children: [
-              Text(l.shutdownWhatHappens, style: kSimpleUnit),
-              _Happens(happens, style: kSimpleUnit),
+              Text(
+                l.shutdownWhatHappens,
+                style: kSimpleUnit.copyWith(color: AraColors.textPrimary),
+              ),
+              _Happens(
+                happens,
+                style: kSimpleUnit.copyWith(color: AraColors.textPrimary),
+              ),
               if (choices && move != ShutdownMount.leave)
                 Text(
                   l.shutdownMountMoves,

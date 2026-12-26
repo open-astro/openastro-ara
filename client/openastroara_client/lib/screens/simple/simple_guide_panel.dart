@@ -346,6 +346,12 @@ class SimpleGuidePanel extends ConsumerWidget {
                   (ra == null ? '—' : _arcsec(ra), l10n.guideAxisRa),
                   (dec == null ? '—' : _arcsec(dec), l10n.guideAxisDec),
                 ],
+                // As their lines in the graph.
+                colors: const [
+                  null,
+                  AraColors.accentInfo,
+                  AraColors.errorText,
+                ],
               )
             else
               const _SimpleCalibrationPlot(
@@ -1406,7 +1412,7 @@ class SimpleGuidingExpertLine extends StatelessWidget {
             iconAlignment: IconAlignment.end,
             style: TextButton.styleFrom(
               foregroundColor: AraColors.textPrimary,
-              iconColor: AraColors.textSecondary,
+              iconColor: AraColors.textTertiary,
               minimumSize: const Size(44, 44),
               padding: const EdgeInsets.symmetric(horizontal: AraSpace.s8),
             ),

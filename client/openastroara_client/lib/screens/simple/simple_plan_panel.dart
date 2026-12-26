@@ -1498,7 +1498,10 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
             Row(
               children: [
                 Expanded(
-                  child: Text(context.l10n.planSearchOrPick, style: _dim),
+                  child: Text(
+                    context.l10n.planSearchOrPick,
+                    style: kSimpleText,
+                  ),
                 ),
                 TextButton(
                   key: const Key('simple-run-pick-in-sky'),
@@ -1682,52 +1685,54 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                 ),
               ),
             );
+    final startChoice = SideChoice<int>(
+      id: 'simple-run-start',
+      label: context.l10n.planStartWhen,
+      options: [
+        (0, context.l10n.planStartNowShort, 'now'),
+        if (dark != null && canSchedule)
+          (1, context.l10n.planStartDarkShort, 'dark'),
+        if (canSchedule)
+          (
+            2,
+            startAt == null || startAt == dark
+                ? context.l10n.planStartTimeShort
+                : _hhmm(startAt),
+            'time',
+          ),
+      ],
+      selected: startAt == null
+          ? 0
+          : startAt == dark
+          ? 1
+          : 2,
+      onPick: (when) => setState(() {
+        _startNow = when == 0;
+        _picking = when == 2;
+        _pickedStart = when == 2
+            ? simpleNextAt(startAt ?? dark ?? now, now)
+            : null;
+      }),
+    );
     final starts = <Widget>[
         if (inPreflight && editing == null)
           Text(context.l10n.preflightImagingStartsAfter, style: _dim)
         else if (editing == null && !imaging) ...[
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                startAt == null
-                    ? context.l10n.planStartsNow
-                    : startAt == dark
-                    ? context.l10n.planStartsAtDark(_hhmm(startAt))
-                    : context.l10n.planStartsAt(_hhmm(startAt)),
-                key: const Key('simple-run-starts'),
-                style: _dim,
-              ),
-              if (startAt != null)
-                TextButton(
-                  key: const Key('simple-run-start-now'),
-                  onPressed: () => setState(() {
-                    _startNow = true;
-                    _pickedStart = null;
-                    _picking = false;
-                  }),
-                  child: Text(context.l10n.planStartNowInstead),
-                )
-              else if (dark != null)
-                TextButton(
-                  key: const Key('simple-run-wait-dark'),
-                  onPressed: () => setState(() => _startNow = false),
-                  child: Text(context.l10n.planWaitForDark(_hhmm(dark))),
-                ),
-              if (canSchedule && (startAt == null || startAt == dark))
-                TextButton(
-                  key: const Key('simple-run-pick-time'),
-                  onPressed: () => setState(() {
-                    _picking = true;
-                    _startNow = false;
-                    _pickedStart = simpleNextAt(startAt ?? dark ?? now, now);
-                  }),
-                  child: Text(context.l10n.planPickATime),
-                ),
-            ],
+          if (canSchedule || startAt != null) startChoice,
+          Text(
+            startAt == null
+                ? context.l10n.planStartsNow
+                : startAt == dark
+                ? context.l10n.planStartsAtDark(_hhmm(startAt))
+                : context.l10n.planStartsAt(_hhmm(startAt)),
+            key: const Key('simple-run-starts'),
+            style: _dim,
           ),
           if (_stopsAtDawn(startAt ?? now) case final dawn?)
-            Text(context.l10n.planStopsAtDawn(_hhmm(dawn)), style: _dim),
+            Text(
+              context.l10n.planStopsAtDawn(_hhmm(dawn)),
+              style: kSimpleText,
+            ),
           ?wheel,
         ],
     ];
@@ -2287,35 +2292,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                       if (inPreflight)
                         PhoneNote(l10n.preflightImagingStartsAfter)
                       else if (!imaging) ...[
-                        SideChoice<int>(
-                          id: 'simple-run-start',
-                          label: l10n.planStartWhen,
-                          options: [
-                            (0, l10n.planStartNowShort, 'now'),
-                            if (dark != null && canSchedule)
-                              (1, l10n.planStartDarkShort, 'dark'),
-                            if (canSchedule)
-                              (
-                                2,
-                                startAt == null || startAt == dark
-                                    ? l10n.planStartTimeShort
-                                    : _hhmm(startAt),
-                                'time',
-                              ),
-                          ],
-                          selected: startAt == null
-                              ? 0
-                              : startAt == dark
-                              ? 1
-                              : 2,
-                          onPick: (when) => setState(() {
-                            _startNow = when == 0;
-                            _picking = when == 2;
-                            _pickedStart = when == 2
-                                ? simpleNextAt(startAt ?? dark ?? now, now)
-                                : null;
-                          }),
-                        ),
+                        startChoice,
                         ?wheel,
                         if (_stopsAtDawn(startAt ?? now) case final dawn?)
                           PhoneRow(label: l10n.planStopsAtDawn(_hhmm(dawn))),
@@ -2478,7 +2455,9 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
               // The dawn line comes and goes before the wheel, which must keep
               // its turn and the keyboard.
               key: line == wheel ? const Key('simple-run-time-row') : null,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              padding: line == startChoice
+                  ? EdgeInsets.zero
+                  : const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: line,
             ),
         ]),
@@ -2797,7 +2776,11 @@ class SimpleTargetPicture extends ConsumerWidget {
                               ],
                             ),
                           ),
-                          child: Icon(Icons.auto_awesome, size: size / 2),
+                          child: Icon(
+                            Icons.auto_awesome,
+                            size: size / 2,
+                            color: AraColors.textTertiary,
+                          ),
                         ),
                       );
   }
@@ -4185,6 +4168,7 @@ class SimpleAskInPlace extends StatefulWidget {
     required this.onConfirm,
     this.keep,
     this.stops = false,
+    this.deletes = false,
     this.line = false,
     this.row = false,
   });
@@ -4208,6 +4192,9 @@ class SimpleAskInPlace extends StatefulWidget {
 
   /// Ends the whole plan: in red.
   final bool stops;
+
+  /// Takes something away: the answer that does it is red.
+  final bool deletes;
 
   Color get _labelColor => stops ? AraColors.errorText : AraColors.textPrimary;
 
@@ -4272,7 +4259,7 @@ class _SimpleAskInPlaceState extends State<SimpleAskInPlace> {
               Expanded(
                 child: FilledButton(
                   key: Key('${widget.id}-confirm'),
-                  style: widget.stops
+                  style: widget.stops || widget.deletes
                       ? _stopColors.merge(SideFoot.main)
                       : SideFoot.main,
                   onPressed: () {
@@ -4316,7 +4303,7 @@ class _SimpleAskInPlaceState extends State<SimpleAskInPlace> {
         Text(widget.question, style: kSimpleText),
         FilledButton(
           key: Key('${widget.id}-confirm'),
-          style: widget.stops ? _stopColors : null,
+          style: widget.stops || widget.deletes ? _stopColors : null,
           onPressed: () {
             setState(() => _asking = false);
             widget.onConfirm();

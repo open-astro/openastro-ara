@@ -222,7 +222,7 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
           _row(
             'Current temperature',
             context.l10n.deviceCurrentTemperature,
-            Text(now, style: kSimpleText),
+            Text(now, style: kSimpleValue),
           ),
         );
       }
@@ -300,7 +300,7 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
                 _row(
                   'Target',
                   context.l10n.deviceTarget,
-                  Text(simpleCelsius(target), style: kSimpleText),
+                  Text(simpleCelsius(target), style: kSimpleValue),
                 ),
               )
               ..add(slider);
@@ -827,6 +827,9 @@ Widget simpleWindowStepper({
 /// narrow for label and control side by side, the control goes under the label.
 /// [labelInControl]: the control says the name
 /// to a screen reader, so the label isn't read a second time.
+/// What a row says, after its name, dimmer than it as [PhoneRow.value].
+final kSimpleValue = kSimpleText.copyWith(color: AraColors.textSecondary);
+
 Widget simpleWindowRow(
   String label,
   Widget value, {
@@ -878,7 +881,7 @@ Widget simpleSliderLevel(BuildContext context, String level, {Key? key}) {
       maxLines: 1,
       softWrap: false,
       textAlign: TextAlign.end,
-      style: kSimpleText,
+      style: kSimpleValue,
     ),
   );
 }
@@ -2120,7 +2123,7 @@ class _SimpleGainSliderState extends ConsumerState<SimpleGainSlider> {
         simpleWindowRow(
           context.l10n.deviceGain,
           id: 'Gain',
-          Text(text(gain), style: kSimpleText),
+          Text(text(gain), style: kSimpleValue),
         ),
         slider,
       ],
@@ -3739,7 +3742,7 @@ class _SimpleGuideGainSliderState extends ConsumerState<SimpleGuideGainSlider> {
         slider: slider,
       );
     }
-    final value = Text('${gain.round()} %', style: kSimpleText);
+    final value = Text('${gain.round()} %', style: kSimpleValue);
     if (widget.oneLine) {
       return simpleSliderRow(
         context,
@@ -4265,7 +4268,7 @@ class SimpleWindowButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(AraRadius.simplePanel),
           side: switch (accent) {
             final c? => BorderSide(color: c),
-            null => BorderSide.none,
+            null => fill == null ? PhoneFoot.quietEdge : BorderSide.none,
           },
         ),
         clipBehavior: Clip.antiAlias,
@@ -4320,7 +4323,8 @@ class _DialHub extends StatelessWidget {
 
 /// The rotator dial's middle, like the shutter: Start (a play triangle, on
 /// blue with a target to go to, grey and taking no tap without one), which
-/// turns into Stop (the red stop square) while the rotator turns.
+/// turns into Stop (the stop square on red) while the rotator turns: the
+/// colours of the buttons that it is sideways.
 class _RotatorHub extends StatelessWidget {
   const _RotatorHub({
     required this.moving,
@@ -4343,17 +4347,21 @@ class _RotatorHub extends StatelessWidget {
     label: label,
     excludeSemantics: true,
     child: Material(
-      color: onTap == null || moving
+      color: onTap == null
           ? AraColors.bgPrimary
+          : moving
+          ? AraColors.emergencyStop
           : AraColors.selectionBg,
-      shape: const CircleBorder(side: BorderSide(color: AraColors.border)),
+      shape: CircleBorder(
+        side: onTap == null ? PhoneFoot.quietEdge : BorderSide.none,
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: inkKey,
         onTap: onTap,
         child: Center(
           child: moving
-              ? const SimpleStopSquare()
+              ? const SimpleStopSquare(color: AraColors.onEmergencyStop)
               : Icon(
                   Icons.play_arrow,
                   size: 40,

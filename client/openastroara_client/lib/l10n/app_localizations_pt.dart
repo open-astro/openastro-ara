@@ -2303,14 +2303,6 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get planStartNowInstead => 'Start now instead';
-
-  @override
-  String planWaitForDark(String time) {
-    return 'Wait for dark ($time)';
-  }
-
-  @override
   String get planPickATime => 'Pick a time';
 
   @override
@@ -15257,14 +15249,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String planStartsAt(String time) {
     return 'Começa às $time';
-  }
-
-  @override
-  String get planStartNowInstead => 'Começar agora';
-
-  @override
-  String planWaitForDark(String time) {
-    return 'Esperar escurecer ($time)';
   }
 
   @override

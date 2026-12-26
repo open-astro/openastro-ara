@@ -744,7 +744,9 @@ class _FlatCells extends StatelessWidget {
                       : l.calibrationMissing,
                   maxLines: 1,
                   style: PhoneSheetHeader.titleStyle.copyWith(
-                    color: has ? AraColors.accentConnected : null,
+                    color: has
+                        ? AraColors.accentConnected
+                        : AraColors.accentBusy,
                   ),
                 ),
               ),
@@ -754,7 +756,7 @@ class _FlatCells extends StatelessWidget {
                   if (f.matchingFlatsNewestUtc case final at? when has)
                     dates.formatShortMonthDay(at.toLocal()),
                 ].join(' · '),
-                style: kSimpleCaption,
+                style: kSimpleCaption.copyWith(color: AraColors.textPrimary),
               ),
             ],
           ),

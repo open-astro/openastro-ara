@@ -2150,10 +2150,10 @@ void main() {
         await tester.tap(find.byKey(const Key('simple-run-start-now')));
         await tester.pump();
         expect(go(tester), 'Create and start');
-        await tester.tap(find.byKey(const Key('simple-run-wait-dark')));
+        await tester.tap(find.byKey(const Key('simple-run-start-dark')));
         await tester.pump();
         expect(go(tester), 'Start at ${hhmm(dark)}');
-        await tester.tap(find.byKey(const Key('simple-run-pick-time')));
+        await tester.tap(find.byKey(const Key('simple-run-start-time')));
         await tester.pump();
         expect(find.byKey(const Key('simple-run-time-picker')), findsOneWidget);
         await tester.tap(find.byKey(const Key('simple-run-start-now')));
@@ -2264,7 +2264,7 @@ void main() {
         await _pump(tester, _Seq(),
             SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
             overrides: overrides);
-        await tester.tap(find.byKey(const Key('simple-run-pick-time')));
+        await tester.tap(find.byKey(const Key('simple-run-start-time')));
         await tester.pump();
         expect(await _tabToLabel(tester, 'simple-run-time-wheel'), isTrue);
         // The wheel starts at dark on its 5-minute grid.
@@ -2291,7 +2291,7 @@ void main() {
             clockProvider.overrideWithValue(() => morning.toLocal()),
           ]);
       expect((tester.widget<FilledButton>(find.byKey(const Key('simple-run-start'))).child! as Text).data, 'Create and start');
-      expect(find.byKey(const Key('simple-run-pick-time')), findsNothing);
+      expect(find.byKey(const Key('simple-run-start-time')), findsNothing);
       await tester.tap(find.byKey(const Key('simple-run-start')));
       await tester.pumpAndSettle();
       expect(seq.calls, ['create M31', 'start seq-1'], reason: 'no waits the daemon would read as yesterday');

@@ -532,6 +532,7 @@ class PhoneRow extends StatelessWidget {
     this.leading,
     this.chevron = true,
     this.dim = false,
+    this.picked,
     this.onTap,
   });
 
@@ -545,22 +546,34 @@ class PhoneRow extends StatelessWidget {
 
   /// Can't be used now; [sub] says why.
   final bool dim;
+
+  /// One of a list to choose from, picked or not: in the colours that the
+  /// segments of a choice have. Null: no choice.
+  final bool? picked;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final name = Text(
-      label,
-      style: dim
-          ? kPhoneText.copyWith(color: AraColors.textDisabled)
-          : kPhoneText,
-    );
+    final color = dim
+        ? AraColors.textDisabled
+        : switch (picked) {
+            true => AraColors.selectionFg,
+            false => AraColors.textSecondary,
+            null => null,
+          };
+    final name = Text(label, style: kPhoneText.copyWith(color: color));
     final words = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         PhoneLook.sidewaysOf(context) ? WholeWords(child: name) : name,
-        if (sub != null) Text(sub!, style: kSimpleUnit),
+        if (sub != null)
+          Text(
+            sub!,
+            style: kSimpleUnit.copyWith(
+              color: picked ?? false ? AraColors.selectionFg : null,
+            ),
+          ),
       ],
     );
     final leads = onTap != null && chevron;
@@ -604,6 +617,7 @@ class PhoneRow extends StatelessWidget {
         ),
       ),
     );
+    if (picked ?? false) return Ink(color: AraColors.selectionBg, child: row);
     if (onTap == null) return row;
     return Semantics(
       button: true,
@@ -928,10 +942,8 @@ class PhoneSteps extends StatelessWidget {
                               ? AraColors.accentBusy
                               : AraColors.accentConnected)
                         : i == current
-                        ? (sideways ? AraColors.accentInfo : AraColors.selectionBg)
-                        : sideways
-                        ? AraColors.border
-                        : AraColors.bgInput,
+                        ? AraColors.accentInfo
+                        : AraColors.border,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -1375,12 +1387,16 @@ class PhoneFacts extends StatelessWidget {
   const PhoneFacts({
     super.key,
     required this.facts,
+    this.colors = const [],
     this.columns = 3,
     this.big = false,
   });
 
   /// (value, what it is).
   final List<(String, String)> facts;
+
+  /// The colours of the values, in the order of [facts].
+  final List<Color?> colors;
   final int columns;
   final bool big;
 
@@ -1401,7 +1417,11 @@ class PhoneFacts extends StatelessWidget {
                     const VerticalDivider(width: 1, color: AraColors.border),
                   Expanded(
                     child: j < facts.length
-                        ? _cell(facts[j], PhoneLook.sidewaysOf(context) ? 6 : 10)
+                        ? _cell(
+                            facts[j],
+                            PhoneLook.sidewaysOf(context) ? 6 : 10,
+                            colors.elementAtOrNull(j),
+                          )
                         : const SizedBox.shrink(),
                   ),
                 ],
@@ -1413,7 +1433,8 @@ class PhoneFacts extends StatelessWidget {
     );
   }
 
-  Widget _cell((String, String) fact, double above) => MergeSemantics(
+  Widget _cell((String, String) fact, double above, Color? color) =>
+      MergeSemantics(
     child: Padding(
       padding: EdgeInsets.symmetric(horizontal: 12, vertical: above),
       child: Column(
@@ -1428,6 +1449,7 @@ class PhoneFacts extends StatelessWidget {
               style: kPhoneText.copyWith(
                 fontSize: big ? 24 : 18,
                 fontWeight: FontWeight.w700,
+                color: color,
               ),
             ),
           ),
@@ -1452,7 +1474,8 @@ class PhoneFoot extends StatelessWidget {
   );
 
   /// The colours of Simple's buttons, upright and sideways: a panel's one main
-  /// button is blue, the others are grey. Its theme gives them to every
+  /// button is blue, the others are grey with a hairline around them, or their
+  /// end would not show on a tile. Its theme gives them to every
   /// [FilledButton] and [OutlinedButton] without a style of its own.
   static final mainColors = FilledButton.styleFrom(
     backgroundColor: AraColors.selectionBg,
@@ -1461,7 +1484,9 @@ class PhoneFoot extends StatelessWidget {
   static final quietColors = FilledButton.styleFrom(
     backgroundColor: AraColors.bgInput,
     foregroundColor: AraColors.textPrimary,
+    side: quietEdge,
   );
+  static const quietEdge = BorderSide(color: AraColors.border);
 
   static const _size = ButtonStyle(
     minimumSize: WidgetStatePropertyAll(Size(44, 50)),

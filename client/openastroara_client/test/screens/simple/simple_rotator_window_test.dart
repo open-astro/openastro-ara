@@ -436,7 +436,12 @@ void main() {
     await tester.pump();
     expect(find.text('Moving to 75°…'), findsOneWidget);
     final square = tester.widget<SimpleStopSquare>(find.descendant(of: _hub, matching: find.byType(SimpleStopSquare)));
-    expect(square.color, AraColors.accentError, reason: 'Start became Stop');
+    expect(square.color, AraColors.onEmergencyStop, reason: 'Start became Stop');
+    expect(
+      tester.widget<Material>(find.ancestor(of: _hub, matching: find.byType(Material)).first).color,
+      AraColors.emergencyStop,
+      reason: 'on red, as the Stop button that it is sideways',
+    );
     expect(_goLabel(tester), 'Stop the rotator');
     await tester.tap(_hub);
     await tester.pump();

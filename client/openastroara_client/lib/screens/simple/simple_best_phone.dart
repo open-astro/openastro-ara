@@ -18,6 +18,7 @@ import '../../widgets/sky_atlas/optimal_sub_calculator_dialog.dart';
 import '../../widgets/sky_atlas/target_why.dart';
 import 'phone_banner.dart';
 import 'phone_page.dart';
+import 'phone_pick.dart' as pick;
 import 'phone_sheet.dart';
 import 'sideways_rows.dart' show SideRow, WholeWords;
 import 'simple_plan_panel.dart' show SimpleTargetPicture, simpleSelectionOf;
@@ -263,7 +264,9 @@ class _PhoneBestPageState extends ConsumerState<PhoneBestPage> {
         rows.firstOrNull;
     final show = !widget.controls
         ? null
-        : _HeadChoice(
+        : pick.PhonePick<BestShow>.header(
+            keyPrefix: 'best-show',
+            group: l10n.bestShow,
             selected: choices.show,
             onPick: n.setShow,
             options: [
@@ -1016,85 +1019,6 @@ class _Row extends ConsumerWidget {
             ),
           );
   }
-}
-
-/// Up now or All night in the sideways header: drawn lower than the 44 px that
-/// a finger gets.
-class _HeadChoice extends StatelessWidget {
-  const _HeadChoice({
-    required this.options,
-    required this.selected,
-    required this.onPick,
-  });
-
-  final List<(BestShow, String, String)> options;
-  final BestShow? selected;
-  final ValueChanged<BestShow> onPick;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      for (final (i, (value, label, id)) in options.indexed)
-        Flexible(
-          child: Semantics(
-            button: true,
-            label: context.l10n.bestShow,
-            selected: value == selected,
-            child: GestureDetector(
-              key: Key('best-show-$id'),
-              behavior: HitTestBehavior.opaque,
-              onTap: value == selected ? null : () => onPick(value),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: AraColors.bgPanel,
-                    borderRadius: BorderRadius.horizontal(
-                      left: i == 0
-                          ? const Radius.circular(AraRadius.container)
-                          : Radius.zero,
-                      right: i == options.length - 1
-                          ? const Radius.circular(AraRadius.container)
-                          : Radius.zero,
-                    ),
-                  ),
-                  child: Container(
-                    constraints: const BoxConstraints(
-                      minHeight: 34,
-                      minWidth: 44,
-                    ),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    decoration: value == selected
-                        ? BoxDecoration(
-                            color: AraColors.selectionBg,
-                            borderRadius: BorderRadius.circular(
-                              AraRadius.container,
-                            ),
-                          )
-                        : null,
-                    child: Center(
-                      widthFactor: 1,
-                      heightFactor: 1,
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: kSimpleText.copyWith(
-                          color: value == selected
-                              ? AraColors.selectionFg
-                              : AraColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-    ],
-  );
 }
 
 /// Chips of one width, three across, or two where the words need the room.
