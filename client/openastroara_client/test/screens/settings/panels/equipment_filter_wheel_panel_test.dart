@@ -466,8 +466,8 @@ void main() {
     final byHand = await _pump(tester, _manual(currentSlot: 0, pendingSlot: 1), locale: locale);
     byHand.refuse = 'not-manual-filter-wheel';
     for (final (answer, failure) in [
-      (find.widgetWithText(FilledButton, 'Hα is in'), l.filterSwapCouldntConfirm),
-      (find.text('Cancel swap'), l.filterSwapCouldntCancel),
+      (find.widgetWithText(FilledButton, l.filterSwapIsIn('Hα')), l.filterSwapCouldntConfirm),
+      (find.text(l.filterSwapCancel), l.filterSwapCouldntCancel),
       (find.byKey(const ValueKey('manual-slot-1')), l.filterSwapCouldntConfirm),
     ]) {
       await tester.tap(answer);
@@ -559,6 +559,14 @@ void main() {
       await tester.pump();
       expect(api.calls, contains('command:installed:1'));
       expect(api.calls.where((c) => c.startsWith('command:change')), isEmpty);
+    });
+
+    // #1751: the help of this page names both buttons by these words.
+    testWidgets('a pending swap is asked in Brazilian Portuguese', (tester) async {
+      await _pump(tester, _manual(currentSlot: 0, pendingSlot: 1), locale: const Locale('pt', 'BR'));
+      expect(find.text('Coloque o filtro Hα'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Hα colocado'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Cancelar troca'), findsOneWidget);
     });
 
     testWidgets('a pending swap shows the call to action; confirm and cancel',

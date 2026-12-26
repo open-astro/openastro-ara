@@ -89,7 +89,7 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'São os ângulos do próprio rotador (mecânicos), não o ângulo no céu. A faixa sobe do mínimo ao máximo: '
         '-170 a 170 é quase uma volta inteira, 350 a 10 são 20 graus passando pelo zero.\n\n'
         'O Ara não consegue ver um cabo que já está enrolado, então comece com os cabos livres. Mudar '
-        '"${w.deviceReverse}" muda o sentido dos ângulos: defina os limites de novo depois disso.',
+        '"${w.rotatorReverseDirection}" muda o sentido dos ângulos: defina os limites de novo depois disso.',
   ),
   'profile.rig.bridge': HelpWords(
     title: w.wizardDiscoveryAddressLabel,
@@ -285,12 +285,11 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         '**O padrão é 30°; 0 desliga o aviso.** Ele nunca esconde um alvo nem o rebaixa na lista: só avisa, quem '
         'decide é você.',
   ),
-  'safety.site.max_sequence_runtime_min': HelpWords(
+  'safety.site.max_sequence_runtime_min': const HelpWords(
     title: 'Duração máxima da sequência',
     body:
         'Um teto de segurança para o tempo que uma sequência pode ficar em execução, em minutos. Uma execução que '
-        'passa do teto é encerrada com calma, como se você tocasse em ${w.deviceStop}, e uma notificação explica o '
-        'motivo.\n\n'
+        'passa do teto é encerrada com calma, como se você mesmo a parasse, e uma notificação explica o motivo.\n\n'
         '**0 (o padrão) quer dizer sem limite.** É um seguro para um setup sem supervisão: um laço travado ou um '
         'plano ambicioso demais não mantém a montagem rastreando até de manhã.',
   ),
@@ -529,9 +528,9 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'estrelas mais brilhantes, para ficar estável enquanto você não mexe), número de estrelas, pico e FWHM. '
         'Gire o focalizador devagar até o HFR parar de cair; a linha tracejada do gráfico é o melhor HFR até '
         'agora.\n'
-        '* **${w.focusCardInFocus} ≤ N px** é quanto uma estrela deve medir nesta câmera de guiagem, calculado com '
+        '* **${w.bahtinovInFocus} ≤ N px** é quanto uma estrela deve medir nesta câmera de guiagem, calculado com '
         'a distância focal da guiagem, o tamanho do pixel e (em um OAG) a abertura do telescópio principal, com um '
-        'seeing típico. Nesse valor ou abaixo dele, o cartão diz *${w.focusCardInFocus}*: as estrelas estão tão '
+        'seeing típico. Nesse valor ou abaixo dele, o cartão diz *${w.bahtinovInFocus}*: as estrelas estão tão '
         'pequenas quanto a câmera consegue mostrar, e buscar um número menor é só perseguir ruído.\n'
         '* A leitura **para sozinha** quando a mediana dos últimos 10 quadros fica abaixo dessa linha (uma mediana, '
         'para os picos do seeing não a reiniciarem). Toque em *${w.guideFocusStart}* de novo para recomeçar: a '
@@ -1010,7 +1009,7 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
     body:
         'Um setup sem rotador motorizado também consegue o enquadramento que você planejou. No planejamento, '
         'enquadre o alvo no céu e escolha o ângulo, leve a montagem até lá (GoTo) e abra **${w.planRotateCamera}**, '
-        'na barra de ferramentas ou no cartão ${w.planFramingRow}.\n\n'
+        'na barra de ferramentas ou no cartão "Framing" (enquadramento).\n\n'
         '* Defina uma **${w.rotateExposure}** e um **binning**. Os quadros da leitura usam binning por padrão, em '
         '${w.rotateSingle} e em ${w.rotateLoop} (o maior da câmera, até 4×4): um transferidor não precisa de '
         'resolução, e quadros com binning são baixados e resolvidos várias vezes mais rápido, com uma exposição bem '

@@ -200,7 +200,7 @@ void main() {
           .where((line) => !line.trimLeft().startsWith('//'))
           .join('\n');
       for (final name in names) {
-        if (!page.contains("'$name'")) {
+        if (!page.contains("'$name'") && !page.contains('>$name<')) {
           wrong.add('"$name" is not a word of $path any more');
         }
         if (!helpPtBr.values.any((help) => help.body.contains(name))) {
@@ -233,6 +233,63 @@ void main() {
             '$key: add "$mark" to _englishOnItsPage',
     ]);
     expect(wrong, isEmpty, reason: wrong.join('\n'));
+  });
+
+  test('the page of a help text shows the Portuguese names that the text gives', () {
+    // Each entry's text with its `w.message` names, as written in the source.
+    final entries = File('lib/l10n/help_pt_br.dart').readAsStringSync().split(
+      RegExp(r"\n  (?='[\w.]+': (?:const )?HelpWords\()"),
+    );
+    final sources = {
+      for (final dir in ['lib/screens', 'lib/widgets', 'lib/state'])
+        for (final f in Directory(
+          dir,
+        ).listSync(recursive: true).whereType<File>())
+          if (f.path.endsWith('.dart'))
+            f.path.replaceAll(r'\', '/'): f.readAsStringSync().replaceAll(
+              RegExp(r'^\s*//.*$', multiLine: true),
+              '',
+            ),
+    };
+    final wrong = <String>[];
+    var checked = 0;
+    for (final entry in entries.skip(1)) {
+      final key = entry.substring(1, entry.indexOf("'", 1));
+      final names = {
+        for (final m in RegExp(
+          r'\bw\.(\w+)',
+        ).allMatches(entry.substring(entry.indexOf('body:'))))
+          m[1]!,
+      }.where(
+        // The name of the look itself; no button has it.
+        (name) => en[name] != ptWords[name] && name != 'shellSimpleMode',
+      );
+      // The files with its info button, and those listed below.
+      final pages = {
+        for (final f in sources.entries)
+          if (f.value.contains("'$key'")) f.key,
+        ...?_otherPages[key],
+      };
+      for (final name in names) {
+        checked++;
+        if (!pages.any(
+          (p) => RegExp('\\.$name\\b').hasMatch(sources[p] ?? ''),
+        )) {
+          wrong.add('$key: which page shows $name? Add it to _otherPages');
+        }
+        // '{target} is in' in the catalogue is '$target is in' in a page.
+        final literal = RegExp(
+          '[\'"](?:${{en[name]!, _bare(en[name]!)}.map((s) => s.split(RegExp(r'\{\w+\}')).map(RegExp.escape).join(r'\$(?:\w+|\{[^}]*\})')).join('|')})[….:]*[\'"]',
+        );
+        for (final p in pages) {
+          if (literal.hasMatch(sources[p] ?? '')) {
+            wrong.add('$key says "${ptWords[name]}", $p has "${en[name]}"');
+          }
+        }
+      }
+    }
+    expect(wrong, isEmpty, reason: wrong.join('\n'));
+    expect(checked, greaterThan(60), reason: 'the names are found at all');
   });
 
   test('a way through Settings that a help text gives is on the screen', () {
@@ -369,6 +426,7 @@ const _englishOnItsPage = <String, List<String>>{
   'lib/screens/tabs/setup_tab.dart': ['Smart Focus'],
   'lib/widgets/settings/time_sync_section.dart': ['no fix yet'],
   'lib/models/sequence/instruction_catalog.dart': ['Center and Rotate'],
+  'assets/stellarium/index.html': ['Framing'],
 };
 
 /// English in both texts, but no page of this app writes it: what the guider or
@@ -376,6 +434,84 @@ const _englishOnItsPage = <String, List<String>>{
 const _englishElsewhere = {
   'On-camera', 'Alpaca Camera', 'None', 'Filter N', 'North / South', //
   'SCT / Maksutov / RC', 'gain', 'localhost', 'binning',
+};
+
+/// The files that show what a help text names, beside the ones with its button.
+const _otherPages = <String, List<String>>{
+  'profile.rig.rotator_limits': [
+    'lib/screens/settings/panels/equipment_rotator_panel.dart',
+  ],
+  'timesync.client_gps.enabled': [
+    'lib/screens/settings/panels/safety_site_panel.dart',
+  ],
+  'safety.site.permanent_pier': [
+    'lib/state/simple_preflight_state.dart',
+  ],
+  'safety.site.sqm_mag_per_arcsec2': [
+    'lib/widgets/sky_atlas/stellarium_view.dart',
+    'lib/widgets/sky_atlas/tonight_sky_panel.dart',
+  ],
+  'safety.site.soft_warning_altitude_deg': [
+    'lib/widgets/sky_atlas/stellarium_view.dart',
+    'lib/widgets/sky_atlas/tonight_sky_panel.dart',
+  ],
+  'eq.filterwheel.manual_filters': [
+    'lib/widgets/equipment/manual_filter_wheel_body.dart',
+    'lib/widgets/rig_prompts_listener.dart',
+    'lib/screens/simple/simple_rig_prompts.dart',
+  ],
+  'setup.focusing.bahtinov': [
+    'lib/screens/simple/simple_focus_panel.dart',
+  ],
+  'setup.focusing.guide': [
+    'lib/screens/simple/simple_focus_panel.dart',
+  ],
+  'img.autofocus.step_size_auto': [
+    'lib/screens/settings/settings_shell.dart',
+    'lib/widgets/focus/focus_section.dart',
+  ],
+  'setup.polar_align.flow': [
+    'lib/widgets/imaging/polar_flow.dart',
+    'lib/widgets/imaging/polar_align_readout.dart',
+    'lib/screens/simple/simple_polar_panel.dart',
+    'lib/screens/settings/panels/imaging_polar_panel.dart',
+  ],
+  'img.polar.target_tolerance_arcmin': [
+    'lib/widgets/imaging/polar_align_panel.dart',
+    'lib/screens/simple/simple_polar_panel.dart',
+  ],
+  'img.polar.turn_spread_deg': [
+    'lib/widgets/imaging/polar_align_panel.dart',
+    'lib/screens/simple/simple_polar_panel.dart',
+  ],
+  'img.polar.camera': [
+    'lib/widgets/imaging/polar_align_panel.dart',
+    'lib/screens/simple/simple_polar_panel.dart',
+  ],
+  'img.polar.frames_per_point': [
+    'lib/widgets/imaging/polar_align_panel.dart',
+    'lib/screens/simple/simple_polar_panel.dart',
+  ],
+  'session.rotate_by_hand': [
+    'lib/state/rotation/rotation_assist_state.dart',
+    'lib/widgets/sky_atlas/stellarium_view.dart',
+    'lib/screens/simple/simple_plan_panel.dart',
+  ],
+  'plan.optimal_sub_calculator': [
+    'lib/widgets/sky_atlas/stellarium_view.dart',
+    'lib/widgets/sky_atlas/tonight_sky_panel.dart',
+  ],
+  'img.defaults.sky_model_calibration': [
+    'lib/widgets/sky_atlas/stellarium_view.dart',
+    'lib/widgets/sky_atlas/tonight_sky_panel.dart',
+  ],
+  'img.defaults.noise_tolerance_pct': [
+    'lib/widgets/sky_atlas/stellarium_view.dart',
+    'lib/widgets/sky_atlas/tonight_sky_panel.dart',
+  ],
+  'setup.presleep': [
+    'lib/widgets/preflight/pre_sleep_check.dart',
+  ],
 };
 
 /// Names that the English text does not mark, by catalogue message.
@@ -418,13 +554,12 @@ const _named = <String, List<String>>{
   ],
   'setup.focusing.guide': [
     'guideFocusStart',
-    'focusCardInFocus',
+    'bahtinovInFocus',
     'focusAlreadyInFocus',
     'bahtinovExposure', //
   ],
   'session.rotate_by_hand': [
     'planRotateCamera',
-    'planFramingRow',
     'rotateExposure',
     'rotateSingle',
     'rotateLoop', //
@@ -436,10 +571,9 @@ const _named = <String, List<String>>{
     'rotateHintApproved', 'rotateHintNotQuite',
   ],
   'setup.presleep': ['preSleepBed', 'preSleepAdjust', 'preSleepRefresh'],
-  'profile.rig.rotator_limits': ['deviceReverse'],
+  'profile.rig.rotator_limits': ['rotatorReverseDirection'],
   'timesync.client_gps.enabled': ['wizardBasicsFillGps'],
   'safety.site.permanent_pier': ['shellModePreflight', 'shellSimpleMode'],
-  'safety.site.max_sequence_runtime_min': ['deviceStop'],
   'eq.filterwheel.manual_filters': ['filterSwapCancel'],
   'safety.site.sqm_mag_per_arcsec2': ['tonightSkyTitle'],
   'safety.site.soft_warning_altitude_deg': ['tonightSkyTitle'],

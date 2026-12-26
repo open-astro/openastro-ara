@@ -19763,6 +19763,12 @@ abstract class AppLocalizations {
   /// **'Reverse'**
   String get deviceReverse;
 
+  /// Rotator page in Settings: the switch that turns the rotator's direction round. The help of the rotator limits names it
+  ///
+  /// In en, this message translates to:
+  /// **'Reverse direction'**
+  String get rotatorReverseDirection;
+
   /// Mount pad on a sideways phone, in place of the speeds: why the pad is off
   ///
   /// In en, this message translates to:

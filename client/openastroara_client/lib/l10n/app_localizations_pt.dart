@@ -12164,6 +12164,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get deviceReverse => 'Reverse';
 
   @override
+  String get rotatorReverseDirection => 'Reverse direction';
+
+  @override
   String get padStopGuidingShort => 'Stop guiding to move';
 
   @override
@@ -25359,6 +25362,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get deviceReverse => 'Inverter';
+
+  @override
+  String get rotatorReverseDirection => 'Inverter direção';
 
   @override
   String get padStopGuidingShort => 'Pare o guiamento para mover';

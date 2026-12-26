@@ -17,7 +17,7 @@ lib/screens/settings/panels/equipment_flat_panel.dart 14
 lib/screens/settings/panels/equipment_focuser_panel.dart 14
 lib/screens/settings/panels/equipment_guider_panel.dart 49
 lib/screens/settings/panels/equipment_mount_panel.dart 26
-lib/screens/settings/panels/equipment_rotator_panel.dart 12
+lib/screens/settings/panels/equipment_rotator_panel.dart 11
 lib/screens/settings/panels/equipment_safety_monitor_panel.dart 8
 lib/screens/settings/panels/equipment_switch_panel.dart 27
 lib/screens/settings/panels/equipment_weather_panel.dart 15
@@ -64,7 +64,7 @@ lib/widgets/equipment/fan_switch_row.dart 4
 lib/widgets/equipment/guider_calibration_dialog.dart 25
 lib/widgets/equipment/guider_chip.dart 1
 lib/widgets/equipment/guider_dialog.dart 7
-lib/widgets/equipment/manual_filter_wheel_body.dart 8
+lib/widgets/equipment/manual_filter_wheel_body.dart 5
 lib/widgets/equipment/switch_device_body.dart 7
 lib/widgets/guider/guider_setup_wizard.dart 53
 lib/widgets/imaging/capture_progress_card.dart 5

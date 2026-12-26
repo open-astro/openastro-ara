@@ -13161,6 +13161,10 @@
   "@deviceReverse": {
     "description": "Rotator panel on a sideways phone: switches the rotator's direction round"
   },
+  "rotatorReverseDirection": "Reverse direction",
+  "@rotatorReverseDirection": {
+    "description": "Rotator page in Settings: the switch that turns the rotator's direction round. The help of the rotator limits names it"
+  },
   "padStopGuidingShort": "Stop guiding to move",
   "@padStopGuidingShort": {
     "description": "Mount pad on a sideways phone, in place of the speeds: why the pad is off"

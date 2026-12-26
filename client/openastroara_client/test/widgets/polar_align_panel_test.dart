@@ -14,6 +14,7 @@ import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/fit_pane.dart';
 import 'package:openastroara/widgets/imaging/polar_align_panel.dart';
 import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 
 import '../support/fake_mount.dart';
 import '../support/imaging_sections.dart' show staleSave;
@@ -111,7 +112,7 @@ class _NightOn extends NightModeController {
 }
 
 /// [mount]: at Home, and able to find it, unless a test says otherwise.
-Widget _harness(_FakePolarAlignClient api, PolarAlignLive live, {FakeMount? mount}) {
+Widget _harness(_FakePolarAlignClient api, PolarAlignLive live, {FakeMount? mount, Locale? locale}) {
   return ProviderScope(
     overrides: [
       ...polarAlignSectionOverrides(api.section),
@@ -119,8 +120,11 @@ Widget _harness(_FakePolarAlignClient api, PolarAlignLive live, {FakeMount? moun
       polarAlignLiveProvider.overrideWith(() => _StubLiveNotifier(live)),
       mountProvider.overrideWith(() => mount ?? FakeMount.atHome()),
     ],
-    child: const MaterialApp(
-      home: Scaffold(body: SingleChildScrollView(child: PolarAlignPanel())),
+    child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: const Scaffold(body: SingleChildScrollView(child: PolarAlignPanel())),
     ),
   );
 }
@@ -343,6 +347,26 @@ void main() {
       expect(find.byType(CustomPaint), findsWidgets); // the bullseye
     });
 
+
+    // #1751: the help of this page explains "Azimute" by that word.
+    testWidgets('both layouts of the readout name the axes in Brazilian Portuguese', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const live = PolarAlignLive(
+        phase: PolarAlignStates.adjusting,
+        azErrorArcmin: 2.0,
+        altErrorArcmin: -1.0,
+        totalErrorArcmin: 2.24,
+      );
+      for (final size in const [Size(1400, 1000), Size(600, 1400)]) {
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(_harness(_FakePolarAlignClient(), live, locale: const Locale('pt', 'BR')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Azimute · '), findsOneWidget, reason: '$size');
+        expect(find.textContaining('Azimuth'), findsNothing, reason: '$size');
+      }
+    });
 
     testWidgets('the live readout says what it measures, and warns where it reads altitude poorly (#2072)', (tester) async {
       tester.view.physicalSize = const Size(1400, 1000);

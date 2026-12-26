@@ -148,7 +148,7 @@ class ManualSwapCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Install the $target filter',
+            context.l10n.filterSwapInstall(target),
             style: Theme.of(context).textTheme.titleSmall,
           ),
           const SizedBox(height: 4),
@@ -160,11 +160,11 @@ class ManualSwapCard extends StatelessWidget {
             children: [
               FilledButton(
                 onPressed: busy ? null : onDone,
-                child: Text('$target is in'),
+                child: Text(context.l10n.filterSwapIsIn(target)),
               ),
               TextButton(
                 onPressed: busy ? null : onCancel,
-                child: const Text('Cancel swap'),
+                child: Text(context.l10n.filterSwapCancel),
               ),
             ],
           ),

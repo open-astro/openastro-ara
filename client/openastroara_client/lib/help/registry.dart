@@ -962,7 +962,7 @@ const Map<String, Help> helpRegistry = {
     title: 'Max sequence runtime',
     body:
         'A safety ceiling on how long one sequence run may execute, in minutes. '
-        'A run still going past the ceiling is stopped gracefully — same as pressing Stop — '
+        'A run still going past the ceiling is stopped gracefully — same as stopping it yourself — '
         'and a notification explains why.\n\n'
         '**0 (the default) means no limit.** Useful as unattended-rig insurance: a stuck loop '
         'or an over-ambitious plan can\'t keep the mount tracking into the morning.',
