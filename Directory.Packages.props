@@ -26,8 +26,6 @@
     <PackageVersion Include="ASCOM.Alpaca.Components" Version="4.1.0" />
     <PackageVersion Include="ASCOM.Alpaca.Device" Version="4.1.0" />
     <PackageVersion Include="ASCOM.Tools" Version="4.1.0" />
-    <PackageVersion Include="Castle.Core" Version="5.2.1" />
-    <PackageVersion Include="Castle.Core.AsyncInterceptor" Version="2.1.0" />
     <PackageVersion Include="CommandLineParser" Version="2.9.1" />
     <PackageVersion Include="Fastenshtein" Version="1.1.1" />
     <PackageVersion Include="FluentAssertions" Version="[7.2.2]" />
@@ -45,7 +43,6 @@
     <PackageVersion Include="Nito.AsyncEx" Version="5.1.2" />
     <PackageVersion Include="Nito.AsyncEx.Context" Version="5.1.2" />
     <PackageVersion Include="Nito.Disposables" Version="2.5.0" />
-    <PackageVersion Include="NJsonSchema" Version="11.6.2" />
     <PackageVersion Include="NUnit" Version="5.0.0" />
     <PackageVersion Include="NUnit.Analyzers" Version="4.16.0" />
     <PackageVersion Include="NUnit3TestAdapter" Version="6.4.0" />
