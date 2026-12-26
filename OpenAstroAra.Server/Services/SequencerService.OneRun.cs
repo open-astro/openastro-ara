@@ -110,10 +110,11 @@ public sealed partial class SequencerService {
             }
         }
         // No worker yet: the run was stopped before it began, and takes no step.
-        var before = _lettingGo.Keys.Where(run => run != started && run.Worker is not null).ToList();
-        bool PlanGoesOn() => before.Exists(run => !run.OwnFlats && !run.Worker!.IsCompleted);
+        var before = _lettingGo.Keys.Where(run => run != started && run.Worker is not null)
+            .Select(run => (run.OwnFlats, LetGo: (Task)Task.WhenAny(run.Worker!, run.GivenUp.Task))).ToList();
+        bool PlanGoesOn() => before.Exists(run => !run.OwnFlats && !run.LetGo.IsCompleted);
         try {
-            var letGo = LetGoAsync(before.ConvertAll(run => run.Worker!), limit.Token);
+            var letGo = LetGoAsync(before.ConvertAll(run => run.LetGo), limit.Token);
             if (!letGo.IsCompleted) {
                 started.SetDescription(PlanGoesOn() ? WaitsForStoppedPlanDescription : WaitsForFlatsDescription);
                 await EmitAsync(WsEventCatalog.SequenceProgress, startedId, started).ConfigureAwait(false);
@@ -124,14 +125,14 @@ public sealed partial class SequencerService {
             if (started.Cts.IsCancellationRequested) {
                 return null; // the worker's own end says that it was stopped
             }
-            var mount = before.TrueForAll(run => run.Worker!.IsCompleted) && _ownFlatsMoves.HasMountMove;
+            var mount = before.TrueForAll(run => run.LetGo.IsCompleted) && _ownFlatsMoves.HasMountMove;
             LogRigNotFree(ex, startedId, mount);
             return mount ? FlatsMountNotAtRest : PlanGoesOn() ? StoppedPlanNotOver : FlatsNotOver;
         }
     }
 
-    private async Task LetGoAsync(List<Task> workers, CancellationToken limit) {
-        var steps = Task.WhenAll(workers);
+    private async Task LetGoAsync(List<Task> runs, CancellationToken limit) {
+        var steps = Task.WhenAll(runs);
         await steps.WaitAsync(limit).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         if (!steps.IsCompleted) {
             limit.ThrowIfCancellationRequested();
@@ -159,6 +160,7 @@ public sealed partial class SequencerService {
             _runSessions?.Exit(session);
         }
         _lettingGo.TryRemove(run, out _);
+        run.GivenUp.TrySetResult(); // a plan that waits already goes on too
         LogLastStepGivenUp(id, LastStepLimit.TotalSeconds);
         await EmitAsync(aborted ? WsEventCatalog.SequenceAborted : WsEventCatalog.SequenceStopped, id, run).ConfigureAwait(false);
         await NotifyQuietlyAsync("A plan did not stop as it should",

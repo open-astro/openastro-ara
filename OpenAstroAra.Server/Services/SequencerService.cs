@@ -2022,6 +2022,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         public bool EndReported { get => Volatile.Read(ref _endReported); set => Volatile.Write(ref _endReported, value); }
         private bool _endReported;
 
+        /// <summary>Ends when no plan waits any more for the last step of this run (<see cref="WatchLastStepAsync"/>).</summary>
+        public TaskCompletionSource GivenUp { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         /// <summary>§35/§42.2 custody of the current pause. DaemonPaused: a daemon reaction armed it
         /// (PauseActiveRunsAsync), so a daemon resume may release it; the user's Pause and Resume clear
         /// it, and a daemon resume never releases a pause the user owns. AdoptablePause: that daemon pause

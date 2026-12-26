@@ -447,6 +447,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Only_flats_that_Ara_started_say_that_they_give_way() {
             var (_, daemon) = await OwnFlatsRunAsync("panel_at_end");
+            await daemon.StartAsync(_flats, Request, null, None); // they run already: this starts nothing
             var own = (await daemon.GetRunStateAsync(_flats, None))!.GivesWay;
             await StopAsync(daemon, _flats);
             await daemon.StartAsync(_flats, Request, null, None); // the same ones, started by a person
@@ -554,6 +555,29 @@ namespace OpenAstroAra.Test {
             saves.SetResult(0);
             await Task.Delay(300);
             Assert.That(rig.Events.Count(e => e.Sequence == _m31.ToString() && e.Type == "sequence.stopped"), Is.EqualTo(1), "reported as over once");
+            await StopAsync(daemon, _m42);
+        }
+
+        [Test]
+        public async Task A_plan_that_waits_already_begins_when_Ara_gives_up_on_the_stopped_one() {
+            var rig = TwoPlans();
+            var saves = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            rig.Camera.Setup(c => c.FinishPendingSavesAsync()).Returns(saves.Task);
+            var daemon = rig.Daemon();
+            daemon.StoppedRunSavesWait = TimeSpan.FromHours(1);
+            daemon.LastStepLimit = TimeSpan.FromSeconds(2);
+            await daemon.StartAsync(_m31, Request, null, None);
+            await ReadsAsync(daemon, _m31, SequenceRunState.Running);
+            await StopAsync(daemon, _m31);
+
+            await daemon.StartAsync(_m42, Request, null, None);
+            Assert.That(await SoonAsync(async () => (await daemon.GetRunStateAsync(_m42, None))!.CurrentInstructionDescription is not null), Is.True, "it waits");
+            Assert.That(rig.Told, Is.Empty, "precondition: Ara has not given up yet");
+
+            await ReadsAsync(daemon, _m42, SequenceRunState.Running);
+            Assert.That(await SoonAsync(() => Task.FromResult(!rig.Told.IsEmpty)), Is.True, "the person hears of it");
+            Assert.That(saves.Task.IsCompleted, Is.False, "the last step has not ended");
+            saves.SetResult(0);
             await StopAsync(daemon, _m42);
         }
 
