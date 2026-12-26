@@ -103,7 +103,9 @@ class _Seq implements SequenceClient {
 
   /// The run ends as a target is on its way to it.
   bool endsOnAdd = false;
-  bool _over = false;
+
+  /// Nothing runs.
+  bool over = false;
   final calls = <String>[];
   final bodies = <String, Map<String, dynamic>>{
     'queue': calibrationQueueBody(calibrationBlockFrom(const {})),
@@ -122,7 +124,7 @@ class _Seq implements SequenceClient {
         reason: 'no route',
       );
     }
-    if (id != 'queue' || _over) return null;
+    if (id != 'queue' || over) return null;
     if (startingAnswers > 0) {
       startingAnswers--;
       return const SequenceRunStateInfo(
@@ -163,7 +165,7 @@ class _Seq implements SequenceClient {
     calls.add('add');
     if (startingAnswers > 0) _refuse(409, _stillStarting);
     if (endsOnAdd) {
-      _over = true;
+      over = true;
       _refuse(409);
     }
     _refuseLocked(index!);
@@ -513,5 +515,25 @@ void main() {
       startsWith("Couldn't create the plan"),
     );
     await _expectQueueStillShown(c, seq);
+  });
+
+  test('a target added to a queue that does not run, while the rig does not answer: the error says why, and no draft is made', () async {
+    final seq = _Seq(started: 0)..over = true;
+    final c = await _rig(seq);
+    seq.down = true;
+    expect(await c.read(simpleRunProvider.notifier).create(), isFalse);
+    expect(
+      c.read(simpleMessagesProvider).single.title,
+      startsWith("Couldn't create the plan — your rig didn't answer."),
+    );
+    expect(await c.read(draftSequencesProvider.future), isEmpty);
+  });
+
+  test('in the full UI a target added while the rig does not answer is still saved as a draft when the open plan does not run', () async {
+    final seq = _Seq(started: 0)..over = true;
+    final c = await _rig(seq);
+    seq.down = true;
+    expect((await _addInFull(c))!.draft, isTrue);
+    expect(await c.read(draftSequencesProvider.future), hasLength(1));
   });
 }
