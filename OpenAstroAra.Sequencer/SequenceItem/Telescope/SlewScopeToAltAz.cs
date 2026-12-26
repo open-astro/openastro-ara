@@ -85,7 +85,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
             var skips = ErrorBehavior == InstructionErrorBehavior.SkipInstructionSetOnError;
             var gate = skips || ErrorBehavior == InstructionErrorBehavior.ContinueOnError ? ItemUtility.GetPauseGate(Parent) : null;
             var stoppedGuiding = false;
-            await GoToOrPause.RunAsync(gate, endsBelowHorizon: skips, async () => {
+            await GoToOrPause.RunAsync(gate, endsBelowHorizon: skips, async _ => {
                 TakeSiteFromProfile();
                 var info = telescopeMediator.GetInfo();
                 // Asked at every try and before all else: a Resume can come hours after the plan's own wait for the sun, and
