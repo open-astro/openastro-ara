@@ -852,43 +852,20 @@ Future<void> runSequenceLifecycle(
   try {
     try {
       await op(api, id);
-    } on DioException catch (e) {
-      final code = e.response?.statusCode;
-      final data = e.response?.data;
-      final refusal = Refusal.of(e);
-      final detail = data is Map && data['detail'] is String
-          ? (data['detail'] as String).trim()
-          : '';
-      if ((refusal?.nowhereToSave ?? false) && context.mounted) {
+    } catch (e) {
+      // One helper words every failure: a refusal, a rig too old for the
+      // command, no answer, or an answer without an operation_id.
+      final why = friendlyError(l, e, action: l.actionSequenceAction);
+      if ((Refusal.of(e)?.nowhereToSave ?? false) && context.mounted) {
         // No disk, no run: a dialog the user must answer, not a toast that
         // fades while they walk back to the rig (2026-10-16).
-        await _showNowhereToSave(context, read, friendlyError(l, e));
+        await _showNowhereToSave(context, read, why);
       } else {
-        // The app's words for a reason it knows, else the daemon's own when it
-        // sent them; a bare 409 is the run having already moved past this action.
         messenger.showSnackBar(SnackBar(
-          content: Text(refusal?.cause != null
-              ? friendlyError(l, e)
-              : detail.isNotEmpty
-              ? detail
-              : code == 409
-                  ? "Command not valid in the sequence's current state."
-                  : 'Sequence command failed (${code ?? e.message ?? 'network error'}).'),
+          content: Text(why),
           backgroundColor: AraColors.accentError,
         ));
       }
-    } on SkipTargetUnsupported catch (e) {
-      messenger.showSnackBar(SnackBar(
-        content: Text(friendlyError(l, e)),
-        backgroundColor: AraColors.accentError,
-      ));
-    } catch (e) {
-      // e.g. a FormatException if the 202 lacked an operation_id — still surface
-      // it rather than let it propagate as an unhandled exception.
-      messenger.showSnackBar(const SnackBar(
-        content: Text('Sequence command failed.'),
-        backgroundColor: AraColors.accentError,
-      ));
     }
     // Re-read run state BEFORE re-enabling the controls (the busy flag drops in
     // the finally below), so a fast re-click can't act on the stale pre-command

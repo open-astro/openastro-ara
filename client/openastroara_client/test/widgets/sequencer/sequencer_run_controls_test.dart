@@ -61,11 +61,13 @@ class _FakeClient implements SequenceClient {
   @override
   Future<SequenceValidationResult> validate(Map<String, dynamic> body) async =>
       const SequenceValidationResult(valid: true);
-  _FakeClient({this.runState, this.throwOnStart = false, this.startRefusal});
+  _FakeClient({this.runState, this.throwOnStart = false, this.startRefusal, this.startError});
   final SequenceRunStateInfo? runState;
   final bool throwOnStart;
   /// The daemon's Problem body for a refused start (409), when set.
   final Map<String, dynamic>? startRefusal;
+  /// Any other failure of a start, when set.
+  final DioException? startError;
   final List<String> calls = [];
 
   /// A daemon from before the skip-target route.
@@ -107,6 +109,7 @@ class _FakeClient implements SequenceClient {
     if (throwOnStart) {
       throw const FormatException('start accepted but no operation_id');
     }
+    if (startError case final error?) throw error;
     if (startRefusal case final body?) {
       final req = RequestOptions(path: '/api/v1/sequences/$id/start');
       throw DioException(
@@ -617,15 +620,15 @@ void main() {
       await tester.tap(find.text('Run anyway'));
       await tester.pump(); // flush the async handler's microtasks
       await tester.pump(const Duration(milliseconds: 400)); // SnackBar entrance
-      expect(find.text('Sequence command failed.'), findsOneWidget);
+      expect(find.textContaining("Couldn't do that sequence action — your rig sent something"), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
     Future<ProviderContainer> pumpRefusing(
-        WidgetTester tester, Map<String, dynamic> refusal,
-        {Locale? locale}) async {
+        WidgetTester tester, Map<String, dynamic>? refusal,
+        {Locale? locale, DioException? error}) async {
       final container = ProviderContainer(overrides: [
-        sequenceApiProvider.overrideWithValue(_FakeClient(startRefusal: refusal)),
+        sequenceApiProvider.overrideWithValue(_FakeClient(startRefusal: refusal, startError: error)),
         sequenceRunStateProvider.overrideWith(() => _FakeRunNotifier(null)),
         polarAlignLiveProvider.overrideWith(() => _AlignedLiveNotifier()),
       ]);
@@ -714,8 +717,25 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400)); // SnackBar entrance
       expect(find.textContaining('remove the mask'), findsOneWidget);
-      expect(find.text("Command not valid in the sequence's current state."),
-          findsNothing);
+    });
+
+    testWidgets("a failure the rig sent no words for is said in the app's language", (tester) async {
+      await wideSurface(tester);
+      const locale = Locale('pt', 'BR');
+      final pt = lookupAppLocalizations(locale);
+      final request = RequestOptions();
+      await pumpRefusing(tester, null, locale: locale, error: DioException(
+        requestOptions: request,
+        type: DioExceptionType.badResponse,
+        response: Response(requestOptions: request, statusCode: 500),
+      ));
+      btn(tester, 'Run').onPressed!();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400)); // SnackBar entrance
+      expect(
+        find.text('${pt.errorCouldnt(pt.actionSequenceAction)} — ${pt.errorServer}'),
+        findsOneWidget,
+      );
     });
 
     testWidgets("Run refused for a reason the app knows says so in the app's language", (tester) async {
