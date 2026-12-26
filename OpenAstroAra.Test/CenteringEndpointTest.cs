@@ -47,10 +47,11 @@ namespace OpenAstroAra.Test {
             var centering = new Mock<ICenteringService>();
             centering.Setup(c => c.CenterOnTarget(
                     It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                    It.Is<CenterOptions>(o => o.RefocusWhenBlurred && o.Attempts == null && o.MaxSolveOffsetDeg == null),
                     It.IsAny<IProgress<PlateSolveProgress>?>(),
                     It.IsAny<IProgress<ApplicationStatus>?>(),
                     It.IsAny<CancellationToken>()))
-                .Returns((OpenAstroAra.Astrometry.Coordinates _, IProgress<PlateSolveProgress>? sp,
+                .Returns((OpenAstroAra.Astrometry.Coordinates _, CenterOptions _, IProgress<PlateSolveProgress>? sp,
                         IProgress<ApplicationStatus>? _, CancellationToken ct) => {
                     captureProgress?.Invoke(sp);
                     return behaviour(ct);
@@ -187,12 +188,43 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_center_that_never_converges_fails_the_job_with_an_honest_reason() {
             var jobs = new InMemoryBatchJobService(null);
-            var centering = Centering(_ => Task.FromResult(new PlateSolveResult { Success = false }));
+            var centering = Centering(_ => Task.FromResult(new PlateSolveResult { Success = false, Coordinates = AnyTarget }));
             var job = jobs.Enqueue("center", 3, PlateSolveEndpoints.CenterWork(centering.Object, AnyTarget, 3));
 
             var final = await WaitForTerminalAsync(jobs, job.JobId);
             Assert.That(final.State, Is.EqualTo("failed"));
             Assert.That(final.ErrorMessage, Does.Contain("did not converge"));
+        }
+
+        [TestCase(FrameStars.Blurred, "The stars are too blurred to match the picture to the sky. Focus the telescope, then center again.")]
+        [TestCase(FrameStars.HardlyAny, "There are hardly any stars in the picture. Check for clouds, a cap left on, or a focus that is far off.")]
+        [TestCase(FrameStars.Usable, "The picture could not be matched to the sky, so the target is not centered. Check the focus, the exposure time and the plate solver.")]
+        public async Task A_center_whose_picture_does_not_match_the_sky_says_why(FrameStars stars, string says) {
+            var jobs = new InMemoryBatchJobService(null);
+            var centering = Centering(_ => Task.FromResult(new PlateSolveResult { Success = false, Stars = stars }));
+            var job = jobs.Enqueue("center", 3, PlateSolveEndpoints.CenterWork(centering.Object, AnyTarget, 3));
+
+            var final = await WaitForTerminalAsync(jobs, job.JobId);
+
+            Assert.That((final.State, final.ErrorMessage), Is.EqualTo(("failed", says)));
+        }
+
+        // The solver program answers "not solved" when the cancel kills it.
+        [Test]
+        public async Task A_center_cancelled_during_its_solve_records_cancelled_not_failed() {
+            var jobs = new InMemoryBatchJobService(null);
+            var started = new TaskCompletionSource();
+            var centering = Centering(async ct => {
+                started.TrySetResult();
+                await Task.Delay(Timeout.Infinite, ct).ContinueWith(_ => { }, TaskScheduler.Default);
+                return new PlateSolveResult { Success = false };
+            });
+            var job = jobs.Enqueue("center", 3, PlateSolveEndpoints.CenterWork(centering.Object, AnyTarget, 3));
+
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            jobs.TryCancel(job.JobId);
+
+            Assert.That((await WaitForTerminalAsync(jobs, job.JobId)).State, Is.EqualTo("cancelled"));
         }
 
         [Test]
