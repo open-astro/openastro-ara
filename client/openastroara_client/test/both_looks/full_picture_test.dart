@@ -288,6 +288,28 @@ void main() {
           await settle(tester);
           final card = clear(_key('simple-rig-card'), 'the card of a lost rig');
           expect(card.overlaps(clear(_hint, 'the hint')), isFalse, reason: _at(size));
+
+          // An address typed in it: the keyboard leaves a phone no room for the
+          // words at the foot too. They are back when it has gone.
+          final open = _key('simple-rig-card-address-open');
+          await tester.ensureVisible(open);
+          await settle(tester);
+          await tester.tap(open);
+          await settle(tester);
+          tester.view.viewInsets = FakeViewPadding(bottom: 200 * tester.view.devicePixelRatio);
+          addTearDown(tester.view.resetViewInsets);
+          await settle(tester);
+          await tester.enterText(_key('simple-rig-card-address'), '192.0.2.24');
+          await settle(tester);
+          final typed = clear(_key('simple-rig-card'), 'the card that is typed in');
+          for (final foot in [_hint, _key('simple-live-stack-readout')]) {
+            if (foot.evaluate().isEmpty) continue;
+            final at = tester.getRect(foot);
+            expect(at.overlaps(typed), isFalse, reason: 'typing at ${_at(size)}: $at over $typed');
+          }
+          tester.view.resetViewInsets();
+          await settle(tester);
+          clear(_hint, 'the hint after the keyboard');
           expect(tester.takeException(), isNull);
           await closeLook(tester, shell);
         }

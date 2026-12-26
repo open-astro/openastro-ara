@@ -3112,8 +3112,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                           rigCard,
                         // Above an open window or panel once opened.
                         messagesOpen ? messagePills : emptyPillSlot,
-                        // The full picture says how to bring the controls back.
-                        if (!panels)
+                        // The full picture says how to bring the controls back,
+                        // but not over a rig's address that is typed on a phone.
+                        if (!panels && !typing)
                           Positioned(
                             left: column,
                             right: railGap,
