@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart';
-import 'package:openastroara/state/simple_messages_state.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
@@ -180,16 +179,10 @@ void main() {
       expect(await follow(tester, look, _storage(look)), isNull);
       await _press(tester, find.text('Eject'));
       expect(rig.sent['/api/v1/storage/eject'], {'uuid': 'DATA-0005'});
-      const says = 'Ejected. Choose a disk before you save more frames.';
-      if (look == Look.full) {
-        expect(find.text(says), findsOneWidget);
-      } else {
-        // An upright phone shows no result over an open page.
-        expect(
-          container.read(simpleMessagesProvider).map((m) => m.title),
-          contains(says),
-        );
-      }
+      expect(
+        find.textContaining('Ejected. Choose a disk before you save more frames.').hitTestable(),
+        findsOneWidget,
+      );
       await closeLook(tester, container);
     });
 
