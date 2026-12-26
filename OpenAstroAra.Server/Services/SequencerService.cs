@@ -207,7 +207,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     // §48 — the auto-started end-of-session flats run must not itself announce
     // (a prompt asking whether to calibrate the calibration run, or a re-tagged
     // profile default re-executing against the flats-only session — #735 review).
-    internal Task<OperationAcceptedDto> StartCoreAsync(Guid id, SequenceStartRequestDto request, string? idempotencyKey, bool announceAutoFlats) {
+    internal Task<OperationAcceptedDto> StartCoreAsync(Guid id, SequenceStartRequestDto request, string? idempotencyKey, bool announceAutoFlats, bool nextDawnOnly = false) {
         _unattendedShutdown?.NotifyUserActivity("sequencer.start");
         // Atomically reserve the run slot BEFORE any async work. Two concurrent
         // starts for the same id otherwise both pass a separate guard and both
@@ -221,6 +221,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             return Task.FromResult(PlaceholderEquipmentHelpers.Accepted("sequencer.start", idempotencyKey));
         }
         PruneTerminalRuns();
+        run.NextDawnOnly = nextDawnOnly;
 
         // Assign the worker synchronously — before any await — so
         // IHostedService.StopAsync always finds a Worker to await (closes the
@@ -292,6 +293,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         if (root is OpenAstroAra.Sequencer.Utility.IPauseGateHost host) {
             host.PauseGate = run.Gate;
             run.Gate.PauseEntered += (_, _) => OnPauseEntered(id, run);
+        }
+        if (root is SequenceRootContainer plan) {
+            plan.NextDawnOnly = run.NextDawnOnly;
         }
         // Publish the running root (and the body's top container — the §38.9
         // live-edit path anchor) so SkipAsync / live edits can reach it for the
@@ -1546,6 +1550,11 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 if (run.Root is ISequenceContainer doneRoot && SkippedTargetsReason(doneRoot) is var (skipCode, skipText)) {
                     run.SetReason(skipCode, skipText);
                 }
+                // #1185 — sky flats that Ara started by itself met the sun: none were taken.
+                if (run.Root is SequenceRootContainer { DawnIsOver: true }) {
+                    run.SetReason("target_skipped", $"{SkyFlatsTooLateTitle}. {SkyFlatsTooLateMessage}");
+                    await NotifySkyFlatsNotTakenAsync(NextDawn.SunIsUp);
+                }
                 // A failed step wins over target_skipped: a target its go-to failed in was not skipped for its
                 // start conditions. The run still completes (NINA's error behaviour went on past the failure).
                 if (FailedStepsReason(run) is { } failedSteps) {
@@ -2020,6 +2029,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             get => Volatile.Read(ref _autoFlatsChoice);
             set => Volatile.Write(ref _autoFlatsChoice, value);
         }
+        /// <summary>#1185 — sky flats that Ara started by itself (<see cref="SequenceRootContainer.NextDawnOnly"/>).
+        /// Set before the worker starts.</summary>
+        public bool NextDawnOnly { get; set; }
         public int? CurrentInstructionIndex { get; private set; }   // wired with instruction-level hooks (deferred)
         public string? CurrentInstructionDescription { get; private set; }
         public int InstructionsCompleted { get; private set; }            // wired with instruction-level hooks (deferred)

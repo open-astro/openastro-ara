@@ -16,6 +16,8 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
+using OpenAstroAra.Equipment.Equipment.MyCamera;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.FlatDevice;
@@ -41,15 +43,15 @@ namespace OpenAstroAra.Test {
     [TestFixture]
     public class SkyFlatsPlanTest {
 
-        /// <summary>A place at 40° north where the sun stands at this altitude at this moment, in the east. 20° above and below
-        /// the horizon are there on every day of the year.</summary>
-        internal static (double Latitude, double Longitude) WhereTheSunIsAt(double altitude) {
+        /// <summary>A place at 40° north where the sun stands at this altitude at this moment, in the east (at
+        /// <paramref name="evening"/> in the west). 20° above and below the horizon are there on every day of the year.</summary>
+        internal static (double Latitude, double Longitude) WhereTheSunIsAt(double altitude, bool evening = false) {
             const double latitude = 40;
             var now = DateTimeOffset.UtcNow;
             var (ra, dec) = SiteAstrometry.SunEquatorialDeg(now);
             var cosHourAngle = (SiteAstrometry.SinDeg(altitude) - (SiteAstrometry.SinDeg(latitude) * SiteAstrometry.SinDeg(dec)))
                 / (Math.Cos(SiteAstrometry.Deg2Rad(latitude)) * Math.Cos(SiteAstrometry.Deg2Rad(dec)));
-            var hourAngle = -SiteAstrometry.Rad2Deg(Math.Acos(cosHourAngle));
+            var hourAngle = (evening ? 1 : -1) * SiteAstrometry.Rad2Deg(Math.Acos(cosHourAngle));
             return (latitude, SiteAstrometry.Mod360(ra + hourAngle - SiteAstrometry.LocalSiderealTimeDeg(now, 0) + 180) - 180);
         }
 
@@ -67,10 +69,14 @@ namespace OpenAstroAra.Test {
             public bool? TrackedDuringFlats { get; private set; }
             public string? Said { get; private set; }
             public ISequenceItem[] Steps { get; }
+            public bool DawnIsOver => _root.DawnIsOver;
+            public Mock<ICameraMediator> Camera { get; } = new();
 
-            private Night(FakeMountRig rig, double sunAltitude, double sunSetting, string[]? onlySteps) {
+            private Night(FakeMountRig rig, double sunAltitude, double sunSetting, string[]? onlySteps, bool startedByAra, bool evening) {
                 Rig = rig;
-                TheSunIsNowAt(sunAltitude);
+                (_profile.ActiveProfile.AstrometrySettings.Latitude, _profile.ActiveProfile.AstrometrySettings.Longitude) = WhereTheSunIsAt(sunAltitude, evening);
+                Camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = true, CanSetTemperature = true });
+                Camera.Setup(c => c.CoolCamera(It.IsAny<double>(), It.IsAny<TimeSpan>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
                 var flats = new Mock<IFlatCaptureExecutor>();
                 flats.Setup(f => f.CaptureSkyFlatSetAsync(It.IsAny<SkyFlatSetRequest>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync(() => {
@@ -79,29 +85,34 @@ namespace OpenAstroAra.Test {
                         return true;
                     });
                 var body = CalibrationSequenceBuilder.BuildSkyFlatsBody("Sky flats", [new SkyFlatStepSpec(null, 3, 25000, 10, 50000, 5000, null, null, null)],
-                    new SkyFlatEnvelope(SunAltitudeDeg: sunSetting, AzimuthDeg: 90, AltitudeDeg: 75));
+                    new SkyFlatEnvelope(SunAltitudeDeg: sunSetting, AzimuthDeg: 90, AltitudeDeg: 75),
+                    // The flats after a night cool the camera again and follow the setting that parks the mount after them.
+                    parkMountAfter: startedByAra, cooling: startedByAra ? new FlatCooling(-10, WarmAfter: true) : null);
                 if (onlySteps is not null) {
                     var tree = JsonObject.Create(body)!;
                     tree["Items"] = new JsonArray(tree["Items"]!.AsArray().Where(i => onlySteps.Any(s => i!["$type"]!.GetValue<string>().Contains(s, StringComparison.Ordinal)))
                         .Select(i => i!.DeepClone()).ToArray());
                     body = JsonSerializer.SerializeToElement(tree);
                 }
-                var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: rig.Service, profileService: _profile, flatCaptureExecutor: flats.Object);
+                var factory = HeadlessSequencerFactory.WithDefaults(telescopeMediator: rig.Service, profileService: _profile, flatCaptureExecutor: flats.Object, cameraMediator: Camera.Object);
                 Assert.That(new SequenceBodyDeserializer(factory, logger: null).TryDeserialize(body, out var plan, out var error), Is.True, error);
                 Steps = plan!.GetItemsSnapshot().ToArray();
-                _root = new SequenceRootContainer { PauseGate = _gate };
+                _root = new SequenceRootContainer { PauseGate = _gate, NextDawnOnly = startedByAra };
                 _root.Add(plan);
             }
 
             /// <param name="sunSetting">The setting "Wait for sun altitude".</param>
             /// <param name="onlySteps">Keeps only these steps of the plan.</param>
-            public static async Task<Night> AtSunAltitudeAsync(double altitude, Action<FakeTelescopeDevice>? configure = null, double sunSetting = -9, string[]? onlySteps = null) {
+            /// <param name="startedByAra">After a night, by Ara itself; otherwise by a person.</param>
+            /// <param name="evening">The sun is on its way down.</param>
+            public static async Task<Night> AtSunAltitudeAsync(double altitude, Action<FakeTelescopeDevice>? configure = null, double sunSetting = -9, string[]? onlySteps = null,
+                    bool startedByAra = false, bool evening = false) {
                 TelescopeAltAzSlewTest.RequireAstrometryNatives();
-                var site = WhereTheSunIsAt(altitude);
+                var site = WhereTheSunIsAt(altitude, evening);
                 var store = new Mock<IProfileStore>();
                 store.Setup(p => p.GetSiteSettings()).Returns(new SiteSettingsDto("site", site.Latitude, site.Longitude, 0, "UTC", false, 20, 4, 2.0, "astronomical"));
                 store.Setup(p => p.GetCustomHorizon()).Returns(new CustomHorizonDto(Array.Empty<CustomHorizonPointDto>()));
-                return new Night(await FakeMountRig.ConnectAsync(store.Object, configure: configure), altitude, sunSetting, onlySteps);
+                return new Night(await FakeMountRig.ConnectAsync(store.Object, configure: configure), altitude, sunSetting, onlySteps, startedByAra, evening);
             }
 
             /// <summary>Hours later: the site moves to where the sun stands at this altitude now.</summary>
@@ -145,9 +156,10 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Rig.Fake.TrackingOn, Is.False, "nobody watches the mount until the evening");
         }
 
-        [Test]
-        public async Task In_the_dark_the_telescope_stays_still_until_the_morning() {
-            using var night = await Night.AtSunAltitudeAsync(-20);
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task In_the_dark_the_telescope_stays_still_until_the_morning(bool startedByAra) {
+            using var night = await Night.AtSunAltitudeAsync(-20, startedByAra: startedByAra);
 
             _ = night.Start();
             await night.HeldAtSunWait(1);
@@ -208,6 +220,63 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Rig.Fake.TrackingOn, Is.False, "nobody watches the mount until the evening");
         }
 
+        // A short run at dusk, or a summer night at a high latitude where the sun never gets down to the altitude in the
+        // setting: the sky is bright enough at once, but the mount must not move until the sun rises again.
+        [TestCase(-5)]
+        [TestCase(-20)]
+        public async Task Sky_flats_that_Ara_starts_in_the_evening_wait_for_the_dawn(double sun) {
+            using var night = await Night.AtSunAltitudeAsync(sun, startedByAra: true, evening: true);
+
+            _ = night.Start();
+            await night.HeldAtSunWait(0);
+
+            Assert.That(night.Said, Is.EqualTo("Waiting for the next dawn"));
+            Assert.That(night.Rig.Fake.Slews, Is.Zero);
+            Assert.That(night.Rig.Fake.TrackingOn, Is.False, "nobody watches the mount until the morning");
+        }
+
+        // The sun rose between the end of the night and here, or while the run was paused before the go-to.
+        [Test]
+        public async Task Sky_flats_that_Ara_starts_and_that_meet_the_sun_are_over_and_do_not_wait_for_the_evening() {
+            using var night = await Night.AtSunAltitudeAsync(20, startedByAra: true);
+
+            _ = night.Start();
+            await night.Finished();
+
+            Assert.Multiple(() => {
+                Assert.That(night.DawnIsOver, Is.True);
+                Assert.That(night.Rig.Fake.Slews, Is.Zero);
+                Assert.That(night.Rig.Fake.TrackingOn, Is.False, "nobody watches the mount by day");
+                Assert.That(night.Sets, Is.Zero);
+                Assert.That(night.Steps.OfType<ParkScope>().Single().Status, Is.EqualTo(SequenceEntityStatus.SKIPPED), "a park moves the mount too");
+                Assert.That(night.Camera.Invocations.Select(i => i.Method.Name), Does.Not.Contain(nameof(ICameraMediator.CoolCamera)).And.Not.Contain(nameof(ICameraMediator.WarmCamera)));
+            });
+        }
+
+        // The night parks at its end, the run pauses at dawn, and the user presses Resume at breakfast.
+        [Test]
+        public async Task Sky_flats_that_Ara_started_are_over_at_a_Resume_after_sunrise_and_the_camera_still_warms() {
+            var parked = true;
+            using var night = await Night.AtSunAltitudeAsync(-5, f => f.AtParkScript = () => Volatile.Read(ref parked), startedByAra: true);
+
+            _ = night.Start();
+            await night.Paused("parked");
+            night.TheSunIsNowAt(20);
+            Volatile.Write(ref parked, false);
+            await FakeMountRig.WaitForAsync(() => !night.Rig.Service.GetInfo().AtPark, "the unpark to be read");
+            night.Resume();
+            await night.Finished();
+
+            Assert.Multiple(() => {
+                Assert.That(night.DawnIsOver, Is.True);
+                Assert.That(night.Rig.Fake.Slews, Is.Zero);
+                Assert.That(night.Rig.Fake.TrackingOn, Is.False, "nobody watches the mount by day");
+                Assert.That(night.Sets, Is.Zero);
+                Assert.That(night.Steps.OfType<ParkScope>().Single().Status, Is.EqualTo(SequenceEntityStatus.SKIPPED), "a park moves the mount too");
+                Assert.That(night.Camera.Invocations.Count(i => i.Method.Name == nameof(ICameraMediator.WarmCamera)), Is.EqualTo(1), "this run cooled it");
+            });
+        }
+
         // A panel on the wall is a daytime target.
         [Test]
         public async Task By_day_a_go_to_that_is_not_for_sky_flats_still_moves_the_telescope() {
@@ -219,9 +288,12 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Rig.Fake.Slews, Is.EqualTo(1));
         }
 
-        [Test]
-        public async Task At_twilight_it_points_at_the_patch_once_and_takes_the_flats_untracked() {
-            using var night = await Night.AtSunAltitudeAsync(-5);
+        // Ara's own are for the dawn, a person's are for the evening too.
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        public async Task At_twilight_it_points_at_the_patch_once_and_takes_the_flats_untracked(bool startedByAra, bool evening) {
+            using var night = await Night.AtSunAltitudeAsync(-5, startedByAra: startedByAra, evening: evening);
 
             _ = night.Start();
             await night.Finished();
@@ -230,7 +302,9 @@ namespace OpenAstroAra.Test {
                 Assert.That(night.Rig.Fake.Slews, Is.EqualTo(1));
                 Assert.That(night.Sets, Is.EqualTo(1));
                 Assert.That(night.TrackedDuringFlats, Is.False);
-                Assert.That(night.Rig.Fake.TrackingOn, Is.False, "nobody watches the mount after the flats");
+                // A park turns tracking on first: some mounts do not park from a stop.
+                Assert.That(night.Rig.Fake.Parks, Is.EqualTo(startedByAra ? 1 : 0), "the park of the plan");
+                Assert.That(startedByAra || !night.Rig.Fake.TrackingOn, Is.True, "nobody watches the mount after the flats");
             });
         }
 

@@ -85,6 +85,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
             var skips = ErrorBehavior == InstructionErrorBehavior.SkipInstructionSetOnError;
             var gate = skips || ErrorBehavior == InstructionErrorBehavior.ContinueOnError ? ItemUtility.GetPauseGate(Parent) : null;
             var stoppedGuiding = false;
+            var dawnIsOver = false;
             await GoToOrPause.RunAsync(gate, endsBelowHorizon: skips, async _ => {
                 TakeSiteFromProfile();
                 var info = telescopeMediator.GetInfo();
@@ -93,6 +94,10 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
                 if (ItemUtility.IsForSkyFlats(this) && SunMayBeUp()) {
                     if (info is { Connected: true, AtPark: false, TrackingEnabled: true }) {
                         telescopeMediator.SetTrackingEnabled(false); // it would track until the evening with nobody there
+                    }
+                    if (NextDawnOnly.Applies(this)) {
+                        dawnIsOver = true;
+                        return;
                     }
                     throw new SequenceEntityFailedException("The sun is up, so the telescope stays where it is. Wait for the twilight after sunset.");
                 }
@@ -107,6 +112,9 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
                     throw new SequenceEntityFailedException("The mount did not make the slew. Check that it is connected and not parked.");
                 }
             }, progress, token);
+            if (dawnIsOver) {
+                NextDawnOnly.End(this);
+            }
             if (stoppedGuiding) {
                 await Guider.StartGuiding.RestartAfterSlew(guiderMediator, Parent, progress, token);
             }

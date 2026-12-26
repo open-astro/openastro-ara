@@ -1289,37 +1289,126 @@ namespace OpenAstroAra.Test {
                 expectNotice ? Times.Once() : Times.Never());
         }
 
-        [TestCase(20, "waits until the sun is down, then the telescope moves")]
-        [TestCase(-5, "is running — the telescope moves")]
-        [TestCase(-20, "waits for morning twilight, then the telescope moves")]
-        [TestCase(null, "waits for twilight, then the telescope moves")]
-        [TestCase(-0.92, "is running — the telescope moves", 5)]
-        public async Task The_sky_flats_notice_says_when_the_telescope_will_move_and_that_a_parked_mount_holds_it(double? sunAltitude, string when, double sunSetting = -9) {
-            var profile = ProfileWithCaptureDefault("sky_at_twilight");
-            var policies = profile.Object.GetSafetyPolicies() with { SkyFlatSunAltitude = sunSetting };
-            profile.Setup(p => p.GetSafetyPolicies()).Returns(policies);
-            if (sunAltitude is { } altitude) {
-                var (latitude, longitude) = SkyFlatsPlanTest.WhereTheSunIsAt(altitude);
-                profile.Setup(p => p.GetSiteSettings()).Returns(new SiteSettingsDto("site", latitude, longitude, 0, "UTC", false, 20, 4, 2.0, "astronomical"));
+        // What the daemon hears of its sky flats after a night: the notices it posts, and the plan it asked for.
+        private sealed class SkyFlatsAfterARun {
+            public Guid FlatsId { get; } = Guid.NewGuid();
+            public SequencerService Service { get; }
+            private readonly Guid _sessionId = Guid.NewGuid();
+            private readonly List<NotificationDto> _said = [];
+            private readonly List<MatchingFlatsRequestDto> _asked = [];
+
+            /// <param name="site">Null: no site is set.</param>
+            public SkyFlatsAfterARun((double Latitude, double Longitude)? site, double sunSetting = -9, int frames = 30, JsonElement? body = null, HeadlessSequencerFactory? factory = null) {
+                var profile = ProfileWithCaptureDefault("sky_at_twilight");
+                var policies = profile.Object.GetSafetyPolicies() with { SkyFlatSunAltitude = sunSetting };
+                profile.Setup(p => p.GetSafetyPolicies()).Returns(policies);
+                if (site is { } at) {
+                    profile.Setup(p => p.GetSiteSettings()).Returns(new SiteSettingsDto("site", at.Latitude, at.Longitude, 0, "UTC", false, 20, 4, 2.0, "astronomical"));
+                }
+                var calibration = new Mock<ICalibrationService>();
+                calibration.Setup(c => c.GenerateMatchingFlatsAsync(_sessionId, It.IsAny<MatchingFlatsRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync((Guid _, MatchingFlatsRequestDto request, string? _, CancellationToken _) => {
+                        _asked.Add(request);
+                        return new GeneratedFlatSequenceDto(_sessionId, request.GenerateOnly || frames == 0 ? null : FlatsId, "Flats — tonight", frames, frames == 0 ? [] : OneFilterToShoot);
+                    });
+                var notifications = new Mock<INotificationService>();
+                notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
+                    .Callback<NotificationDto, CancellationToken>((n, _) => { lock (_said) { _said.Add(n); } }).Returns(Task.CompletedTask);
+                Service = BuildService(FlatsId, body ?? BuildBody(c => c.Items.Add(new Annotation { Name = "one" })), new RecordingWsBroadcaster(),
+                    profileStore: profile.Object, calibration: calibration.Object, notifications: notifications.Object, factory: factory);
             }
-            var flatsId = Guid.NewGuid();
-            var sessionId = Guid.NewGuid();
-            var calibration = new Mock<ICalibrationService>();
-            calibration.Setup(c => c.GenerateMatchingFlatsAsync(sessionId, It.IsAny<MatchingFlatsRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new GeneratedFlatSequenceDto(sessionId, flatsId, "Flats — tonight", 30, OneFilterToShoot));
-            var said = new List<NotificationDto>();
-            var notifications = new Mock<INotificationService>();
-            notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
-                .Callback<NotificationDto, CancellationToken>((n, _) => { lock (said) { said.Add(n); } }).Returns(Task.CompletedTask);
-            var svc = BuildService(flatsId, BuildBody(c => c.Items.Add(new Annotation { Name = "one" })), new RecordingWsBroadcaster(),
-                profileStore: profile.Object, calibration: calibration.Object, notifications: notifications.Object);
 
-            await svc.ExecuteAutoFlatsAsync(Guid.NewGuid(), sessionId, "sky_at_twilight");
-            await WaitForTerminalAsync(svc, flatsId);
+            public Task TheNightEnds(DateTimeOffset? at = null) => Service.ExecuteAutoFlatsAsync(Guid.NewGuid(), _sessionId, "sky_at_twilight", at);
+            public NotificationDto[] Said { get { lock (_said) { return [.. _said]; } } }
+            public MatchingFlatsRequestDto Asked => _asked.Single();
+        }
 
-            NotificationDto notice;
-            lock (said) { notice = said.Single(n => n.Title == "Twilight sky flats armed"); }
-            Assert.That(notice.Message, Does.Contain(when + " to the sky-flat position").And.Contain("does not unpark"));
+        [TestCase(-5, false, "is running — the telescope moves")]
+        [TestCase(-5, true, "waits for the next dawn, then the telescope moves")]
+        [TestCase(-20, false, "waits for the next dawn, then the telescope moves")]
+        [TestCase(null, false, "waits for the next dawn, then the telescope moves")]
+        [TestCase(-0.92, false, "is running — the telescope moves", 5)]
+        public async Task The_sky_flats_notice_says_when_the_telescope_will_move_and_that_a_parked_mount_holds_it(double? sunAltitude, bool evening, string when, double sunSetting = -9) {
+            var night = new SkyFlatsAfterARun(sunAltitude is { } altitude ? SkyFlatsPlanTest.WhereTheSunIsAt(altitude, evening) : null, sunSetting);
+
+            await night.TheNightEnds();
+            await WaitForTerminalAsync(night.Service, night.FlatsId);
+
+            Assert.That(night.Said.Single().Title, Is.EqualTo("Twilight sky flats armed"));
+            Assert.That(night.Said.Single().Message, Does.Contain(when + " to the sky-flat position").And.Contain("does not unpark"));
+        }
+
+        // The owner's rule: the mount never moves by itself later, when nobody expects it. These flats once waited for the evening.
+        [Test]
+        public async Task A_night_that_ends_by_day_starts_no_sky_flats_and_says_that_it_is_too_late() {
+            var night = new SkyFlatsAfterARun(SkyFlatsPlanTest.WhereTheSunIsAt(20));
+
+            await night.TheNightEnds();
+
+            var notice = night.Said.Single();
+            var run = await night.Service.GetRunStateAsync(night.FlatsId, CancellationToken.None);
+            Assert.Multiple(() => {
+                Assert.That(notice.Title, Is.EqualTo("Too late for twilight flats this morning"));
+                Assert.That(notice.Message, Does.Contain("the telescope did not move").And.Contain("from Calibration in the evening"));
+                Assert.That((notice.RelatedEntityType, notice.RelatedEntityId), Is.EqualTo(("condition", "flats.sky_too_late")));
+                Assert.That(notice.Severity, Is.EqualTo(NotificationSeverity.Warning), "Simple shows nothing less");
+                Assert.That(night.Asked.GenerateOnly, Is.True, "no plan is stored that will not run");
+                Assert.That(run, Is.Null);
+            });
+        }
+
+        [Test]
+        public async Task A_night_that_ends_by_day_with_all_its_flats_on_file_says_only_that() {
+            var night = new SkyFlatsAfterARun(SkyFlatsPlanTest.WhereTheSunIsAt(20), frames: 0);
+
+            await night.TheNightEnds();
+
+            Assert.That(night.Said.Single().Title, Is.EqualTo("Tonight's flats are already covered"));
+        }
+
+        [Test]
+        public async Task A_polar_night_starts_no_sky_flats_that_would_wait_for_weeks() {
+            var night = new SkyFlatsAfterARun((80, 0));
+
+            await night.TheNightEnds(new DateTimeOffset(2026, 12, 21, 6, 0, 0, TimeSpan.Zero));
+
+            Assert.That(night.Said.Single().RelatedEntityId, Is.EqualTo("flats.sky_no_dawn"));
+            Assert.That(await night.Service.GetRunStateAsync(night.FlatsId, CancellationToken.None), Is.Null);
+        }
+
+        // Longitude 0, so 00:00 UTC is the middle of the night.
+        [TestCase(40, "2026-12-21T03:00Z", -9, ExpectedResult = "Ahead", TestName = "The next dawn: in the dark it is ahead")]
+        [TestCase(40, "2026-12-21T06:50Z", -9, ExpectedResult = "Now", TestName = "The next dawn: it is now")]
+        [TestCase(40, "2026-12-21T17:00Z", -9, ExpectedResult = "Ahead", TestName = "The next dawn: at dusk it is ahead")]
+        [TestCase(40, "2026-12-21T09:00Z", -9, ExpectedResult = "SunIsUp", TestName = "The next dawn: over by day")]
+        [TestCase(60, "2026-06-21T23:00Z", -9, ExpectedResult = "Ahead", TestName = "The next dawn: ahead before the middle of a night that stays bright")]
+        [TestCase(60, "2026-06-21T01:00Z", -9, ExpectedResult = "Now", TestName = "The next dawn: now after the middle of a night that stays bright")]
+        [TestCase(70, "2026-06-21T00:00Z", -9, ExpectedResult = "SunIsUp", TestName = "The next dawn: none under the midnight sun")]
+        [TestCase(70, "2026-12-21T02:00Z", -9, ExpectedResult = "Ahead", TestName = "The next dawn: a polar night bright enough at noon has one")]
+        [TestCase(80, "2026-12-21T02:00Z", -9, ExpectedResult = "None", TestName = "The next dawn: a dark polar night has none")]
+        public string The_next_dawn(double latitude, string at, double fromSun) =>
+            SequencerService.FindNextDawn(DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture), latitude, 0, fromSun).ToString();
+
+        // The end of the night saw the dawn; by the time the plan looks, the sun is up (a long cooling, or Resume at breakfast).
+        [Test]
+        public async Task Sky_flats_that_Ara_started_and_that_met_the_sun_end_with_one_notice_and_no_failed_step() {
+            TelescopeAltAzSlewTest.RequireAstrometryNatives();
+            var profile = new HeadlessProfileService();
+            (profile.ActiveProfile.AstrometrySettings.Latitude, profile.ActiveProfile.AstrometrySettings.Longitude) = SkyFlatsPlanTest.WhereTheSunIsAt(20);
+            var mount = new Mock<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>();
+            mount.Setup(m => m.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyTelescope.TelescopeInfo { Connected = true, TrackingModes = { OpenAstroAra.Equipment.Interfaces.TrackingMode.Stopped } });
+            mount.Setup(m => m.SetTrackingMode(It.IsAny<OpenAstroAra.Equipment.Interfaces.TrackingMode>())).Returns(true);
+            var night = new SkyFlatsAfterARun(SkyFlatsPlanTest.WhereTheSunIsAt(-5), factory: HeadlessSequencerFactory.WithDefaults(profileService: profile, telescopeMediator: mount.Object),
+                body: CalibrationSequenceBuilder.BuildSkyFlatsBody("Sky flats", [new SkyFlatStepSpec(null, 3, 25000, 10, 50000, 5000, null, null, null)], new SkyFlatEnvelope(-9, 90, 75)));
+
+            await night.TheNightEnds();
+            var end = await WaitForTerminalAsync(night.Service, night.FlatsId);
+
+            Assert.Multiple(() => {
+                Assert.That(end!.State, Is.EqualTo(SequenceRunState.Completed));
+                Assert.That(end.ReasonText, Does.StartWith("Too late for twilight flats this morning."));
+                Assert.That(night.Said.Count(n => n.RelatedEntityId == "flats.sky_too_late"), Is.EqualTo(1));
+            });
         }
 
         [Test]

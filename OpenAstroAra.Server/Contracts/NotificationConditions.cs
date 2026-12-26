@@ -44,6 +44,12 @@ public static class NotificationConditions {
     /// <summary>The link to the guider service, apart from a guiding fault that pauses a run.</summary>
     public const string GuiderLink = "guider.link";
 
+    /// <summary>Twilight sky flats that Ara starts by itself after a night were not taken: the sun was up already (#1185).</summary>
+    public const string SkyFlatsTooLate = "flats.sky_too_late";
+
+    /// <summary>The same flats were not taken because no dawn bright enough for them comes within a day (a polar night).</summary>
+    public const string SkyFlatsNoDawn = "flats.sky_no_dawn";
+
     /// <summary>A device fault and what Ara did about it, per device type: <c>fault.camera</c>, <c>fault.guider</c>.
     /// The cover and the light of a flat panel are one device (<see cref="DeviceTypeExtensions.Canonical"/>).</summary>
     public static string Fault(DeviceType device) => "fault." + device.Canonical().ToString().ToLowerInvariant();
