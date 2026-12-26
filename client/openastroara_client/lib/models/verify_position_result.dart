@@ -2,9 +2,10 @@ import 'package:intl/intl.dart' show NumberFormat;
 
 import '../l10n/l10n.dart';
 
-/// A figure with [digits] decimals, with the decimal mark of the app's language.
+/// A figure with [digits] decimals, with the decimal mark of the text around it:
+/// plain Portuguese ('pt', not 'pt_BR') reads English (see l10n.yaml).
 String _decimal(AppLocalizations l, double value, int digits) =>
-    NumberFormat('0.${'0' * digits}', l.localeName).format(value);
+    NumberFormat('0.${'0' * digits}', l.localeName == 'pt' ? 'en' : l.localeName).format(value);
 
 /// A position as Stop Mount and its position check write it ("RA 9.92h, Dec
 /// +69.1°"); null when either figure is missing.

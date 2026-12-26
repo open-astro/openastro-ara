@@ -104,4 +104,21 @@ void main() {
     ]);
     expect(VerifyPositionResult.fromJson(const {}).lines(_pt)[1], 'A montagem indica: posição desconhecida');
   });
+
+  test('Portuguese from Portugal reads the position check in English, decimal point included (#1751)', () {
+    final ptPt = lookupAppLocalizations(const Locale('pt', 'PT'));
+    const r = VerifyPositionResult(
+      success: true,
+      solvedRaHours: 9.93,
+      solvedDecDegrees: 69.07,
+      mountRaHours: 9.93,
+      mountDecDegrees: 69.57,
+      solvedToMountArcmin: 30,
+      exposureSeconds: 2,
+    );
+    expect(r.lines(ptPt), [
+      'Image solved: RA 9.93h, Dec +69.07°',
+      'Mount reports: RA 9.93h, Dec +69.57° (30.0′ off)',
+    ]);
+  });
 }
