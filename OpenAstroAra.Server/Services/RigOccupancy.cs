@@ -53,11 +53,17 @@ public sealed class RigOccupancy {
     /// <summary>The Session's name in a busy reason ("a sequence is running").</summary>
     public const string Session = "a sequence";
 
+    /// <summary>Center's name.</summary>
+    public const string Center = "centering";
+
     /// <summary>End Night's name: its own shutdown ladder stops every routine but this one (#2143).</summary>
     public const string EndNight = "End Night";
 
+    /// <summary>The Guiding step's name: its own GoTo is not refused by its own hold of the mount.</summary>
+    public const string GuidingStep = "the Guiding step";
+
     private sealed record Routine(string Name, RigHolding Holds, Func<bool> IsRunning,
-        Func<string, CancellationToken, Task>? Stop, string FailedRung);
+        Func<string, CancellationToken, Task>? Stop, string FailedRung, string BusyReason);
 
     // Filled once in the composition root, then only read; Register replaces the array whole.
     private volatile Routine[] _routines = [];
@@ -71,9 +77,10 @@ public sealed class RigOccupancy {
     /// names the ladder (a <see cref="MountStopReasons"/> value). Null: no ladder stops it through the register.</param>
     /// <param name="failedRung">Emergency Stop's <c>failed_rungs</c> token when the stop does not take effect;
     /// default <c>stop_</c> and the name in snake case.</param>
+    /// <param name="busyReason">Its <see cref="RigBusyReasons"/> token in <c>GET /server/busy</c>.</param>
     public RigOccupancy Register(string name, RigHolding holds, Func<bool> isRunning,
-            Func<string, CancellationToken, Task>? stop = null, string? failedRung = null) {
-        _routines = [.. _routines, new Routine(name, holds, isRunning, stop, failedRung ?? "stop_" + name.Replace(' ', '_'))];
+            Func<string, CancellationToken, Task>? stop = null, string? failedRung = null, string busyReason = RigBusyReasons.Other) {
+        _routines = [.. _routines, new Routine(name, holds, isRunning, stop, failedRung ?? "stop_" + name.Replace(' ', '_'), busyReason)];
         return this;
     }
 
@@ -82,7 +89,7 @@ public sealed class RigOccupancy {
     /// It registers no stop: each ladder ends or pauses runs in its own step (Emergency Stop aborts them, the safety
     /// park pauses them), so a park that asks for the mount does not abort the run it should pause.</summary>
     public RigOccupancy RegisterSession(ActiveRunSessionRegistry runs, Func<ISequencerService?> sequencer) =>
-        Register(Session, RigHolding.Any, () => runs.HasAny || sequencer()?.HasUnfinishedRun == true);
+        Register(Session, RigHolding.Any, () => runs.HasAny || sequencer()?.HasUnfinishedRun == true, busyReason: RigBusyReasons.Plan);
 
     /// <summary>The Polar Align Routine: its own <see cref="IPolarAlignService.IsActive"/>, or
     /// <paramref name="mount"/>'s motion owner is Polar Align: a start holds the mount before it is active, and a park or
@@ -92,13 +99,30 @@ public sealed class RigOccupancy {
         Register("polar alignment", RigHolding.Mount | RigHolding.MainCamera | RigHolding.GuideCamera,
             () => polarAlign()?.IsActive == true || mount?.Invoke()?.MotionOwner == MotionOwners.PolarAlign,
             (by, ct) => polarAlign() is { } routine ? routine.StopForTakeoverAsync(by, ct) : Task.CompletedTask,
-            failedRung: "stop_polar_align");
+            failedRung: "stop_polar_align", busyReason: RigBusyReasons.PolarAlign);
 
     /// <summary>Center: a centering is under way. Its stop cancels it and waits for its end.</summary>
     public RigOccupancy RegisterCenter(Func<ICenteringService?> centering) =>
-        Register("centering", RigHolding.Mount | RigHolding.MainCamera,
+        Register(Center, RigHolding.Mount | RigHolding.MainCamera,
             () => centering()?.IsCentering == true,
-            (_, ct) => centering()?.StopAsync(ct) ?? Task.CompletedTask);
+            (_, ct) => centering()?.StopAsync(ct) ?? Task.CompletedTask, busyReason: RigBusyReasons.Slew);
+
+    /// <summary>The Checklist's Guiding step: it moves the mount to the tuning spot, calibrates, runs the Guiding Assistant and
+    /// guides for the check. It holds the mount, so a stop ladder stops the mount again after it and a park ends it first.
+    /// Its stop cancels the part that runs, undoes it (the slew is aborted, guiding stopped) and waits for its end.</summary>
+    public RigOccupancy RegisterGuidingStep(Func<GuidingTuneService?> step) =>
+        Register(GuidingStep, RigHolding.Mount | RigHolding.GuideCamera,
+            () => step()?.IsRunning == true,
+            (_, _) => step()?.StopAsync() ?? Task.CompletedTask,
+            failedRung: "stop_guiding_step", busyReason: RigBusyReasons.Guiding);
+
+    /// <summary>Guide darks: a build runs, from its cover closing to its cover open again. A build that only waits for the
+    /// person's cap uses nothing and does not count. It registers no stop (record 0025 rule 7): the guider has no cancel for
+    /// the library it shoots, and the cover opens after that, so a stop could confirm its end only minutes later. No ladder
+    /// waits for it; the build goes on and opens a cover Ara closed.</summary>
+    public RigOccupancy RegisterGuideDarks(Func<GuideDarksService?> darks) =>
+        Register("the guide dark build", RigHolding.GuideCamera,
+            () => darks()?.IsRunning == true, busyReason: RigBusyReasons.Calibration);
 
     /// <summary>#2173 — the plate-solve check of an unverified mount position: one or two frames on the main camera, or on the
     /// Guide Camera when there is no main camera. It sends the mount no motion and does not hold it: a person's Home, the
@@ -108,7 +132,7 @@ public sealed class RigOccupancy {
         Register("the mount position check", RigHolding.MainCamera | RigHolding.GuideCamera,
             () => check()?.IsChecking == true,
             (_, ct) => check()?.StopAsync(ct) ?? Task.CompletedTask,
-            failedRung: "stop_position_check");
+            failedRung: "stop_position_check", busyReason: RigBusyReasons.Exposure);
 
     /// <summary>#2143 — filter-offset calibration: a background job of autofocus runs on the main camera and the focuser.
     /// Register it before autofocus: a stop then ends the job before it starts its next run, and a refusal during the job
@@ -117,7 +141,7 @@ public sealed class RigOccupancy {
         Register("filter-offset calibration", RigHolding.MainCamera | RigHolding.Focuser,
             () => calibration()?.IsRunning == true,
             (_, ct) => CancelThenWaitAsync(() => calibration()?.TryCancel(), () => calibration()?.IsRunning == true, ct),
-            failedRung: "stop_filter_offset_calibration");
+            failedRung: "stop_filter_offset_calibration", busyReason: RigBusyReasons.Calibration);
 
     /// <summary>#2143 — autofocus: a run in progress. Its stop cancels the run and waits for it to end (the run puts the
     /// focuser back where it started first).</summary>
@@ -125,7 +149,7 @@ public sealed class RigOccupancy {
         Register("autofocus", RigHolding.MainCamera | RigHolding.Focuser,
             () => autofocus()?.IsRunning == true,
             (_, ct) => CancelThenWaitAsync(() => autofocus()?.TryCancel(), () => autofocus()?.IsRunning == true, ct),
-            failedRung: "cancel_autofocus");
+            failedRung: "cancel_autofocus", busyReason: RigBusyReasons.Exposure);
 
     /// <summary>#2143 — the Bahtinov focus readout: a camera loop on the main camera. Its stop waits for the frame in
     /// flight to drain.</summary>
@@ -133,7 +157,7 @@ public sealed class RigOccupancy {
         Register("the Bahtinov focus readout", RigHolding.MainCamera,
             () => bahtinov()?.IsActive == true,
             (_, _) => bahtinov()?.StopAsync() ?? Task.CompletedTask,
-            failedRung: "stop_bahtinov");
+            failedRung: "stop_bahtinov", busyReason: RigBusyReasons.Exposure);
 
     /// <summary>#2143 — Guide Focus: a camera loop on the Guide Camera (its frames come through the guider, so stopping
     /// guiding does not end it). Its stop waits for the loop to end.</summary>
@@ -141,7 +165,7 @@ public sealed class RigOccupancy {
         Register("guide-camera focus", RigHolding.GuideCamera,
             () => guideFocus()?.IsActive == true,
             (_, _) => guideFocus()?.StopAsync() ?? Task.CompletedTask,
-            failedRung: "stop_guide_focus");
+            failedRung: "stop_guide_focus", busyReason: RigBusyReasons.Exposure);
 
     /// <summary>#2143 — the rotation readout: a camera loop on the main camera, or its Confirm frame. Its stop waits
     /// for the solve in flight to drain.</summary>
@@ -149,7 +173,7 @@ public sealed class RigOccupancy {
         Register("the rotation readout", RigHolding.MainCamera,
             () => rotation()?.IsBusy == true,
             (_, _) => rotation()?.StopAsync() ?? Task.CompletedTask,
-            failedRung: "stop_rotation_assist");
+            failedRung: "stop_rotation_assist", busyReason: RigBusyReasons.Exposure);
 
     /// <summary>#2143 — Live View: a camera loop on the main camera, and nothing else. Its stop waits for the loop to
     /// end.</summary>
@@ -157,7 +181,7 @@ public sealed class RigOccupancy {
         Register("Live View", RigHolding.MainCamera,
             () => camera()?.GetLiveViewStatus().Active == true,
             (_, _) => camera()?.StopLiveViewAsync() ?? Task.CompletedTask,
-            failedRung: "stop_live_view");
+            failedRung: "stop_live_view", busyReason: RigBusyReasons.Exposure);
 
     /// <summary>#2143 — a disk-to-disk storage copy: it holds the disk. Its stop cancels the copy and waits for it to
     /// end (the copy releases its target first).</summary>
@@ -188,6 +212,10 @@ public sealed class RigOccupancy {
     /// <summary>The name of the first running routine that holds any of <paramref name="holding"/>, or null when
     /// none does.</summary>
     public string? Holder(RigHolding holding = RigHolding.Any) => Holders(holding).FirstOrDefault();
+
+    /// <summary>The <see cref="RigBusyReasons"/> token of the first running routine, or null when none runs. A reading that
+    /// throws is thrown on: <see cref="RigBusy"/> counts it as busy.</summary>
+    public string? BusyReason() => _routines.FirstOrDefault(r => r.IsRunning())?.BusyReason;
 
     /// <summary>#2140 — the names of every running routine that holds any of <paramref name="holding"/>, in registration
     /// order (a forced GoTo past a Session must still see a Center that runs beside it).</summary>

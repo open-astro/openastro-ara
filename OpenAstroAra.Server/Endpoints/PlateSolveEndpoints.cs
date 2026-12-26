@@ -185,7 +185,7 @@ public static class PlateSolveEndpoints {
             });
             OpenAstroAra.PlateSolving.PlateSolveResult result;
             try {
-                result = await centering.CenterOnTarget(target, solveProgress, progress: null, ct);
+                result = await centering.CenterOnTarget(target, new CenterOptions(RefocusWhenBlurred: true), solveProgress, progress: null, ct);
             } catch (OperationCanceledException) {
                 throw; // a cancelled job must record "cancelled", not "failed"
             } catch (System.IO.FileNotFoundException ex) {
@@ -197,11 +197,22 @@ public static class PlateSolveEndpoints {
                 throw new InvalidOperationException(ex.Message, ex);
             }
             if (result?.Success != true) {
-                throw new InvalidOperationException(
-                    "Centering did not converge within the profile's attempt budget — the mount may still be off target; see the daemon log.");
+                ct.ThrowIfCancellationRequested(); // the solver answers "not solved" when a cancel kills it
+                throw new InvalidOperationException(CenterFailure(result));
             }
             tick(attempts); // settle at total; the job service's tick guard makes this final
         };
+
+    /// <summary>Why a centering failed: what the picture's stars say, a picture that did not match the sky, or a mount that
+    /// did not settle on the target.</summary>
+    private static string CenterFailure(OpenAstroAra.PlateSolving.PlateSolveResult? result) => result switch {
+        { Stars: OpenAstroAra.PlateSolving.FrameStars.Blurred } =>
+            OpenAstroAra.PlateSolving.FrameStarsJudge.Cause(result.Stars) + " Focus the telescope, then center again.",
+        { Stars: OpenAstroAra.PlateSolving.FrameStars.HardlyAny } => OpenAstroAra.PlateSolving.FrameStarsJudge.Cause(result.Stars)!,
+        { Coordinates: null } =>
+            "The picture could not be matched to the sky, so the target is not centered. Check the focus, the exposure time and the plate solver.",
+        _ => "Centering did not converge within the profile's attempt budget — the mount may still be off target; see the daemon log.",
+    };
 
     // Extracted (not an inline lambda) so the wiring is unit-testable with mocked services. The body is
     // optional (a bare POST blind-solves); a nullable complex parameter makes Minimal API tolerate an empty body.

@@ -207,8 +207,13 @@ time; with none, you see the drawn stars and objects, and the framing card says 
   In Simple Mode the same list is the **Best** page (Tonight's Best): the same targets in the same
   order. The score counts what is left of the night, the hours above 30° from now to dawn, so a
   target that is about to set falls back. **Sort and filter** (always open in Simple Mode) sorts by
-  best, most hours, transit or altitude now, and filters by type, peak altitude, the hours you image
-  and what fits your field. **Up now** switches itself on after dark until you choose yourself.
+  best, most hours, transit or altitude now, and filters by type, peak altitude, the hours you image,
+  what fits your field and the direction in the sky. With a direction the list shows the best targets
+  of that side: those that stand there for an hour or more of the night, from now on with **Up now**,
+  and within your imaging hours when you set them. **Up now** switches itself on after dark until you
+  choose yourself.
+  The small curve on a row is the target's height from dusk to dawn, over the line of the horizon; the
+  bar with a dot is now.
   **Why?** on a row gives the reasons behind the score, the filter advice, the hours the target needs
   and the sub length; the calculator button beside Refresh works out a sub length for any numbers.
 - **Target by coordinates** — the pin button beside the search box (or pasting a position such as
@@ -288,6 +293,13 @@ Imported NINA plans carry these triggers over natively.
 When you choose to refocus on **Resume** and the plan's next step that needs focus is its own **Run
 Autofocus**, that step is skipped once: the scope was focused minutes ago. It still runs if the
 focuser or the filter changed since, or if more than 15 minutes have passed.
+
+**Blurred stars during a go-to.** When a picture does not match the sky, Ara looks at its stars. If they
+are far out of focus, Ara does not take the same picture again: it runs autofocus once, if your plan
+uses autofocus and a focuser is connected, and centers the target again. If that does not help, the run
+pauses and says that the stars are blurred. After **Resume**, Ara can run autofocus once more. When there
+are hardly any stars (clouds, or a cap left on), the message says that instead. **Center** does the same
+when no plan is running.
 
 > Note: the deferral machinery is live, but the sky-condition detector that feeds it (the
 > live acquisition-pattern analyzer) hasn't shipped yet — until it does, triggers fire

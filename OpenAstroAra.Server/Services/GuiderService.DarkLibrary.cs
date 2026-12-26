@@ -69,6 +69,16 @@ public sealed partial class GuiderService {
     private string? _calibrationBuildKey;
     private string? _calibrationBuildOp;
 
+    /// <summary>The guider builds a dark library or a defect map: from the calibration screens, or as a part of the guide
+    /// darks. It reports "Stopped" meanwhile.</summary>
+    internal bool CalibrationBuildRunning {
+        get {
+            lock (_gate) {
+                return _calibrationBuildInProgress;
+            }
+        }
+    }
+
     private void ReleaseCalibrationGateLocked() {
         _calibrationBuildInProgress = false;
         _calibrationBuildKey = null;

@@ -38,7 +38,7 @@ An open appliance with NINA depth. ARA has ASIAir's "close the laptop, imaging k
 - **Night use:** the app has a persisted night mode, a red colour filter over the whole UI (⌘N / Ctrl+N), so users keep their dark adaptation at the telescope.
 - **Equipment:** the top bar shows one chip per device (camera, mount, filter wheel, focuser, rotator, guider, …). Everything is discovered over Alpaca, typically through AlpacaBridge on the same Pi.
 - **Unattended night ("the 3 a.m. story"):** end-of-session panel or twilight sky flats, user-configurable safety policies, per-device fault recovery, notifications, and an always-visible **Emergency Stop** on the bottom status bar of every tab.
-- **Distribution:** a release is a tag, plain-language notes, a source tarball and a ready-made server package (`.deb`) for the rig's computer (`docs/RELEASES.md`). The downloads are free for everyone. There is no ready-made app yet: users build the app from the same release. The user docs are `docs/DEPLOY.md`, `docs/RUNNING.md` and `docs/USER_GUIDE.md`.
+- **Distribution:** a release is a tag, plain-language notes and a source tarball on GitHub, and a ready-made server package for the rig's computer on `apt.openastro.net` (`docs/RELEASES.md`). Everything is free for everyone. There is no ready-made app yet: users build the app from the same release. The user docs are `docs/DEPLOY.md`, `docs/RUNNING.md` and `docs/USER_GUIDE.md`.
 
 ## Capabilities and Constraints
 

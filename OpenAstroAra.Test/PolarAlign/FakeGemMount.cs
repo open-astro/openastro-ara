@@ -993,6 +993,7 @@ namespace OpenAstroAra.Test.PolarAlign {
         // ── ITelescopeService: the REST surface PA never touches ────────────────────────────
 
         public Task<TelescopeDto?> GetAsync(CancellationToken ct) => throw Unmodelled(nameof(GetAsync));
+        public MountMotionReading MotionReading => throw Unmodelled(nameof(MotionReading));
         public Task<OperationAcceptedDto> ConnectAsync(ConnectRequestDto request, string? idempotencyKey, CancellationToken ct) => throw Unmodelled(nameof(ConnectAsync));
         public Task<OperationAcceptedDto> DisconnectAsync(string? idempotencyKey, CancellationToken ct) => throw Unmodelled(nameof(DisconnectAsync));
         public Task<bool> ForgetAsync(CancellationToken ct) => throw Unmodelled(nameof(ForgetAsync));

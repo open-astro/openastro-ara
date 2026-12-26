@@ -4,11 +4,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/screens/simple/simple_plan_sideways.dart'
+    show SideFoot, SideLayout;
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
+import 'package:openastroara/state/setup/setup_readiness.dart'
+    show SetupStepState;
+import 'package:openastroara/state/simple_preflight_state.dart'
+    show nightFocusStateProvider;
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
+import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart'
+    show clockProvider;
 
 import 'fake_rig.dart';
 import 'looks.dart';
@@ -179,6 +187,31 @@ class _Imaging extends SequenceRunStateNotifier {
 
 const _long = 'Flaming Star Nebula and Tadpoles mosaic';
 
+/// Never under 30° over the rig: every frame of it fits.
+const _up = PlanetariumSelection(
+  name: 'Polaris Flare',
+  kind: 'Nebula',
+  raHours: 2.5,
+  decDeg: 89,
+  raJ2000Hours: 2.5,
+  decJ2000Deg: 89,
+  altDeg: 41,
+  maxAltDeg: 42,
+);
+
+/// Never 30° up over the rig: no frame of it fits.
+const _tooLow = PlanetariumSelection(
+  name: 'Omega Centauri',
+  kind: 'Cluster',
+  raHours: 13.4,
+  decDeg: -47,
+  raJ2000Hours: 13.4,
+  decJ2000Deg: -47,
+  altDeg: -20,
+  maxAltDeg: 2,
+  designations: ['NGC 5139'],
+);
+
 /// Plan over a run on a target with a long name.
 Future<ProviderContainer> _openRun(
   WidgetTester tester, {
@@ -302,8 +335,9 @@ void main() {
     (_phone, 1.3, true),
     (_phone, 2.0, true),
   ]) {
-    testWidgets('sideways Plan says how many frames fit beside the picture, not on it '
-        '(${size.width.toInt()}, text $text${portuguese ? ', Portuguese' : ''})', (
+    final how =
+        '${size.width.toInt()}, text $text${portuguese ? ', Portuguese' : ''}';
+    testWidgets('sideways Plan says how many frames fit, never on the picture ($how)', (
       tester,
     ) async {
       final shell = await _open(
@@ -311,22 +345,14 @@ void main() {
         size: size,
         text: text,
         portuguese: portuguese,
+        // In the evening: before sunrise no night is left to fit frames in.
+        overrides: [
+          clockProvider.overrideWithValue(() => DateTime.utc(2026, 1, 10, 1)),
+        ],
       );
       shell
           .read(planetariumSelectionProvider.notifier)
-          .set(
-            const PlanetariumSelection(
-              name: 'Omega Centauri',
-              kind: 'Cluster',
-              raHours: 13.4,
-              decDeg: -47,
-              raJ2000Hours: 13.4,
-              decJ2000Deg: -47,
-              altDeg: -20,
-              maxAltDeg: 2,
-              designations: ['NGC 5139'],
-            ),
-          );
+          .set(_tooLow);
       await tapInPhoneMenu(tester, 'companion-section-plan');
       expect(tester.takeException(), isNull);
       final card = _key('simple-run-target-card');
@@ -344,7 +370,61 @@ void main() {
       expect(fits, findsOneWidget);
       expect(find.descendant(of: card, matching: fits), findsNothing);
       expect(_broken(tester, fits), isEmpty);
+      // Large text has no room for it beside the buttons: among the rows.
+      expect(
+        find.descendant(of: find.byType(SideFoot), matching: fits),
+        text == 1 ? findsOneWidget : findsNothing,
+      );
       await closeLook(tester, shell);
+    });
+  }
+
+  // The least room beside the buttons: long words, and in Preflight three
+  // buttons.
+  for (final (section, text, portuguese, words) in [
+    ('plan', 1.0, true, 'Cabem 0 de 60 quadros esta noite'),
+    ('plan', 1.15, true, 'Cabem 0 de 60'),
+    ('preflight', 1.0, true, 'Cabem 0 de 60'),
+    ('preflight', 1.0, false, '0 of 60 frames fit tonight'),
+  ]) {
+    final how = '$section, text $text${portuguese ? ', Portuguese' : ''}';
+    testWidgets('sideways on a small phone the warning that frames do not fit moves no row out of view ($how)', (
+      tester,
+    ) async {
+      final heights = <double>[];
+      for (final target in [_up, _tooLow]) {
+        final shell = await _open(
+          tester,
+          text: text,
+          portuguese: portuguese,
+          overrides: [
+            // In the afternoon: the plan waits for dark.
+            clockProvider.overrideWithValue(
+              () => DateTime.utc(2026, 1, 10, 19),
+            ),
+            nightFocusStateProvider.overrideWithValue(SetupStepState.done),
+          ],
+        );
+        shell.read(planetariumSelectionProvider.notifier).set(target);
+        await tapInPhoneMenu(tester, 'companion-section-$section');
+        await settle(tester);
+        final fits = _key('simple-run-frames-fit');
+        expect(fits, target == _tooLow ? findsOneWidget : findsNothing);
+        if (target == _tooLow) expect(_broken(tester, fits), isEmpty);
+        // Fewer words where the buttons leave little room, not smaller ones.
+        if (target == _tooLow) expect(find.text(words), findsOneWidget);
+        final rows = tester.state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(SideLayout),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        heights.add(rows.position.maxScrollExtent);
+        await closeLook(tester, shell);
+      }
+      expect(heights.last, lessThanOrEqualTo(heights.first));
     });
   }
 

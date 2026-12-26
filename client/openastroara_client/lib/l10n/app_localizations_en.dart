@@ -7452,6 +7452,46 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get bestDirection => 'Direction';
+
+  @override
+  String bestDirectionNote(String counted) {
+    String _temp0 = intl.Intl.selectLogic(counted, {
+      'now': 'Stands there for an hour or more from now on.',
+      'hours': 'Stands there for an hour or more in your imaging hours.',
+      'both': 'Stands there for an hour or more from now on, in your imaging hours.',
+      'other': 'Stands there for an hour or more of the whole night.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bestCurve(String time, int deg, String direction) {
+    return 'Highest tonight at $time: $deg°, $direction';
+  }
+
+  @override
+  String get bestCurveRising => 'Rising now';
+
+  @override
+  String get bestCurveSinking => 'Sinking now';
+
+  @override
+  String compassWord(String point) {
+    String _temp0 = intl.Intl.selectLogic(point, {
+      'n': 'north',
+      'ne': 'northeast',
+      'e': 'east',
+      'se': 'southeast',
+      's': 'south',
+      'sw': 'southwest',
+      'w': 'west',
+      'other': 'northwest',
+    });
+    return '$_temp0';
+  }
+
+  @override
   String get bestKept => 'Sort and filters are kept on this device.';
 
   @override
@@ -10817,6 +10857,16 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String planFootNow(String duration) {
     return '$duration · starts now';
+  }
+
+  @override
+  String planFootFit(int fits, int total) {
+    return '$fits of $total frames fit tonight';
+  }
+
+  @override
+  String planFootFitShort(int fits, int total) {
+    return 'Fits $fits of $total';
   }
 
   @override

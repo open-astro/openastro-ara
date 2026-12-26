@@ -1928,7 +1928,7 @@ its start and the client has nothing to do with it.
 
 **Endpoint(s) or area:** `POST /api/v1/server/emergency-stop` (`failed_rungs`), WS `safety.action_taken`, WS `sequence.progress`
 
-**Decision:** `failed_rungs` holds zero or more of these tokens: `abort_runs`, `halt_rotator`, `abort_exposure`, `stop_guide_focus`, `stop_bahtinov`, `cancel_autofocus`, `stop_polar_align`, `stop_centering`, `stop_end_night`, `stop_position_check`, `stop_filter_offset_calibration`, `stop_rotation_assist`, `stop_live_view`, `stop_storage_copy`, `stop_guiding`, `stop_mount`, `flat_panel_light_off`, `cooler_off`. A device that is not connected is not a failed rung. `frames_captured` (int) is also on WS `sequence.progress`, with the same meaning as on the polled run state.
+**Decision:** `failed_rungs` holds zero or more of these tokens: `abort_runs`, `halt_rotator`, `abort_exposure`, `stop_guide_focus`, `stop_bahtinov`, `cancel_autofocus`, `stop_polar_align`, `stop_centering`, `stop_end_night`, `stop_guiding_step`, `stop_position_check`, `stop_filter_offset_calibration`, `stop_rotation_assist`, `stop_live_view`, `stop_storage_copy`, `stop_guiding`, `stop_mount`, `flat_panel_light_off`, `cooler_off`. A device that is not connected is not a failed rung. `frames_captured` (int) is also on WS `sequence.progress`, with the same meaning as on the polled run state.
 
 **Reasoning:** Clients read both fields, and neither was written down in full.
 
@@ -3107,3 +3107,25 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Compatibility:** additive. A client reads a missing field as false (an older daemon) and goes by the name, as above.
 
 **Spec ref:** `OpenAstroAra.Server/ServerIdentityFile.cs`, `client/openastroara_client/lib/services/last_rig_service.dart`; tests `ServerIdentityFileTest`, `CompositionRootSmokeTest`, `BackupRestoreTest`, `BugReportWholeRigTest`, `last_rig_service_test.dart`.
+
+---
+
+## 2026-12-24 — Is the rig busy: `GET /server/busy`, for AlpacaBridge's update helper
+
+**Endpoint(s) or area:** new `GET /api/v1/server/busy` (`ServerBusyDto`); `failed_rungs` of `POST /api/v1/server/emergency-stop` (one new token); the 409 `mount_held` of a GoTo, park and Find Home.
+
+**Decision:**
+- Always 200, with `Cache-Control: no-store`. The body is `{"busy":true,"reason":"guiding"}` or `{"busy":false,"reason":null}`, on one line and with no spaces. The text is the contract: the update helper (planned) is a shell script that goes on only when the body holds exactly `"busy":false`, and must read every other answer, and no answer, as busy.
+- `reason` is one of `plan`, `exposure`, `guiding`, `calibration`, `polar-align`, `slew`, `tracking`, `other`. When more than one thing runs, it names one of them.
+- `plan`: a run that is not terminal, paused included. `exposure`: a camera takes frames (one exposure, autofocus, a focus readout, the rotation readout, the position check, Live View), or a frame is still being saved. `guiding`: the guider guides, is paused or has lost its star, or the Checklist's Guiding step runs. `calibration`: the guider calibrates, guide darks, a dark library or a defect map are built (from the Guiding step or from the calibration screens), or filter offsets are calibrated. `polar-align`: polar alignment. `slew`: the mount slews, or a centering runs. `tracking`: the mount tracks and nothing else runs. `other`: End Night, a storage copy, a storage helper, a package install, and a reading that failed.
+- Tracking counts for this route only. No refusal and no wait changes because a mount tracks.
+- The answer comes from what the daemon already knows. It asks no device, so a device that is gone cannot hold it up. A connected mount whose last Slewing or Tracking read failed, or that is not read yet, is busy (`other`, when nothing else gives a reason). A mount whose driver does not have these reads is not: it must not hold up updates for good. A mount or guider that is not connected counts as idle, also when Ara lost the connection to it, so the update helper has to check the mount on its own bridge too. A GoTo that was just accepted can take one status read of the mount to show.
+- The Guiding step and a guide dark build are now in Rig Occupancy. Emergency Stop ends the Guiding step (`stop_guiding_step` when that fails). It does not end a guide dark build and does not wait for it, as before: the guider has no command to cancel a build. The build goes on, and a cover that Ara closed opens at its end. `POST /equipment/guider/guide-darks/stop` ends it sooner: the library the guider shoots at that moment finishes first, the cover opens after that, and then the call returns. A person's GoTo, park and Find Home during the Guiding step get the 409 `mount_held`. A profile switch and a filter-offset calibration are refused, and restart when idle waits, while either runs. Guide darks that only wait for the person's cap do not count.
+
+**Reasoning:** an update stops the daemon and the guider, so it must not start while anything runs. A mount that tracks with the daemon away runs into the pier.
+
+**Compatibility:** the route and the token are additive. A client that sends a GoTo, a park or Find Home during the Guiding step now gets the 409 it already gets during a Center.
+
+**Spec ref:** `Services/RigBusy.cs`, `Services/RigOccupancy.cs` (`RegisterGuidingStep`, `RegisterGuideDarks`), `Services/TelescopeService.cs` (`SlewWhileHoldingAsync`, `MotionReading`), `Services/GuiderService.DarkLibrary.cs` (`CalibrationBuildRunning`); tests `ServerBusyEndpointTest`, `RigBusyTest`, `RigOccupancyTest`, `EquipmentEndpointsSlewTest`, `GuiderServiceDarkLibraryProgressTest`.
+
+**Related:** ADR 0025, ADR 0026
