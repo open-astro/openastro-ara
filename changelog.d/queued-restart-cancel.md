@@ -5,3 +5,5 @@
 ### Fixed
 
 - **"Restart when idle" no longer says "Queued" when the rig restarts at once** (#1951): the message now follows the rig's answer.
+- **"Restart when idle" no longer cuts off an exposure, guiding, a slew or an update** (#1951): it waited only for a plan, polar alignment, centering and other routines. Now it also waits for a single exposure, a frame that is still being saved, guiding by itself, a dark library that is being built, a slew and a package install. A mount that only tracks does not hold it.
+- **A restart that has to wait after all shows on the card again** (#1951): when new work, such as automatic flats, started in the two seconds after the rig announced its restart, the rig waited for it but did not say so. Now the card shows it, and **Cancel** works.

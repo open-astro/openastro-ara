@@ -870,10 +870,11 @@ If Ara on the rig hangs, restart it from the app: Settings → **Logs & bug repo
 (in Simple Mode, press **All settings** first). This restarts Ara Server, not the rig's computer.
 
 - **Restart now…** asks first. It stops whatever runs.
-- **Restart when idle** restarts at once if nothing runs. If a plan (also a paused one), polar alignment
-  or centering is on, the restart waits for its end. The card then reads *Restarts when the rig is idle*,
-  also when another device asked for it, and **Cancel** takes the restart back. A single exposure, guiding
-  by itself or a slew does not hold the restart: let it end first.
+- **Restart when idle** restarts at once if nothing runs. If something runs, the restart waits for its end:
+  a plan (also a paused one), polar alignment, centering, an exposure, guiding, a slew, an update or other
+  work. The card then reads *Restarts when the rig is idle*, also when another device asked for it, and
+  **Cancel** takes the restart back. A mount that only tracks does not hold the restart. Guiding that you
+  left on does: stop it, or press **Restart now…**.
 
 ## 10. Backups
 

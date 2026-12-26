@@ -250,6 +250,20 @@ void main() {
     page.expectQueued();
   });
 
+  testWidgets('a restart that has to wait after all shows again, with Cancel', (
+    tester,
+  ) async {
+    final page = await _Page.open(tester, _Rig()..runs = false);
+    await page.press('Restart when idle');
+    await page.hear('server.restart_imminent');
+    page.expectNotQueued();
+
+    // New work started in the seconds before the restart.
+    await page.hear('server.restart_pending');
+
+    page.expectQueued();
+  });
+
   for (final (what, event) in [
     ('was cancelled', 'server.restart_cancelled'),
     ('restarts', 'server.restart_imminent'),

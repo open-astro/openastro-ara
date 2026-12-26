@@ -2117,6 +2117,8 @@ The push applies the same limits to values already saved: a bad value is left ou
 
 **Endpoint(s) or area:** the 202 body of `POST /api/v1/server/restart-on-idle` becomes `RestartOnIdleAcceptedDto` (the `OperationAcceptedDto` fields plus `status`); new `DELETE /api/v1/server/restart-on-idle` (204, no body); `GET /api/v1/server/state` fills `pending_restart` while a request is queued; new WebSocket event `server.restart_cancelled` `{ reason, cancelled_utc }`.
 
+*(Superseded in part by the 2026-12-25 "holds a restart when idle" entry at the end of this log: more than Rig Occupancy holds the restart, and work that starts inside the 2 s notice queues the request again.)*
+
 **Decision:** `status` is `queued` when anything on Rig Occupancy holds the restart (#2141: a sequence run that is not terminal, so running, paused or aborting; a polar alignment; a centering), and `restarting` when nothing is on and the 2 s notice (`server.restart_imminent`) starts at once. A second POST while a request is pending reports the current state, not the first answer: `queued` while the request can still be cancelled, otherwise `restarting` (the notice has started; if a run starts inside the 2 s notice, the daemon waits for that run too, with `pending_restart` null and `DELETE` a no-op, and a repeat POST still answers `restarting`). While a request is queued, `pending_restart` carries its `reason`, `requested_utc` and `restart_on_idle: true` (`planned_at_utc` null); it goes back to null when the request is cancelled or its notice starts. `DELETE` cancels a queued request: the daemon does not restart when the run ends, `pending_restart` goes null and `server.restart_cancelled` is published once with the request's `reason`. With nothing queued, or once the 2 s notice has started, `DELETE` answers 204 and does nothing. "Restart now", its notice and the exit code 75 restart (ADR 0017) do not change.
 
 **Reasoning:** the client must tell the operator whether the daemon is about to go away or is waiting for the run, and offer a way back from a request made by mistake. A cancel with nothing to cancel has already reached the state the caller wants, so it is a 204 no-op, not a 404 or 409: two clients that both press Cancel both succeed. Once the notice has started, clients are already told the daemon is going, so the cancel no longer applies. A paused run holds the restart because the operator may resume it (maintainer decision on #1865: any state that is not terminal), and an aborting run still saves its last frames, so it holds the restart until it is terminal.
@@ -3186,3 +3188,23 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `OpenAstroAra.Server/Services/ShutdownLadder.cs` (`AsWarmAsTheNight`, `WarmCoolerAsync`), `Services/EndNightService.cs`, `Contracts/EndNightDtos.cs`; tests `EndNightServiceTest`.
 
 **Related:** #1901, #1187, #1210
+
+---
+
+## 2026-12-25 — What holds a restart when idle: all that `GET /server/busy` counts but tracking; work inside the notice queues it again (#1951)
+
+**Endpoint(s) or area:** `POST` and `DELETE /api/v1/server/restart-on-idle`, `pending_restart` of `GET /api/v1/server/state`, and the event `server.restart_pending`. No field changes.
+
+**Decision:**
+- `status` is `queued`, and the restart waits, while anything runs that `GET /api/v1/server/busy` counts: every routine on Rig Occupancy as before, and now also one exposure or a frame that is still being saved, a guider that guides or calibrates, a dark library or a defect map that is built from the calibration screens, a slew, a package install and a storage helper. A reading that failed holds the restart too, because Ara cannot say then that the rig is idle.
+- A mount that only tracks does not hold it. Tracking still counts for `GET /server/busy` only. A tracking mount whose last Slewing read failed may slew, so it holds the restart.
+- Nothing ends the wait but the end of the work, or a cancel. Guiding that somebody left on, or a reading that always fails, holds the restart until a person acts: `pending_restart` and `server.restart_pending` show it, `DELETE` cancels it, and `POST /api/v1/server/restart` restarts at once.
+- When work starts inside the 2 s notice (`server.restart_imminent`), the request is queued again: `server.restart_pending` is sent again with the first `requested_utc`, `pending_restart` is filled, `DELETE` cancels it, and a repeat POST answers `queued`. This also holds for a request that was answered with `restarting`.
+
+**Reasoning:** an immediate restart cut off an exposure, guiding, a slew or a package install. An update keeps the daemon away for long and must not leave a tracking mount alone; a restart takes seconds, and tracking does not end by itself, so it would hold the restart all night. A restart that waited in silence could not be seen or cancelled, but still came when the work ended.
+
+**Compatibility:** a client that follows the events needs no change: after `server.restart_imminent` it can now get `server.restart_pending`, which means that the restart waits.
+
+**Spec ref:** `Services/RigBusy.cs` (`HoldsRestart`), `Services/PlaceholderServerStateService.cs` (`RestartOnIdleAsync`, `RestartWhenIdleAsync`); tests `ServerRestartTest`, `RigBusyTest`.
+
+**Related:** #1951, the 2026-12-24 "Is the rig busy" entry above
