@@ -170,6 +170,7 @@ namespace OpenAstroAra.Test {
 
         /// <summary>A device whose left move is stopped: who owns it, what its reads say, and the stops it got.</summary>
         private sealed class LeftMoving {
+            public static readonly TimeSpan NotBefore = TimeSpan.FromMilliseconds(150);
             public volatile bool CallIsOpen;
             public volatile bool Taken;
             public volatile bool NewerOnItsWay;
@@ -194,7 +195,7 @@ namespace OpenAstroAra.Test {
                     return Task.FromResult(Place(Stops));
                 },
                 HasMoved: (a, b) => a != b, Clock: TimeProvider.System,
-                Poll: TimeSpan.FromMilliseconds(5), StillFor: TimeSpan.FromMilliseconds(10), NotBefore: TimeSpan.FromMilliseconds(150), Sends: 3);
+                Poll: TimeSpan.FromMilliseconds(5), StillFor: TimeSpan.FromMilliseconds(10), NotBefore: NotBefore, Sends: 3);
         }
 
         /// <summary>Lets go of a command to <paramref name="device"/>, as the flats do, and begins the wait of the plan after them.</summary>
@@ -253,11 +254,23 @@ namespace OpenAstroAra.Test {
         // Rule 6: a read that fails or cannot be trusted is never "at rest". Only the limit ends the wait.
         [Test]
         public async Task A_device_left_moving_that_cannot_be_read_gets_its_stops_and_is_never_at_rest() {
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(1.5));
-            var device = new LeftMoving { Place = _ => null };
+            // The limit comes when the third stop is past its time and the device was looked at again and again since: a
+            // fourth stop, or an end, would have come before that.
+            using var limit = new CancellationTokenSource();
+            var (stopsSeen, sinceStop, looks) = (0, 0L, 0);
+            var device = new LeftMoving();
+            device.Place = stops => {
+                if (stops != stopsSeen) {
+                    (stopsSeen, sinceStop, looks) = (stops, Stopwatch.GetTimestamp(), 0);
+                }
+                if (stops >= 3 && Stopwatch.GetElapsedTime(sinceStop) >= LeftMoving.NotBefore && ++looks == 10) {
+                    limit.Cancel();
+                }
+                return null;
+            };
             var over = await EndLeftAsync(device, limit.Token);
 
-            await Assert.CatchAsync<OperationCanceledException>(() => over.WaitAsync(TimeSpan.FromSeconds(10)));
+            await Assert.CatchAsync<OperationCanceledException>(() => over.WaitAsync(TimeSpan.FromMinutes(1)));
 
             Assert.That(device.Stops, Is.EqualTo(3));
         }
