@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/state/app_locale_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 
 import 'fake_rig.dart';
@@ -100,6 +101,36 @@ void main() {
     );
     await closeLook(tester, shell);
   });
+
+  // A run that ended after sunrise: Ara takes no sky flats and moves nothing (#1185).
+  for (final look in Look.values) {
+    testWidgets('${look.title}: too late for sky flats is said in the language of the app', (tester) async {
+      final link = RigLink();
+      final rig = FakeRig();
+      final shell = await showLook(tester, look, rig, socket: link.call);
+      shell.read(appLocaleProvider.notifier).set(const Locale('pt', 'BR'));
+      await settle(tester);
+      rig.answers[_path] = _list([
+        _notice('a', 'Too late for twilight flats this morning', condition: 'flats.sky_too_late'),
+      ]);
+      link.send('notification.posted', {'id': 'a', 'severity': 'warning'});
+      await settle(tester);
+      if (look == Look.full) {
+        await tester.tap(find.byTooltip('1 notificação não lida'));
+        await settle(tester);
+      } else {
+        expect(pills(shell).single.title, 'Tarde demais para os flats de crepúsculo desta manhã');
+      }
+      expect(find.textContaining('Tarde demais para os flats de crepúsculo').hitTestable(), findsOneWidget);
+      expect(find.textContaining('o telescópio não se moveu').hitTestable(), findsOneWidget);
+      expect(find.textContaining('Too late'), findsNothing);
+      if (look == Look.full) {
+        await tester.tap(find.byTooltip('Fechar notificações'));
+        await settle(tester);
+      }
+      await closeLook(tester, shell);
+    });
+  }
 
   testWidgets('Simple: the meridian stop shows once', (tester) async {
     final link = RigLink();

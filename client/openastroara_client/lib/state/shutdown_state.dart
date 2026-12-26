@@ -38,6 +38,9 @@ enum ShutdownStage {
   /// The rig ended it: the mount was not at rest, or the computer refused.
   stopped,
 
+  /// Every step ran, and the computer stays on as chosen.
+  done,
+
   /// The computer goes down; the rig still answers.
   goingDown,
 
@@ -61,7 +64,7 @@ class ShutdownState {
   const ShutdownState({
     this.stage = ShutdownStage.ask,
     this.open = false,
-    this.restart = false,
+    this.then = ShutdownThen.shutDown,
     this.status,
     this.cameBack = false,
     this.sending = false,
@@ -73,14 +76,15 @@ class ShutdownState {
   /// The window shows.
   final bool open;
 
-  /// What goes on ends in a restart.
-  final bool restart;
+  /// How what goes on ends for the rig's computer.
+  final ShutdownThen then;
 
   /// The rig's own account as last read. Another rig may be at the address by
   /// now: [ShutdownNotifier.start] reads it anew.
   final EndNightStatus? status;
 
   /// [ShutdownStage.notDown]: it was gone and is on again, not still on.
+  /// [ShutdownStage.stopped]: it started anew, so nobody knows how far it got.
   final bool cameBack;
 
   /// A start or a cancel is on its way.
@@ -89,9 +93,15 @@ class ShutdownState {
   /// Why the last start, cancel or read failed.
   final Object? error;
 
+  bool get restart => then == ShutdownThen.restart;
+  bool get keepsOn => then == ShutdownThen.keepOn;
+
   /// The rig is going away, or away, because someone asked for it: a lost link
   /// is no news, and nobody is sent back to the profile screen for it.
-  bool get rigLeaves => switch (stage) {
+  bool get rigLeaves => goesOn && !keepsOn;
+
+  /// It began and is not over: the button is lit.
+  bool get goesOn => switch (stage) {
     ShutdownStage.steps ||
     ShutdownStage.goingDown ||
     ShutdownStage.gone ||
@@ -103,7 +113,7 @@ class ShutdownState {
   ShutdownState copyWith({
     ShutdownStage? stage,
     bool? open,
-    bool? restart,
+    ShutdownThen? then,
     EndNightStatus? status,
     bool? cameBack,
     bool? sending,
@@ -111,7 +121,7 @@ class ShutdownState {
   }) => ShutdownState(
     stage: stage ?? this.stage,
     open: open ?? this.open,
-    restart: restart ?? this.restart,
+    then: then ?? this.then,
     status: status ?? this.status,
     cameBack: cameBack ?? this.cameBack,
     sending: sending ?? this.sending,
@@ -180,7 +190,7 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
 
   /// Closes the window. What goes on goes on; what is over is done with.
   void hide() {
-    if (state.rigLeaves &&
+    if (state.goesOn &&
         state.stage != ShutdownStage.safe &&
         state.stage != ShutdownStage.overdue) {
       state = state.copyWith(open: false);
@@ -201,7 +211,7 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
   /// The app is in front again. Its event link may have died unnoticed, with
   /// the rig or without it: only an answer tells.
   void resumed() {
-    if ((state.open || state.rigLeaves) && ref.read(serverLinkUpProvider)) {
+    if ((state.open || state.goesOn) && ref.read(serverLinkUpProvider)) {
       unawaited(read());
     }
   }
@@ -241,7 +251,7 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
           state = state.copyWith(error: state.error ?? (_readError = e));
       }
       // Somebody waits for the answer.
-      if ((state.open || state.rigLeaves) && ref.read(serverLinkUpProvider)) {
+      if ((state.open || state.goesOn) && ref.read(serverLinkUpProvider)) {
         _retry = Timer(const Duration(seconds: 3), read);
       }
     }
@@ -249,16 +259,18 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
 
   /// Asks first what is at the address now, however fresh [state] looks: an
   /// older rig would take the start and move the mount unasked.
-  Future<void> start({required ShutdownMount mount, required bool restart}) {
+  Future<void> start({
+    required ShutdownMount mount,
+    required ShutdownThen then,
+  }) {
     var asked = false;
     String? before;
     return _send((api) async {
       final now = await api.status();
-      final can = now.hostActions?.contains(restart ? 'restart' : 'shut_down');
-      if (!(can ?? false)) return now;
+      if (!now.choices.contains(then)) return now;
       before = now.runId;
       asked = true;
-      return await api.start(mount: mount, restart: restart);
+      return await api.start(mount: mount, then: then);
       // Not whether it runs: a rig with little to do may be done already.
     }, took: (s) => asked && s.runId != null && s.runId != before);
   }
@@ -283,7 +295,9 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
       if (heard == _heard) {
         _take(answer);
       } else {
-        // The rig was faster: its events say more than this answer.
+        // The rig was faster: its events say more than this answer. It may be
+        // done already, and nobody here saw it begin.
+        if (state.stage == ShutdownStage.ask) _unheard = took;
         unawaited(read());
       }
     } catch (e) {
@@ -329,7 +343,7 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
         return;
       }
       if (was.stage == ShutdownStage.goingDown) return;
-      _go(ShutdownStage.goingDown, restart: status.restarts);
+      _go(ShutdownStage.goingDown, then: status.then);
       // Kept from before a link that was lost for a moment only. Over, it
       // proves nothing by itself: a dead event link can go unnoticed.
       _upTooLong ??= Timer(kShutdownStillUp, () {
@@ -338,22 +352,28 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
       return;
     }
     if (status.isRunning) {
-      _go(ShutdownStage.steps, restart: status.restarts, open: was.open);
+      _go(ShutdownStage.steps, then: status.then, open: was.open);
       return;
     }
     switch (was.stage) {
       // Over before anyone here heard that it began.
       case ShutdownStage.ask when taken && status.hostStaysOnUnasked:
-        _go(ShutdownStage.stopped, restart: status.restarts);
+        _go(ShutdownStage.stopped, then: status.then);
       case ShutdownStage.ask when taken && status.state == 'cancelled':
-        _go(ShutdownStage.cancelled, restart: status.restarts);
+        _go(ShutdownStage.cancelled, then: status.then);
+      case ShutdownStage.ask when taken && status.then == ShutdownThen.keepOn:
+        _go(ShutdownStage.done, then: status.then);
       case ShutdownStage.steps when sameRun && status.state == 'cancelled':
         // Only for whoever looks: an Emergency Stop has words of its own.
         was.open ? _go(ShutdownStage.cancelled) : _forget();
       case ShutdownStage.steps when sameRun && status.hostStaysOnUnasked:
         _go(ShutdownStage.stopped);
+      case ShutdownStage.steps when sameRun && was.keepsOn:
+        _go(ShutdownStage.done);
       case ShutdownStage.steps when sameRun:
         _forget();
+      case ShutdownStage.steps when was.keepsOn:
+        _go(ShutdownStage.stopped, cameBack: true);
       case ShutdownStage.goingDown || ShutdownStage.gone when sameRun:
         _go(ShutdownStage.stopped);
       // Also from the steps: the link can go before the last one was heard of.
@@ -386,8 +406,10 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
     switch (state.stage) {
       case ShutdownStage.steps:
         // The rig goes on alone, and nobody here will hear how it ends: after
-        // the longest warm-up the lost link counts like any other.
-        _after(kShutdownUnheard, _forget);
+        // the longest warm-up the lost link counts like any other. With the
+        // computer on it does so from the start, and the rig tells the end once
+        // it answers again.
+        if (!state.keepsOn) _after(kShutdownUnheard, _forget);
       // Not from "did not shut down": a computer that hung may hang on, and
       // that link can be lost for another reason.
       case ShutdownStage.goingDown:
@@ -412,7 +434,7 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
   /// Every stage but the steps is news, so the window opens for it.
   void _go(
     ShutdownStage stage, {
-    bool? restart,
+    ShutdownThen? then,
     bool open = true,
     bool cameBack = false,
   }) {
@@ -423,7 +445,7 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
     }
     state = state.copyWith(
       stage: stage,
-      restart: restart,
+      then: then,
       open: open,
       cameBack: cameBack,
       error: stage == ShutdownStage.steps ? state.error : null,

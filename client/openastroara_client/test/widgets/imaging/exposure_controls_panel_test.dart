@@ -1078,6 +1078,15 @@ void main() {
       expect(shown(tester), '2.5');
     });
 
+    testWidgets('a comma before three digits marks thousands in English',
+        (tester) async {
+      final container = await _pump(tester);
+      await submit(tester, '1,200');
+      expect(container.read(exposureControllerProvider).exposure,
+          const Duration(seconds: 1200));
+      expect(shown(tester), '1200');
+    });
+
     testWidgets('whole seconds still display without a decimal',
         (tester) async {
       final container = await _pump(tester);

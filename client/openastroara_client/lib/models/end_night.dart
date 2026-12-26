@@ -20,6 +20,10 @@ abstract final class EndNightSteps {
 /// person every time. [name] is the wire spelling.
 enum ShutdownMount { leave, home, park }
 
+/// What the rig's computer does once the rig's steps are done, chosen by the
+/// person every time.
+enum ShutdownThen { shutDown, restart, keepOn }
+
 enum EndNightStepState {
   pending,
   running,
@@ -48,6 +52,7 @@ class EndNightStatus {
     this.steps = const [],
     this.hostActions,
     this.warmMinutesLeft,
+    this.shutDownHost = true,
   });
 
   factory EndNightStatus.fromJson(Map<String, dynamic> json) => EndNightStatus(
@@ -62,6 +67,7 @@ class EndNightStatus {
     ],
     hostActions: (json['host_actions'] as List?)?.whereType<String>().toSet(),
     warmMinutesLeft: (json['warm_minutes_left'] as num?)?.toInt(),
+    shutDownHost: json['shut_down_host'] != false,
   );
 
   /// idle · running · complete · cancelled · stopped (it ended by itself, the
@@ -81,13 +87,32 @@ class EndNightStatus {
   /// runs, and from an older daemon.
   final int? warmMinutesLeft;
 
+  /// False for a restart, for a run that leaves the computer on, and before the
+  /// first run.
+  final bool shutDownHost;
+
   bool get isRunning => state == 'running';
 
   EndNightStepState? stateOf(String id) =>
       steps.where((s) => s.id == id).firstOrNull?.state;
 
-  /// The computer restarts at the end in place of shutting down.
-  bool get restarts => stateOf(EndNightSteps.hostRestart) != null;
+  /// How this run ends for the computer.
+  ShutdownThen get then => stateOf(EndNightSteps.hostRestart) != null
+      ? ShutdownThen.restart
+      : runId != null && !shutDownHost
+      ? ShutdownThen.keepOn
+      : ShutdownThen.shutDown;
+
+  /// What may be started, the usual one first. The computer can always stay on,
+  /// but an older rig ([hostActions] null) would move the mount unasked.
+  List<ShutdownThen> get choices => switch (hostActions) {
+    null => const [],
+    final can => [
+      if (can.contains('shut_down')) ShutdownThen.shutDown,
+      if (can.contains('restart')) ShutdownThen.restart,
+      ShutdownThen.keepOn,
+    ],
+  };
 
   EndNightStepState? get _hostStep =>
       stateOf(EndNightSteps.hostRestart) ?? stateOf(EndNightSteps.hostPoweroff);
@@ -114,6 +139,7 @@ class EndNightStatus {
     steps: steps ?? this.steps,
     hostActions: hostActions,
     warmMinutesLeft: warmMinutesLeft,
+    shutDownHost: shutDownHost,
   );
 
   /// This status with one event of the same run folded in.

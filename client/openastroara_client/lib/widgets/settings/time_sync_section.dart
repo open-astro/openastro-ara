@@ -218,9 +218,9 @@ class _TimeSyncManualDialogState extends State<_TimeSyncManualDialog> {
       );
       return;
     }
-    final lat = double.tryParse(_lat.text.trim());
-    final lng = double.tryParse(_lng.text.trim());
-    final alt = double.tryParse(_alt.text.trim());
+    final lat = context.l10n.readNumber(_lat.text);
+    final lng = context.l10n.readNumber(_lng.text);
+    final alt = context.l10n.readNumber(_alt.text, thousands: true);
     final latGiven = _lat.text.trim().isNotEmpty;
     final lngGiven = _lng.text.trim().isNotEmpty;
     if (latGiven != lngGiven) {

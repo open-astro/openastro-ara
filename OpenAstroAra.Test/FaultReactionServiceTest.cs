@@ -220,6 +220,21 @@ namespace OpenAstroAra.Test {
             telescope.Verify(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
+        // #1185 — a fault in a step of the sky flats: what the reaction does later is not a move of the flats.
+        [Test]
+        public async Task A_reaction_to_a_fault_in_the_sky_flats_does_not_note_its_moves_as_theirs() {
+            LeftMoves? noted = new();
+            sequencer.Setup(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>())).Callback(() => noted = LeftMoves.Current).ReturnsAsync(1);
+            LeftMoves.Enter(new LeftMoves());
+
+            for (var i = 0; i < 3; i++) {
+                service.OnFault(Fault(DeviceType.Telescope, EquipmentFaultKind.StallTimeout));
+                await service.WhenIdleAsync();
+            }
+
+            Assert.That(noted, Is.Null);
+        }
+
         [Test]
         public async Task The_third_mount_op_fault_within_the_window_aborts_and_parks() {
             sequencer.Setup(s => s.AbortActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(2);

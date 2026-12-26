@@ -292,7 +292,7 @@ class _ImagingAutofocusPanelState extends ConsumerState<ImagingAutofocusPanel>
               getCanonical: () =>
                   ref.read(autofocusSettingsProvider).value?.triggerTempDeltaC.toString() ?? '',
               parse: (str) {
-                final v = double.tryParse(str);
+                final v = context.l10n.readNumber(str);
                 if (v != null) n.setTriggerTempDeltaC(v);
               },
             ),
@@ -304,7 +304,7 @@ class _ImagingAutofocusPanelState extends ConsumerState<ImagingAutofocusPanel>
               getCanonical: () =>
                   ref.read(autofocusSettingsProvider).value?.triggerHfrDriftPct.toString() ?? '',
               parse: (str) {
-                final v = double.tryParse(str);
+                final v = context.l10n.readNumber(str);
                 if (v != null) n.setTriggerHfrDriftPct(v);
               },
             ),

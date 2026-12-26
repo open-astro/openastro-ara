@@ -217,18 +217,20 @@ public sealed partial class FilterWheelService : IFilterWheelMediator {
     // position read (ASCOM: -1 while rotating) equal to the target. A failed read keeps the wait polling.
     private Task RunFilterChangeAsync(IFilterWheelDevice client, short target, CancellationToken ct) {
         var loggedReadFailure = false;
+        short? polled = null;
         return Command.RunAsync(new DeviceCommandRequest($"filter change to position {target}",
             Call: () => SendPosition(client, target),
             IsLive: () => _lifecycle.IsLive(client),
             CurrentDevice: () => _lifecycle.DeviceIfCurrent(client),
             Terminal: () => {
-                var polled = PollPosition(client);
+                polled = PollPosition(client);
                 if (polled is null && !loggedReadFailure) {
                     LogPositionPollFailed();
                     loggedReadFailure = true;
                 }
                 return polled is short position ? position == target : null;
-            }), ct);
+            },
+            Rests: () => polled >= 0), ct);
     }
 
     // One Position read of a change that waits for the wheel (null: it failed), folded straight into the §32.4 runtime

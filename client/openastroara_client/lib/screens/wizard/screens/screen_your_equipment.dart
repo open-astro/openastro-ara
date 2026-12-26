@@ -31,18 +31,27 @@ import '../../../widgets/adaptive_controls.dart';
 
 // ── shared parse helpers (same guards as the other wizard screens) ──────────
 
-int? _toInt(String raw) {
-  final t = raw.trim();
-  return t.isEmpty ? null : int.tryParse(t);
+/// As [_assignDouble], for a whole number.
+void _assignInt(
+  AppLocalizations l10n,
+  String raw,
+  void Function(int?) set,
+) {
+  final v = l10n.readWhole(raw);
+  if (v != null || raw.trim().isEmpty) set(v);
 }
 
-void _assignDouble(String raw, void Function(double?) set) {
-  final t = raw.trim();
-  if (t.isEmpty) {
+void _assignDouble(
+  AppLocalizations l10n,
+  String raw,
+  void Function(double?) set, {
+  bool thousands = false,
+}) {
+  if (raw.trim().isEmpty) {
     set(null);
     return;
   }
-  final v = double.tryParse(t);
+  final v = l10n.readNumber(raw, thousands: thousands);
   if (v != null) set(v);
 }
 
@@ -124,11 +133,11 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
   String? _prepareError;
 
   /// The fields whose text cannot be saved; the step waits for them.
-  final _badFields = <String>{};
+  final _badFields = <Object>{};
 
   // A field that goes away reports from its dispose, where no provider may
   // change.
-  void _fieldError(String field, bool bad) => scheduleMicrotask(() {
+  void _fieldError(Object field, bool bad) => scheduleMicrotask(() {
     if (!mounted) return;
     bad ? _badFields.add(field) : _badFields.remove(field);
     ref.read(wizardStepValidProvider.notifier).setValid(_badFields.isEmpty);
@@ -365,6 +374,7 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
 
     return WizardScreenScaffold(
       step: 3,
+      onUnreadable: _fieldError,
       intro: edit != null ? l.wizardEditEquipmentIntro : l.wizardEquipmentIntro,
       children: [
         if (_prepareError != null) _errorBanner(context, _prepareError!),
@@ -858,7 +868,7 @@ class _DetailsDisclosure extends StatelessWidget {
               : l.wizardManualPixelSizeNote,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: WizardInput.unsignedDecimal,
-          onChanged: (v) => _assignDouble(v, (d) => c.pixelSizeMicrons = d),
+          onChanged: (v) => _assignDouble(l, v, (d) => c.pixelSizeMicrons = d),
         ),
       WizardTextField(
         key: const ValueKey('details-camera-cooling'),
@@ -868,7 +878,7 @@ class _DetailsDisclosure extends StatelessWidget {
         keyboardType:
             const TextInputType.numberWithOptions(decimal: true, signed: true),
         inputFormatters: WizardInput.signedDecimal,
-        onChanged: (v) => _assignDouble(v, (d) => c.coolingTargetC = d),
+        onChanged: (v) => _assignDouble(l, v, (d) => c.coolingTargetC = d),
       ),
       WizardTextField(
         key: const ValueKey('details-camera-gain'),
@@ -876,7 +886,7 @@ class _DetailsDisclosure extends StatelessWidget {
         initialValue: c.defaultGain?.toString(),
         keyboardType: TextInputType.number,
         inputFormatters: WizardInput.unsignedInt,
-        onChanged: (v) => c.defaultGain = _toInt(v),
+        onChanged: (v) => _assignInt(l, v, (n) => c.defaultGain = n),
       ),
       WizardTextField(
         key: const ValueKey('details-camera-offset'),
@@ -884,7 +894,7 @@ class _DetailsDisclosure extends StatelessWidget {
         initialValue: c.defaultOffset?.toString(),
         keyboardType: TextInputType.number,
         inputFormatters: WizardInput.unsignedInt,
-        onChanged: (v) => c.defaultOffset = _toInt(v),
+        onChanged: (v) => _assignInt(l, v, (n) => c.defaultOffset = n),
       ),
       WizardTextField(
         key: const ValueKey('details-camera-readnoise'),
@@ -893,7 +903,7 @@ class _DetailsDisclosure extends StatelessWidget {
         helperText: l.wizardCameraReadNoiseNote,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         inputFormatters: WizardInput.unsignedDecimal,
-        onChanged: (v) => _assignDouble(v, (d) => c.readNoiseE = d),
+        onChanged: (v) => _assignDouble(l, v, (d) => c.readNoiseE = d),
       ),
       WizardTextField(
         key: const ValueKey('details-camera-qe'),
@@ -901,7 +911,7 @@ class _DetailsDisclosure extends StatelessWidget {
         initialValue: c.qePeakPct?.toString(),
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         inputFormatters: WizardInput.unsignedDecimal,
-        onChanged: (v) => _assignDouble(v, (d) => c.qePeakPct = d),
+        onChanged: (v) => _assignDouble(l, v, (d) => c.qePeakPct = d),
       ),
     ];
   }
@@ -919,7 +929,7 @@ class _DetailsDisclosure extends StatelessWidget {
               : l.wizardManualFocalLengthNote,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: WizardInput.unsignedDecimal,
-          onChanged: (v) => _assignDouble(v, (d) => t.focalLengthMm = d),
+          onChanged: (v) => _assignDouble(l, v, (d) => t.focalLengthMm = d, thousands: true),
         ),
       if (editing || _gapFor(MissingFact.aperture))
         WizardTextField(
@@ -928,13 +938,13 @@ class _DetailsDisclosure extends StatelessWidget {
           initialValue: t.apertureMm?.toString(),
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: WizardInput.unsignedDecimal,
-          onChanged: (v) => _assignDouble(v, (d) => t.apertureMm = d),
+          onChanged: (v) => _assignDouble(l, v, (d) => t.apertureMm = d, thousands: true),
         ),
       // §36.10 — the reducer or Barlow on the imaging train. Any factor (a
       // 0.63× SCT reducer, a 0.5× guide-scope reducer, a 2× Barlow); it sets
       // the effective focal length, the field of view and so the star
       // database the rig needs. Shown always: the driver never reports it.
-      _ReducerField(draft: draft),
+      _ReducerField(draft: draft, onError: (bad) => onError('reducer', bad)),
       // Not while the rig is read: the fields start from its values.
       if (rig case AsyncValue(isLoading: false, :final value)) ...[
         MeridianFlipField(draft: draft, saved: value?.safety),
@@ -991,7 +1001,7 @@ class _DetailsDisclosure extends StatelessWidget {
           helperText: l.wizardFocuserStepNote,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: WizardInput.unsignedDecimal,
-          onChanged: (v) => _assignDouble(v, (d) => f.stepSizeMicrons = d),
+          onChanged: (v) => _assignDouble(l, v, (d) => f.stepSizeMicrons = d),
         ),
       WizardTextField(
         key: const ValueKey('details-focuser-backlash-in'),
@@ -999,7 +1009,7 @@ class _DetailsDisclosure extends StatelessWidget {
         initialValue: f.backlashInSteps?.toString(),
         keyboardType: TextInputType.number,
         inputFormatters: WizardInput.unsignedInt,
-        onChanged: (v) => f.backlashInSteps = _toInt(v),
+        onChanged: (v) => _assignInt(l, v, (n) => f.backlashInSteps = n),
       ),
       WizardTextField(
         key: const ValueKey('details-focuser-backlash-out'),
@@ -1007,7 +1017,7 @@ class _DetailsDisclosure extends StatelessWidget {
         initialValue: f.backlashOutSteps?.toString(),
         keyboardType: TextInputType.number,
         inputFormatters: WizardInput.unsignedInt,
-        onChanged: (v) => f.backlashOutSteps = _toInt(v),
+        onChanged: (v) => _assignInt(l, v, (n) => f.backlashOutSteps = n),
       ),
     ];
   }
@@ -1030,8 +1040,11 @@ class _DetailsDisclosure extends StatelessWidget {
 /// sensor and pixel size come from its driver on the camera card; the focal
 /// length from the mount's). Owns the text controller; the draft is the state.
 class _ReducerField extends ConsumerStatefulWidget {
-  const _ReducerField({required this.draft});
+  const _ReducerField({required this.draft, required this.onError});
   final ProfileDraft draft;
+
+  /// Told while the text is no number, so that the step waits for it.
+  final ValueChanged<bool> onError;
 
   @override
   ConsumerState<_ReducerField> createState() => _ReducerFieldState();
@@ -1061,9 +1074,16 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
 
   // Out-of-range text stays visible in the field; say why the draft ignores it.
   String? _rangeError;
+  bool _bad = false;
+
+  void _report(bool bad) {
+    if (bad != _bad) widget.onError(bad);
+    _bad = bad;
+  }
 
   @override
   void dispose() {
+    _report(false);
     _ctl.dispose();
     super.dispose();
   }
@@ -1100,7 +1120,15 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
   static const double _minFactor = 0.1;
   static const double _maxFactor = 5;
 
+  void _typed(String text) {
+    final l10n = context.l10n, v = l10n.readNumber(text);
+    if (v != null || text.trim().isEmpty) return _set(v);
+    _report(true);
+    setState(() => _rangeError = l10n.numberUnreadable);
+  }
+
   void _set(double? v) {
+    _report(false);
     if (v != null && v > 0 && (v < _minFactor || v > _maxFactor)) {
       setState(() => _rangeError = context.l10n.wizardReducerRange(
           formatReducer(_minFactor),
@@ -1136,7 +1164,7 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
           ),
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: WizardInput.unsignedDecimal,
-          onChanged: (v) => _set(double.tryParse(v.trim())),
+          onChanged: _typed,
         ),
         const SizedBox(height: 6),
         Wrap(

@@ -276,7 +276,7 @@ class _GuidingTuneDialogState extends ConsumerState<GuidingTuneDialog> {
                           // entry never enters the draft, so the canonical
                           // resync snaps the field back — and Apply can never
                           // silently drop it.
-                          final v = double.tryParse(s);
+                          final v = context.l10n.readNumber(s);
                           if (v != null && v >= 0) {
                             _edit((d) => d.copyWith(minimumMove: v));
                           }
@@ -287,7 +287,7 @@ class _GuidingTuneDialogState extends ConsumerState<GuidingTuneDialog> {
                         currentValue: phd2.decMinimumMove.toString(),
                         getCanonical: () => (_current ?? phd2).decMinimumMove.toString(),
                         parse: (s) {
-                          final v = double.tryParse(s);
+                          final v = context.l10n.readNumber(s);
                           if (v != null && v >= 0) {
                             _edit((d) => d.copyWith(decMinimumMove: v));
                           }
@@ -366,7 +366,7 @@ class _GuidingTuneDialogState extends ConsumerState<GuidingTuneDialog> {
                         getCanonical: () => (_current ?? phd2).ditherMainPx.toString(),
                         parse: (s) {
                           // Mirror setDitherMainPx's bound (>= 0) — see above.
-                          final v = double.tryParse(s);
+                          final v = context.l10n.readNumber(s);
                           if (v != null && v >= 0) {
                             _edit((d) => d.copyWith(ditherMainPx: v));
                           }
