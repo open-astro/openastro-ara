@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 
 import 'app_localizations.dart';
 
@@ -19,4 +20,13 @@ AppLocalizations l10nFor(Locale? picked) {
 extension L10nContext on BuildContext {
   AppLocalizations get l10n =>
       AppLocalizations.of(this) ?? lookupAppLocalizations(const Locale('en'));
+}
+
+extension L10nNumbers on AppLocalizations {
+  /// [value] with [digits] decimals and the language's decimal sign: "1.42", in Portuguese "1,42".
+  String decimal(num value, int digits) => decimalSign(value.toStringAsFixed(digits));
+
+  /// A number written with a point, with the language's decimal sign.
+  String decimalSign(String number) =>
+      number.replaceFirst('.', NumberFormat.decimalPattern(localeName).symbols.DECIMAL_SEP);
 }

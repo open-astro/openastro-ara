@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:ui' show Locale;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/discovered_device.dart';
 import 'package:openastroara/models/equipment_readiness.dart';
 import 'package:openastroara/models/profile_draft.dart';
@@ -97,6 +99,7 @@ ProviderContainer _container(DeviceFactsSource source) {
 }
 
 void main() {
+  final en = lookupAppLocalizations(const Locale('en'));
   test('readAll reads every assigned type in parallel and lands per-type '
       'results', () async {
     final source = _FakeSource(
@@ -147,8 +150,8 @@ void main() {
         .readAll(_server, EquipmentSlots()..mountDeviceId = 'mnt-1');
     final mount = c.read(wizardEquipmentReadinessProvider)[EquipmentDeviceType.mount]!;
     expect(mount.state, ReadinessState.ready);
-    expect(mount.facts.map((f) => f.label), contains('Unguided ceiling'));
-    expect(mount.facts.singleWhere((f) => f.label == 'Unguided ceiling').value,
+    expect(mount.facts.map((f) => f.label(en)), contains('Unguided ceiling'));
+    expect(mount.facts.singleWhere((f) => f.label(en) == 'Unguided ceiling').value(en),
         startsWith('45 s · measured $localDate'));
   });
 
@@ -165,7 +168,7 @@ void main() {
     final mount = c.read(wizardEquipmentReadinessProvider)[EquipmentDeviceType.mount]!;
     expect(mount.state, ReadinessState.ready, reason: 'the ceiling is informational only');
     expect(mount.gaps, isEmpty);
-    expect(mount.facts.map((f) => f.label), isNot(contains('Unguided ceiling')));
+    expect(mount.facts.map((f) => f.label(en)), isNot(contains('Unguided ceiling')));
   });
 
   test('an assigned device missing from the bridge is unreachable with a '
@@ -218,7 +221,7 @@ void main() {
     final r =
         c.read(wizardEquipmentReadinessProvider)[EquipmentDeviceType.rotator]!;
     expect(r.state, ReadinessState.unreachable);
-    expect(r.gaps.single.hint, contains('Recheck to retry'));
+    expect(r.gaps.single.hint(en), contains('Recheck to retry'));
   });
 
   test('recheck replaces exactly one card and leaves the rest alone',
@@ -263,7 +266,7 @@ void main() {
 
     final map = c.read(wizardEquipmentReadinessProvider);
     expect(map[EquipmentDeviceType.filterWheel]!.state, ReadinessState.ready);
-    expect(map[EquipmentDeviceType.filterWheel]!.facts.first.value, 'L · R');
+    expect(map[EquipmentDeviceType.filterWheel]!.facts.first.value(en), 'L · R');
     // The camera card was not re-read or disturbed.
     expect(map[EquipmentDeviceType.camera]!.state, ReadinessState.ready);
     expect(fixed.closes, 1);
