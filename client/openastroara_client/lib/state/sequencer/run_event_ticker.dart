@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/sequence/sequence_summary.dart';
 import '../../models/tracking_calibration.dart';
+import '../../models/ws_event_types.dart';
 import '../ws/ws_providers.dart';
 import '../tracking/tracking_probe_live_state.dart';
 import 'sequence_list_state.dart';
@@ -105,11 +106,13 @@ class RunEventTickerNotifier extends Notifier<List<RunTickerEvent>> {
         );
         return;
       }
-      if (event.type != 'frame.complete') return;
-      final filter = event.payload['filter_name'];
+      if (event.type != WsEventTypes.frameComplete) return;
+      final frame = event.payloadAs(FrameCompletePayload.fromJson);
+      if (frame == null) return;
+      final filter = frame.filterName ?? '';
       _push(
           RunTickerKind.frame,
-          filter is String && filter.isNotEmpty
+          filter.isNotEmpty
               ? 'Frame captured · $filter'
               : 'Frame captured');
     });
