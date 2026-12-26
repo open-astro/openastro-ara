@@ -364,6 +364,10 @@ public sealed class FilterOffsetCalibrationService {
             return null;
         }
         try {
+            // Connected in place of the motorised wheel meanwhile: it would wait for a hand swap, without a time limit.
+            if (await _wheel.GetAsync(CancellationToken.None).ConfigureAwait(false) is { Manual: true }) {
+                throw new InvalidOperationException("the manual filter wheel can't change filters by itself");
+            }
             await _wheelMediator.ChangeFilter(new FilterInfo(reference.Name, reference.PreviousOffset, (short)reference.Position), null, CancellationToken.None).ConfigureAwait(false);
             await _focuserMediator.MoveFocuser(position, CancellationToken.None).ConfigureAwait(false);
             return null;

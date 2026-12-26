@@ -63,6 +63,8 @@ namespace OpenAstroAra.Test {
             public readonly TaskCompletionSource ChangeBlocked = new(TaskCreationOptions.RunContinuationsAsynchronously);
             /// <summary>Holds the filter change that puts the reference back, until the test completes it.</summary>
             public TaskCompletionSource? HoldReturn;
+            /// <summary>The wheel jams on the way back to the reference filter.</summary>
+            public bool BreakReturn;
             public readonly TaskCompletionSource Returning = new(TaskCreationOptions.RunContinuationsAsynchronously);
             public int CurrentSlot = 3;
             public int FocuserPosition = 5000;
@@ -112,6 +114,9 @@ namespace OpenAstroAra.Test {
                         if (HoldReturn is { } hold && !ct.CanBeCanceled) { // the put-back is the one change that no cancel stops
                             Returning.TrySetResult();
                             await hold.Task;
+                        }
+                        if (BreakReturn && !ct.CanBeCanceled) {
+                            throw new InvalidOperationException("the wheel jammed");
                         }
                         CurrentSlot = f.Position;
                         return f;
@@ -191,6 +196,16 @@ namespace OpenAstroAra.Test {
                 }
                 Assert.Fail("the calibration never ended");
                 return default;
+            }
+
+            /// <summary>The job of a calibration lands a moment after the calibration itself; until then a new one is refused.</summary>
+            public async Task WaitForTheJobAsync() {
+                var jobs = App.Services.GetRequiredService<IBatchJobService>();
+                var job = Service.Snapshot()!.JobId;
+                for (var i = 0; jobs.GetJob(job)?.State is "queued" or "running"; i++) {
+                    Assert.That(i, Is.LessThan(250), "the job never landed");
+                    await Task.Delay(20);
+                }
             }
 
             public async ValueTask DisposeAsync() {
@@ -416,13 +431,49 @@ namespace OpenAstroAra.Test {
             Assert.That(await rig.PostAsync("discard"), Is.EqualTo(204));
         }
 
+        // A return that does not work ends the calibration too, and says so: nothing waits for a wheel that will not come back.
+        [TestCase("a jammed wheel", "Could not return to the reference filter L: the wheel jammed")]
+        [TestCase("a manual wheel", "Could not return to the reference filter L: the manual filter wheel can't change filters by itself")]
+        public async Task A_reference_filter_that_does_not_come_back_ends_the_calibration_with_the_reason(string instead, string reason) {
+            await using var rig = new Rig { BlockOnSlot = 1, BreakReturn = instead == "a jammed wheel" };
+            rig.Seed([1000, 1000, 1000], [1040]);
+            await rig.StartAsync();
+            using var started = await rig.CalibrateAsync(0, 1);
+            await rig.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (instead == "a manual wheel") {
+                rig.Manual = true; // connected in the middle of the calibration
+                rig.HoldReturn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); // it waits for a hand
+            }
+
+            Assert.That(await rig.PostAsync("cancel"), Is.EqualTo(204));
+            var result = await rig.WaitForEndAsync();
+
+            Assert.Multiple(() => {
+                Assert.That(result.GetProperty("state").GetString(), Is.EqualTo("cancelled"));
+                Assert.That(result.GetProperty("reason").GetString(), Is.EqualTo(reason));
+                Assert.That(result.GetProperty("filters").EnumerateArray().Select(f => f.GetProperty("status").GetString()), Has.None.EqualTo("pending"));
+            });
+
+            await rig.WaitForTheJobAsync();
+            (rig.Manual, rig.HoldReturn, rig.BreakReturn, rig.BlockOnSlot) = (false, null, false, null);
+            using var again = await rig.CalibrateAsync(0, 1);
+            Assert.That((int)again.StatusCode, Is.EqualTo(202), "a new calibration starts");
+            Assert.That((await rig.WaitForEndAsync()).GetProperty("state").GetString(), Is.EqualTo("complete"));
+        }
+
         // The job of the calibration before this one may need a moment more to land.
-        [Test]
-        public async Task A_calibration_the_job_service_refuses_does_not_stay_running() {
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task A_calibration_the_job_service_refuses_does_not_stay_running(bool resultsWaitForSave) {
             await using var rig = new Rig();
             rig.Seed([1000, 1000], [1040]);
             await rig.StartAsync();
             var jobs = rig.App.Services.GetRequiredService<IBatchJobService>();
+            if (resultsWaitForSave) {
+                using var first = await rig.CalibrateAsync(0, 1);
+                await rig.WaitForEndAsync();
+                await rig.WaitForTheJobAsync();
+            }
             var earlier = jobs.Enqueue("filter_offset_calibration", 1, (_, ct) => Task.Delay(Timeout.Infinite, ct), "an earlier calibration");
 
             using var refused = await rig.CalibrateAsync(0, 1);
@@ -432,7 +483,8 @@ namespace OpenAstroAra.Test {
                 Assert.That(problem.GetProperty("detail").GetString(), Is.EqualTo("Focus offsets can't be calibrated while an offset calibration is already running."));
                 Assert.That(rig.Service.IsRunning, Is.False, "no job runs for it, so nothing would ever end it");
             });
-            Assert.That(await rig.GetAsync(), Is.Null);
+            var kept = await rig.GetAsync();
+            Assert.That(kept is { } results ? IntOrNull(Row(results, 1), "offset") : null, Is.EqualTo(resultsWaitForSave ? 40 : (int?)null), "the results before it still wait for Save");
             jobs.TryCancel(earlier.JobId);
         }
 
