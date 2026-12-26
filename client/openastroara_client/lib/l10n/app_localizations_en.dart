@@ -5619,6 +5619,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'Put the screen or light box over the scope, then press Resume to take the flats.';
 
   @override
+  String get calibrationDarkExposures => 'Exposures (s, comma-separated)';
+
+  @override
+  String get calibrationDarkExposuresBad =>
+      'Exposures: comma-separated seconds, e.g. 60, 300';
+
+  @override
+  String get calibrationDarkTemperatures =>
+      'Sensor temperatures (°C, comma-separated)';
+
+  @override
   String calibrationNextTwilightDusk(String time) {
     return 'Next twilight: dusk, from $time.';
   }
@@ -6463,6 +6474,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get wizardKitResetOnSave => 'Reset to default on Save';
+
+  @override
+  String get numberUnreadable => 'Enter a number.';
+
+  @override
+  String get numberNotWhole => 'Enter a whole number.';
 
   @override
   String get wizardBasicsIntro =>
