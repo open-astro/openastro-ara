@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
 using System.Threading;
 
@@ -30,32 +31,26 @@ namespace OpenAstroAra.Server.Endpoints;
 /// </summary>
 public static class BahtinovFocusEndpoints {
 
-    /// <summary>The Problem <c>title</c> of the 409 a camera user gets while the readout runs.</summary>
-    public const string ActiveProblemTitle = "bahtinov_focus_active";
+    /// <summary>The run guards' refusal (autofocus, sequence start), <c>bahtinov-focus-active</c>: while the readout runs
+    /// the mask is on, so a sweep would fit diffraction spikes and a sequence would image through it.
+    /// <paramref name="before"/> finishes "…remove the mask before …".</summary>
+    internal static void ThrowIfMaskOn(IBahtinovFocusService bahtinov, string before) {
+        if (bahtinov.IsActive) {
+            throw new RefusalException(RefusalCatalog.BahtinovFocusActive,
+                $"The Bahtinov focus readout is running. Finish it and remove the mask before {before}.");
+        }
+    }
 
-    /// <summary>The run guards' refusal (autofocus, sequence start): while the readout runs the mask is on, so
-    /// a sweep would fit diffraction spikes and a sequence would image through it. Null when the camera is free
-    /// of it. <paramref name="before"/> finishes "…remove the mask before …".</summary>
-    internal static IResult? MaskOnConflict(IBahtinovFocusService bahtinov, string before) =>
-        bahtinov.IsActive
-            ? Results.Problem(title: ActiveProblemTitle,
-                detail: $"The Bahtinov focus readout is running. Finish it and remove the mask before {before}.",
-                statusCode: StatusCodes.Status409Conflict)
-            : null;
     /// <summary>The body of <c>POST /bahtinov-focus/start</c>.</summary>
     internal static async System.Threading.Tasks.Task<IResult> StartAsync(BahtinovFocusStartRequestDto request, IBahtinovFocusService svc,
             FilterOffsetCalibrationService? offsets, CancellationToken ct) {
         // #1675 — one focus routine at a time.
-        if (EquipmentEndpoints.OffsetCalibrationConflict(offsets, "starting the Bahtinov readout") is { } calibrating) {
-            return calibrating;
-        }
+        EquipmentEndpoints.ThrowIfCalibratingOffsets(offsets, "starting the Bahtinov readout");
         try {
             await svc.StartAsync(request, ct);
             return Results.Accepted();
         } catch (System.ArgumentException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-        } catch (System.InvalidOperationException ex) when (ex is not System.ObjectDisposedException) {
-            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         }
     }
 
@@ -68,6 +63,7 @@ public static class BahtinovFocusEndpoints {
             .Produces(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `offset-calibration-active` while a focus offset calibration runs, `bahtinov-focus-active` when the readout runs already, or `another-routine-running` (with `routine`) while a plan or another routine uses the main camera.")
             .WithName("StartBahtinovFocus")
             .WithSummary("Start the Bahtinov mask focus readout on the main camera.");
 

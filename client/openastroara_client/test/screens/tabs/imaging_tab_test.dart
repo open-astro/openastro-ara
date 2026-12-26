@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/models/ws_event.dart';
 import 'package:openastroara/screens/tabs/imaging_tab.dart';
@@ -330,6 +331,35 @@ void main() {
     expect(progress.phase, CapturePhase.failed);
     expect(progress.error, _noDisk);
     expect(find.text(_noDisk), findsOneWidget);
+
+    await _teardown(tester, rig);
+  });
+
+  testWidgets('Take One onto a full disk shows the words of the app', (tester) async {
+    final server = await _loopback(tester, (req) async {
+      req.response
+        ..statusCode = HttpStatus.conflict
+        ..headers.contentType =
+            ContentType('application', 'problem+json', charset: 'utf-8')
+        ..write(jsonEncode({
+          'title': 'The storage disk is full',
+          'status': 409,
+          'reason': 'storage-full',
+          'free_gb': 0.4,
+          'detail': 'THE DAEMON SENTENCE',
+        }));
+      await req.response.close();
+    });
+    final rig = await _pumpTab(
+      tester,
+      server: AraServer(hostname: '127.0.0.1', port: server.port),
+    );
+
+    await _takeOneUntilSettled(tester, rig);
+
+    final said = lookupAppLocalizations(const Locale('en')).refusalStorageFull('0.4');
+    expect(rig.container.read(captureProgressProvider).error, said);
+    expect(find.text(said), findsOneWidget);
 
     await _teardown(tester, rig);
   });

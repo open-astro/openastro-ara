@@ -153,7 +153,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task From_here_a_check_with_no_safe_room_for_the_longer_tracking_gets_three_points() {
-            var mount = GemHere(-1.0, 10.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
+            var mount = GemHere(-1.0, 10.0, ClockFromNow()); // no real time: a busy machine stops a motor late
             var ws = new WsRecorder();
             var store = TenDegreeStore();
             using var svc = NewHereService(mount, ws, store);

@@ -2406,6 +2406,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get planActionPutBack => 'put it back';
 
   @override
+  String get planActionEndFlats => 'add the end-of-night flats';
+
+  @override
   String get planActionReorder => 'reorder the queue';
 
   @override
@@ -2427,7 +2430,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get planActionStop => 'stop the run';
 
   @override
-  String get planRunEnding => 'The run is ending; this target can\'t join it.';
+  String get planRunEnding =>
+      'The run is ending; this target can\'t join it. To image again, stop the run, then start a new plan.';
 
   @override
   String get planQueueBusy =>
@@ -7795,7 +7799,84 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get refusalStorageUnavailable =>
-      'The storage disk is missing. Plug it back in, then try again.';
+      'There is no storage disk. Plug in your disk, or choose one in Storage settings, then try again.';
+
+  @override
+  String refusalStorageFull(String free) {
+    return 'The storage disk is full: $free GB free. Free some space, or choose another disk in Storage settings, then try again.';
+  }
+
+  @override
+  String get refusalBahtinovFocusActive =>
+      'The Bahtinov readout is running. Finish it and take the mask off, then try again.';
+
+  @override
+  String get refusalNoTargetInHand =>
+      'The plan is not on a target right now, so there is none to skip.';
+
+  @override
+  String get refusalFrameCatalogUnavailable =>
+      'Ara on your rig cannot add frames to its library right now. Restart Ara on your rig, then try again.';
+
+  @override
+  String get refusalOffsetCalibrationActive =>
+      'A focus offset calibration is running. Stop it, or let it finish, then try again.';
+
+  @override
+  String refusalAnotherRoutineRunning(String routine) {
+    String _temp0 = intl.Intl.selectLogic(routine, {
+      'plan': 'A plan is running.',
+      'polar_align': 'Polar alignment is running.',
+      'center': 'Centering is running.',
+      'end_night': 'End Night is running.',
+      'guiding_step': 'The Guiding step is running.',
+      'position_check': 'The check of the mount\'s position is running.',
+      'offset_calibration': 'A focus offset calibration is running.',
+      'autofocus': 'Autofocus is running.',
+      'bahtinov': 'The Bahtinov readout is running.',
+      'guide_focus': 'The guide camera\'s live focus is running.',
+      'guide_darks': 'The guide dark build is running.',
+      'rotation': 'The Rotate camera readout is running.',
+      'live_view': 'Live View is running.',
+      'other': 'A plan or another routine is using a camera or the focuser.',
+    });
+    return '$_temp0 Stop it, or let it finish, then try again.';
+  }
+
+  @override
+  String refusalDevicesNotConnected(String missing) {
+    String _temp0 = intl.Intl.selectLogic(missing, {
+      'camera_focuser': 'The camera and the focuser are not connected.',
+      'camera_filter_wheel':
+          'The camera and the filter wheel are not connected.',
+      'focuser_filter_wheel':
+          'The focuser and the filter wheel are not connected.',
+      'other':
+          'The camera, the focuser and the filter wheel are not connected.',
+    });
+    return '$_temp0 Connect them, then try again.';
+  }
+
+  @override
+  String get refusalFocuserNotConnected =>
+      'No focuser is connected. Connect it, then try again.';
+
+  @override
+  String get refusalFilterWheelNotConnected =>
+      'No filter wheel is connected. Connect it, then try again.';
+
+  @override
+  String get runNowhereToSaveTitle => 'Can\'t save frames';
+
+  @override
+  String get paletteActionStartTracking => 'start tracking';
+
+  @override
+  String get paletteActionCoolerOff => 'switch the cooler off';
+
+  @override
+  String get paletteDeviceNotReady =>
+      'the device is not connected, or busy with another command.';
 
   @override
   String refusalBelowHorizonLimit(String altitude, String limit) {
@@ -14089,6 +14170,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get planActionPutBack => 'colocá-lo de volta';
 
   @override
+  String get planActionEndFlats => 'adicionar os flats do fim da noite';
+
+  @override
   String get planActionReorder => 'reordenar a fila';
 
   @override
@@ -14111,7 +14195,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get planRunEnding =>
-      'A sessão está terminando; este alvo não pode entrar nela.';
+      'A sessão está terminando; este alvo não pode entrar nela. Para fotografar de novo, pare a sessão e depois comece um novo plano.';
 
   @override
   String get planQueueBusy =>
@@ -19512,7 +19596,87 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get refusalStorageUnavailable =>
-      'O disco de armazenamento não foi encontrado. Reconecte-o e tente de novo.';
+      'Não há disco de armazenamento. Conecte o seu disco, ou escolha um em Configurações de armazenamento, e tente de novo.';
+
+  @override
+  String refusalStorageFull(String free) {
+    return 'O disco de armazenamento está cheio: $free GB livres. Libere espaço, ou escolha outro disco em Configurações de armazenamento, e tente de novo.';
+  }
+
+  @override
+  String get refusalBahtinovFocusActive =>
+      'A leitura de Bahtinov está em andamento. Conclua-a, tire a máscara e tente de novo.';
+
+  @override
+  String get refusalNoTargetInHand =>
+      'O plano não está em um alvo agora, então não há nenhum para pular.';
+
+  @override
+  String get refusalFrameCatalogUnavailable =>
+      'O Ara no seu setup não consegue adicionar quadros à biblioteca dele agora. Reinicie o Ara no seu setup e tente de novo.';
+
+  @override
+  String get refusalOffsetCalibrationActive =>
+      'Uma calibração dos offsets de foco está em andamento. Pare-a, ou espere ela terminar, e tente de novo.';
+
+  @override
+  String refusalAnotherRoutineRunning(String routine) {
+    String _temp0 = intl.Intl.selectLogic(routine, {
+      'plan': 'Um plano está em andamento.',
+      'polar_align': 'O alinhamento polar está em andamento.',
+      'center': 'O centramento está em andamento.',
+      'end_night': 'O Encerrar noite está em andamento.',
+      'guiding_step': 'A etapa de Guiagem está em andamento.',
+      'position_check':
+          'A verificação da posição da montagem está em andamento.',
+      'offset_calibration':
+          'Uma calibração dos offsets de foco está em andamento.',
+      'autofocus': 'O foco automático está em andamento.',
+      'bahtinov': 'A leitura de Bahtinov está em andamento.',
+      'guide_focus': 'O foco ao vivo da câmera de guia está em andamento.',
+      'guide_darks': 'A criação dos darks de guiagem está em andamento.',
+      'rotation': 'A leitura de Girar câmera está em andamento.',
+      'live_view': 'O Live View está em andamento.',
+      'other':
+          'Um plano ou outra rotina está usando uma câmera ou o focalizador.',
+    });
+    return '$_temp0 Espere terminar, ou cancele, e tente de novo.';
+  }
+
+  @override
+  String refusalDevicesNotConnected(String missing) {
+    String _temp0 = intl.Intl.selectLogic(missing, {
+      'camera_focuser': 'A câmera e o focalizador não estão conectados.',
+      'camera_filter_wheel':
+          'A câmera e a roda de filtros não estão conectadas.',
+      'focuser_filter_wheel':
+          'O focalizador e a roda de filtros não estão conectados.',
+      'other':
+          'A câmera, o focalizador e a roda de filtros não estão conectados.',
+    });
+    return '$_temp0 Conecte tudo e tente de novo.';
+  }
+
+  @override
+  String get refusalFocuserNotConnected =>
+      'Nenhum focalizador está conectado. Conecte-o e tente de novo.';
+
+  @override
+  String get refusalFilterWheelNotConnected =>
+      'Nenhuma roda de filtros está conectada. Conecte-a e tente de novo.';
+
+  @override
+  String get runNowhereToSaveTitle => 'Não é possível salvar os quadros';
+
+  @override
+  String get paletteActionStartTracking => 'iniciar o rastreamento';
+
+  @override
+  String get paletteActionCoolerOff => 'desligar a refrigeração';
+
+  @override
+  String get paletteDeviceNotReady =>
+      'o dispositivo não está conectado, ou está ocupado com outro comando.';
 
   @override
   String refusalBelowHorizonLimit(String altitude, String limit) {
