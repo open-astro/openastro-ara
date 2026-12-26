@@ -154,16 +154,14 @@ public static partial class EquipmentEndpoints {
         }
     }
 
-    /// <summary>POST /equipment/filterwheel/change. Out of range is the caller's mistake (400);
-    /// not connected, or a manual wheel with no filters, is a state conflict (409). Both used to
-    /// surface as 500. A disposed service is the daemon shutting down and stays a 5xx.</summary>
+    /// <summary>POST /equipment/filterwheel/change. Out of range is the caller's mistake (400); a wheel that is not
+    /// connected, or a manual one with no filters, is refused by the wheel's service (ADR 0022) as
+    /// <c>filter-wheel-not-connected</c> or <c>manual-wheel-no-filters</c>.</summary>
     internal static async Task<IResult> ChangeFilterAsync(FilterChangeRequestDto request, string? key, IFilterWheelService svc, CancellationToken ct) {
         try {
             return Results.Accepted(value: await svc.ChangeFilterAsync(request, key, ct));
         } catch (ArgumentOutOfRangeException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-        } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
-            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         }
     }
 
@@ -201,31 +199,27 @@ public static partial class EquipmentEndpoints {
     }
 
     /// <summary>#1298 — POST /equipment/filterwheel/installed: the user reports the filter now in
-    /// the manual wheel. 409 when the selected wheel is not the manual one or is not connected;
-    /// 400 for a slot it does not have.</summary>
+    /// the manual wheel. Refused as <c>not-manual-filter-wheel</c> when the selected wheel is not the manual one, and
+    /// as a change is when it is not connected or has no filters; 400 for a slot it does not have.</summary>
     internal static async Task<IResult> ReportFilterInstalledAsync(FilterInstalledRequestDto request, FilterWheelRouter router, CancellationToken ct) {
         if (!router.ManualSelected) {
-            return Results.Problem(title: "not_manual_filter_wheel",
-                detail: "The selected filter wheel moves its own filters; /installed is for the manual filter wheel.",
-                statusCode: StatusCodes.Status409Conflict);
+            throw new RefusalException(RefusalCatalog.NotManualFilterWheel,
+                "The selected filter wheel moves its own filters; /installed is for the manual filter wheel.");
         }
         try {
             await router.Manual.ReportInstalledAsync(request.Position, ct);
             return Results.NoContent();
         } catch (ArgumentOutOfRangeException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-        } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
-            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         }
     }
 
     /// <summary>#1298 — POST /equipment/filterwheel/swap/cancel: drop a standing hand-swap prompt.
-    /// 409 when the selected wheel is not the manual one.</summary>
+    /// Refused as <c>not-manual-filter-wheel</c> when the selected wheel is not the manual one.</summary>
     internal static async Task<IResult> CancelManualSwapAsync(FilterWheelRouter router, CancellationToken ct) {
         if (!router.ManualSelected) {
-            return Results.Problem(title: "not_manual_filter_wheel",
-                detail: "The selected filter wheel moves its own filters; there is no hand swap to cancel.",
-                statusCode: StatusCodes.Status409Conflict);
+            throw new RefusalException(RefusalCatalog.NotManualFilterWheel,
+                "The selected filter wheel moves its own filters; there is no hand swap to cancel.");
         }
         await router.Manual.CancelPendingAsync(ct);
         return Results.NoContent();
@@ -310,18 +304,15 @@ public static partial class EquipmentEndpoints {
             var dto = await GetCameraWithHeaterAsync(svc, switches, ct); return dto is null ? Results.NotFound() : Results.Ok(dto);
         });
         // The guider's camera is refused as the main camera while the guider is connected (409
-        // `guide_camera_in_use`): two clients on one sensor break guiding. `?force=true` overrides for the
+        // `guide-camera-in-use`): two clients on one sensor break guiding. `?force=true` overrides for the
         // user who knows (the guider is about to be disconnected, or the match is a false positive).
         camera.MapPost("/connect", async ([FromBody] ConnectRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key,
-                bool? force, ICameraService svc, IEquipmentSelectionStore selectionStore, IGuiderService guider, IProfileStore profiles, CancellationToken ct) => {
-            if (force != true && await GuideCameraInUseAsync(request.Device, guider, profiles, ct)) {
-                return Results.Problem(
-                    title: "guide_camera_in_use",
-                    detail: CameraConnectGuard.Detail(request.Device, profiles.GetPhd2Settings()),
-                    statusCode: StatusCodes.Status409Conflict);
-            }
-            return await ConnectAndRememberAsync(request, selectionStore, local => svc.ConnectAsync(local, key, ct), ct);
-        });
+                bool? force, ICameraService svc, IEquipmentSelectionStore selectionStore, IGuiderService guider, IProfileStore profiles, CancellationToken ct) =>
+            await ConnectCameraAsync(request, key, force, svc, selectionStore, guider, profiles, ct))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("The 409 problem carries the `reason` `guide-camera-in-use` (ADR 0022): the device is the connected guider's own camera. `force=true` connects it all the same.");
         camera.MapPost("/disconnect", async ([FromHeader(Name = "Idempotency-Key")] string? key, ICameraService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.DisconnectAsync(key, ct)));
         camera.MapPost("/exposure", async ([FromBody] ExposureRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, ICameraService svc, CancellationToken ct) =>
@@ -522,10 +513,14 @@ public static partial class EquipmentEndpoints {
             await ConnectAndRememberAsync(request, selectionStore, local => svc.ConnectAsync(local, key, ct), ct));
         filterwheel.MapPost("/disconnect", async ([FromHeader(Name = "Idempotency-Key")] string? key, IFilterWheelService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.DisconnectAsync(key, ct)));
-        // An out-of-range slot is the caller's mistake (400) and a wheel that is not connected
-        // (or a manual one with no filters) a state conflict (409); both used to surface as 500.
+        // An out-of-range slot is the caller's mistake (400), and a wheel that is not connected
+        // (or a manual one with no filters) a refusal (409).
         filterwheel.MapPost("/change", ([FromBody] FilterChangeRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, IFilterWheelService svc, CancellationToken ct) =>
-            ChangeFilterAsync(request, key, svc, ct));
+            ChangeFilterAsync(request, key, svc, ct))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `filter-wheel-not-connected`, or `manual-wheel-no-filters` when the manual filter wheel has no filters.");
         // #1298 — manual filter wheel: the user reports the filter now in the train (completes a
         // pending hand swap to it), or drops a standing swap prompt. 409 when the selected wheel
         // is not the manual one.
@@ -533,11 +528,13 @@ public static partial class EquipmentEndpoints {
             ReportFilterInstalledAsync(request, router, ct))
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `not-manual-filter-wheel` when the manual filter wheel is not the selected one, `filter-wheel-not-connected` or `manual-wheel-no-filters`.");
         filterwheel.MapPost("/swap/cancel", (FilterWheelRouter router, CancellationToken ct) =>
             CancelManualSwapAsync(router, ct))
             .Produces(StatusCodes.Status204NoContent)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("The 409 problem carries the `reason` `not-manual-filter-wheel` (ADR 0022).");
         // #1675 — calibrate each filter's focus offset as a background job; the results wait on the daemon
         // for Save or Discard.
         MapOffsetCalibration(filterwheel);
@@ -1121,24 +1118,27 @@ public static partial class EquipmentEndpoints {
             .ProducesProblem(StatusCodes.Status404NotFound)
             .WithName("GetFilterOffsetCalibration");
         filterwheel.MapPost("/offsets/calibration/cancel", (FilterOffsetCalibrationService svc) =>
-            svc.TryCancel() ? Results.NoContent() : NothingToActOn("No offset calibration is running."))
+            svc.TryCancel() ? Results.NoContent()
+                : throw new RefusalException(RefusalCatalog.OffsetCalibrationNotRunning, "No offset calibration is running."))
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("The 409 problem carries the `reason` `offset-calibration-not-running` (ADR 0022).")
             .WithName("CancelFilterOffsetCalibration");
         filterwheel.MapPost("/offsets/calibration/save", (FilterOffsetCalibrationService svc) =>
-            svc.TrySave() ? Results.NoContent() : NothingToActOn("No finished offset calibration to save."))
+            svc.TrySave() ? Results.NoContent()
+                : throw new RefusalException(RefusalCatalog.OffsetCalibrationNoResults, "No finished offset calibration to save."))
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("The 409 problem carries the `reason` `offset-calibration-no-results` (ADR 0022).")
             .WithName("SaveFilterOffsetCalibration");
         filterwheel.MapPost("/offsets/calibration/discard", (FilterOffsetCalibrationService svc) =>
-            svc.TryDiscard() ? Results.NoContent() : NothingToActOn("No finished offset calibration to discard."))
+            svc.TryDiscard() ? Results.NoContent()
+                : throw new RefusalException(RefusalCatalog.OffsetCalibrationNoResults, "No finished offset calibration to discard."))
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("The 409 problem carries the `reason` `offset-calibration-no-results` (ADR 0022).")
             .WithName("DiscardFilterOffsetCalibration");
     }
-
-    private static IResult NothingToActOn(string detail) =>
-        Results.Problem(title: "no_offset_calibration", detail: detail, statusCode: StatusCodes.Status409Conflict);
 
     internal static async Task<IResult> StartOffsetCalibrationAsync(FilterOffsetCalibrationRequestDto request, FilterOffsetCalibrationService svc, CancellationToken ct) {
         try {
@@ -1671,6 +1671,16 @@ public static partial class EquipmentEndpoints {
         } catch (OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderRpcException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
         }
+    }
+
+    /// <summary>The body of <c>POST /equipment/camera/connect</c>: refused as <c>guide-camera-in-use</c> (ADR 0022) when the
+    /// device is the connected guider's own camera, unless <paramref name="force"/>; else its 202.</summary>
+    internal static async Task<IResult> ConnectCameraAsync(ConnectRequestDto request, string? key, bool? force, ICameraService svc,
+            IEquipmentSelectionStore selectionStore, IGuiderService guider, IProfileStore profiles, CancellationToken ct) {
+        if (force != true && await GuideCameraInUseAsync(request.Device, guider, profiles, ct)) {
+            throw new RefusalException(RefusalCatalog.GuideCameraInUse, CameraConnectGuard.Detail(request.Device, profiles.GetPhd2Settings()));
+        }
+        return await ConnectAndRememberAsync(request, selectionStore, local => svc.ConnectAsync(local, key, ct), ct);
     }
 
     // True when the requested main camera is the connected guider's own camera (CameraConnectGuard). A
