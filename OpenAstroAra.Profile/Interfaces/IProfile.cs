@@ -24,33 +24,16 @@ namespace OpenAstroAra.Profile.Interfaces {
         string Description { get; }
         string Location { get; }
         DateTime LastUsed { get; }
-        IApplicationSettings ApplicationSettings { get; set; }
         IAstrometrySettings AstrometrySettings { get; set; }
         ICameraSettings CameraSettings { get; set; }
         IDomeSettings DomeSettings { get; set; }
         IFilterWheelSettings FilterWheelSettings { get; set; }
-        IFlatWizardSettings FlatWizardSettings { get; set; }
         IFocuserSettings FocuserSettings { get; set; }
-        IFramingAssistantSettings FramingAssistantSettings { get; set; }
         IGuiderSettings GuiderSettings { get; set; }
         IImageFileSettings ImageFileSettings { get; set; }
-        IImageSettings ImageSettings { get; set; }
         IMeridianFlipSettings MeridianFlipSettings { get; set; }
-        IPlanetariumSettings PlanetariumSettings { get; set; }
         IPlateSolveSettings PlateSolveSettings { get; set; }
-        IRotatorSettings RotatorSettings { get; set; }
-        IFlatDeviceSettings FlatDeviceSettings { get; set; }
-        ISequenceSettings SequenceSettings { get; set; }
-        ISwitchSettings SwitchSettings { get; set; }
         ITelescopeSettings TelescopeSettings { get; set; }
-        IWeatherDataSettings WeatherDataSettings { get; set; }
-        ISnapShotControlSettings SnapShotControlSettings { get; set; }
-        ISafetyMonitorSettings SafetyMonitorSettings { get; set; }
-        IPluginSettings PluginSettings { get; set; }
-        IGnssSettings GnssSettings { get; set; }
-        IAlpacaSettings AlpacaSettings { get; set; }
-        IImageHistorySettings ImageHistorySettings { get; set; }
-        IDockPanelSettings DockPanelSettings { get; set; }
 
         void Save();
     }
