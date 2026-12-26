@@ -588,8 +588,15 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Restarts, Is.EqualTo(1));
             Assert.That(fake.ReceivedMethods, Does.Not.Contain("loop"), "a guiding PHD2 is left guiding");
 
-            await GuideStepAsync(fake, 0.1, -0.1).ConfigureAwait(false);
-            Assert.That(await WaitUntilAsync(() => rig.Resumed() == 1).ConfigureAwait(false), Is.True, "its guide step is a relock on the re-centered target");
+            // A guider sends a step with every frame. One that lands before the attempt has ended (the warning goes out a
+            // moment earlier) belongs to the attempt; the next one is the relock.
+            Assert.That(await WaitUntilAsync(() => {
+                if (rig.Resumed() == 1) {
+                    return true;
+                }
+                GuideStepAsync(fake, 0.1, -0.1).GetAwaiter().GetResult();
+                return false;
+            }).ConfigureAwait(false), Is.True, "its guide step is a relock on the re-centered target");
             Assert.That(await WaitUntilAsync(() => rig.Notifications.Count == 3).ConfigureAwait(false), Is.True);
             Assert.That(rig.Notifications[2].Title, Does.StartWith("Guide star back"));
             Assert.That(rig.Centered(), Is.EqualTo(1));
