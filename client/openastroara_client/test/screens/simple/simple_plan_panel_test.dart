@@ -3404,6 +3404,29 @@ void main() {
       expect(find.text('A montagem indica: AR 0,70h, Dec +41,20° (diferença de 8,0′)'), findsOneWidget);
     });
 
+    for (final (locale, says) in const [
+      (Locale('en'), 'No server connection — cannot take a verification image.'),
+      (Locale('pt', 'BR'), 'Sem conexão com o servidor — não é possível tirar a imagem de verificação.'),
+    ]) {
+      testWidgets('after a mount stop, Verify position with no server says so, $locale', (tester) async {
+        final ws = StreamController<WsEvent>.broadcast();
+        addTearDown(ws.close);
+        final seq = _Seq();
+        final c = await _pump(tester, seq, SimpleRunPanel(onAdd: () {}, onEdit: (_) {}), locale: locale, overrides: [
+          wsEventsProvider.overrideWith((ref) => ws.stream),
+          plateSolveApiProvider.overrideWith((ref) => null),
+        ]);
+        c.read(selectedSequenceIdProvider.notifier).select('seq-1');
+        await imaging(tester, c, seq, _imaging(24));
+        ws.add(WsEvent(type: SlewWsEvents.aborted, ts: DateTime.utc(2026), seq: 1));
+        await tester.pumpAndSettle();
+        await imaging(tester, c, seq, _imaging(24, state: SequenceRunState.paused));
+        await tester.tap(find.byKey(const Key('simple-run-verify')));
+        await tester.pumpAndSettle();
+        expect(find.text(says), findsOneWidget);
+      });
+    }
+
     group('Stop plan… (#1911)', () {
       Future<(ProviderContainer, _Seq, _EStopApi)> imagingPanel(WidgetTester tester) async {
         final seq = _Seq();
