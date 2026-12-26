@@ -148,6 +148,80 @@ void main() {
     });
   });
 
+  // A faulted cover reads closed to the daemon, wherever it is.
+  final open = _panel(runtime: 'cover_open', open: true);
+  final moving = _panel(runtime: 'cover_moving');
+  final jammed = _panel(runtime: 'error');
+
+  test('a close that jams at once has not landed, though it reads closed', () {
+    fakeAsync((async) {
+      final rig = _Rig(async);
+      rig.panel.report(open);
+      rig.askCover(false);
+      async.flushMicrotasks();
+      rig.panel.report(jammed);
+      expect(rig.cover.inFlight, isFalse);
+      async.elapse(const Duration(milliseconds: 3100));
+      expect(rig.told, [_didntMove]);
+    });
+  });
+
+  for (final to in [true, false]) {
+    test('a cover that jams on its way ${to ? 'open' : 'closed'} says so', () {
+      fakeAsync((async) {
+        final rig = _Rig(async);
+        if (!to) rig.panel.report(open);
+        rig.askCover(to);
+        async.flushMicrotasks();
+        rig.panel.report(moving);
+        async.elapse(const Duration(seconds: 5));
+        rig.panel.report(jammed);
+        async.elapse(const Duration(milliseconds: 3100));
+        expect(rig.cover.phase, DeviceCommandPhase.idle);
+        expect(rig.told, [_didntMove]);
+      });
+    });
+  }
+
+  test('one failed read of a moving cover, which reads closed, is not its end', () {
+    fakeAsync((async) {
+      final rig = _Rig(async)..askCover(true);
+      async.flushMicrotasks();
+      rig.panel.report(moving);
+      rig.panel.report(_panel());
+      async.elapse(const Duration(seconds: 1));
+      rig.panel.report(moving);
+      async.elapse(const Duration(seconds: 20));
+      rig.panel.report(open);
+      expect(rig.cover.phase, DeviceCommandPhase.landed);
+      expect(rig.told, isEmpty);
+    });
+  });
+
+  test('a panel whose light is broken still closes: its fault was there with the cover open', () {
+    fakeAsync((async) {
+      final rig = _Rig(async);
+      rig.panel.report(_panel(runtime: 'error', open: true));
+      rig.askCover(false);
+      async.flushMicrotasks();
+      rig.panel.report(moving);
+      rig.panel.report(jammed);
+      expect(rig.cover.phase, DeviceCommandPhase.landed);
+    });
+  });
+
+  test('closing a jammed cover to clear it is followed until it reads closed', () {
+    fakeAsync((async) {
+      final rig = _Rig(async);
+      rig.panel.report(jammed);
+      rig.askCover(false);
+      async.elapse(const Duration(seconds: 1));
+      expect(rig.cover.inFlight, isFalse);
+      rig.panel.report(_panel());
+      expect(rig.cover.phase, DeviceCommandPhase.landed);
+    });
+  });
+
   test(
     'while a plan runs the cover and the light ask first and send nothing',
     () {

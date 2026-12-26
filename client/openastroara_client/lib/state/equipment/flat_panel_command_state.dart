@@ -34,6 +34,12 @@ abstract class _FlatPanelCommandNotifier<T>
   @override
   Duration firstStall(T target) => const Duration(seconds: 3);
 
+  // The daemon turns the light on only once the cover rests; and one failed read
+  // of a moving cover reads closed. So what goes still off its target gets one
+  // more look before it counts as not made.
+  @override
+  bool get endsWhereItStops => false;
+
   // FlatDeviceService.cs: MaxSettlePolls x SettlePollInterval, 40 s.
   @override
   Duration backstop(T target) => const Duration(seconds: 40);
@@ -51,14 +57,30 @@ class FlatCoverCommandNotifier extends _FlatPanelCommandNotifier<bool> {
   @override
   bool moving(FlatPanelStatus s) => s.isMoving;
 
-  /// A fast cover can travel between two reads: it reads different then.
+  /// A faulted cover reads closed, wherever it is. A fault of the light reads
+  /// the same; one that was there with the cover open is the light's.
+  bool _jammed(FlatPanelStatus s) {
+    final before = _atSend;
+    final light =
+        before != null && before.runtimeState == 'error' && before.coverOpen;
+    return s.runtimeState == 'error' && !s.coverOpen && !light;
+  }
+
+  /// A fast cover can travel between two reads: it reads as asked then, and did
+  /// not before, or was jammed.
   @override
-  bool motionSeen(FlatPanelStatus s, bool target) =>
-      s.isMoving || s.coverOpen != _atSend?.coverOpen;
+  bool motionSeen(FlatPanelStatus s, bool target) {
+    if (s.isMoving) return true;
+    final before = _atSend;
+    return before != null &&
+        !_jammed(s) &&
+        s.coverOpen == target &&
+        (before.coverOpen != target || _jammed(before));
+  }
 
   @override
   bool landed(FlatPanelStatus s, bool target, {required bool motionSeen}) =>
-      motionSeen && !s.isMoving && s.coverOpen == target;
+      motionSeen && !s.isMoving && s.coverOpen == target && !_jammed(s);
 }
 
 /// The light on or off, or on at a brightness (0 is off).
@@ -77,10 +99,6 @@ class FlatLightCommandNotifier extends _FlatPanelCommandNotifier<FlatLight> {
   // Held back by a moving cover, then warming up: still on its way.
   @override
   bool moving(FlatPanelStatus s) => s.isMoving || s.lightWarming;
-
-  // The daemon turns the light on only once the cover rests.
-  @override
-  bool get endsWhereItStops => false;
 
   /// The light has no motion to wait for: it is there as soon as it reads so.
   @override
