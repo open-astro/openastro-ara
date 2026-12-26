@@ -282,11 +282,14 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
   static const _patience = 90;
 
   /// How long an SBC may stay silent (it restarts AlpacaBridge, or somebody
-  /// pulled its cable) before the app says so. Longer than a restart and the way
-  /// back to the old versions together.
-  static const _restartTime = Duration(minutes: 10);
+  /// pulled its cable) before the app says so. A new AlpacaBridge that does not
+  /// answer is silent until the old one is back: twice up to 90 s to stop and 90
+  /// s of waiting for an answer, and in between up to 5 minutes for another
+  /// package tool. That is 11 minutes, and it has to unpack.
+  static const _restartTime = Duration(minutes: 15);
 
-  /// The same for a run that this app never saw going.
+  /// The same for a run that nobody told this app of: not even the press got an
+  /// answer.
   static const _unseenTime = Duration(minutes: 3);
 
   /// How often it is asked after that.
@@ -525,7 +528,8 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
       return Future.value();
     }
 
-    if (!ready.running) {
+    var seen = ready.running;
+    if (!seen) {
       if (ready.blocked?.problem == BoxProblem.nothingMissing) {
         return nothingToDo();
       }
@@ -538,7 +542,7 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
       if (!ready.canInstall) throw const BoxTrouble(BoxProblem.internal);
       await _askRig(box, ready, nobody: nobody);
       try {
-        await _press(client.installSuite);
+        seen = (await _press(client.installSuite))?.running ?? false;
       } on BoxTrouble catch (no) {
         switch (no.problem) {
           // Another device was a moment faster.
@@ -557,7 +561,7 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
       update: update,
       bridgeFirst: bridgeFirst,
       before: ready,
-      seen: ready.running,
+      seen: seen,
     );
   }
 
@@ -748,12 +752,13 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
   }
 
   /// The answer to a press can get lost while its work begins; what follows
-  /// asks the SBC whether it runs.
-  static Future<void> _press(Future<void> Function() press) async {
+  /// asks the SBC whether it runs. Null then.
+  static Future<T?> _press<T>(Future<T> Function() press) async {
     try {
-      await press();
+      return await press();
     } on BoxTrouble catch (trouble) {
       if (trouble.problem != BoxProblem.noAnswer) rethrow;
+      return null;
     }
   }
 
@@ -809,7 +814,8 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
   }
 
   /// Until the run is over. [before]: what the SBC said before it began, so an
-  /// old result is not taken for this one's; [seen]: it was going then.
+  /// old result is not taken for this one's; [seen]: the SBC has said that it
+  /// goes.
   Future<void> _followInstall(
     FoundBox box,
     BoxClient client, {

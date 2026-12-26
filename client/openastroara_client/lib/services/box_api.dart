@@ -297,8 +297,9 @@ abstract class BoxClient {
   /// Asks the download server what it has, then answers as [suite].
   Future<SuiteStatus?> checkSuite();
 
-  /// Starts an install or an update, or joins one that already runs.
-  Future<void> installSuite();
+  /// Starts an install or an update, or joins one that already runs, and answers
+  /// as [suite].
+  Future<SuiteStatus> installSuite();
 
   Future<BridgeUpdate> bridge();
   Future<BridgeUpdate> checkBridge();
@@ -446,12 +447,12 @@ class BoxApi implements BoxClient {
   }
 
   @override
-  Future<void> installSuite() async {
+  Future<SuiteStatus> installSuite() async {
     try {
       await _ask('suite/install', write: true, wait: _checkTime);
     } on _Refused catch (no) {
       final now = await suite();
-      if (now != null && now.running) return; // another app was first
+      if (now != null && now.running) return now; // another app was first
       throw now?.blocked ?? no.asTrouble();
     }
   }

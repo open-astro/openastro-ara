@@ -82,7 +82,7 @@ Future<void> _show(
   addTearDown(() async {
     await tester.pumpWidget(const SizedBox());
     container.dispose();
-    await tester.pump(const Duration(minutes: 11));
+    await tester.pump(const Duration(minutes: 16));
   });
   await tester.pumpWidget(
     UncontrolledProviderScope(

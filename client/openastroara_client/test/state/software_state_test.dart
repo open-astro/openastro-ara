@@ -129,7 +129,7 @@ void Function() _with(void Function(_App app) body, {FakeBox Function()? box}) =
       app.box.told.clear();
       body(app);
       app.close();
-      async.elapse(const Duration(minutes: 11));
+      async.elapse(const Duration(minutes: 16));
     });
 
 FakeBox _old() => FakeBox.rig(knowsSuite: false, newerBridge: true);
@@ -252,6 +252,26 @@ void main() {
         }, box: () => FakeBox.rig(knowsSuite: knows))();
       }
     });
+
+    test('that the SBC has begun may keep it silent for as long as any, also when it goes on with an older run', _with((app) {
+      app.box
+        ..breakOff('interrupted', back: 'failed')
+        ..rigUp = true
+        ..startedAt = 1798200000
+        ..repairs = true;
+      app.press();
+      expect(app.box.told, ['suite/check', 'suite/install']);
+      app.box.off = true;
+      app.wait(10 * 60);
+      expect(app.run!.running, isTrue);
+      expect(app.run!.silent, isTrue);
+      app.box
+        ..off = false
+        ..breakOff('interrupted', back: 'done');
+      app.wait(10);
+      expect(app.problem, BoxProblem.interrupted);
+      expect(app.software.putBack, PutBack.done);
+    }));
 
     test('does not take the end of an older run for that of a press that never arrived', _with((app) {
       app.box
@@ -568,6 +588,7 @@ void main() {
       for (final (use, back) in [(null, false), (null, true), (RigUse.busy, false)]) {
         _with((app) {
           unawaited(app.page.open());
+      app.box.losesAnswer = true;
           app.box.rigUse = use;
           app.press();
           back ? app.box.breakOff('start_failed') : app.box.finish();
@@ -592,7 +613,7 @@ void main() {
       expect(app.away, RigAway.updates);
       // AlpacaBridge restarts.
       app.box.off = true;
-      app.wait(9 * 60);
+      app.wait(14 * 60);
       expect(app.away, RigAway.updates);
       expect(app.run!.silent, isTrue);
       app.box
@@ -610,7 +631,7 @@ void main() {
       app.wait();
       app.box.off = true;
       app.lose();
-      app.wait(9 * 60);
+      app.wait(14 * 60);
       expect(app.away, RigAway.updates);
       app.wait(70);
       expect(app.away, isNull);
@@ -692,7 +713,7 @@ void main() {
           expect(app.away, isNull);
           app.close();
           unawaited(socket.dispose());
-          async.elapse(const Duration(minutes: 11));
+          async.elapse(const Duration(minutes: 16));
         });
       }
     });
@@ -753,7 +774,7 @@ void main() {
       app.lose();
       expect(app.away, RigAway.updates);
       app.close();
-      async.elapse(const Duration(minutes: 11));
+      async.elapse(const Duration(minutes: 16));
     }));
   });
 
@@ -770,7 +791,7 @@ void main() {
       app.wait(10);
       expect(seen, {null, '6.9.9'});
       app.close();
-      async.elapse(const Duration(minutes: 11));
+      async.elapse(const Duration(minutes: 16));
     }));
 
     test('counts until two answers in a row are lost, as long as Ara Server answers', _with((app) {
@@ -809,7 +830,7 @@ void main() {
           app.comeBack();
           body(app);
           app.close();
-          async.elapse(const Duration(minutes: 11));
+          async.elapse(const Duration(minutes: 16));
         });
 
     test('happens by itself once a day for an SBC, also over two starts of the app', () {

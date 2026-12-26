@@ -150,7 +150,7 @@ void main() {
 
       // AlpacaBridge restarts, and later the SBC stays away for good.
       box.off = true;
-      await _wait(tester, 9 * 60);
+      await _wait(tester, 14 * 60);
       expect(_key('rig-update-bar'), findsOneWidget, reason: why);
       expect(_key('simple-rig-card'), findsNothing, reason: why);
       await _wait(tester, 80);

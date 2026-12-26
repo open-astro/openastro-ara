@@ -141,6 +141,10 @@ class FakeBox implements HttpClientAdapter {
   /// Answers this for `suite/status`, whatever the knobs say.
   Map<String, dynamic>? sample;
 
+  /// The next press goes on with an update that a power cut broke off, so its
+  /// run keeps [startedAt].
+  bool repairs = false;
+
   /// The next [client] fails with an error that no caller foresaw.
   bool clientIsOdd = false;
 
@@ -209,8 +213,8 @@ class FakeBox implements HttpClientAdapter {
         if (sub == 'suite/install') {
           installer = 'running';
           step = 'check';
-          failure = putBack = null;
-          startedAt = (startedAt ?? 1798216567) + 1;
+          failure = detail = putBack = null;
+          if (!repairs) startedAt = (startedAt ?? 1798216567) + 1;
         }
         if (sub == 'suite/check' && !neverLooks) {
           checkedAt = DateTime.now().millisecondsSinceEpoch ~/ 1000;

@@ -445,6 +445,7 @@ void main() {
     }));
 
     test('an SBC that stays silent is given up after some minutes, not before', _with((app) {
+      app.box.losesAnswer = true;
       app.start();
       app.box.off = true;
       app.wait(170);

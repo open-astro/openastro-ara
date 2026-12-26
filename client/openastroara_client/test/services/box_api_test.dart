@@ -200,7 +200,7 @@ void main() {
   });
 
   test('an install names nothing, and a refusal gives the reason', () async {
-    await api.installSuite();
+    expect((await api.installSuite()).running, isTrue);
     expect(bodies, ['POST /management/v1/suite/install']);
 
     box
@@ -242,8 +242,7 @@ void main() {
       ..installer = 'running'
       ..step = 'download'
       ..refusal = 'Already running.';
-    await api.installSuite();
-    expect((await api.suite())!.step, SuiteStep.download);
+    expect((await api.installSuite()).step, SuiteStep.download);
   });
 
   test('the clock goes over as whole seconds', () async {
