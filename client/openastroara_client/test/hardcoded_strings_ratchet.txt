@@ -46,8 +46,6 @@ lib/screens/tabs/imaging_tab.dart 1
 lib/screens/tabs/sequencer_tab.dart 9
 lib/screens/tabs/setup_tab.dart 25
 lib/screens/tabs/support_tab.dart 10
-lib/screens/wizard/screens/screen_guiding.dart 33
-lib/screens/wizard/screens/screen_your_equipment.dart 37
 lib/services/target_resolve_api.dart 1
 lib/settings/registry.dart 418
 lib/state/diagnostics/diagnostics_state.dart 1
