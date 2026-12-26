@@ -41,6 +41,20 @@ void main() {
       expect(d.ports[1].step, 0);
     });
 
+    test("reads each port's place among the writable ones; without one it is unknown", () {
+      Map<String, dynamic> payload(Object? place) => <String, dynamic>{
+            'device_id': 'box',
+            'alpaca_device_number': 0,
+            'state': 'connected',
+            'ports': <Map<String, dynamic>>[
+              {'id': 3, 'name': 'Dew', 'value': 0, 'min': 0, 'max': 1, 'can_write': true, 'writable_index': ?place},
+            ],
+          };
+      expect(SwitchDevice.fromJson(payload(2)).ports.single.writableIndex, 2);
+      expect(SwitchDevice.fromJson(payload(null)).ports.single.writableIndex, isNull);
+      expect(SwitchDevice.fromJson(payload(2)), isNot(SwitchDevice.fromJson(payload(1))));
+    });
+
     test('unknown state token + missing ports degrade safely', () {
       final d = SwitchDevice.fromJson(const <String, dynamic>{
         'device_id': 'x',
