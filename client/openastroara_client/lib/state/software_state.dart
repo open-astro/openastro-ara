@@ -79,7 +79,7 @@ class Software {
     this.trouble,
     this.blocked,
     this.checking = false,
-    this.looked = false,
+    this.looksOff = false,
     this.asks = false,
     this.returns = false,
   });
@@ -103,8 +103,8 @@ class Software {
   /// The SBC looks at the download server for this app.
   final bool checking;
 
-  /// It did so in this session.
-  final bool looked;
+  /// It did not look when this app last asked it to, and had no reason.
+  final bool looksOff;
 
   /// The link was lost a moment ago, and the SBC is asked whether an update is
   /// the reason. Too early to warn of anything.
@@ -129,7 +129,10 @@ class Software {
       ? suite!.putBack
       : null;
 
-  DateTime? get checkedAt => suite?.checkedAt ?? bridge?.checkedAt;
+  /// The last look at the download server for every part. AlpacaBridge keeps
+  /// another time for its own update, which counts where it knows no better.
+  DateTime? get checkedAt =>
+      oldBridge ? suite?.checkedAt ?? bridge!.checkedAt : suite?.checkedAt;
 
   /// Why the SBC could not look for updates.
   BoxTrouble? get checkTrouble =>
@@ -138,9 +141,10 @@ class Software {
           ? const BoxTrouble(BoxProblem.serverUnreachable)
           : null);
 
-  /// It looked, and nothing says so: looking is switched off on this SBC.
+  /// Looking is switched off on this SBC. Without a look in its memory alone it
+  /// may as well have started again.
   bool get neverLooks =>
-      looked &&
+      looksOff &&
       !checking &&
       trouble == null &&
       checkedAt == null &&
@@ -157,7 +161,7 @@ class Software {
     bool? read,
     BoxTrouble? Function()? trouble,
     bool? checking,
-    bool? looked,
+    bool? looksOff,
     bool? asks,
     bool? returns,
   }) => Software(
@@ -167,7 +171,7 @@ class Software {
     trouble: trouble == null ? this.trouble : trouble(),
     blocked: blocked,
     checking: checking ?? this.checking,
-    looked: looked ?? this.looked,
+    looksOff: looksOff ?? this.looksOff,
     asks: asks ?? this.asks,
     returns: returns ?? this.returns,
   );
@@ -200,6 +204,10 @@ class SoftwareNotifier extends Notifier<Software> {
   /// The last question got no answer.
   var _missed = false;
 
+  /// AlpacaBridge has forgotten its last look at the download server: it started
+  /// again, or somebody changed where it looks.
+  var _forgot = false;
+
   /// Counts the rigs and their updates, so an answer of the last rig, or from
   /// before the end of an update, is not taken for how it is now.
   var _session = 0;
@@ -207,7 +215,7 @@ class SoftwareNotifier extends Notifier<Software> {
   @override
   Software build() {
     _session++;
-    _away = _missed = false;
+    _away = _missed = _forgot = false;
     _reading = null;
     ref.onDispose(() {
       _poll?.cancel();
@@ -287,7 +295,16 @@ class SoftwareNotifier extends Notifier<Software> {
     final wanted = _pages > 0 || _away;
     if (wanted == (_poll?.isActive ?? false)) return;
     _poll?.cancel();
-    _poll = wanted ? Timer.periodic(_every, (_) => unawaited(read())) : null;
+    _poll = wanted ? Timer.periodic(_every, (_) => unawaited(_again())) : null;
+  }
+
+  /// Somebody reads the page, or the rig is away.
+  Future<void> _again() async {
+    await read();
+    if (!ref.mounted || !_forgot || _pages == 0 || state.trouble != null) return;
+    // The end of an update looks by itself.
+    if (ref.read(boxSetupsProvider)[_rig?.hostname]?.running ?? false) return;
+    await check();
   }
 
   /// The page opened: it says how things are now.
@@ -353,7 +370,8 @@ class SoftwareNotifier extends Notifier<Software> {
     if (state.checking || _rig == null) return;
     final session = _session;
     state = state.copyWith(checking: true);
-    await _ask(session, (client) async {
+    _forgot = false;
+    final said = await _ask(session, (client) async {
       var suite = await client.checkSuite();
       while (suite != null && suite.checking) {
         await Future<void>.delayed(const Duration(seconds: 2));
@@ -363,12 +381,18 @@ class SoftwareNotifier extends Notifier<Software> {
       if (suite == null || suite.contract < 2) await client.checkBridge();
       return suite;
     });
-    if (_still(session)) state = state.copyWith(checking: false, looked: true);
+    if (!_still(session)) return;
+    state = state.copyWith(
+      checking: false,
+      looksOff: said == null
+          ? null
+          : said.checkedAt == null && said.checkTrouble == null,
+    );
   }
 
   /// [again]: it asks soon again, so one lost answer is nothing to show as long
-  /// as Ara Server answers.
-  Future<void> _ask(
+  /// as Ara Server answers. Null: no answer.
+  Future<Software?> _ask(
     int session,
     Future<SuiteStatus?> Function(BoxClient client) question, {
     bool again = false,
@@ -382,7 +406,7 @@ class SoftwareNotifier extends Notifier<Software> {
         throw const BoxTrouble(BoxProblem.noAnswer);
       }
       final bridge = await client.bridge();
-      if (!_still(session)) return;
+      if (!_still(session)) return null;
       _missed = false;
       final runs = ref.read(boxSetupsProvider.notifier);
       if (suite != null && suite.running) {
@@ -392,23 +416,26 @@ class SoftwareNotifier extends Notifier<Software> {
       }
       final now = Software(read: true, suite: suite, bridge: bridge);
       final blocked = await _whyNot(now, rig);
-      if (!_still(session)) return;
+      if (!_still(session)) return null;
+      if (state.checkedAt != null && now.checkedAt == null) _forgot = true;
       state = Software(
         read: true,
         suite: suite,
         bridge: bridge,
         blocked: blocked,
         checking: state.checking,
-        looked: state.looked,
+        looksOff: state.looksOff,
         asks: state.asks,
         returns: state.returns,
       );
+      return now;
     } on BoxTrouble catch (trouble) {
-      if (!_still(session)) return;
+      if (!_still(session)) return null;
       final first = !_missed;
       _missed = trouble.problem == BoxProblem.noAnswer;
-      if (again && first && _missed && !_away && state.read) return;
+      if (again && first && _missed && !_away && state.read) return null;
       state = state.copyWith(read: true, trouble: () => trouble);
+      return null;
     } finally {
       client.close();
     }
@@ -459,7 +486,7 @@ class SoftwareNotifier extends Notifier<Software> {
       read: true,
       suite: suite ?? state.suite,
       bridge: state.bridge,
-      looked: state.looked,
+      looksOff: state.looksOff,
       // Nothing is on its way back from a silent SBC, or from one where not
       // every old version came back: the rig needs a look.
       returns: _away && !silent && suite?.putBack != PutBack.failed,

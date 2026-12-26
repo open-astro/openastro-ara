@@ -470,6 +470,24 @@ void main() {
       }
     });
 
+    test('never reads as if looking for updates were switched off', _with((app) {
+      unawaited(app.page.open());
+      app.press();
+      // AlpacaBridge starts again while the page is open.
+      app.box
+        ..checkedAt = null
+        ..slow = const Duration(milliseconds: 300);
+      app.wait(8);
+      app.box.finish();
+      for (var i = 0; i < 50; i++) {
+        expect(app.software.neverLooks, isFalse);
+        app.async.elapse(const Duration(milliseconds: 100));
+      }
+      expect(app.run!.running, isFalse);
+      expect(app.software.checkedAt, isNotNull);
+      app.page.close();
+    }));
+
     test('is not undone by an answer from before the end', _with((app) {
       app.press();
       app.wait();
@@ -570,6 +588,7 @@ void main() {
     }, box: _old));
 
     test('is no news any more when an SBC that went silent answers again', _with((app) {
+      app.box.losesAnswer = true;
       app.press();
       app.box.off = true;
       app.wait(4 * 60);
@@ -588,7 +607,6 @@ void main() {
       for (final (use, back) in [(null, false), (null, true), (RigUse.busy, false)]) {
         _with((app) {
           unawaited(app.page.open());
-      app.box.losesAnswer = true;
           app.box.rigUse = use;
           app.press();
           back ? app.box.breakOff('start_failed') : app.box.finish();
@@ -895,6 +913,40 @@ void main() {
       expect(app.box.told, ['suite/check', 'suite/check']);
       app.page.close();
     }));
+
+    test('happens again on an open page when AlpacaBridge has forgotten the last one, and that is not called switched off', _with((app) {
+      unawaited(app.page.open());
+      app.settle();
+      expect(app.box.told, isEmpty);
+      app.box
+        ..checkedAt = null
+        ..slowCheck = const Duration(seconds: 3);
+      app.wait(5);
+      expect(app.software.checkedAt, isNull);
+      expect(app.software.checking, isTrue);
+      expect(app.software.neverLooks, isFalse);
+      app.wait(60);
+      expect(app.box.told, ['suite/check']);
+      expect(app.software.wantsUpdate, isTrue);
+      app.page.close();
+      app.box.checkedAt = null;
+      app.wait(60);
+      expect(app.box.told, ['suite/check'], reason: 'nobody reads the page');
+    }));
+
+    test('goes by the last look at everything, not by the one at AlpacaBridge alone', () {
+      for (final knows in [true, false]) {
+        _with((app) {
+          app.box
+            ..checkedAt = null
+            ..bridgeCheckedAt = DateTime.now().millisecondsSinceEpoch ~/ 1000 - 3600;
+          unawaited(app.page.open());
+          app.settle();
+          expect(app.box.told, knows ? ['suite/check'] : isEmpty);
+          app.page.close();
+        }, box: () => FakeBox.rig(knowsSuite: knows))();
+      }
+    });
 
     test('an SBC on which looking is switched off is not said to be up to date', () {
       final box = FakeBox.rig()

@@ -59,6 +59,9 @@ class FakeBox implements HttpClientAdapter {
   /// Its last look at the download server; null after a restart.
   int? checkedAt = 1790535600;
 
+  /// The same as `update/*` tells it, where that is another time.
+  int? bridgeCheckedAt;
+
   /// Why every look fails.
   String? checkCode;
 
@@ -195,7 +198,7 @@ class FakeBox implements HttpClientAdapter {
           'InstalledVersion': versions[SuiteStatus.bridge],
           'LatestVersion': newerBridge ? '7.2.0' : versions[SuiteStatus.bridge],
           'UpdateAvailable': newerBridge,
-          'CheckedAt': checkedAt,
+          'CheckedAt': bridgeCheckedAt ?? checkedAt,
           'CheckInProgress': false,
           'CheckError': checkError,
           'RigBusy': bridgeBusy,
