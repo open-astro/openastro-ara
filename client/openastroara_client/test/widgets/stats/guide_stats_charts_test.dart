@@ -45,6 +45,39 @@ void main() {
     }
   });
 
+  test('the times under the graph never touch, at any width', () {
+    // The session of 50 minutes that once read "01:1801:20" at its end.
+    final from = DateTime(2026, 10, 3, 0, 30);
+    for (final minutes in [7, 50, 53, 118, 480]) {
+      final end = from.add(Duration(minutes: minutes));
+      for (final words in [32.0, 64.0]) {
+        for (var width = 200.0; width <= 1500; width += 7) {
+          final marks = guideTimeMarks(
+            from,
+            end,
+            width: width,
+            right: 40 + width,
+            x: (t) =>
+                40 + t.difference(from).inSeconds / (minutes * 60) * width,
+            labelWidth: (_) => words,
+          );
+          final why = '$minutes min, $width px, words of $words px';
+          expect(marks, isNotEmpty, reason: why);
+          for (final (i, m) in marks.indexed) {
+            expect(m.left, greaterThanOrEqualTo(0), reason: why);
+            expect(m.left + words, lessThanOrEqualTo(40 + width), reason: why);
+            if (i == 0) continue;
+            expect(
+              m.left - marks[i - 1].left,
+              greaterThanOrEqualTo(words + 6),
+              reason: why,
+            );
+          }
+        }
+      }
+    }
+  });
+
   testWidgets('the marks beside the graph have the room that they need', (
     tester,
   ) async {

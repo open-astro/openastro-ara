@@ -224,6 +224,23 @@ void main() {
     expect(guideStatsHalf(const [], 2), 1);
   });
 
+  test('a session whose log ends before its last frame ends with that frame', () {
+    final began = DateTime(2026, 11, 1, 0, 30);
+    final last = began.add(const Duration(minutes: 110));
+    Phd2LogSession session(DateTime? ended) => Phd2LogSession(
+      beganAt: began,
+      endedAt: ended,
+      pixelScaleArcsec: 2,
+      steps: const [],
+      markers: const [],
+      frames: [Phd2LogFrame(at: last, raPx: 0, decPx: 0)],
+    );
+    expect(guideSessionEnd(session(DateTime(2026, 11, 1, 1, 20))), last);
+    expect(guideSessionEnd(session(null)), last);
+    final later = last.add(const Duration(seconds: 4));
+    expect(guideSessionEnd(session(later)), later);
+  });
+
   test("the rig's clock is this device's in the rig's zone", () {
     final now = DateTime.utc(2026, 10, 4, 4, 0, 1);
     expect(guideRigTime(now, -300), DateTime(2026, 10, 3, 23, 0, 1));

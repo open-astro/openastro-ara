@@ -137,9 +137,14 @@ DateTime guideRigTime(DateTime now, int? aheadMinutes) {
   return DateTime(t.year, t.month, t.day, t.hour, t.minute, t.second);
 }
 
-/// When [s] ended, or its last frame while it runs.
-DateTime guideSessionEnd(Phd2LogSession s) =>
-    s.endedAt ?? s.frames.last.at;
+/// When [s] ended, or its last frame while it runs. Also its last frame when the
+/// log's end is before it: the rig's clock went back, as it does on the night
+/// summer time ends.
+DateTime guideSessionEnd(Phd2LogSession s) {
+  final last = s.frames.lastOrNull?.at ?? s.beganAt;
+  final ended = s.endedAt;
+  return ended == null || ended.isBefore(last) ? last : ended;
+}
 
 /// The logs read so far, for as long as the page is open: one that has not
 /// changed is not sent again.

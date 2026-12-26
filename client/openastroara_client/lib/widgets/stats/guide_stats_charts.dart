@@ -16,6 +16,43 @@ import '../../util/phd2_guide_log.dart';
 /// dot for each frame's error. RA is solid and Dec dashed, as in the guiding
 /// graph, so they are told apart by more than color.
 
+/// Minutes between two times under the graph.
+const _timeSteps = [1, 2, 5, 10, 15, 30, 60, 120, 240];
+
+/// The times under a graph [width] wide, and where the words of each begin. Words
+/// stay left of [right]; a time whose words would then touch the ones before it
+/// is left out.
+List<({DateTime at, double left})> guideTimeMarks(
+  DateTime from,
+  DateTime end, {
+  required double width,
+  required double right,
+  required double Function(DateTime) x,
+  required double Function(DateTime) labelWidth,
+}) {
+  final wide = labelWidth(from) + 12;
+  final minutes = end.difference(from).inSeconds / 60;
+  final step = _timeSteps.firstWhere(
+    (s) => s * width >= wide * minutes,
+    orElse: () => _timeSteps.last,
+  );
+  final midnight = DateTime(from.year, from.month, from.day);
+  final out = <({DateTime at, double left})>[];
+  var free = 0.0;
+  var mark = (from.difference(midnight).inSeconds / 60 / step).ceil() * step;
+  for (; ; mark += step) {
+    final at = midnight.add(Duration(minutes: mark));
+    if (at.isAfter(end)) return out;
+    final words = labelWidth(at);
+    final left = (x(at) - words / 2)
+        .clamp(0, math.max(right - words, 0))
+        .toDouble();
+    if (left < free) continue;
+    out.add((at: at, left: left));
+    free = left + words + 6;
+  }
+}
+
 /// A graph's points of one axis, no more than four for each pixel of its width
 /// (the first, the least, the most and the last there), so a night of frames
 /// draws as fast as an hour. A null between two points breaks the line: a lost star.
@@ -231,9 +268,6 @@ class GuideTimelinePainter extends CustomPainter {
   final TextScaler scaler;
   final String locale;
 
-  /// Between two times under the graph.
-  static const _steps = [1, 2, 5, 10, 15, 30, 60, 120, 240];
-
   /// The scale's marks from the top down: where each stands, and its words.
   static List<(double, String)> marks(double half, String unit) => [
     for (final f in const [1.0, 0.5, 0.0, -0.5, -1.0])
@@ -363,29 +397,21 @@ class GuideTimelinePainter extends CustomPainter {
 
   void _times(Canvas canvas, double Function(DateTime) x) {
     final clock = DateFormat.Hm(locale);
-    final from = session.beganAt;
-    final wide = _painter(clock.format(from)).width + 12;
-    final minutes = end.difference(from).inSeconds / 60;
-    final step = _steps.firstWhere(
-      (s) => s * plot.width >= wide * minutes,
-      orElse: () => _steps.last,
+    final marks = guideTimeMarks(
+      session.beganAt,
+      end,
+      width: plot.width,
+      right: plot.right,
+      x: x,
+      labelWidth: (t) {
+        final painter = _painter(clock.format(t));
+        final width = painter.width;
+        painter.dispose();
+        return width;
+      },
     );
-    final midnight = DateTime(from.year, from.month, from.day);
-    var mark = (from.difference(midnight).inSeconds / 60 / step).ceil() * step;
-    for (; ; mark += step) {
-      final t = midnight.add(Duration(minutes: mark));
-      if (t.isAfter(end)) return;
-      _text(
-        canvas,
-        clock.format(t),
-        (size) => Offset(
-          (x(t) - size.width / 2).clamp(
-            0,
-            math.max(plot.right - size.width, 0),
-          ),
-          plot.bottom + 3,
-        ),
-      );
+    for (final m in marks) {
+      _text(canvas, clock.format(m.at), (_) => Offset(m.left, plot.bottom + 3));
     }
   }
 
