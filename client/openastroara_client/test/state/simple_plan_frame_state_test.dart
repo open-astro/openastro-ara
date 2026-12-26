@@ -196,7 +196,7 @@ List<({int frame, int? said, double left})> _watch({
 }
 
 void main() {
-  test('a picture that is not the plan\'s frame, such as one to centre on, has no time left', () {
+  test("a picture that is not the plan's frame, such as one to centre on, has no time left", () {
     final seen = _watch(length: 30, hears: true, kind: 'plate-solve');
     expect({for (final s in seen) s.said}, {null});
   });
