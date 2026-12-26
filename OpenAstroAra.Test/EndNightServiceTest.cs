@@ -1037,6 +1037,17 @@ namespace OpenAstroAra.Test {
             Assert.That(StepState(status, EndNightStepIds.WarmCooler), Is.EqualTo(EndNightStepStates.Done));
         }
 
+        [TestCase(-0.3)]
+        [TestCase(0.2)]
+        public async Task A_cooler_that_reports_no_power_while_the_sensor_still_moves_is_warmed_to_the_end(double perLook) {
+            // Some drivers read 0 % while the cooler still works: this sensor gets colder, or creeps up behind the ramp.
+            var sensor = -10.0;
+            var setpoints = WarmingCamera(_ => Reading(sensor += perLook, 0));
+            await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(setpoints[^1], Is.EqualTo(ShutdownLadder.WarmTargetC), "a sensor that still moves is not at the outside temperature");
+        }
+
         [Test]
         public async Task A_camera_that_gives_no_power_reading_ends_the_warm_up_only_after_the_sensor_stood_still() {
             // It stands still at first, then warms 3 °C behind the set-point all the way up to the -2 °C outside.

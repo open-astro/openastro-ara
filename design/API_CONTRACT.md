@@ -3273,3 +3273,19 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `OpenAstroAra.Server/Contracts/EquipmentDtos.cs` (`SwitchPortDto`), `SwitchService.WritablePorts`; client `SwitchPort.writableIndex`, `_SwitchPicker` in `sequence_field_editor.dart`.
 
 **Related:** #1545; tests `SetSwitchValueStepTest`, `sequence_field_editor_test`.
+
+---
+
+## 2026-12-26 — End Night: the warm-up ends early only when the sensor stands still
+
+**Endpoint(s) or area:** when the step `warm_cooler` of End Night, and the warm-up of the unattended shutdown (§58.12), end sooner. No route and no field changes. This corrects the third point of the entry of 2026-12-25 (#1901).
+
+**Decision:** besides the conditions of that entry, the sensor must stay within 0.25 °C for the same two minutes. A sensor that still gets colder, or still creeps up, starts the two minutes again.
+
+**Reasoning:** some drivers report 0 % cooler power while the cooler still works. With the old rule a sensor that got colder counted as "no warmer", and Ara switched the cooler off too early.
+
+**Compatibility:** none needed. The warm-up can take longer, never past its limit of 30 minutes.
+
+**Spec ref:** `OpenAstroAra.Server/Services/ShutdownLadder.cs` (`AsWarmAsTheNight`); test `EndNightServiceTest`.
+
+**Related:** #1901
