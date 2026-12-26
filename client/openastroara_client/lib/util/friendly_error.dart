@@ -94,7 +94,7 @@ String? _ownWords(AppLocalizations l, Object error) {
 String? _refusalWords(AppLocalizations l, Refusal r) {
   final missing = r.parameters['missing'];
   return switch (r.cause) {
-    RefusalCause.noCamera => l.refusalNoCamera,
+    RefusalCause.noCamera => _notConnected(l, missing) ?? l.refusalNoCamera,
     RefusalCause.cameraBusy => l.refusalCameraBusy,
     RefusalCause.gateStuck => l.refusalGateStuck,
     RefusalCause.centerInProgress => l.refusalCenterInProgress,
@@ -112,8 +112,11 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     RefusalCause.noTargetInHand => l.refusalNoTargetInHand,
     RefusalCause.frameCatalogUnavailable => l.refusalFrameCatalogUnavailable,
     RefusalCause.offsetCalibrationActive => l.refusalOffsetCalibrationActive,
-    RefusalCause.anotherRoutineRunning => l.refusalAnotherRoutineRunning,
-    RefusalCause.focuserNotConnected => l.refusalFocuserNotConnected,
+    RefusalCause.anotherRoutineRunning => l.refusalAnotherRoutineRunning(
+      '${r.parameters['routine'] ?? 'other'}',
+    ),
+    RefusalCause.focuserNotConnected =>
+      _notConnected(l, missing) ?? l.refusalFocuserNotConnected,
     RefusalCause.filterWheelNotConnected => l.refusalFilterWheelNotConnected,
     // The words that Simple shows before a start too.
     RefusalCause.offsetCalibrationManualWheel =>
@@ -167,6 +170,13 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     null => _firstLine(r.detail),
   };
 }
+
+/// The sentence that names every device in [missing] when there is more than one;
+/// null otherwise, and the cause's own sentence names the one.
+String? _notConnected(AppLocalizations l, Object? missing) =>
+    missing is List && missing.length > 1
+    ? l.refusalDevicesNotConnected(missing.join('_'))
+    : null;
 
 /// A start from here the rig refused, from what its turn would break (the
 /// refusal's `risks`: `counterweight_up_now`, or `horizon`, `counterweight`,

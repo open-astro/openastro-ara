@@ -30,9 +30,9 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Test {
 
     /// <summary>
-    /// #1847 — sequence start, Take One and autofocus answered a refusal with a token as the problem's <c>title</c>. Now
-    /// the cause is the <c>reason</c> and the title is a human one (ADR 0022 rule 3). Asserts the wire of the real endpoint
-    /// bodies, through the one refusal handler.
+    /// #1847 — sequence start, Take One and autofocus answered a refusal with a token as the problem's <c>title</c>, and the
+    /// Bahtinov readout with no cause at all. Now the cause is the <c>reason</c> and the title is a human one (ADR 0022
+    /// rule 3). Asserts the wire of the real endpoint bodies, through the one refusal handler.
     /// </summary>
     [TestFixture]
     public class MovedRefusalAnswersTest {
@@ -105,6 +105,15 @@ namespace OpenAstroAra.Test {
 
             AssertWire(start, "bahtinov-focus-active", "The Bahtinov focus readout is running", "The Bahtinov focus readout is running.");
             AssertWire(autofocus, "bahtinov-focus-active", "The Bahtinov focus readout is running", "The Bahtinov focus readout is running.");
+        }
+
+        [Test]
+        public async Task A_Bahtinov_start_beside_another_routine_answers_the_cause_and_names_the_routine() {
+            using var readout = new BahtinovFocusService(new Mock<IAnalysisFrameSource>().Object, () => null, () => new RunningRoutine("Live View", "live_view"));
+            var start = await AnswerAsync(() => BahtinovFocusEndpoints.StartAsync(new BahtinovFocusStartRequestDto(), readout, offsets: null, CancellationToken.None));
+
+            AssertWire(start, "another-routine-running", "Another routine is running", "the camera is busy: Live View is running");
+            Assert.That(start.GetProperty("routine").GetString(), Is.EqualTo("live_view"));
         }
     }
 }

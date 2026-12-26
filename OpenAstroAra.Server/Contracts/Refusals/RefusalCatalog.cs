@@ -38,7 +38,7 @@ public readonly record struct RefusalCause {
 /// <c>openapi.yaml</c> is built from <see cref="All"/>; the client's <c>RefusalCause</c> enum must equal it.</summary>
 public static class RefusalCatalog {
     // Slice 1: the pointing endpoints (Check, solve a frame, Center).
-    public static readonly RefusalCause NoCamera = new("no-camera", 409, "No camera is connected");
+    public static readonly RefusalCause NoCamera = new("no-camera", 409, "No camera is connected", "missing");
     public static readonly RefusalCause CameraBusy = new("camera-busy", 409, "The camera is busy");
     public static readonly RefusalCause GateStuck = new("gate-stuck", 409, "The camera's capture gate is stuck");
     public static readonly RefusalCause CenterInProgress = new("center-in-progress", 409, "Another centring is running", "job_id");
@@ -59,10 +59,12 @@ public static class RefusalCatalog {
     // One focus routine at a time (#1675): autofocus, guide-camera focus, the Bahtinov readout and a second calibration
     // are refused while a focus offset calibration runs, also between its autofocus runs.
     public static readonly RefusalCause OffsetCalibrationActive = new("offset-calibration-active", 409, "A focus offset calibration is running");
-    // The other way round: a plan or another routine holds a camera or the focuser. The detail names it.
-    public static readonly RefusalCause AnotherRoutineRunning = new("another-routine-running", 409, "Another routine is running");
-    public static readonly RefusalCause FocuserNotConnected = new("focuser-not-connected", 409, "No focuser is connected");
-    public static readonly RefusalCause FilterWheelNotConnected = new("filter-wheel-not-connected", 409, "No filter wheel is connected");
+    // The other way round: a plan or another routine holds a camera or the focuser. `routine` names it (RunningRoutine.Token).
+    public static readonly RefusalCause AnotherRoutineRunning = new("another-routine-running", 409, "Another routine is running", "routine");
+    // A calibration needs a camera, a focuser and a filter wheel. The first that is not connected is the cause; `missing` (of
+    // no-camera too) lists them all: camera, focuser, filter_wheel.
+    public static readonly RefusalCause FocuserNotConnected = new("focuser-not-connected", 409, "No focuser is connected", "missing");
+    public static readonly RefusalCause FilterWheelNotConnected = new("filter-wheel-not-connected", 409, "No filter wheel is connected", "missing");
     // What a focus offset calibration cannot run with: a wheel turned by hand, a focuser without positions, one filter alone.
     public static readonly RefusalCause OffsetCalibrationManualWheel = new("offset-calibration-manual-wheel", 409, "The filter wheel is a manual one");
     public static readonly RefusalCause OffsetCalibrationRelativeFocuser = new("offset-calibration-relative-focuser", 409, "The focuser is a relative one");

@@ -51,8 +51,6 @@ public static class BahtinovFocusEndpoints {
             return Results.Accepted();
         } catch (System.ArgumentException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-        } catch (System.InvalidOperationException ex) when (ex is not System.ObjectDisposedException) {
-            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         }
     }
 
@@ -65,7 +63,7 @@ public static class BahtinovFocusEndpoints {
             .Produces(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict)
-            .WithDescription("While a focus offset calibration runs, the 409 problem carries the `reason` `offset-calibration-active` (ADR 0022).")
+            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `offset-calibration-active` while a focus offset calibration runs, `bahtinov-focus-active` when the readout runs already, or `another-routine-running` (with `routine`) while a plan or another routine uses the main camera.")
             .WithName("StartBahtinovFocus")
             .WithSummary("Start the Bahtinov mask focus readout on the main camera.");
 

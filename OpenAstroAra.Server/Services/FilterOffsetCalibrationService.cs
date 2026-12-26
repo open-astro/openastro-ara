@@ -97,8 +97,9 @@ public sealed class FilterOffsetCalibrationService {
             throw AlreadyCalibrating();
         }
         // #1675 — one focus routine at a time: guide-camera focus too, though it shares no device with this.
-        if (_occupancy.Holder(RigHolding.MainCamera | RigHolding.Focuser | RigHolding.GuideCamera) is { } holder) {
-            throw new RefusalException(RefusalCatalog.AnotherRoutineRunning, $"Focus offsets can't be calibrated while {holder} is running.");
+        if (_occupancy.Running(RigHolding.MainCamera | RigHolding.Focuser | RigHolding.GuideCamera) is { } holder) {
+            throw new RefusalException(RefusalCatalog.AnotherRoutineRunning, $"Focus offsets can't be calibrated while {holder.Name} is running.",
+                new Dictionary<string, object?> { ["routine"] = holder.Token });
         }
         var camera = await _camera.GetAsync(ct).ConfigureAwait(false);
         var focuser = await _focuser.GetAsync(ct).ConfigureAwait(false);
@@ -108,8 +109,9 @@ public sealed class FilterOffsetCalibrationService {
         if (focuser?.State != EquipmentConnectionState.Connected) missing.Add((RefusalCatalog.FocuserNotConnected, "focuser"));
         if (wheel?.State != EquipmentConnectionState.Connected) missing.Add((RefusalCatalog.FilterWheelNotConnected, "filter wheel"));
         if (missing.Count > 0) {
-            // The first one is the cause; the sentence names them all.
-            throw new RefusalException(missing[0].Cause, $"Connect the {string.Join(" and ", missing.Select(m => m.Name))} to calibrate focus offsets.");
+            // The first one is the cause; the sentence and `missing` name them all.
+            throw new RefusalException(missing[0].Cause, $"Connect the {string.Join(" and ", missing.Select(m => m.Name))} to calibrate focus offsets.",
+                new Dictionary<string, object?> { ["missing"] = missing.Select(m => m.Name.Replace(' ', '_')).ToArray() });
         }
         if (wheel!.Manual) {
             throw new RefusalException(RefusalCatalog.OffsetCalibrationManualWheel, "Calibrating focus offsets needs a motorised filter wheel; the manual filter wheel can't change filters by itself.");

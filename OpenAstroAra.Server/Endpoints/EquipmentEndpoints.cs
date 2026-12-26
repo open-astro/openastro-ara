@@ -1108,7 +1108,7 @@ public static partial class EquipmentEndpoints {
             .Produces<BatchJobDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict)
-            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `offset-calibration-active`, `another-routine-running`, `no-camera`, `focuser-not-connected`, `filter-wheel-not-connected`, `offset-calibration-manual-wheel`, `offset-calibration-relative-focuser` or `offset-calibration-no-filter`.")
+            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `offset-calibration-active`, `another-routine-running` (with `routine`), `no-camera`, `focuser-not-connected` or `filter-wheel-not-connected` (with `missing`), `offset-calibration-manual-wheel`, `offset-calibration-relative-focuser` or `offset-calibration-no-filter`.")
             .WithName("CalibrateFilterOffsets");
         // The running calibration or its results waiting for Save or Discard; 404 when there are none.
         filterwheel.MapGet("/offsets/calibration", (FilterOffsetCalibrationService svc) =>

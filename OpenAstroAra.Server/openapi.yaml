@@ -1034,7 +1034,7 @@ paths:
     post:
       tags:
         - Equipment
-      description: 'A 409 problem carries a stable `reason` (ADR 0022): `offset-calibration-active`, `another-routine-running`, `no-camera`, `focuser-not-connected`, `filter-wheel-not-connected`, `offset-calibration-manual-wheel`, `offset-calibration-relative-focuser` or `offset-calibration-no-filter`.'
+      description: 'A 409 problem carries a stable `reason` (ADR 0022): `offset-calibration-active`, `another-routine-running` (with `routine`), `no-camera`, `focuser-not-connected` or `filter-wheel-not-connected` (with `missing`), `offset-calibration-manual-wheel`, `offset-calibration-relative-focuser` or `offset-calibration-no-filter`.'
       operationId: CalibrateFilterOffsets
       requestBody:
         content:
@@ -3127,7 +3127,7 @@ paths:
       tags:
         - Bahtinov focus
       summary: Start the Bahtinov mask focus readout on the main camera.
-      description: 'While a focus offset calibration runs, the 409 problem carries the `reason` `offset-calibration-active` (ADR 0022).'
+      description: 'A 409 problem carries a stable `reason` (ADR 0022): `offset-calibration-active` while a focus offset calibration runs, `bahtinov-focus-active` when the readout runs already, or `another-routine-running` (with `routine`) while a plan or another routine uses the main camera.'
       operationId: StartBahtinovFocus
       requestBody:
         content:

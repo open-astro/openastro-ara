@@ -120,6 +120,9 @@ namespace OpenAstroAra.Test {
                 var profile = new Mock<IProfileService>();
                 profile.SetupGet(p => p.ActiveProfile).Returns(Profile);
 
+                var polar = new Mock<IPolarAlignService>();
+                polar.SetupGet(p => p.IsActive).Returns(() => PolarAligning);
+
                 var builder = WebApplication.CreateSlimBuilder();
                 builder.WebHost.UseUrls("http://127.0.0.1:0");
                 builder.Services.AddSingleton<IAutofocusExecutor>(new ScriptedAutofocus(this));
@@ -134,7 +137,7 @@ namespace OpenAstroAra.Test {
                 builder.Services.AddSingleton(profile.Object);
                 builder.Services.AddSingleton(Runs);
                 builder.Services.AddSingleton(new RigOccupancy().RegisterSession(Runs, () => null)
-                    .Register("polar alignment", RigHolding.Mount | RigHolding.MainCamera | RigHolding.GuideCamera, () => PolarAligning)
+                    .RegisterPolarAlign(() => polar.Object)
                     .RegisterFilterOffsetCalibration(() => Service)
                     .RegisterAutofocus(() => Tracker)
                     .RegisterBahtinov(() => Bahtinov.Object)
@@ -386,20 +389,20 @@ namespace OpenAstroAra.Test {
             });
         }
 
-        [TestCase("plan", "another-routine-running", "a sequence is running")]
-        [TestCase("polar_align", "another-routine-running", "polar alignment is running")]
-        [TestCase("autofocus", "another-routine-running", "autofocus is running")]
-        [TestCase("bahtinov", "another-routine-running", "the Bahtinov focus readout is running")]
-        [TestCase("guide_focus", "another-routine-running", "guide-camera focus is running")]
-        [TestCase("calibration", "offset-calibration-active", "an offset calibration is already running")]
-        [TestCase("manual_wheel", "offset-calibration-manual-wheel", "motorised filter wheel")]
-        [TestCase("relative_focuser", "offset-calibration-relative-focuser", "absolute focuser")]
-        [TestCase("no_camera", "no-camera", "Connect the camera to")]
-        [TestCase("no_focuser", "focuser-not-connected", "Connect the focuser to")]
-        [TestCase("no_wheel", "filter-wheel-not-connected", "Connect the filter wheel to")]
-        [TestCase("no_camera_or_focuser", "no-camera", "Connect the camera and focuser to")]
-        [TestCase("nothing_picked", "offset-calibration-no-filter", "besides the reference")]
-        public async Task A_precondition_that_fails_is_a_409_with_the_declared_cause(string precondition, string cause, string detail) {
+        [TestCase("plan", "another-routine-running", "a sequence is running", "plan")]
+        [TestCase("polar_align", "another-routine-running", "polar alignment is running", "polar_align")]
+        [TestCase("autofocus", "another-routine-running", "autofocus is running", "autofocus")]
+        [TestCase("bahtinov", "another-routine-running", "the Bahtinov focus readout is running", "bahtinov")]
+        [TestCase("guide_focus", "another-routine-running", "guide-camera focus is running", "guide_focus")]
+        [TestCase("calibration", "offset-calibration-active", "an offset calibration is already running", null)]
+        [TestCase("manual_wheel", "offset-calibration-manual-wheel", "motorised filter wheel", null)]
+        [TestCase("relative_focuser", "offset-calibration-relative-focuser", "absolute focuser", null)]
+        [TestCase("no_camera", "no-camera", "Connect the camera to", "camera")]
+        [TestCase("no_focuser", "focuser-not-connected", "Connect the focuser to", "focuser")]
+        [TestCase("no_wheel", "filter-wheel-not-connected", "Connect the filter wheel to", "filter_wheel")]
+        [TestCase("no_camera_or_focuser", "no-camera", "Connect the camera and focuser to", "camera, focuser")]
+        [TestCase("nothing_picked", "offset-calibration-no-filter", "besides the reference", null)]
+        public async Task A_precondition_that_fails_is_a_409_with_the_declared_cause(string precondition, string cause, string detail, string? named) {
             await using var rig = new Rig {
                 Manual = precondition == "manual_wheel",
                 Absolute = precondition != "relative_focuser",
@@ -431,6 +434,9 @@ namespace OpenAstroAra.Test {
             Assert.That(problem.GetProperty("reason").GetString(), Is.EqualTo(cause));
             Assert.That(problem.GetProperty("title").GetString(), Is.EqualTo(RefusalCatalog.All.Single(c => c.Token == cause).Title));
             Assert.That(problem.GetProperty("detail").GetString(), Does.Contain(detail));
+            // The app does not show the detail of a cause it knows: what is in the way is a parameter too.
+            Assert.That(problem.TryGetProperty("routine", out var routine) ? routine.GetString()
+                : problem.TryGetProperty("missing", out var missing) ? string.Join(", ", missing.EnumerateArray().Select(m => m.GetString())) : null, Is.EqualTo(named));
             if (precondition == "calibration") {
                 Assert.That(await rig.PostAsync("cancel"), Is.EqualTo(204));
                 await rig.WaitForEndAsync();

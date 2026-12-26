@@ -7780,8 +7780,39 @@ class AppLocalizationsPt extends AppLocalizations {
       'A focus offset calibration is running. Stop it, or let it finish, then try again.';
 
   @override
-  String get refusalAnotherRoutineRunning =>
-      'A plan or another routine is using a camera or the focuser. Stop it, or let it finish, then try again.';
+  String refusalAnotherRoutineRunning(String routine) {
+    String _temp0 = intl.Intl.selectLogic(routine, {
+      'plan': 'A plan is running.',
+      'polar_align': 'Polar alignment is running.',
+      'center': 'Centering is running.',
+      'end_night': 'End Night is running.',
+      'guiding_step': 'The Guiding step is running.',
+      'position_check': 'The check of the mount\'s position is running.',
+      'offset_calibration': 'A focus offset calibration is running.',
+      'autofocus': 'Autofocus is running.',
+      'bahtinov': 'The Bahtinov readout is running.',
+      'guide_focus': 'The guide camera\'s live focus is running.',
+      'guide_darks': 'The guide dark build is running.',
+      'rotation': 'The Rotate camera readout is running.',
+      'live_view': 'Live View is running.',
+      'other': 'A plan or another routine is using a camera or the focuser.',
+    });
+    return '$_temp0 Stop it, or let it finish, then try again.';
+  }
+
+  @override
+  String refusalDevicesNotConnected(String missing) {
+    String _temp0 = intl.Intl.selectLogic(missing, {
+      'camera_focuser': 'The camera and the focuser are not connected.',
+      'camera_filter_wheel':
+          'The camera and the filter wheel are not connected.',
+      'focuser_filter_wheel':
+          'The focuser and the filter wheel are not connected.',
+      'other':
+          'The camera, the focuser and the filter wheel are not connected.',
+    });
+    return '$_temp0 Connect them, then try again.';
+  }
 
   @override
   String get refusalFocuserNotConnected =>
@@ -19500,8 +19531,42 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Uma calibração dos offsets de foco está em andamento. Pare-a, ou espere ela terminar, e tente de novo.';
 
   @override
-  String get refusalAnotherRoutineRunning =>
-      'Um plano ou outra rotina está usando uma câmera ou o focalizador. Pare-o, ou espere terminar, e tente de novo.';
+  String refusalAnotherRoutineRunning(String routine) {
+    String _temp0 = intl.Intl.selectLogic(routine, {
+      'plan': 'Um plano está em andamento.',
+      'polar_align': 'O alinhamento polar está em andamento.',
+      'center': 'O centramento está em andamento.',
+      'end_night': 'O Encerrar noite está em andamento.',
+      'guiding_step': 'A etapa de Guiagem está em andamento.',
+      'position_check':
+          'A verificação da posição da montagem está em andamento.',
+      'offset_calibration':
+          'Uma calibração dos offsets de foco está em andamento.',
+      'autofocus': 'O foco automático está em andamento.',
+      'bahtinov': 'A leitura de Bahtinov está em andamento.',
+      'guide_focus': 'O foco ao vivo da câmera de guia está em andamento.',
+      'guide_darks': 'A criação dos darks de guiagem está em andamento.',
+      'rotation': 'A leitura de Girar câmera está em andamento.',
+      'live_view': 'O Live View está em andamento.',
+      'other':
+          'Um plano ou outra rotina está usando uma câmera ou o focalizador.',
+    });
+    return '$_temp0 Espere terminar, ou cancele, e tente de novo.';
+  }
+
+  @override
+  String refusalDevicesNotConnected(String missing) {
+    String _temp0 = intl.Intl.selectLogic(missing, {
+      'camera_focuser': 'A câmera e o focalizador não estão conectados.',
+      'camera_filter_wheel':
+          'A câmera e a roda de filtros não estão conectadas.',
+      'focuser_filter_wheel':
+          'O focalizador e a roda de filtros não estão conectados.',
+      'other':
+          'A câmera, o focalizador e a roda de filtros não estão conectados.',
+    });
+    return '$_temp0 Conecte tudo e tente de novo.';
+  }
 
   @override
   String get refusalFocuserNotConnected =>

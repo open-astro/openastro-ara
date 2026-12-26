@@ -166,6 +166,72 @@ void main() {
     }
   });
 
+  // Every `routine` the daemon sends (CompositionRootSmokeTest, ComposedRoutines).
+  test('a start refused for another routine names that routine, in both languages', () {
+    String words(AppLocalizations l, String? routine) => failureReason(
+      l,
+      Refusal(
+        cause: RefusalCause.anotherRoutineRunning,
+        reason: 'another-routine-running',
+        detail: _detail,
+        parameters: {'routine': ?routine},
+      ),
+    );
+    const names = {
+      'plan': ('A plan', 'Um plano'),
+      'polar_align': ('Polar alignment', 'alinhamento polar'),
+      'center': ('Centering', 'centramento'),
+      'end_night': ('End Night', 'Encerrar noite'),
+      'guiding_step': ('Guiding step', 'etapa de Guiagem'),
+      'position_check': ("mount's position", 'posição da montagem'),
+      'offset_calibration': ('focus offset calibration', 'calibração dos offsets de foco'),
+      'autofocus': ('Autofocus', 'foco automático'),
+      'bahtinov': ('Bahtinov readout', 'leitura de Bahtinov'),
+      'guide_focus': ("guide camera's live focus", 'foco ao vivo da câmera de guia'),
+      'guide_darks': ('guide dark build', 'darks de guiagem'),
+      'rotation': ('Rotate camera', 'Girar câmera'),
+      'live_view': ('Live View', 'Live View'),
+    };
+    for (final MapEntry(key: routine, value: (en, pt)) in names.entries) {
+      expect(words(_en, routine), contains(en));
+      expect(words(_pt, routine), contains(pt));
+    }
+    // A routine this app does not know yet, and a rig that names none.
+    for (final l in [_en, _pt]) {
+      expect(words(l, 'dome_sync'), words(l, null));
+      expect(words(l, null), isNot(contains(_detail)));
+    }
+    expect(words(_en, null), contains('A plan or another routine'));
+  });
+
+  test('more than one device that is not connected: the sentence names them all, in both languages', () {
+    String words(AppLocalizations l, RefusalCause cause, List<String> missing) => failureReason(
+      l,
+      Refusal(cause: cause, reason: cause.token, detail: _detail, parameters: {'missing': missing}),
+    );
+    const names = {
+      'camera': ('camera', 'câmera'),
+      'focuser': ('focuser', 'focalizador'),
+      'filter_wheel': ('filter wheel', 'roda de filtros'),
+    };
+    for (final missing in [
+      ['camera', 'focuser'],
+      ['camera', 'filter_wheel'],
+      ['focuser', 'filter_wheel'],
+      ['camera', 'focuser', 'filter_wheel'],
+    ]) {
+      final cause = missing.first == 'camera' ? RefusalCause.noCamera : RefusalCause.focuserNotConnected;
+      for (final MapEntry(key: device, value: (en, pt)) in names.entries) {
+        final named = missing.contains(device);
+        expect(words(_en, cause, missing).contains(en), named, reason: '$device in $missing');
+        expect(words(_pt, cause, missing).contains(pt), named, reason: '$device in $missing');
+      }
+    }
+    // One device alone keeps the sentence of its cause.
+    expect(words(_en, RefusalCause.noCamera, ['camera']), _en.refusalNoCamera);
+    expect(words(_en, RefusalCause.focuserNotConnected, ['focuser']), _en.refusalFocuserNotConnected);
+  });
+
   test('the below-horizon sentence names the altitude and the limit', () {
     for (final l in [_en, _pt]) {
       final words = failureReason(l, _known(RefusalCause.belowHorizonLimit));

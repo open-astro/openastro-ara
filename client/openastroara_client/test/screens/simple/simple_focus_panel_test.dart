@@ -883,10 +883,11 @@ void main() {
             response: Response(requestOptions: request, statusCode: 409, data: const {
               'title': 'Another routine is running',
               'reason': 'another-routine-running',
+              'routine': 'live_view',
               'detail': 'THE DAEMON SENTENCE',
             }),
           ));
-      expect(find.text(lookupAppLocalizations(locale).refusalAnotherRoutineRunning), findsOneWidget);
+      expect(find.text(lookupAppLocalizations(locale).refusalAnotherRoutineRunning('live_view')), findsOneWidget);
     });
 
     testWidgets('Offsets says it needs a motorised wheel', (tester) async {
