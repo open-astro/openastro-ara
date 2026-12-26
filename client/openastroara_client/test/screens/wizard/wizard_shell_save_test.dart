@@ -2,17 +2,25 @@ import '../../support/storage_fixture.dart';
 import '../../support/wizard_sections.dart';
 
 import 'dart:async';
+import 'dart:io' show FileSystemException;
 
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/filter_wheel_status.dart';
 import 'package:openastroara/models/profile_list.dart';
 import 'package:openastroara/models/profile_meta.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/screens/wizard/wizard_shell.dart';
+import 'package:openastroara/services/pending_profile_draft_service.dart';
+import 'package:openastroara/services/profile_api.dart';
 import 'package:openastroara/state/equipment/filter_wheel_state.dart';
+import 'package:openastroara/state/pending_profile_drafts_state.dart';
 import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/sky_atlas/data_manager_state.dart';
@@ -54,7 +62,22 @@ class _NoWheel extends FilterWheelNotifier {
   Future<FilterWheelStatus?> build() async => null;
 }
 
-Widget _host(_FakeProfileApi api, {required void Function() onComplete}) {
+/// A rig that does not make the profile, or an unreachable one and a device that cannot keep it.
+class _NoSave extends FakeStorageApi with WizardSectionsInMemory {
+  _NoSave(this.answer);
+  final Object answer;
+  @override
+  Future<ProfileMeta> createProfile(String name) async => throw answer;
+}
+
+class _NoStore extends PendingProfileDraftService {
+  @override
+  Future<List<PendingProfileDraft>> loadAll() async => const [];
+  @override
+  Future<void> save(PendingProfileDraft draft) async => throw const FileSystemException('full');
+}
+
+Widget _host(ProfileApi api, {required void Function() onComplete, Locale? locale, List<Override> more = const []}) {
   return ProviderScope(
     overrides: [
       activeServerProvider.overrideWithValue(
@@ -63,8 +86,12 @@ Widget _host(_FakeProfileApi api, {required void Function() onComplete}) {
       filterWheelProvider.overrideWith(_NoWheel.new),
       // The dome settings listen to the dome, which would dial a real stream.
       wsEventStreamProvider.overrideWith((ref) => null),
+      ...more,
     ],
     child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: WizardShell(createApi: (_) => api, onComplete: (_) => onComplete()),
     ),
   );
@@ -94,6 +121,38 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsNothing);
     },
   );
+
+  testWidgets('a Save that fails says why in Brazilian Portuguese (#1751)', (tester) async {
+    final request = RequestOptions(path: '/api/v1/profiles');
+    for (final (answer, says) in [
+      (
+        DioException.badResponse(
+          statusCode: 500,
+          requestOptions: request,
+          response: Response(requestOptions: request, statusCode: 500),
+        ),
+        'Não foi possível salvar o perfil — ',
+      ),
+      (Exception('x'), 'Não foi possível salvar o perfil. Tente de novo.'),
+      (
+        DioException(requestOptions: request, type: DioExceptionType.connectionError),
+        'Não foi possível salvar o perfil neste dispositivo. Tente de novo.',
+      ),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_host(
+        _NoSave(answer),
+        onComplete: () {},
+        locale: const Locale('pt', 'BR'),
+        more: [pendingProfileDraftServiceProvider.overrideWithValue(_NoStore())],
+      ));
+      await tester.tap(find.text(lookupAppLocalizations(const Locale('pt', 'BR')).wizardSaveExit));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(says), findsOneWidget);
+      // Never the raw network text or a status code.
+      expect(find.textContaining('500'), findsNothing);
+    }
+  });
 
   testWidgets('a rapid double-tap on Save creates the profile only once', (
     tester,

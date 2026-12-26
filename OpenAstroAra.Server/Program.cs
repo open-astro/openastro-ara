@@ -581,6 +581,7 @@ public partial class Program {
             // takes this guider to construct).
             guider.Recenter = sp.GetService<TargetRecenter>();
             guider.SafetyHoldsRig = () => sp.GetService<SafetyReactionService>()?.IsHoldingRig == true;
+            guider.Occupancy = () => sp.GetService<RigOccupancy>();
             guider.PaResidualLog = sp.GetService<IPaResidualLog>();
             guider.PolarAlignmentLog = sp.GetService<IPolarAlignmentLog>();
             guider.ActiveRunSession = () => sp.GetService<ActiveRunSessionRegistry>()?.Current;

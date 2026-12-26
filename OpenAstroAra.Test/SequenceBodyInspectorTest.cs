@@ -43,6 +43,13 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void Inspect_counts_the_steps_of_a_NINA_file_and_not_its_lists_of_steps() {
+            // Cool, unpark, slew, expose, warm, park: each list NINA keeps them in names their type too.
+            var body = Parse(System.IO.File.ReadAllText(SequenceV2Spec.RepoFile("OpenAstroAra.Test/fixtures/nina-import/area_containers.json")));
+            Assert.That(SequenceBodyInspector.Inspect(body).InstructionCount, Is.EqualTo(6));
+        }
+
+        [Test]
         public void Inspect_counts_NINA_instruction_types() {
             var body = Parse("""
                 {
