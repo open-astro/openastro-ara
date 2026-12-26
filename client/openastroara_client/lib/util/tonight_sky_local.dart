@@ -220,14 +220,16 @@ List<TonightSkyObject> computeTonightSkyLocal({
   );
   final skyMag = sky.skyMag;
   // Per-approach memo: (rounded floor for display, unrounded recommendation,
-  // the assembled input for the star-count tag).
+  // the assembled input for the star-count tag, the sub a plan takes).
   final electronicsLoaded = electronics, opticsLoaded = optics;
   final adviceMemo =
-      <TonightFilterAdvice, (double?, double, OptimalSubInput?)>{};
-  (double?, double, OptimalSubInput?) adviceFor(TonightFilterAdvice approach) {
+      <TonightFilterAdvice, (double?, double, OptimalSubInput?, double?)>{};
+  (double?, double, OptimalSubInput?, double?) adviceFor(
+    TonightFilterAdvice approach,
+  ) {
     return adviceMemo.putIfAbsent(approach, () {
       final filter = representativeFilter(filterSet, approach);
-      if (!exposureConfigured || filter == null) return (null, 0, null);
+      if (!exposureConfigured || filter == null) return (null, 0, null, null);
       // Both loaded: exposureConfigured checks them.
       final electronics = electronicsLoaded!, optics = opticsLoaded!;
       final input = OptimalSubInput(
@@ -251,6 +253,10 @@ List<TonightSkyObject> computeTonightSkyLocal({
         result.recommendedSec.roundToDouble(),
         result.recommendedSec,
         input,
+        plannedSub(
+          recommendedSec: result.recommendedSec,
+          ceilingSec: result.ceilingSec,
+        ).seconds,
       );
     });
   }
@@ -269,7 +275,7 @@ List<TonightSkyObject> computeTonightSkyLocal({
   final mLimMemo = <TonightFilterAdvice, double?>{};
   double? registrationMLimFor(TonightFilterAdvice approach) {
     return mLimMemo.putIfAbsent(approach, () {
-      final (_, recommendedSec, input) = adviceFor(approach);
+      final (_, recommendedSec, input, _) = adviceFor(approach);
       if (!starTagAvailable || input == null || recommendedSec <= 0) {
         return null;
       }
@@ -384,12 +390,14 @@ List<TonightSkyObject> computeTonightSkyLocal({
     TonightFilterAdvice? advice;
     String? adviceReason;
     double? optimalSubS;
+    double? plannedSubS;
     final adviceLines = <String>[];
     final advised = adviseFilter(classifyEmission(o.type), filterSet, sky);
     if (advised != null) {
       advice = advised.$1;
       adviceReason = advised.$2;
       optimalSubS = adviceFor(advised.$1).$1;
+      plannedSubS = adviceFor(advised.$1).$4;
       adviceLines.add('${_adviceTag(advised.$1)} recommended (+0)');
       final mLim = registrationMLimFor(advised.$1);
       final subS = optimalSubS;
@@ -607,6 +615,7 @@ List<TonightSkyObject> computeTonightSkyLocal({
         filterAdvice: advice,
         adviceReason: adviceReason,
         optimalSubS: optimalSubS,
+        plannedSubS: plannedSubS,
         moonSeparationDeg: double.parse(moonSeparationDeg.toStringAsFixed(1)),
         moonIlluminationPct: moonIlluminationPct,
         moonUpFraction: double.parse(moonUpFraction.toStringAsFixed(2)),

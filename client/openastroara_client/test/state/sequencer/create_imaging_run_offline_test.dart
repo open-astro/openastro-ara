@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/sequence/draft_sequence.dart';
 import 'package:openastroara/services/draft_sequence_service.dart';
@@ -15,6 +16,7 @@ import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/settings/phd2_settings_state.dart';
 import '../../support/imaging_sections.dart';
 import '../../support/settings_values.dart';
+import '../../support/sub_length_rig.dart';
 
 /// In-memory draft store — widget tests can't await real file IO.
 /// Captures the key a degraded create stamps into the draft.
@@ -128,6 +130,33 @@ void main() {
     expect(drafts.store.values.single.name, 'M 31');
     // The draft body is a real run body, not a placeholder.
     expect(drafts.store.values.single.body, isNotEmpty);
+  });
+
+  testWidgets('#1532 no server: a target nobody was asked about gets the recommended sub', (
+    tester,
+  ) async {
+    Future<String> draft(List<Override> rig) async {
+      drafts.store.clear();
+      final c = ProviderContainer(overrides: [
+        draftSequenceServiceProvider.overrideWithValue(drafts),
+        ...rig,
+        ...imagingSectionsFromRig(
+          defaults: const TestImagingDefaults(
+            defaultExposure: Duration(seconds: 300),
+          ),
+        ),
+        sequenceApiProvider.overrideWith((ref) => null),
+      ]);
+      addTearDown(c.dispose);
+      await run(tester, api: null, container: c);
+      await tester.pumpWidget(const SizedBox());
+      return drafts.store.values.single.body.toString();
+    }
+
+    // No filter set: a broadband frame, which needs 9 s here, and 30 s is the
+    // shortest Ara plans.
+    expect(await draft(subLengthRig()), contains('ExposureTime: 30.0'));
+    expect(await draft(const []), contains('ExposureTime: 300.0'));
   });
 
   testWidgets('no server: the draft is cooked from the rig the settings describe',
