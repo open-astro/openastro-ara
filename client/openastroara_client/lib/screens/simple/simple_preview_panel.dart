@@ -59,6 +59,7 @@ import '../../state/equipment/camera_state.dart';
 import '../../state/equipment/mount_home_state.dart';
 import '../../state/equipment/filter_wheel_state.dart';
 import '../../state/equipment/focuser_state.dart';
+import '../../state/equipment/dome_command_state.dart';
 import '../../state/equipment/dome_state.dart';
 import '../../state/equipment/dome_shutter_state.dart';
 import '../../state/equipment/flat_panel_state.dart';
@@ -89,8 +90,7 @@ import 'simple_device_windows.dart'
         SimpleGuideGainSlider,
         simpleCelsius,
         simpleClockTime,
-        simpleDomeAskLabel,
-        simpleDomeAskProvider,
+        simpleDomeMoveLabel,
         simpleWeatherBreaches,
         simpleMountMotionProvider,
         simpleSwitchSettingProvider;
@@ -2127,7 +2127,7 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
     final dome = ref.watch(domeProvider).value;
     final shutter = ref.watch(domeShutterProvider);
     // A dome move asked in its window, from the tap (as a park is).
-    final domeAsk = ref.watch(simpleDomeAskProvider);
+    final domeTo = ref.watch(domeCommandProvider.select((c) => c.inFlight));
     // The safety monitor reading Unsafe, still there after the alarm is
     // silenced (#1668).
     final safety = ref.watch(safetyMonitorProvider).value;
@@ -2446,8 +2446,8 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
       // The dome turning is working (blinking green); its shutter on its way
       // is a change between two states (blue ring), Opening… / Closing…
       // when Ara saw where it started.
-      if (dome != null && dome.isConnected && domeAsk != null)
-        switch (simpleDomeAskLabel(l10n, domeAsk)) {
+      if (dome != null && dome.isConnected && domeTo != null)
+        switch (simpleDomeMoveLabel(l10n, domeTo)) {
           (final text, true) => _PillData(
             SimpleStatusOrigin.dome,
             l10n.shellDome,

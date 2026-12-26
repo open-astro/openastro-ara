@@ -12,6 +12,8 @@ import 'package:openastroara/screens/simple/simple_device_windows.dart';
 import 'package:openastroara/screens/simple/simple_shell.dart'
     show SimpleSegment;
 import 'package:openastroara/services/equipment_driver_api.dart';
+import 'package:openastroara/state/equipment/device_command_state.dart';
+import 'package:openastroara/state/equipment/dome_command_state.dart';
 import 'package:openastroara/state/equipment/dome_shutter_state.dart';
 import 'package:openastroara/state/equipment/dome_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
@@ -34,6 +36,10 @@ class _Dome extends DomeNotifier {
 
   @override
   Future<DomeStatus?> build() async => DomeStatus.fromJson(json);
+
+  /// No rig to read again: what [set] reported stays.
+  @override
+  Future<void> refresh([client]) async {}
 
   Future<bool> _call(String name) async {
     calls.add(name);
@@ -202,12 +208,20 @@ void main() {
       );
       await tester.tap(_key('shutter-open'));
       await tester.pump();
+      await tester.tap(_key('park'), warnIfMissed: false);
+      await tester.pump();
+      expect(dome.calls, ['open'], reason: 'one move at a time, from the tap');
+      dome.set(_wire(open: true));
+      await tester.pump();
       await tester.tap(_key('park'));
+      await tester.pump();
+      dome.set(_wire(open: true, parked: true));
       await tester.pump();
       await tester.tap(_key('home'));
       await tester.pump();
       expect(dome.calls, ['open', 'park', 'home']);
-      await tester.pump(const Duration(seconds: 4)); // the ask's timer
+      dome.set(_wire(open: true, home: true));
+      await tester.pump();
     },
   );
 
@@ -273,7 +287,7 @@ void main() {
       await tester.tap(_key('shutter-open'));
       await tester.pump();
       expect(dome.calls, ['open']);
-      await tester.pump(const Duration(seconds: 4)); // the ask's timer
+      await tester.pump(const Duration(seconds: 4)); // the move's 3 s check
     },
   );
 
@@ -359,7 +373,7 @@ void main() {
     await tester.tap(_key('hub'));
     await tester.pump();
     expect(moving.calls, ['abort']);
-    await tester.pump(const Duration(seconds: 4)); // the ask's timer
+    await tester.pump(const Duration(seconds: 4)); // the move's 3 s check
   });
 
   testWidgets(
@@ -378,7 +392,7 @@ void main() {
       await tester.pump();
       expect(dome.calls, ['slew 90']);
       expect(find.text('→ 90°'), findsNothing, reason: 'spent');
-      await tester.pump(const Duration(seconds: 4)); // the ask's timer
+      await tester.pump(const Duration(seconds: 4)); // the move's 3 s check
     },
   );
 
@@ -488,7 +502,9 @@ void main() {
   ) async {
     final (_, dome) = await _pump(tester, _wire(), reduceMotion: true);
     await tester.tap(_key('shutter-open'));
+    await tester.pump();
     await tester.pump(const Duration(seconds: 1)); // the tap's ripple ends
+    await tester.pump(const Duration(seconds: 1)); // and Stop's fade to live
     // Whatever else animates (none of it the drawing) stays as it was.
     final before = tester.binding.transientCallbackCount;
     dome.set(_wire(runtime: 'shutter_moving'));
@@ -531,7 +547,7 @@ void main() {
     await tester.tap(find.text('Change anyway'));
     await tester.pump();
     expect(dome.calls, ['slew 180']);
-    await tester.pump(const Duration(seconds: 4)); // the ask's timer
+    await tester.pump(const Duration(seconds: 4)); // the move's 3 s check
   });
 
   testWidgets(
@@ -646,7 +662,7 @@ void main() {
       await tester.tap(_key('shutter-closed'));
       await tester.pump();
       expect(dome.calls, ['close']);
-      await tester.pump(const Duration(seconds: 4)); // the ask's timer
+      await tester.pump(const Duration(seconds: 4)); // the move's 3 s check
     },
   );
 
@@ -666,13 +682,117 @@ void main() {
     dome.set(_wire(runtime: 'parked', parked: true));
     await tester.pump();
     expect(find.text('Parking…'), findsNothing);
-    expect(c.read(simpleDomeAskProvider), isNull);
+    expect(c.read(domeCommandProvider).phase, DeviceCommandPhase.landed);
+    expect(c.read(simpleMessagesProvider), isEmpty);
+  });
+
+  testWidgets('a dome that never moves says so in a pill after 3 s', (
+    tester,
+  ) async {
+    final (c, _) = await _pump(tester, _wire());
     await tester.tap(_key('home'));
     await tester.pump();
     expect(find.text('Finding home…'), findsOneWidget);
-    // Already home: nothing moves, so the ask goes after a few seconds.
     await tester.pump(const Duration(seconds: 4));
     expect(find.text('Finding home…'), findsNothing);
+    final pill = c.read(simpleMessagesProvider).single;
+    expect(
+      (pill.kind, pill.title),
+      (SimpleMessageKind.error, "Couldn't move the dome"),
+    );
+    expect(
+      tester.widget<SimpleWindowButton>(_key('home')).onTap,
+      isNotNull,
+      reason: 'and it can be asked again',
+    );
+  });
+
+  testWidgets('a dome that never moves says so with its window closed too', (
+    tester,
+  ) async {
+    final (c, _) = await _pump(tester, _wire());
+    await tester.tap(_key('park'));
+    await tester.pump();
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: c, child: const SizedBox()),
+    );
+    await tester.pump(const Duration(seconds: 4));
+    expect(c.read(simpleMessagesProvider).map((m) => m.title), [
+      "Couldn't move the dome",
+    ]);
+  });
+
+  testWidgets('a move under way still shows when the window opens again', (
+    tester,
+  ) async {
+    final (c, dome) = await _pump(tester, _wire());
+    await tester.tap(_key('park'));
+    await tester.pump();
+    dome.set(_wire(runtime: 'slewing', azimuth: 100));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: c, child: const SizedBox()),
+    );
+    await tester.pump(const Duration(seconds: 90));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: SimpleDomeWindow(inSettings: false)),
+        ),
+      ),
+    );
+    expect(find.text('Parking…'), findsOneWidget);
+    expect(tester.widget<SimpleWindowButton>(_key('park')).onTap, isNull);
+    dome.set(_wire(runtime: 'parked', parked: true));
+    await tester.pump();
+    expect(find.text('Parking…'), findsNothing);
+  });
+
+  testWidgets('a question nobody answered goes with its window', (
+    tester,
+  ) async {
+    final (c, dome) = await _pump(
+      tester,
+      _wire(),
+      planRunning: true,
+      width: 600,
+    );
+    await tester.pump(); // the run state arrives
+    await tester.tap(_key('park'));
+    await tester.pump();
+    expect(find.textContaining('A plan is running'), findsOneWidget);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: c, child: const SizedBox()),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: SimpleDomeWindow(inSettings: false)),
+        ),
+      ),
+    );
+    expect(find.textContaining('A plan is running'), findsNothing);
+    expect(tester.widget<SimpleWindowButton>(_key('park')).onTap, isNotNull);
+    expect(dome.calls, isEmpty);
+  });
+
+  testWidgets('Stop is there from the tap, and ends the move with no pill', (
+    tester,
+  ) async {
+    final (c, dome) = await _pump(tester, _wire());
+    await tester.tap(_key('park'));
+    await tester.pump();
+    await tester.tap(_key('hub'));
+    await tester.pump();
+    expect(dome.calls, ['park', 'abort']);
+    expect(find.text('Parking…'), findsNothing);
+    await tester.pump(const Duration(seconds: 4));
+    expect(c.read(simpleMessagesProvider), isEmpty);
   });
 
   testWidgets('a turn reads Turning to 90°…', (tester) async {
@@ -802,16 +922,16 @@ void main() {
       expect(pills.map((m) => m.title), [
         'The dome no longer follows the mount',
       ]);
-      await tester.pump(const Duration(seconds: 4)); // the ask's timer
 
       // The daemon turned it off with the move: a later Home says nothing more.
-      dome.set(_wire());
+      dome.set(_wire(parked: true));
       await tester.pump();
       await tester.tap(_key('home'));
       await tester.pump();
       expect(dome.calls, ['park', 'home']);
       pills = c.read(simpleMessagesProvider);
       expect(pills, hasLength(1), reason: 'once, not on every move');
+      dome.set(_wire(home: true));
       await tester.pump(const Duration(seconds: 11));
     },
   );

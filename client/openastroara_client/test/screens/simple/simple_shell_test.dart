@@ -7676,8 +7676,9 @@ void main() {
         reason: 'from the tap, before the dome reports moving');
     await tester.pump(const Duration(seconds: 4));
     await _letPillLeave(tester);
-    expect(find.descendant(of: pill, matching: find.textContaining('Dome')), findsNothing,
-        reason: 'nothing moved: the ask goes');
+    expect(find.descendant(of: pill, matching: find.textContaining('Parking…')), findsNothing);
+    expect(find.descendant(of: pill, matching: find.textContaining("Couldn't move the dome")), findsOneWidget,
+        reason: 'nothing moved: the pill says so');
   });
 
   testWidgets('the safety monitor\'s Unsafe stays in the status pill, steady amber, with since when',
