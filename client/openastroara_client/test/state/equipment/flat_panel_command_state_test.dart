@@ -166,8 +166,8 @@ void main() {
     });
   });
 
-  for (final to in [true, false]) {
-    test('a cover that jams on its way ${to ? 'open' : 'closed'} says so', () {
+  for (final (way, to) in [('open', true), ('closed', false)]) {
+    test('a cover that jams on its way $way says so', () {
       fakeAsync((async) {
         final rig = _Rig(async);
         if (!to) rig.panel.report(open);
