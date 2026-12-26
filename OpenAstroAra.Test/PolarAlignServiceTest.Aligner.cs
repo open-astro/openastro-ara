@@ -1129,6 +1129,7 @@ namespace OpenAstroAra.Test {
             var ws = new WsRecorder();
             mount.EventCount = () => ws.Events.Count;
             using var svc = NewService(NewFake(), new CorrectedSky(aligner), mount.Mock, ws, aligner: aligner);
+            svc.StopVerifyWindow = GivesUpSoon;
             QuickAlignerStops(svc);
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
             await ProbingMoveSentAsync(ws, aligner).ConfigureAwait(false);

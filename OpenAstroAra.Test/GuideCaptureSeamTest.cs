@@ -123,7 +123,7 @@ namespace OpenAstroAra.Test {
                 StopVerifyPoll = TimeSpan.FromMilliseconds(1),
                 StopVerifyStillFor = TimeSpan.Zero,
                 StopVerifyNotBefore = TimeSpan.Zero,
-                StopVerifyWindow = TimeSpan.FromMilliseconds(500),
+                StopVerifyWindow = TimeSpan.FromSeconds(10), // a confirmed stop never waits for it
             };
         }
 
