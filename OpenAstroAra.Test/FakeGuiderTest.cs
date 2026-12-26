@@ -17,6 +17,7 @@ using OpenAstroAra.TestHarness.Guider;
 using OpenAstroAra.TestHarness.Net;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -65,6 +66,21 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void A_LoopbackListener_keeps_its_port_from_a_stop_until_it_is_closed() {
+            var (listener, port) = LoopbackListener.Bind();
+
+            listener.Stop();
+            var held = IsHeld(port);
+            LoopbackListener.Close(listener);
+
+            Assert.That(held, Is.True, "a close binds the port once more: it must not be another fixture's by then");
+        }
+
+        // An open connection on a port keeps the system from giving it to anybody who asks for a free one.
+        private static bool IsHeld(int port) => IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections()
+            .Any(c => c is { State: TcpState.Established } && c.LocalEndPoint.Port == port);
+
+        [Test]
         public async Task A_FakeGuider_that_goes_away_ends_its_connections_and_keeps_its_port_until_it_is_disposed() {
             await using var guider = FakeGuider.Start();
             using var client = await ConnectAsync(guider.Port).ConfigureAwait(false);
@@ -75,9 +91,7 @@ namespace OpenAstroAra.Test {
             Assert.That(guider.ConnectionCount, Is.Zero);
             var refused = await Assert.ThrowsAsync<SocketException>(() => ConnectAsync(guider.Port));
             Assert.That(refused!.SocketErrorCode, Is.EqualTo(SocketError.ConnectionRefused));
-            // An open connection on this port keeps the system from giving it to anybody who asks for a free one.
-            Assert.That(IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections(),
-                Has.Some.Matches<TcpConnectionInformation>(c => c is { State: TcpState.Established } && c.LocalEndPoint.Port == guider.Port));
+            Assert.That(IsHeld(guider.Port), Is.True);
         }
 
         [Test]

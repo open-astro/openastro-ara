@@ -52,10 +52,9 @@ public sealed class FakeGuider : IAsyncDisposable {
     private readonly Dictionary<string, Func<JsonObject, JsonNode?>> _rpcResults = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _receivedMethods = [];
 
-    private FakeGuider(HeldPort port) {
+    private FakeGuider(HeldPort port, Socket listener) {
         _port = port;
-        _listener = port.Bind();
-        _listener.Listen();
+        _listener = listener;
         // PHD2 greets every new connection with Version then an initial AppState.
         _onConnectEvents.Add(PhdEvents.Version());
         _onConnectEvents.Add(PhdEvents.AppState("Stopped"));
@@ -69,13 +68,18 @@ public sealed class FakeGuider : IAsyncDisposable {
     public int ConnectionCount => _connections.Count;
 
     /// <summary>Starts a fake guider on an ephemeral loopback port.</summary>
-    public static FakeGuider Start() => new(new HeldPort());
+    public static FakeGuider Start() {
+        var port = HeldPort.Listening(out var listener);
+        return new(port, listener);
+    }
 
     /// <summary>Starts a fake guider on a port the test held so far (a guider that comes up later). The guider owns
     /// the port from here on and lets it go when it is disposed.</summary>
     public static FakeGuider Start(HeldPort port) {
         ArgumentNullException.ThrowIfNull(port);
-        return new(port);
+        var listener = port.Bind();
+        listener.Listen();
+        return new(port, listener);
     }
 
     /// <summary>
@@ -364,7 +368,7 @@ public sealed class FakeGuider : IAsyncDisposable {
     /// fixture that was given the port.
     /// </summary>
     public async Task GoAwayAsync() {
-        _listener.Dispose(); // first: a client that sees its connection end and dials at once is refused already
+        HeldPort.Close(_listener); // first: a client that sees its connection end and dials at once is refused already
         await _cts.CancelAsync().ConfigureAwait(false);
         try {
             await _acceptLoop.ConfigureAwait(false);

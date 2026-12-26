@@ -12,8 +12,9 @@
 
 #endregion "copyright"
 
+using System;
+using System.Collections.Concurrent;
 using System.Net;
-using System.Net.Sockets;
 
 namespace OpenAstroAra.TestHarness.Net;
 
@@ -22,12 +23,13 @@ namespace OpenAstroAra.TestHarness.Net;
 /// bench's loopback HTTP servers (the Alpaca fault proxy, test stubs).
 /// </summary>
 /// <remarks>
-/// <see cref="HttpListener"/> cannot bind port 0, so the port must be chosen first
-/// (probe-bind a <see cref="TcpListener"/> on :0, read the OS-assigned port, release
-/// it). That leaves an inherent TOCTOU window — under parallel <c>dotnet test</c>
-/// another worker can steal the freed port before <see cref="HttpListener.Start"/>
-/// grabs it. <see cref="Bind"/> closes that gap with a bounded retry: on a bind
-/// collision it picks a fresh port and tries again.
+/// <see cref="HttpListener"/> cannot bind port 0, so the port must be chosen first, and
+/// <see cref="HttpListener.Close"/> binds the port once more after <see cref="HttpListener.Stop"/>
+/// let it go. A <see cref="HeldPort"/> keeps the port this listener's from before the first
+/// bind until after the last one: nobody can be given it, and this listener never binds a
+/// port that another fixture holds. A bind can still collide with a child process that another
+/// test starts at that moment (it has a copy of every open socket until its program runs), so
+/// <see cref="Bind"/> then takes a fresh port, a bounded number of times.
 /// </remarks>
 public static class LoopbackListener {
     private const int MaxAttempts = 8;
@@ -36,44 +38,44 @@ public static class LoopbackListener {
     private const int EaddrinuseMacOs = 48;
     private const int EaddrinuseLinux = 98;
 
+    private static readonly ConcurrentDictionary<HttpListener, HeldPort> Held = new();
+
     /// <summary>
     /// Returns a started <see cref="HttpListener"/> bound to <c>http://127.0.0.1:{port}/</c>
     /// and the chosen port, retrying on a port-collision bind failure.
     /// </summary>
     public static (HttpListener Listener, int Port) Bind() {
         for (var attempt = 1; ; attempt++) {
-            var port = FreePort();
+            var port = new HeldPort();
             var listener = new HttpListener();
-            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+            listener.Prefixes.Add($"http://127.0.0.1:{port.Port}/");
             try {
                 listener.Start();
-                return (listener, port);
+                Held[listener] = port;
+                return (listener, port.Port);
             } catch (HttpListenerException) when (attempt < MaxAttempts) {
-                // Port stolen between the probe release and Start() — try a fresh one.
                 listener.Close();
+                port.Dispose();
             }
         }
     }
 
     /// <summary>
-    /// Closes a listener at teardown. On macOS and Linux (the managed <see cref="HttpListener"/>)
-    /// <see cref="HttpListener.Stop"/> already released the endpoint, and <see cref="HttpListener.Close"/>
-    /// releases it again by looking it up, which re-binds the port: if a parallel fixture took the
-    /// freed port in between, Close throws "Address already in use". The listener is finished either
-    /// way, so that throw is not the test's failure.
+    /// Closes a listener at teardown and lets its port go. On macOS and Linux (the managed
+    /// <see cref="HttpListener"/>) <see cref="HttpListener.Stop"/> already released the endpoint, and
+    /// <see cref="HttpListener.Close"/> releases it again by looking it up, which re-binds the port. The
+    /// listener is finished either way, so an "Address already in use" there is not the test's failure.
     /// </summary>
     public static void Close(HttpListener listener) {
         ArgumentNullException.ThrowIfNull(listener);
         try {
             listener.Close();
         } catch (HttpListenerException ex) when (ex.ErrorCode is EaddrinuseMacOs or EaddrinuseLinux) {
-            // The port was reused by another fixture; nothing of ours is left bound.
+            // Nothing of ours is left bound.
+        } finally {
+            if (Held.TryRemove(listener, out var port)) {
+                port.Dispose();
+            }
         }
-    }
-
-    private static int FreePort() {
-        using var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        return ((IPEndPoint)probe.LocalEndpoint).Port;
     }
 }
