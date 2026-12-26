@@ -36,7 +36,7 @@ class ShellListeners extends StatelessWidget {
     // session transferred) listen here, at the always-alive shell level.
     // §48 — the "capture calibration tonight?" prompt nests inside for the
     // same reason: it must fire no matter which tab is showing.
-    return PlanFromRigListener(child: PendingProfileReplayListener(
+    return PlanFromRigListener(openWaiting: quiet, child: PendingProfileReplayListener(
       // §58.14 / #1138 — the bedtime card: the pre-sleep checklist, once per
       // night after dark with a sequence running, whatever tab is showing.
       child: PreflightChecklistListener(

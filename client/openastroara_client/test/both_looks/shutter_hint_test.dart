@@ -75,7 +75,7 @@ class _Queue extends SimpleRunNotifier {
   @override
   SimpleRun build() => run;
   @override
-  Future<void> readFromRig() async {}
+  Future<void> readFromRig({bool openWaiting = true}) async {}
 }
 
 Finder _key(String key) => find.byKey(Key(key));

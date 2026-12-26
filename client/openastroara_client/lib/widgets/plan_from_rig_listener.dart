@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/ws_event_types.dart';
 import '../services/ws_event_stream.dart';
 import '../state/saved_server_state.dart';
+import '../state/sequencer/sequence_list_state.dart';
 import '../state/simple_run_state.dart';
 import '../state/ws/ws_providers.dart';
 
@@ -13,10 +14,20 @@ import '../state/ws/ws_providers.dart';
 /// they open, when the rig answers again, when another rig is chosen, and when
 /// another device starts it or changes it: Monitor and Standard's Sequence tab
 /// name its targets and frames too.
+///
+/// Standard opens the plan by itself only while the rig runs it: its Create Run
+/// adds to what is open, so a list that waits is not opened unasked.
 class PlanFromRigListener extends ConsumerStatefulWidget {
-  const PlanFromRigListener({super.key, required this.child});
+  const PlanFromRigListener({
+    super.key,
+    required this.child,
+    required this.openWaiting,
+  });
 
   final Widget child;
+
+  /// Simple: a list that is not started is opened too.
+  final bool openWaiting;
 
   @override
   ConsumerState<PlanFromRigListener> createState() =>
@@ -41,15 +52,22 @@ class _PlanFromRigListenerState extends ConsumerState<PlanFromRigListener> {
       final type = next.value?.type;
       if (type == WsEventTypes.sequenceRunItemsChanged ||
           (type == WsEventTypes.sequenceStarted &&
-              next.value!.payload['sequence_id'] !=
-                  ref.read(simpleRunProvider).sequenceId)) {
+              (next.value!.payload['sequence_id'] !=
+                      ref.read(simpleRunProvider).sequenceId ||
+                  // Known as a list that waits, and not open.
+                  ref.read(selectedSequenceIdProvider) == null))) {
         _read();
       }
     });
   }
 
   void _read() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (mounted) unawaited(ref.read(simpleRunProvider.notifier).readFromRig());
+    if (!mounted) return;
+    unawaited(
+      ref
+          .read(simpleRunProvider.notifier)
+          .readFromRig(openWaiting: widget.openWaiting),
+    );
   });
 
   @override

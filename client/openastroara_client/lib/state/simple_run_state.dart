@@ -1034,8 +1034,9 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// after a restart, on a second device, and when another device changed it.
   /// The rig's run wins, then the queue shown here, then tonight's newest. An
   /// ended one does not come back; nothing changes when the rig cannot be read
-  /// or this device changed the queue meanwhile.
-  Future<void> readFromRig() async {
+  /// or this device changed the queue meanwhile. [openWaiting]: with nothing
+  /// open, a list that does not run is opened too.
+  Future<void> readFromRig({bool openWaiting = true}) async {
     if (state.busy) return;
     // Held open for the reads, as [createImagingRun] does.
     final held = ref.container.listen(sequenceApiProvider, (_, _) {});
@@ -1119,7 +1120,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       // Opened, so the run is followed and Full shows the same plan; not over
       // a sequence the user picked, nor while the rig runs something else.
       if (ref.read(selectedSequenceIdProvider) == null &&
-          (runs || !items.any(active))) {
+          (runs || openWaiting && !items.any(active))) {
         ref.read(selectedSequenceIdProvider.notifier).select(pick.id);
       }
       unawaited(_tagTargets());

@@ -160,7 +160,7 @@ void main() {
   });
 
   /// A plan of 30 frames on M31, made in Simple on another device.
-  Map<String, Object?> planOnRig() {
+  Map<String, Object?> planOnRig({bool running = true}) {
     final now = DateTime.now().toUtc().toIso8601String();
     final item = {
       'id': 'night',
@@ -168,7 +168,7 @@ void main() {
       'description': kSimpleQueueDescription,
       'created_utc': now,
       'modified_utc': now,
-      'current_run_state': 'running',
+      if (running) 'current_run_state': 'running',
     };
     return {
       '/api/v1/sequences': {
@@ -185,7 +185,7 @@ void main() {
           frameCount: 30,
         ),
       },
-      '/api/v1/sequences/night/state': {
+      if (running) '/api/v1/sequences/night/state': {
         'sequence_id': 'night',
         'run_id': 'r1',
         'state': 'running',
@@ -213,6 +213,23 @@ void main() {
     await settle(tester);
     await settle(tester);
     expect(shell.read(simpleRunProvider).targets.map((t) => t.name), ['M31']);
+    await closeLook(tester, shell);
+  });
+
+  // Create Run adds its target to the plan that is open.
+  testWidgets('Full: a plan that waits on the rig is opened only when it is started', (tester) async {
+    final link = RigLink();
+    final rig = FakeRig(planOnRig(running: false));
+    final shell = await showLook(tester, Look.full, rig, socket: link.call);
+    await settle(tester);
+    expect(shell.read(simpleRunProvider).sequenceId, 'night', reason: 'the plan is read');
+    expect(shell.read(selectedSequenceIdProvider), isNull);
+    rig.answers.addAll(planOnRig());
+    link.send('sequence.started', {'sequence_id': 'night'});
+    await settle(tester);
+    await settle(tester);
+    expect(shell.read(selectedSequenceIdProvider), 'night');
+    expect(shell.read(simpleRunProvider).started, isTrue);
     await closeLook(tester, shell);
   });
 }
