@@ -208,6 +208,52 @@ OptimalSubResult computeOptimalSub(OptimalSubInput input) {
   );
 }
 
+/// The shortest and the longest sub Ara plans by itself. Practical limits, not
+/// physics: far under 30 s the picture gains nothing and the night becomes
+/// hundreds of files, over 10 min one spoiled frame costs too much.
+const double kShortestPlannedSubSec = 30;
+const double kLongestPlannedSubSec = 600;
+
+/// What moved a planned sub away from the recommended length: one of Ara's own
+/// limits, or a sky so bright that even [kShortestPlannedSubSec] overexposes.
+enum PlannedSubLimit { shortest, longest, saturation }
+
+typedef PlannedSub = ({double seconds, PlannedSubLimit? limit});
+
+/// The sub a plan takes for a recommended length: inside Ara's limits, never
+/// over the saturation ceiling, and a number a person would type (5 s steps
+/// under a minute, 10 s steps above). [PlannedSub.limit] says what changed the
+/// number, when more than rounding did.
+PlannedSub plannedSub({
+  required double recommendedSec,
+  required double ceilingSec,
+}) {
+  double step(double s) => s >= 60
+      ? 10
+      : s >= 5
+      ? 5
+      : 1;
+  double down(double s) => (s / step(s)).floorToDouble() * step(s);
+  if (ceilingSec < kShortestPlannedSubSec) {
+    return (
+      seconds: math.max(1.0, down(ceilingSec)),
+      limit: PlannedSubLimit.saturation,
+    );
+  }
+  final kept = recommendedSec
+      .clamp(kShortestPlannedSubSec, kLongestPlannedSubSec)
+      .toDouble();
+  final near = (kept / step(kept)).roundToDouble() * step(kept);
+  return (
+    seconds: near > ceilingSec ? down(ceilingSec) : near,
+    limit: recommendedSec < kShortestPlannedSubSec - 2.5
+        ? PlannedSubLimit.shortest
+        : recommendedSec >= kLongestPlannedSubSec + 5
+        ? PlannedSubLimit.longest
+        : null,
+  );
+}
+
 void _validateFluxInputs(OptimalSubInput input) {
   _requirePositive(input.pixelSizeUm, 'pixelSizeUm');
   _requirePositive(input.apertureMm, 'apertureMm');
