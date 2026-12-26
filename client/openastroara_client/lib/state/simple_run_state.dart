@@ -2295,7 +2295,7 @@ class SimpleMountStoppedNotifier extends Notifier<bool> {
   @override
   bool build() {
     ref.listen(wsEventsProvider, (_, next) {
-      if (next.value?.type == SlewWsEvents.aborted &&
+      if (SlewWsEvents.stopsAPlan(next.value) &&
           (ref.read(sequenceRunStateProvider).value?.state?.isActive ??
               false)) {
         state = true;

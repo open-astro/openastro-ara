@@ -3201,6 +3201,22 @@ void main() {
       expect(find.text('Mount stopped'), findsNothing);
     });
 
+    testWidgets('a pause after Ara itself stopped the mount for the plan does not read Mount stopped (#1185)', (tester) async {
+      final ws = StreamController<WsEvent>.broadcast();
+      addTearDown(ws.close);
+      final seq = _Seq();
+      final c = await _pump(tester, seq, SimpleRunPanel(onAdd: () {}, onEdit: (_) {}),
+          overrides: [wsEventsProvider.overrideWith((ref) => ws.stream)]);
+      c.read(selectedSequenceIdProvider.notifier).select('seq-1');
+      await imaging(tester, c, seq, _imaging(0, state: SequenceRunState.starting));
+      ws.add(WsEvent(type: SlewWsEvents.aborted, ts: DateTime.utc(2026), seq: 1, payload: const {'reason': 'sky_flats'}));
+      await tester.pumpAndSettle();
+      await imaging(tester, c, seq, _imaging(24));
+      await imaging(tester, c, seq, _imaging(24, state: SequenceRunState.paused));
+      expect(find.text('Mount stopped'), findsNothing);
+      expect(find.byKey(const Key('simple-run-verify')), findsNothing);
+    });
+
     group('Skip this target', () {
       const single = [FilterPlanStep(filterName: 'L', exposureSeconds: 120, frameCount: 30)];
       Future<(ProviderContainer, _Seq)> two(WidgetTester tester, SequenceRunStateInfo info,
