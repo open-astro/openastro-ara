@@ -682,10 +682,11 @@ class BahtinovFrameView extends StatelessWidget {
     final jpeg = frame;
     final small = Theme.of(context).textTheme.bodySmall;
     final tappable = jpeg != null && onPick != null && frameWidth > 0 && frameHeight > 0;
-    // The short picture of a laptop window has no height for rows of large text,
-    // so its frame number takes the place of the legend when there is none.
+    // The short picture of a laptop window has no height for large text: its
+    // labels stay at their normal size, and its frame number takes the place of
+    // the legend when there is none.
     final short = height < 200;
-    final maxTextScale = short ? 1.3 : double.infinity;
+    final maxTextScale = short ? 1.0 : double.infinity;
     final note = caption != null && jpeg != null ? _note(caption!) : null;
     final noteOnTop = short && overlay == null;
     return ClipRRect(

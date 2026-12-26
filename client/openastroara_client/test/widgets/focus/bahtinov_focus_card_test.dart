@@ -567,10 +567,12 @@ void main() {
         ('the whole frame', reading(crop: false), ['AO VIVO', 'quadro 1106 · pico 65,5k', 'Toque em uma estrela para ampliá-la', 'Quadro inteiro']),
       ]) {
         testWidgets('the labels on the picture of $what stay apart and inside it in Brazilian Portuguese', (t) async {
-          // An iPad mini upright and sideways, a MacBook Air and a laptop at 150 %.
-          for (final (width, height) in const [(narrow, 1029.0), (1133.0 - 362, 744.0 - 104), (1470.0 - 362, 860.0 - 104), (1280.0 - 362, 640.0 - 104)]) {
+          // An iPad mini upright and sideways, a 10.2-inch iPad sideways, a MacBook Air and a laptop at 150 %.
+          for (final (width, height) in const [
+            (narrow, 1029.0), (1133.0 - 362, 744.0 - 104), (1080.0 - 362, 810.0 - 104), (1470.0 - 362, 860.0 - 104), (1280.0 - 362, 640.0 - 104),
+          ]) {
             for (final textScale in const [1.0, 2.0]) {
-              await show(t, width: width, height: height, textScale: textScale, bahtinov: bahtinov);
+              await show(t, width: width, height: height, textScale: textScale, focuser: _focuser(), bahtinov: bahtinov);
               final view = find.byType(BahtinovFrameView);
               final where = 'at ${width.toInt()} px and $textScale x text';
               final boxes = {for (final l in labels) l: t.getRect(find.descendant(of: view, matching: find.text(l)))};
