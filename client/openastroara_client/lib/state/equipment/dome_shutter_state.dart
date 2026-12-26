@@ -98,7 +98,7 @@ class DomeShutterNotifier extends Notifier<DomeShutterMove?> {
   /// The current move started from an ask, so its time is worth keeping.
   bool _timed = false;
 
-  /// The Dome window is about to ask the shutter to open or close.
+  /// The shutter is about to be asked to open or close.
   void asked() => _askedAt = clock.now();
 
   /// The open or close was refused or threw: nothing was asked after all.

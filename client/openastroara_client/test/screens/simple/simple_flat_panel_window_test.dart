@@ -35,17 +35,19 @@ class _Panel extends FlatPanelNotifier {
   /// The panel refuses the next command.
   bool refuse = false;
 
-  /// The panel took the command but never showed it.
-  bool confirmed = true;
-
   @override
   Future<FlatPanelStatus?> build() async => FlatPanelStatus.fromJson(json);
+
+  /// No rig to read again: what [set] reported stays.
+  @override
+  Future<void> refresh([client]) async {}
 
   void set(Map<String, dynamic> next) =>
       state = AsyncData(FlatPanelStatus.fromJson(next));
 
   @override
   Future<bool> apply({bool? openCover, bool? lightOn, int? brightness}) async {
+    if (busy) return false;
     calls.add(
       [
         if (openCover != null) 'cover=$openCover',
@@ -57,13 +59,11 @@ class _Panel extends FlatPanelNotifier {
     final held = hold;
     if (held != null) {
       hold = null;
-      return held.future;
+      busy = true;
+      return held.future.whenComplete(() => busy = false);
     }
-    return !busy;
+    return true;
   }
-
-  @override
-  bool get lastApplyConfirmed => confirmed;
 }
 
 Map<String, dynamic> _wire({
@@ -164,7 +164,14 @@ void main() {
     await tester.pump();
     await tester.tap(_key('light-on'));
     await tester.pump();
-    expect(panel.calls, ['cover=true', 'light=true']);
+    expect(panel.calls, [
+      'cover=true',
+      'light=true',
+    ], reason: 'the light does not wait for the cover to be there');
+    panel.set(_wire(open: true, light: true, runtime: 'light_on'));
+    await tester.pump();
+    expect(_selected(tester, 'cover-open'), isTrue);
+    expect(_selected(tester, 'light-on'), isTrue);
   });
 
   testWidgets('the brightness slider keeps its width from 0 % to 100 %', (
@@ -185,6 +192,10 @@ void main() {
     expect(panel.calls, [
       'brightness=0',
     ], reason: 'dragged to the left end; one command on release');
+    expect(tester.widget<Slider>(_key('brightness')).value, 0, reason: 'held');
+    panel.set(_wire(brightness: 0));
+    await tester.pump();
+    expect(tester.widget<Slider>(_key('brightness')).onChanged, isNotNull);
   });
 
   testWidgets(
@@ -286,8 +297,13 @@ void main() {
       );
       expect(c.read(simpleMessagesProvider).single.title, 'Still busy');
       hold.complete(true);
-      await tester.pump();
-      expect(tester.widget<Slider>(_key('brightness')).value, 128);
+      panel.set(_wire(light: true, brightness: 0));
+      await tester.pump(const Duration(seconds: 4)); // never seen dark
+      expect(
+        tester.widget<Slider>(_key('brightness')).value,
+        0,
+        reason: 'the panel\'s own reading again',
+      );
       await tester.pump(const Duration(seconds: 11)); // the pill fades
     },
   );
@@ -309,8 +325,8 @@ void main() {
     expect(tester.widget<Slider>(_key('brightness')).value, 0);
     expect(panel.calls, ['brightness=0']);
     hold.complete(true);
+    panel.set(_wire(brightness: 0));
     await tester.pump();
-    await tester.pump(const Duration(seconds: 11));
   });
 
   testWidgets('a refused command says why in a pill', (tester) async {
@@ -328,10 +344,32 @@ void main() {
   testWidgets('a command the panel never showed says so in a pill', (
     tester,
   ) async {
-    final (c, panel) = await _pump(tester, _wire());
-    panel.confirmed = false;
+    final (c, _) = await _pump(tester, _wire());
     await tester.tap(_key('light-on'));
     await tester.pump();
+    expect(_selected(tester, 'light-on'), isTrue, reason: 'under the finger');
+    await tester.pump(const Duration(seconds: 4));
+    expect(_selected(tester, 'light-off'), isTrue);
+    final pill = c.read(simpleMessagesProvider).single;
+    expect(
+      (pill.kind, pill.title),
+      (SimpleMessageKind.error, "The flat panel didn't make that change"),
+    );
+  });
+
+  testWidgets('a cover that never moves says so in a pill after 3 s', (
+    tester,
+  ) async {
+    final (c, _) = await _pump(tester, _wire());
+    await tester.tap(_key('cover-open'));
+    await tester.pump();
+    expect(find.text('Moving…'), findsOneWidget, reason: 'from the tap');
+    expect(tester.widget<SimpleSegment>(_key('cover-open')).onTap, isNull);
+    // The window closes meanwhile: it says so all the same.
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: c, child: const SizedBox()),
+    );
+    await tester.pump(const Duration(seconds: 4));
     final pill = c.read(simpleMessagesProvider).single;
     expect(
       (pill.kind, pill.title),
@@ -370,9 +408,21 @@ void main() {
     await tester.drag(_key('brightness'), const Offset(-400, 0));
     await tester.pump();
     expect(panel.calls, isEmpty, reason: 'the brightness asks too');
+    expect(tester.widget<Slider>(_key('brightness')).value, 0);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    expect(
+      tester.widget<Slider>(_key('brightness')).value,
+      128,
+      reason: 'Cancel puts the slider back',
+    );
+    await tester.drag(_key('brightness'), const Offset(-400, 0));
+    await tester.pump();
     await tester.tap(find.text('Change anyway'));
     await tester.pump();
     expect(panel.calls, ['brightness=0']);
+    panel.set(_wire(brightness: 0));
+    await tester.pump();
   });
 
   testWidgets(
