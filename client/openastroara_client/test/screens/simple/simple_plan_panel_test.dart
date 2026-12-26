@@ -1079,6 +1079,11 @@ void main() {
       final t = c.read(simpleRunProvider).targets.single;
       expect(await n.edit(0, t.steps), isTrue);
       expectBlocks(1, 'edit');
+      // With no other target, the removal would delete the queue.
+      c.read(planetariumSelectionProvider.notifier).set(_m42);
+      expect(await n.create(), isTrue);
+      await n.remove(0);
+      expectBlocks(1, 'remove');
       expect(await n.restore(t, 0), isTrue);
       expectBlocks(2, 'restore');
     });

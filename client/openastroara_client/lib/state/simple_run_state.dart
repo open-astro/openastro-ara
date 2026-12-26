@@ -1588,10 +1588,15 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// rig again and moved into place. True once back. Through this notifier's
   /// container, not a widget's ref: the pill outlives the queue panel. False
   /// for the Flats and the Calibration block: they have no place in the sky,
-  /// so what came back would be a target at 0h, 0°.
+  /// so what came back would be a target at 0h, 0°. False too, with the reason,
+  /// for a target that was added again meanwhile: one block per name.
   Future<bool> restore(SimpleTarget t, int at) async {
     final id = state.sequenceId;
     if (id == null || state.busy || t.calibration || t.steps.isEmpty) return false;
+    if (state.targets.any((q) => q.name == t.name)) {
+      _fail(l10nFor(ref.read(appLocaleProvider)).planAlreadyQueued(t.name));
+      return false;
+    }
     state = state.copyWith(busy: true);
     try {
       ref.read(selectedSequenceIdProvider.notifier).select(id);
@@ -1619,7 +1624,9 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       if (r == null) {
         throw StateError("the rig didn't take it back");
       }
-      final at2 = at.clamp(0, state.targets.length);
+      // Never after the blocks that follow the targets.
+      final end = state.targets.indexWhere((q) => q.calibration);
+      final at2 = at.clamp(0, end < 0 ? state.targets.length : end);
       if (at2 < state.targets.length) {
         await _moveBefore(id, t.name, state.targets[at2].name);
       }
@@ -1627,6 +1634,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         targets: [...state.targets]..insert(at2, t),
         busy: false,
       );
+      // The last End of night target took the Flats block with it.
+      if (t.flats == SimpleTargetFlats.endOfNight) await _syncEndFlats();
       return true;
     } catch (e) {
       _fail(_why(e, (l) => l.planActionPutBack));

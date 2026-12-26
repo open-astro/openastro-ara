@@ -406,6 +406,53 @@ void main() {
     expect(c.read(simpleRunProvider).busy, isFalse);
   });
 
+  test('Undo of the only target with End of night flats brings the Flats block back too', () async {
+    final seq = _Seq(started: 0)..overtakes = false;
+    final c = await _rig(seq);
+    c.read(simpleRunPlanProvider.notifier).load(const [
+      FilterPlanStep(filterName: 'L', exposureSeconds: 120, frameCount: 30),
+    ]);
+    c.read(simpleRunFlatsProvider.notifier).set(SimpleTargetFlats.endOfNight);
+    final run = c.read(simpleRunProvider.notifier);
+    expect(await run.create(), isTrue);
+    final before = seq.blocks;
+    final gone = c.read(simpleRunProvider).targets.first;
+    await run.remove(0);
+    expect(seq.blocks, [kCalibrationBlockName], reason: 'precondition');
+    expect(await run.restore(gone, 0), isTrue);
+    expect(seq.blocks, ['M31', kEndFlatsBlockName, kCalibrationBlockName]);
+    expect(seq.blocks, before);
+    expect(c.read(simpleRunProvider).targets.map((t) => t.name), seq.blocks);
+  });
+
+  test('Undo of a target that was added again meanwhile says so, and the queue holds it once', () async {
+    final seq = _Seq(started: 0)..overtakes = false;
+    final c = await _rig(seq);
+    final run = c.read(simpleRunProvider.notifier);
+    expect(await run.create(), isTrue);
+    final gone = c.read(simpleRunProvider).targets.first;
+    await run.remove(0);
+    expect(await run.create(), isTrue);
+    expect(await run.restore(gone, 0), isFalse);
+    expect(seq.blocks, ['M31', kCalibrationBlockName]);
+    expect(c.read(simpleRunProvider).targets.map((t) => t.name), seq.blocks);
+    expect(c.read(simpleMessagesProvider).map((m) => m.title), [
+      'M31 is already in the queue.',
+    ]);
+  });
+
+  test('Undo after the target before it was removed too: the list has it before the Calibration block, as the rig', () async {
+    final seq = _Seq(started: 0);
+    final c = await _rig(seq);
+    // It was second; now only the Calibration block is left.
+    expect(
+      await c.read(simpleRunProvider.notifier).restore(_waiting, 1),
+      isTrue,
+    );
+    expect(seq.blocks, ['M31', kCalibrationBlockName]);
+    expect(c.read(simpleRunProvider).targets.map((t) => t.name), seq.blocks);
+  });
+
   testWidgets('a target added right after Start waits until the run has its plan, then joins it', (tester) async {
     final seq = _Seq(started: 0);
     final c = await _rig(seq);
