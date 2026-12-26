@@ -48,7 +48,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Utility {
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             // With no site the sun's place says nothing: the go-to after this wait refuses for that.
-            var nextDawnOnly = NextDawnOnly.Applies(this) && (Data.Observer.Latitude != 0 || Data.Observer.Longitude != 0);
+            var nextDawnOnly = NextDawnOnly.Applies(this) && ObserverInfo.HasSite(Data.Observer.Latitude, Data.Observer.Longitude);
             do {
                 CalculateExpectedTime();
 

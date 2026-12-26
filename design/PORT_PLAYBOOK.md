@@ -7297,7 +7297,7 @@ Inherits NINA's existing implementation; ARA preserves verbatim.
 
 When user picks sky flats:
 
-- Sequencer waits until morning astronomical twilight starts (or evening if running backwards)
+- Sequencer waits until morning astronomical twilight starts (or evening if running backwards). Sky flats that Ara starts by itself after a night are for the next dawn only; flats that a person starts may still wait for the evening
 - Slews to zenith (or user-configured sky-flat target — typically east in evening, west in morning to avoid the brightening/darkening direction)
 - For each filter:
   - Auto-exposure to target ADU (sky brightness changes rapidly during twilight, so exposure time must adapt frame-to-frame)

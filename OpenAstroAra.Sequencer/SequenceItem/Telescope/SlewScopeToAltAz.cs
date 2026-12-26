@@ -124,7 +124,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
         /// (NaN). False with no site set: the mount service refuses the go-to for that, with that reason.</summary>
         private bool SunMayBeUp() {
             var site = profileService.ActiveProfile.AstrometrySettings;
-            if (site.Latitude == 0 && site.Longitude == 0) {
+            if (!ObserverInfo.HasSite(site.Latitude, site.Longitude)) {
                 return false;
             }
             var observer = new ObserverInfo { Latitude = site.Latitude, Longitude = site.Longitude, Elevation = site.Elevation };
