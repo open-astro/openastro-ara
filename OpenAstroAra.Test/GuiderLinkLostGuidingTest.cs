@@ -757,7 +757,9 @@ namespace OpenAstroAra.Test {
 
             Assert.That(await WaitUntilAsync(() => rig.Resumed() == 1).ConfigureAwait(false), Is.True, "the run never resumed");
             Assert.That(rig.WasRecovered("equipment_disconnected"), Is.True);
-            Assert.That((rig.Restarts(), rig.Titled("Guide camera back — sequence resumed")), Is.EqualTo((0, 1)));
+            Assert.That(await WaitUntilAsync(() => rig.Titled("Guide camera back — sequence resumed") == 1).ConfigureAwait(false), Is.True,
+                "the notice comes after the resume");
+            Assert.That(rig.Restarts(), Is.Zero);
         }
     }
 }
