@@ -1,9 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart' show DateFormat;
+import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/main.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/util/friendly_error.dart';
 
@@ -64,6 +67,37 @@ void main() {
   test('Portuguese from Portugal reads English: only pt-BR is translated', () {
     final ptPt = lookupAppLocalizations(const Locale('pt', 'PT'));
     expect(ptPt.pillsMoreSemantics(1), en.pillsMoreSemantics(1));
+  });
+
+  testWidgets('a device set to Portuguese from Portugal reads English, dates and figures included', (tester) async {
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    for (final (device, app, date) in [
+      (const [Locale('pt', 'PT')], 'en', 'December 26'),
+      (const [Locale('pt')], 'en', 'December 26'),
+      (const [Locale('pt', 'PT'), Locale('pt', 'BR')], 'pt_BR', '26 de dezembro'),
+      (const [Locale('fr'), Locale('pt', 'BR')], 'pt_BR', '26 de dezembro'),
+      (const [Locale('en', 'US')], 'en', 'December 26'),
+    ]) {
+      tester.platformDispatcher
+        ..localeTestValue = device.first
+        ..localesTestValue = device;
+      late BuildContext at;
+      await tester.pumpWidget(ProviderScope(
+        key: ValueKey(device),
+        child: OpenAstroAraApp(home: Builder(builder: (context) {
+          at = context;
+          return const SizedBox();
+        })),
+      ));
+      await tester.pump();
+      for (final l in [at.l10n, l10nFor(null)]) {
+        expect(l.localeName, app, reason: '$device');
+        expect(DateFormat.MMMMd(l.localeName).format(DateTime(2026, 12, 26)), date, reason: '$device');
+        expect(l.decimal(1.5, 1), app == 'en' ? '1.5' : '1,5', reason: '$device');
+      }
+      expect(Localizations.localeOf(at).toString(), app, reason: '$device');
+      expect(MaterialLocalizations.of(at).cancelButtonLabel, app == 'en' ? 'Cancel' : 'Cancelar', reason: '$device');
+    }
   });
 
   test('shared wording reads in Portuguese, the action included', () {

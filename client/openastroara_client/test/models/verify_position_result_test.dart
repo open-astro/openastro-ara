@@ -106,7 +106,7 @@ void main() {
   });
 
   test('Portuguese from Portugal reads the position check in English, decimal point included (#1751)', () {
-    final ptPt = lookupAppLocalizations(const Locale('pt', 'PT'));
+    final ptPt = lookupAppLocalizations(appLocaleFor(const [Locale('pt', 'PT')]));
     const r = VerifyPositionResult(
       success: true,
       solvedRaHours: 9.93,
