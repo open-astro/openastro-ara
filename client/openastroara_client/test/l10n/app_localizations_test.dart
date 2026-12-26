@@ -64,6 +64,34 @@ void main() {
     expect(other, isEmpty);
   });
 
+  test('pt-BR has one word each for the rotator, the guider and the guide camera', () {
+    Map<String, dynamic> arb(String f) =>
+        jsonDecode(File('lib/l10n/$f').readAsStringSync()) as Map<String, dynamic>;
+    final br = arb('app_pt_BR.arb');
+    // The programs' own names stay, and `guider{` is a case of a select.
+    final names = RegExp(r'(OpenAstro|Ara) Guider|\bguider\{');
+    final other = [
+      for (final MapEntry(:key, :value) in arb('app_en.arb').entries)
+        if (!key.startsWith('@'))
+          for (final (english, portuguese) in [
+            (r'\brotators?\b', 'rotador'),
+            (r'\bguiders?\b', 'guia'),
+            (r'\bguide[ -]camera\b', 'câmera de guiagem'),
+          ])
+            if (RegExp(english, caseSensitive: false).hasMatch((value as String).replaceAll(names, '')) &&
+                !RegExp('(^|\\W)$portuguese(\\W|\$)', caseSensitive: false).hasMatch(br[key] as String))
+              '$key: ${br[key]}',
+    ];
+    expect(other, isEmpty);
+    expect(
+      [
+        for (final MapEntry(:key, :value) in br.entries)
+          if (RegExp(r'rotacionador|guiador|câmera (de )?guia(?!gem)', caseSensitive: false).hasMatch('$value')) key,
+      ],
+      isEmpty,
+    );
+  });
+
   // Portuguese counts 0 as one: without a text of its own, 0 reads "1 quadro".
   test('every pt-BR count that can be 0 says 0', () {
     // Counts that never reach their text at 0.

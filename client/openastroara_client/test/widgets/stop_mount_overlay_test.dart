@@ -753,7 +753,7 @@ void main() {
         'Montagem parada a pedido do usuário',
         'Posição atual: AR 9,57h, Dec -61,0°',
         'Qualquer sequência em execução pausa; um quadro ou conjunto de flats em andamento termina antes. '
-            'A refrigeração, o guiador e os outros dispositivos continuam ligados. '
+            'A refrigeração, o guia e os outros dispositivos continuam ligados. '
             'Confirme que a montagem está em uma posição segura antes de retomar.',
         'Verificar posição — quero ver uma imagem',
         'Retomar a sequência',

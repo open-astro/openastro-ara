@@ -13701,7 +13701,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get deviceCouldntSyncRotator =>
-      'Não foi possível sincronizar o rotacionador';
+      'Não foi possível sincronizar o rotador';
 
   @override
   String get devicePlanRunningSync =>
@@ -13717,15 +13717,13 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get deviceMechanicalAngle => 'Ângulo mecânico';
 
   @override
-  String get deviceCouldntMoveRotator =>
-      'Não foi possível mover o rotacionador';
+  String get deviceCouldntMoveRotator => 'Não foi possível mover o rotador';
 
   @override
-  String get deviceCouldntStopRotator =>
-      'Não foi possível parar o rotacionador';
+  String get deviceCouldntStopRotator => 'Não foi possível parar o rotador';
 
   @override
-  String get deviceStopRotator => 'Parar o rotacionador';
+  String get deviceStopRotator => 'Parar o rotador';
 
   @override
   String get devicePlanRunningRotate =>
@@ -13804,11 +13802,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get previewStopGuideFrames =>
-      'Pare os quadros da câmera guia primeiro.';
+      'Pare os quadros da câmera de guiagem primeiro.';
 
   @override
   String get previewGuideEmpty =>
-      'Toque no obturador para ver os quadros da câmera guia';
+      'Toque no obturador para ver os quadros da câmera de guiagem';
 
   @override
   String get previewCamera => 'Câmera';
@@ -14452,7 +14450,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get shellSwitches => 'Interruptores';
 
   @override
-  String get shellRotator => 'Rotacionador';
+  String get shellRotator => 'Rotador';
 
   @override
   String get shellFlatPanel => 'Painel de flat';
@@ -15649,7 +15647,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get estopFailRotator =>
-      'FALHA AO PARAR O ROTACIONADOR — ele pode ainda estar girando';
+      'FALHA AO PARAR O ROTADOR — ele pode ainda estar girando';
 
   @override
   String get estopFailFlatPanel => 'FALHA AO DESLIGAR A LUZ DO PAINEL DE FLAT';
@@ -15660,7 +15658,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get estopFailGuideFocus =>
-      'O LOOP DE FOCO DA CÂMERA GUIA PODE AINDA ESTAR RODANDO (falha ao parar)';
+      'O LOOP DE FOCO DA CÂMERA DE GUIAGEM PODE AINDA ESTAR RODANDO (falha ao parar)';
 
   @override
   String get estopFailBahtinov =>
@@ -16388,7 +16386,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get focusTapShutterGuide =>
-      'Toque no obturador para iniciar o foco ao vivo da câmera de guia';
+      'Toque no obturador para iniciar o foco ao vivo da câmera de guiagem';
 
   @override
   String focusWeakFitShort(String r2) {
@@ -16451,11 +16449,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get guideFocusConnectGuider =>
-      'Conecte a guiagem primeiro — os quadros vêm por ela.';
+      'Conecte o guia primeiro — os quadros vêm por ele.';
 
   @override
   String get guideFocusStopGuider =>
-      'Pare a guiagem primeiro; ela usa a câmera enquanto faz loop, guia, calibra ou está pausada.';
+      'Pare o guia primeiro; ele usa a câmera enquanto faz loop, guia, calibra ou está pausado.';
 
   @override
   String get guideFocusNoStars => 'Sem estrelas';
@@ -16572,16 +16570,16 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get focusFrames => 'Quadros';
 
   @override
-  String get focusStartGuide => 'Iniciar o foco ao vivo da câmera de guia';
+  String get focusStartGuide => 'Iniciar o foco ao vivo da câmera de guiagem';
 
   @override
-  String get focusStopGuide => 'Parar o foco ao vivo da câmera de guia';
+  String get focusStopGuide => 'Parar o foco ao vivo da câmera de guiagem';
 
   @override
-  String get previewGuideLoopStart => 'Repetir os quadros da câmera de guia';
+  String get previewGuideLoopStart => 'Repetir os quadros da câmera de guiagem';
 
   @override
-  String get previewGuideLoopStop => 'Parar os quadros da câmera de guia';
+  String get previewGuideLoopStop => 'Parar os quadros da câmera de guiagem';
 
   @override
   String get focusScopeMain => 'Principal';
@@ -16609,7 +16607,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get shellGuideFocalLength => 'Distância focal da luneta guia';
 
   @override
-  String get shellGuidePixelSize => 'Pixel da câmera de guia';
+  String get shellGuidePixelSize => 'Pixel da câmera de guiagem';
 
   @override
   String get shellMainSensor => 'Sensor da câmera principal';
@@ -17195,11 +17193,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get guiderNoCameraWarning =>
-      'Nenhuma câmera de guiagem escolhida. Um guiador novo não tem câmera própria; por isso, a guiagem, o foco da câmera de guiagem e o alinhamento polar falham até você escolher uma. Escolha \"Nenhuma\" (\"None\") se este setup não tem câmera de guiagem.';
+      'Nenhuma câmera de guiagem escolhida. Um guia novo não tem câmera própria; por isso, a guiagem, o foco da câmera de guiagem e o alinhamento polar falham até você escolher uma. Escolha \"Nenhuma\" (\"None\") se este setup não tem câmera de guiagem.';
 
   @override
   String get wizardDarksSkippedPushFailed =>
-      'Biblioteca de darks não iniciada: o guiador não aceitou o novo perfil. Crie-a no painel do Guiador depois que o envio do perfil funcionar.';
+      'Biblioteca de darks não iniciada: o guia não aceitou o novo perfil. Crie-a no painel do Guia depois que o envio do perfil funcionar.';
 
   @override
   String get shellStorageSavedTo => 'Os quadros são salvos em';
@@ -17873,7 +17871,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get stopMountBody =>
-      'Qualquer sequência em execução pausa; um quadro ou conjunto de flats em andamento termina antes. A refrigeração, o guiador e os outros dispositivos continuam ligados. Confirme que a montagem está em uma posição segura antes de retomar.';
+      'Qualquer sequência em execução pausa; um quadro ou conjunto de flats em andamento termina antes. A refrigeração, o guia e os outros dispositivos continuam ligados. Confirme que a montagem está em uma posição segura antes de retomar.';
 
   @override
   String get stopMountVerify => 'Verificar posição — quero ver uma imagem';
@@ -18872,7 +18870,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get calibrationTabDarks => 'Darks e bias';
 
   @override
-  String get calibrationTabGuide => 'Câmera guia';
+  String get calibrationTabGuide => 'Câmera de guiagem';
 
   @override
   String calibrationChipMissing(int count) {
@@ -18934,11 +18932,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get calibrationTapShutterGuideDarks =>
-      'Toque no obturador para fazer os darks da câmera de guia';
+      'Toque no obturador para fazer os darks da câmera de guiagem';
 
   @override
   String get calibrationTapShutterGuideDefects =>
-      'Toque no obturador para mapear pixels ruins da guia';
+      'Toque no obturador para mapear pixels ruins da câmera de guiagem';
 
   @override
   String get calibrationNothingMissing => 'Nada faltando.';
@@ -18959,15 +18957,15 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get calibrationGuideNotBuilt => 'Não montado';
 
   @override
-  String get calibrationGuideChecking => 'Verificando os arquivos do guiador…';
+  String get calibrationGuideChecking => 'Verificando os arquivos do guia…';
 
   @override
   String get calibrationGuideUnread =>
-      'Não foi possível ler os arquivos do guiador';
+      'Não foi possível ler os arquivos do guia';
 
   @override
   String get calibrationGuideUnreadNote =>
-      'O guiador pode estar reiniciando. O Ara lê de novo quando ele voltar.';
+      'O guia pode estar reiniciando. O Ara lê de novo quando ele voltar.';
 
   @override
   String get calibrationGuideRetry => 'Tentar de novo';
@@ -19022,7 +19020,8 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get calibrationActionBuildLibrary => 'montar a biblioteca de darks';
 
   @override
-  String get calibrationActionGuide => 'alterar a calibração da câmera guia';
+  String get calibrationActionGuide =>
+      'alterar a calibração da câmera de guiagem';
 
   @override
   String get searchCalibrationWords =>
@@ -19445,7 +19444,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Estrela guia escolhida. Toque nela de novo para limpar';
 
   @override
-  String get guideAdvancedSettings => 'Configurações avançadas da guia…';
+  String get guideAdvancedSettings => 'Configurações avançadas do guia…';
 
   @override
   String get planGuiding => 'Guiagem';
@@ -19594,7 +19593,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get rigSetupGuideScopeAction => 'Definir luneta de guiagem';
 
   @override
-  String get rigSetupCalibration => 'Calibração do guiador';
+  String get rigSetupCalibration => 'Calibração do guia';
 
   @override
   String get rigSetupCalibrationMissing =>
@@ -19602,10 +19601,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get rigSetupCalibrationConnect =>
-      'Conecte a Câmera (guiagem) em Ajustes › Dispositivos para verificar a calibração da guiagem.';
+      'Conecte a Câmera (guiagem) em Ajustes › Dispositivos para verificar a calibração do guia.';
 
   @override
-  String get rigSetupCalibrationAction => 'Abrir modo Guiagem';
+  String get rigSetupCalibrationAction => 'Abrir modo Guia';
 
   @override
   String get rigSetupItemDone => 'Pronto';
@@ -19627,7 +19626,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get rigSetupDonePill => 'Setup configurado';
 
   @override
-  String get rigSetupGuiderAction => 'Abrir a guiagem';
+  String get rigSetupGuiderAction => 'Abrir o guia';
 
   @override
   String rigSetupAlsoInChecklist(int count) {
@@ -19978,7 +19977,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get wizardNoteGuiderNotPushed =>
-      'O perfil não foi enviado ao guiador. Quando ele responder, envie-o em Configurações → OpenAstro Guider (o botão do guiador na barra superior).';
+      'O perfil não foi enviado ao guia. Quando ele responder, envie-o em Configurações → OpenAstro Guider (o botão do guia na barra superior).';
 
   @override
   String wizardSavedLocally(String name) {
@@ -20977,7 +20976,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
-  String get wizardGuidingKeepCurrent => '(manter o atual do guiador)';
+  String get wizardGuidingKeepCurrent => '(manter o atual do guia)';
 
   @override
   String get wizardGuidingNone => 'Nenhuma';
@@ -21821,7 +21820,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
           'Uma calibração dos offsets de foco está em andamento.',
       'autofocus': 'O foco automático está em andamento.',
       'bahtinov': 'A leitura de Bahtinov está em andamento.',
-      'guide_focus': 'O foco ao vivo da câmera de guia está em andamento.',
+      'guide_focus': 'O foco ao vivo da câmera de guiagem está em andamento.',
       'guide_darks': 'A criação dos darks de guiagem está em andamento.',
       'rotation': 'A leitura de Girar câmera está em andamento.',
       'live_view': 'O Live View está em andamento.',
@@ -22445,11 +22444,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get paResidualReasonNoCalibration =>
-      'Não foi possível ler os dados de calibração do guiador.';
+      'Não foi possível ler os dados de calibração do guia.';
 
   @override
   String get paResidualReasonNoPixelScale =>
-      'O guiador não informou sua escala de pixel.';
+      'O guia não informou sua escala de pixel.';
 
   @override
   String get paResidualReasonNoFit =>
@@ -22457,7 +22456,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String paResidualDetailFigure(String duration, String value) {
-    return 'Número da guiagem: o alinhamento polar que restou após o Align, lido das correções em Dec do guiador em $duration de guiagem: pelo menos $value.';
+    return 'Número da guiagem: o alinhamento polar que restou após o Align, lido das correções em Dec do guia em $duration de guiagem: pelo menos $value.';
   }
 
   @override
@@ -22466,7 +22465,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     String value,
     String sigma,
   ) {
-    return 'Número da guiagem: o alinhamento polar que restou após o Align, lido das correções em Dec do guiador em $duration de guiagem: pelo menos $value (± $sigma).';
+    return 'Número da guiagem: o alinhamento polar que restou após o Align, lido das correções em Dec do guia em $duration de guiagem: pelo menos $value (± $sigma).';
   }
 
   @override
@@ -22754,7 +22753,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get noticesNoneDetail =>
-      'O que o Ara decide sozinho (um guider que desistiu, uma execução que parou antes) fica aqui à sua espera.';
+      'O que o Ara decide sozinho (um guia que desistiu, uma execução que parou antes) fica aqui à sua espera.';
 
   @override
   String noticesTruncated(int count) {
@@ -23600,10 +23599,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     String _temp0 = intl.Intl.selectLogic(device, {
       'camera': 'Aguardando a câmera',
       'mount': 'Aguardando a montagem',
-      'guider': 'Aguardando o guiador',
+      'guider': 'Aguardando o guia',
       'focuser': 'Aguardando o focalizador',
       'filterWheel': 'Aguardando a roda de filtros',
-      'rotator': 'Aguardando o rotacionador',
+      'rotator': 'Aguardando o rotador',
       'flatPanel': 'Aguardando o painel de flat',
       'dome': 'Aguardando a cúpula',
       'weather': 'Aguardando a estação do clima',
@@ -24060,12 +24059,12 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String stepCheckBinningSet(String bin) {
-    return 'A câmera de guia agora usa binning $bin×$bin: seus pixels são mais finos do que a guiagem precisa.';
+    return 'A câmera de guiagem agora usa binning $bin×$bin: seus pixels são mais finos do que a guiagem precisa.';
   }
 
   @override
   String stepCheckBinningNoDarks(String bin) {
-    return 'Binning $bin×$bin na câmera de guia combinaria com este setup. Faça darks de guia em $bin×$bin antes.';
+    return 'Binning $bin×$bin na câmera de guiagem combinaria com este setup. Faça darks de guiagem em $bin×$bin antes.';
   }
 
   @override
@@ -24227,17 +24226,17 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String unitsDitherHint(String arcsec, String guidePx) {
-    return '= $arcsec″ no céu, $guidePx px da câmera de guia';
+    return '= $arcsec″ no céu, $guidePx px da câmera de guiagem';
   }
 
   @override
   String unitsSettleHint(String guidePx) {
-    return '= $guidePx px da câmera de guia';
+    return '= $guidePx px da câmera de guiagem';
   }
 
   @override
   String get unitsNeedOptics =>
-      'Informe a óptica principal e a de guia para ver isto em pixels da câmera de guia';
+      'Informe a óptica principal e a de guia para ver isto em pixels da câmera de guiagem';
 
   @override
   String get frameGuidingTitle => 'Guiagem';
@@ -24454,7 +24453,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get darksWizardNotStarted =>
-      'Os darks de guiagem não foram feitos. Conecte o guiador e faça-os pela Configuração do setup ou pela etapa de Guiagem.';
+      'Os darks de guiagem não foram feitos. Conecte o guia e faça-os pela Configuração do setup ou pela etapa de Guiagem.';
 
   @override
   String get darksWizardDoneBody =>

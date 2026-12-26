@@ -187,7 +187,7 @@ void main() {
       'offset_calibration': ('focus offset calibration', 'calibração dos offsets de foco'),
       'autofocus': ('Autofocus', 'foco automático'),
       'bahtinov': ('Bahtinov readout', 'leitura de Bahtinov'),
-      'guide_focus': ("guide camera's live focus", 'foco ao vivo da câmera de guia'),
+      'guide_focus': ("guide camera's live focus", 'foco ao vivo da câmera de guiagem'),
       'guide_darks': ('guide dark build', 'darks de guiagem'),
       'rotation': ('Rotate camera', 'Girar câmera'),
       'live_view': ('Live View', 'Live View'),

@@ -350,7 +350,7 @@ void main() {
         requestOptions: RequestOptions(path: '/x'),
         reason: 'refused',
       ),
-      'O perfil não foi enviado ao guiador. Quando ele responder, envie-o em Configurações → OpenAstro Guider (o botão do guiador na barra superior).',
+      'O perfil não foi enviado ao guia. Quando ele responder, envie-o em Configurações → OpenAstro Guider (o botão do guia na barra superior).',
     ),
     // The server's reason has the server's words.
     ('refused', refusal(422, 'No guide camera.'), 'Guia: No guide camera.'),
