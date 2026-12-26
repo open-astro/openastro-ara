@@ -45,7 +45,7 @@ namespace OpenAstroAra.Test {
 
         private static Mock<ICameraService> Disk() {
             var camera = new Mock<ICameraService>();
-            camera.Setup(c => c.StoreRefusal()).Returns((string?)null);
+            camera.Setup(c => c.StoreRefusal()).Returns((RefusalException?)null);
             return camera;
         }
 

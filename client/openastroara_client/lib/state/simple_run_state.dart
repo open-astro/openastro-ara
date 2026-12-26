@@ -2254,10 +2254,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       _fail(
         _why(e, action),
         undo: undo,
-        noStorage:
-            e is DioException &&
-            e.response?.data is Map &&
-            e.response!.data['title'] == 'store_unavailable',
+        noStorage: Refusal.of(e)?.nowhereToSave ?? false,
       );
       await ref.read(sequenceRunStateProvider.notifier).refresh();
       return false;
@@ -2293,14 +2290,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   String _why(Object e, String Function(AppLocalizations l) action) {
     final l = l10nFor(ref.read(appLocaleProvider));
     if (e is RunEndingException) return l.planRunEnding;
-    // ADR 0022 — a refusal the app knows (Start for a plan that moves a mount
-    // whose position is unverified) is worded by the app, in its language.
-    final refusal = e is DioException ? Refusal.fromDio(e) : null;
-    return friendlyError(
-      l,
-      refusal?.cause != null ? refusal! : e,
-      action: action(l),
-    );
+    return friendlyError(l, e, action: action(l));
   }
 }
 

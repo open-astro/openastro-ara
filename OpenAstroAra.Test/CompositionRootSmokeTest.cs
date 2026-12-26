@@ -19,6 +19,7 @@ using NUnit.Framework;
 using System.Linq;
 using System.Threading;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server;
 using OpenAstroAra.Server.Services;
@@ -156,9 +157,10 @@ namespace OpenAstroAra.Test {
             active.SetValue(polar, true);
             try {
                 Assert.That(occupancy.Holder(RigHolding.Mount), Is.EqualTo("polar alignment"));
-                var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => app.Services.GetRequiredService<IBahtinovFocusService>()
+                var refused = await Assert.ThrowsAsync<RefusalException>(() => app.Services.GetRequiredService<IBahtinovFocusService>()
                     .StartAsync(new BahtinovFocusStartRequestDto(), CancellationToken.None));
                 Assert.That(refused!.Message, Does.Contain("polar alignment is running"));
+                Assert.That(refused.Parameters["routine"], Is.EqualTo("polar_align"));
             } finally {
                 active.SetValue(polar, false);
             }
@@ -196,9 +198,13 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        private static readonly string[] ComposedRoutines = {
-            RigOccupancy.Session, "polar alignment", "centering", RigOccupancy.EndNight, RigOccupancy.GuidingStep, "the mount position check",
-            "filter-offset calibration", "autofocus", "the Bahtinov focus readout", "guide-camera focus", "the guide dark build", "the rotation readout", "Live View", "a disk-to-disk copy",
+        // The second name is the `routine` of an another-routine-running refusal: the app has words for each. Only the copy
+        // has none, as it holds no camera and no focuser.
+        private static readonly (string, string)[] ComposedRoutines = {
+            (RigOccupancy.Session, "plan"), ("polar alignment", "polar_align"), ("centering", "center"), (RigOccupancy.EndNight, "end_night"),
+            (RigOccupancy.GuidingStep, "guiding_step"), ("the mount position check", "position_check"), ("filter-offset calibration", "offset_calibration"),
+            ("autofocus", "autofocus"), ("the Bahtinov focus readout", "bahtinov"), ("guide-camera focus", "guide_focus"), ("the guide dark build", "guide_darks"),
+            ("the rotation readout", "rotation"), ("Live View", "live_view"), ("a disk-to-disk copy", "other"),
         };
 
         // #2143 — every routine is registered once, in this order: the Session first (it names a refusal during a run),
@@ -208,7 +214,7 @@ namespace OpenAstroAra.Test {
             var routines = (System.Array)typeof(RigOccupancy)
                 .GetField("_routines", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .GetValue(app.Services.GetRequiredService<RigOccupancy>())!;
-            var names = routines.Cast<object>().Select(r => (string)r.GetType().GetProperty("Name")!.GetValue(r)!).ToArray();
+            var names = routines.Cast<object>().Select(r => ((string)r.GetType().GetProperty("Name")!.GetValue(r)!, (string)r.GetType().GetProperty("Token")!.GetValue(r)!)).ToArray();
 
             Assert.That(names, Is.EqualTo(ComposedRoutines));
         }

@@ -22,6 +22,7 @@ using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Image.ImageAnalysis;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -412,16 +413,16 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         }
         var manualImageType = NormalizeManualImageType(request.ImageType);
         if (client is null) {
-            throw new InvalidOperationException("camera is not connected");
+            throw new RefusalException(RefusalCatalog.NoCamera, "camera is not connected");
         }
         if (_frames is null) {
-            throw new InvalidOperationException("frame catalog is not configured; captures cannot be stored");
+            throw new RefusalException(RefusalCatalog.FrameCatalogUnavailable, "frame catalog is not configured; captures cannot be stored");
         }
         // One capture at a time: two concurrent StartExposure calls against the same ASCOM device
         // are undefined behavior for most drivers (and would corrupt the second download). The flag
         // releases in the pipeline's finally.
         if (Interlocked.CompareExchange(ref _captureInFlight, 1, 0) != 0) {
-            throw new InvalidOperationException("an exposure is already in progress");
+            throw new RefusalException(RefusalCatalog.CameraBusy, "an exposure is already in progress");
         }
 
         var frameId = Guid.NewGuid();
@@ -1781,12 +1782,13 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     }
 
     /// <inheritdoc />
-    public string? StoreRefusal() {
+    public RefusalException? StoreRefusal() {
         if (StoreEjected(out var ejectedDir)) {
-            return StoreEjectedRefusal(ejectedDir);
+            return new RefusalException(RefusalCatalog.StorageUnavailable, StoreEjectedRefusal(ejectedDir));
         }
         if (PreCaptureDiskBlocked(out var freeBytes)) {
-            return DiskFullRefusal(freeBytes);
+            return new RefusalException(RefusalCatalog.StorageFull, DiskFullRefusal(freeBytes),
+                new Dictionary<string, object?> { ["free_gb"] = Math.Round(freeBytes / 1e9, 1) });
         }
         return null;
     }

@@ -18,6 +18,7 @@ using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -88,32 +89,35 @@ public sealed class FilterOffsetCalibrationService {
         }
     }
 
-    /// <summary>Start a calibration of <paramref name="positions"/> (null = the default picks). Throws
-    /// <see cref="InvalidOperationException"/> with the reason when a precondition fails (409) and
+    /// <summary>Start a calibration of <paramref name="positions"/> (null = the default picks). Throws a
+    /// <see cref="RefusalException"/> with its cause when a precondition fails (409) and
     /// <see cref="ArgumentOutOfRangeException"/> for a slot the wheel does not have (400).</summary>
     public async Task<BatchJobDto> StartAsync(IReadOnlyList<int>? positions, CancellationToken ct) {
-        var busy = IsRunning ? "an offset calibration is already running"
-            // #1675 — one focus routine at a time: guide-camera focus too, though it shares no device with this.
-            : _occupancy.Holder(RigHolding.MainCamera | RigHolding.Focuser | RigHolding.GuideCamera) is { } holder ? $"{holder} is running"
-            : null;
-        if (busy is not null) {
-            throw new InvalidOperationException($"Focus offsets can't be calibrated while {busy}.");
+        if (IsRunning) {
+            throw AlreadyCalibrating();
+        }
+        // #1675 — one focus routine at a time: guide-camera focus too, though it shares no device with this.
+        if (_occupancy.Running(RigHolding.MainCamera | RigHolding.Focuser | RigHolding.GuideCamera) is { } holder) {
+            throw new RefusalException(RefusalCatalog.AnotherRoutineRunning, $"Focus offsets can't be calibrated while {holder.Name} is running.",
+                new Dictionary<string, object?> { ["routine"] = holder.Token });
         }
         var camera = await _camera.GetAsync(ct).ConfigureAwait(false);
         var focuser = await _focuser.GetAsync(ct).ConfigureAwait(false);
         var wheel = await _wheel.GetAsync(ct).ConfigureAwait(false);
-        var missing = new List<string>();
-        if (camera?.State != EquipmentConnectionState.Connected) missing.Add("camera");
-        if (focuser?.State != EquipmentConnectionState.Connected) missing.Add("focuser");
-        if (wheel?.State != EquipmentConnectionState.Connected) missing.Add("filter wheel");
+        var missing = new List<(RefusalCause Cause, string Name)>();
+        if (camera?.State != EquipmentConnectionState.Connected) missing.Add((RefusalCatalog.NoCamera, "camera"));
+        if (focuser?.State != EquipmentConnectionState.Connected) missing.Add((RefusalCatalog.FocuserNotConnected, "focuser"));
+        if (wheel?.State != EquipmentConnectionState.Connected) missing.Add((RefusalCatalog.FilterWheelNotConnected, "filter wheel"));
         if (missing.Count > 0) {
-            throw new InvalidOperationException($"Connect the {string.Join(" and ", missing)} to calibrate focus offsets.");
+            // The first one is the cause; the sentence and `missing` name them all.
+            throw new RefusalException(missing[0].Cause, $"Connect the {string.Join(" and ", missing.Select(m => m.Name))} to calibrate focus offsets.",
+                new Dictionary<string, object?> { ["missing"] = missing.Select(m => m.Name.Replace(' ', '_')).ToArray() });
         }
         if (wheel!.Manual) {
-            throw new InvalidOperationException("Calibrating focus offsets needs a motorised filter wheel; the manual filter wheel can't change filters by itself.");
+            throw new RefusalException(RefusalCatalog.OffsetCalibrationManualWheel, "Calibrating focus offsets needs a motorised filter wheel; the manual filter wheel can't change filters by itself.");
         }
         if (focuser!.Capabilities is not { AbsoluteFocuser: true } caps) {
-            throw new InvalidOperationException("Calibrating focus offsets needs an absolute focuser; a relative focuser has no positions to compare.");
+            throw new RefusalException(RefusalCatalog.OffsetCalibrationRelativeFocuser, "Calibrating focus offsets needs an absolute focuser; a relative focuser has no positions to compare.");
         }
 
         var slots = wheel.Slots;
@@ -126,7 +130,7 @@ public sealed class FilterOffsetCalibrationService {
         var reference = ChooseReference(slots, picks, _profiles.GetAutofocusSettings().AfFilter);
         var measured = picks.Where(p => p != reference).OrderBy(p => p).ToList();
         if (reference is null || measured.Count == 0) {
-            throw new InvalidOperationException("Pick at least one filter besides the reference filter.");
+            throw new RefusalException(RefusalCatalog.OffsetCalibrationNoFilter, "Pick at least one filter besides the reference filter.");
         }
         // The full CFZ: twice the half-CFZ step the Classic sweep seeds from. Null without µm/step or optics.
         var cfz = AutofocusSweepService.CfzStepSize(caps.StepSizeUm > 0 ? caps.StepSizeUm : null, _profiles.GetOpticsSettings()) * 2;
@@ -135,19 +139,33 @@ public sealed class FilterOffsetCalibrationService {
         var rows = slots.Where(s => s.Position == reference || measured.Contains(s.Position)).OrderBy(s => s.Position)
             .Select(s => new Row(s.Position, s.Name, previous[s.Position])).ToList();
         var run = new Run(reference.Value, rows, cfz);
+        Run? last;
         lock (_gate) {
             if (_run?.State == "running") {
-                throw new InvalidOperationException("Focus offsets can't be calibrated while an offset calibration is already running.");
+                throw AlreadyCalibrating();
             }
+            last = _run;
             _run = run;
         }
-        // A per-run identity: a finishing job of the previous run is a 409, never a silent join.
-        var job = _jobs.Enqueue("filter_offset_calibration", run.Order.Count, Work(run), run.Id.ToString());
+        BatchJobDto job;
+        try {
+            // A per-run identity: a finishing job of the previous run is a 409, never a silent join.
+            job = _jobs.Enqueue("filter_offset_calibration", run.Order.Count, Work(run), run.Id.ToString());
+        } catch (BatchJobConflictException) {
+            // This run has no job and would read as running for good: the last run's results stay instead.
+            lock (_gate) {
+                _run = last;
+            }
+            throw AlreadyCalibrating();
+        }
         lock (_gate) {
             run.JobId = job.JobId;
         }
         return job;
     }
+
+    private static RefusalException AlreadyCalibrating() =>
+        new(RefusalCatalog.OffsetCalibrationActive, "Focus offsets can't be calibrated while an offset calibration is already running.");
 
     /// <summary>Stop the running calibration. False when none is running.</summary>
     public bool TryCancel() {
