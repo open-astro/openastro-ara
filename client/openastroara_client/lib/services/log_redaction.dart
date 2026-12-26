@@ -101,7 +101,7 @@ class LogRedaction {
   /// 2026-10-28T20:00`), a source line (`at main.cpp:42`) and a USB port (`on
   /// usb-0000:01:00.0`): those stay.
   static final RegExp _bareHost = RegExp(
-    r'''((?:https?|wss?)://|Failed host lookup: '|\baddress = |\bhost: (?=[\w-]+(?:, port: |:\d)))(?!localhost\b)[\w-]+(?=[:/\s"'\\?#,;)\]]|\.?(?:\s|$))|(\()(?!localhost\b)[a-z][\w-]*(?=:\d{3,5}\))|(\b(?:at|to|from|on|by|host|server|camera|started:|skipped:) )(?!localhost\b|'''
+    r'''((?:https?|wss?)://|Failed host lookup: '|\baddress = |\bhost: (?=[\w-]+(?:, port: |:\d)))(?!localhost\b)[\w-]+(?=[:/\s"'\\?#,;)\]]|\.?(?:\s|$))|(\()(?!localhost\b)[a-z][\w-]*(?=:(?:80|\d{3,5})\))|(\b(?:at|to|from|on|by|host|server|camera|started:|skipped:) )(?!localhost\b|'''
     '$_notAHost'
     r')(?=[\d.-]*[a-z_])[\w.-]+(?=:\d{2,5}\b)',
     caseSensitive: false,

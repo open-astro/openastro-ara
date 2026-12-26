@@ -115,7 +115,7 @@ public static partial class BugReportRedactor {
     // A name without a dot is a LAN name too, but reads like any other word: only where a host must stand, in a
     // URL, in .NET's "Connection refused (name:port)" and in Ara's own "the guider at name:port". The last also fits a
     // time ("at 2026-10-28T20:00"), a source line ("at main.cpp:42") and a USB port ("on usb-0000:01:00.0"): those stay.
-    [GeneratedRegex(@"((?:https?|wss?)://)(?!localhost\b)[\w-]+(?=[:/\s""'\\?#,;)\]]|\.?(?:\s|$))|(\()(?!localhost\b)[A-Za-z][\w-]*(?=:\d{3,5}\))|(\b(?:at|to|from|on|by|host|server|camera|started:|skipped:) )(?!localhost\b|" + NotAHost + @")(?=[\d.-]*[A-Za-z_])[\w.-]+(?=:\d{2,5}\b)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"((?:https?|wss?)://)(?!localhost\b)[\w-]+(?=[:/\s""'\\?#,;)\]]|\.?(?:\s|$))|(\()(?!localhost\b)[A-Za-z][\w-]*(?=:(?:80|\d{3,5})\))|(\b(?:at|to|from|on|by|host|server|camera|started:|skipped:) )(?!localhost\b|" + NotAHost + @")(?=[\d.-]*[A-Za-z_])[\w.-]+(?=:\d{2,5}\b)", RegexOptions.CultureInvariant)]
     private static partial Regex BareHostname();
 
     private const string NotAHost = @"\d{4}-\d\d-\d\dT\d\d:|(?:usb|pci)-?\d{4}:|[\w.-]+\.(?:c|cpp|cs|dart|h|hpp|js):";

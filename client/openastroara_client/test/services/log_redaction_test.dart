@@ -156,6 +156,9 @@ void main() {
             'GET http://[REDACTED-HOST].fritz.box:11111/',
         'Connection refused (observatory:11111)':
             'Connection refused ([REDACTED-HOST]:11111)',
+        'Connection refused (observatory:80)':
+            'Connection refused ([REDACTED-HOST]:80)',
+        'Bad value (line:42)': 'Bad value (line:42)',
         'ws://observatory/api/v1/ws closed':
             'ws://[REDACTED-HOST]/api/v1/ws closed',
         'GET http://observatory:5555/api/v1/server/info':

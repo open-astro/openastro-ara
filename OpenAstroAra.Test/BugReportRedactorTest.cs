@@ -250,6 +250,8 @@ namespace OpenAstroAra.Test {
 
         [TestCase("GET http://observatory:11111/api/v1/camera/0/connected", "GET http://[REDACTED-HOST]:11111/api/v1/camera/0/connected")]
         [TestCase("Connection refused (observatory:11111)", "Connection refused ([REDACTED-HOST]:11111)")]
+        [TestCase("Connection refused (observatory:80)", "Connection refused ([REDACTED-HOST]:80)")]
+        [TestCase("Bad value (line:42)", "Bad value (line:42)")]
         [TestCase("ws://observatory/api/v1/ws closed", "ws://[REDACTED-HOST]/api/v1/ws closed")]
         [TestCase("Connection refused (localhost:4400), http://localhost:5555/", "Connection refused (localhost:4400), http://localhost:5555/")]
         [TestCase("GET https://example.org/x", "GET https://example.org/x")]
