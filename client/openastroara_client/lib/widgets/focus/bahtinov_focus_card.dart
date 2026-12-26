@@ -358,7 +358,14 @@ class MainFocusMethodSelector extends ConsumerWidget {
         selected: {method},
         // The check mark would take the room of the picked label.
         showSelectedIcon: false,
-        style: const ButtonStyle(visualDensity: VisualDensity.compact),
+        style: ButtonStyle(
+          visualDensity: VisualDensity.compact,
+          // Material gives a locked pick no fill, and then nothing says which method runs.
+          backgroundColor: WidgetStateProperty.resolveWith((states) =>
+              states.containsAll(const {WidgetState.selected, WidgetState.disabled})
+                  ? AraColors.textSecondary.withValues(alpha: 0.24)
+                  : null),
+        ),
         onSelectionChanged: locked
             ? null
             : (s) async {

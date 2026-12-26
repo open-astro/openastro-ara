@@ -279,6 +279,20 @@ void main() {
     expect(find.text('Fit the mask, then Start'), findsWidgets);
   });
 
+  testWidgets('the locked method picker still shows which method runs', (t) async {
+    await t.pumpWidget(_harness(bahtinov: BahtinovFocusLive(status: _running([2.5]), frame: _png, frameSeq: 1)));
+    await t.pump();
+    final picker = find.byType(MainFocusMethodSelector);
+    double fill(String label) {
+      final segment = find.ancestor(of: find.descendant(of: picker, matching: find.text(label)), matching: find.byType(Material));
+      return t.widget<Material>(segment.first).color?.a ?? 0;
+    }
+
+    expect(t.widget<SegmentedButton<MainFocusMethod>>(find.byType(SegmentedButton<MainFocusMethod>)).onSelectionChanged, isNull);
+    expect(fill('Autofocus'), 0);
+    expect(fill('Bahtinov mask'), greaterThan(0));
+  });
+
   testWidgets('a live readout shows the offset, the advice and the overlay', (t) async {
     final calls = <String>[];
     await t.pumpWidget(_harness(
