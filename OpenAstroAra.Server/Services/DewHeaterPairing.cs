@@ -12,6 +12,8 @@
 
 #endregion "copyright"
 
+using OpenAstroAra.Core.Locale;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 
 namespace OpenAstroAra.Server.Services;
@@ -44,6 +46,10 @@ public static class DewHeaterPairing {
         var serial = uniqueId[(at + SerialMarker.Length)..].Trim();
         return serial.Length == 0 ? null : serial;
     }
+
+    /// <summary>The refusal of a plan's Dew Heater step when there is no heater, in the words of the step's own check.</summary>
+    internal static EquipmentRefusedException NoHeater() =>
+        new(EquipmentRefusalCause.NotSupported, Loc.Instance["Lbl_SequenceItem_Validation_Camera_DewHeater_NotPresent"]);
 
     /// <summary>The CONNECTED switch port that heats the camera with <paramref name="cameraUniqueId"/>,
     /// or null: no serial on either side, no <c>DewHeater</c> port, or the switch not connected.

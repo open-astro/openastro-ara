@@ -61,17 +61,18 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
         }
 
         public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            cameraMediator.SetReadoutModeForNormalImages(Mode);
-            return Task.CompletedTask;
+            return cameraMediator.SetReadoutMode(Mode, token);
         }
 
         public bool Validate() {
             var i = new List<string>();
             var info = cameraMediator.GetInfo();
+            // No list: a camera with one mode, or a list not read yet. The camera itself answers that in Execute.
+            var modes = info.ReadoutModes.Count();
             if (!info.Connected) {
                 i.Add(Loc.Instance["LblCameraNotConnected"]);
-            } else if (Mode < 0 || Mode >= info.ReadoutModes.Count()) {
-                i.Add(String.Format(CultureInfo.CurrentCulture, Loc.Instance["Lbl_SequenceItem_Validation_InvalidReadoutMode"], info.ReadoutModes.Count() - 1));
+            } else if (modes > 0 && (Mode < 0 || Mode >= modes)) {
+                i.Add(String.Format(CultureInfo.CurrentCulture, Loc.Instance["Lbl_SequenceItem_Validation_InvalidReadoutMode"], modes - 1));
             }
 
             Issues = i;
