@@ -164,4 +164,60 @@ void main() {
     expect(find.text('Required'), findsNothing);
     expect(sent.single['baudRate'], '9600');
   });
+
+  testWidgets('a number of a driver takes a decimal comma, a whole one says no', (
+    tester,
+  ) async {
+    final sent = <Map<String, Object?>>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AlpacaBridgeDriverForm(
+            driver: BridgeDriver.fromJson({
+              'vendor': 'acme',
+              'deviceType': 'focuser',
+              'displayName': 'Acme focuser',
+              'vendorLabel': 'Acme',
+              'available': true,
+              'fields': [
+                for (final (key, type) in [
+                  ('stepSize', 'double'),
+                  ('maxStep', 'int'),
+                ])
+                  {
+                    'key': key,
+                    'type': type,
+                    'required': false,
+                    'secret': false,
+                    'role': 'Plain',
+                  },
+              ],
+            }),
+            onSubmit: (v, _) => sent.add(v),
+          ),
+        ),
+      ),
+    );
+    Future<void> type(String key, String text) async {
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(Key('form-field-$key')),
+          matching: find.byType(TextField),
+        ),
+        text,
+      );
+      await tester.pump();
+    }
+
+    await type('stepSize', '2,5');
+    await type('maxStep', '1,5');
+    expect(find.text('Enter a number.'), findsNothing);
+    expect(find.text('Enter a whole number.'), findsOneWidget);
+    await type('maxStep', '15');
+    expect(find.text('Enter a whole number.'), findsNothing);
+    await tester.tap(find.byKey(const Key('form-submit')));
+    await tester.pump();
+    expect(sent.single['stepSize'], 2.5);
+    expect(sent.single['maxStep'], 15);
+  });
 }

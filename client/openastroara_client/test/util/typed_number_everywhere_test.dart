@@ -13,6 +13,7 @@ const _machineText = {
   'lib/screens/stats/guide_stats_screen.dart',
   'lib/services/bundled_catalogs.dart',
   'lib/services/library_api.dart',
+  'lib/state/simple_plan_frame_state.dart',
   'lib/state/wizard/profile_edit.dart',
   'lib/util/nmea_parser.dart',
   'lib/util/phd2_guide_log.dart',

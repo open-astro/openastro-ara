@@ -4,6 +4,7 @@ import '../../l10n/l10n.dart';
 import '../../models/alpacabridge_form.dart';
 import '../../models/alpacabridge_setup.dart';
 import '../../screens/wizard/wizard_form_kit.dart';
+import '../../util/typed_number.dart';
 
 /// #1580 — the form AlpacaBridge's catalog describes for one [driver] (rules in [BridgeForm]).
 /// [onSubmit] gets the visible fields' values and, apart, the secrets: a secret never rides in the values.
@@ -158,6 +159,12 @@ class _AlpacaBridgeDriverFormState extends State<AlpacaBridgeDriverForm> {
         keyboardType: numeric
             ? const TextInputType.numberWithOptions(signed: true, decimal: true)
             : null,
+        inputFormatters: numeric
+            ? NumberInput.of(
+                decimal: f.type == BridgeFieldType.number,
+                signed: true,
+              )
+            : null,
         onChanged: (t) {
           if (f.secret) {
             _secrets[f.key] = t;
@@ -165,7 +172,7 @@ class _AlpacaBridgeDriverFormState extends State<AlpacaBridgeDriverForm> {
             set(
               f.key,
               f.type == BridgeFieldType.integer
-                  ? int.tryParse(t)
+                  ? context.l10n.readWhole(t)
                   : context.l10n.readNumber(t),
             );
           } else if (f.type == BridgeFieldType.stringList) {
