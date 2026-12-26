@@ -459,7 +459,7 @@ namespace OpenAstroAra.Test {
             using var svc = NewService(NewFake(), camera, null, ws, aligner: aligner);
             QuickAlignerStops(svc);
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
-            await AlignerEventAsync(ws, PolarAlignCorrectionStates.Probing).ConfigureAwait(false);
+            await ProbingMoveSentAsync(ws, aligner).ConfigureAwait(false);
             await svc.StopAlignerAsync(null, CancellationToken.None).ConfigureAwait(false);
             await AlignerEventAsync(ws, PolarAlignCorrectionStates.Stopped).ConfigureAwait(false);
             var moves = aligner.Moves.Length;
