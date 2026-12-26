@@ -295,6 +295,7 @@ void main() {
     await _pump(tester, _info(_raw), plan: _m31.copyWith(pausing: true));
     expect(_lines(), contains('Pausing'));
     expect(_lines(), isNot(contains('Frame ')));
+    expect(_spoken(), ['Plan, Pausing…']);
   });
 
   testWidgets(

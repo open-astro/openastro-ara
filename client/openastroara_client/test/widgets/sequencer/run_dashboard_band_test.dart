@@ -149,11 +149,11 @@ void main() {
 
   // #1911 — the same words as Plan's line in Simple's status card.
   for (final (what, planOf, line) in const [
-    ("a light frame of the app's own plan says its number, target and time left", 's1',
+    ("a light frame of the app's own plan, by its number, target and time left", 's1',
         '▶ Frame 4 of 30 · M 31 · 42 s left'),
-    ("a run the app has no plan of keeps the rig's own text", 'other', '▶ Exposure 120 s LIGHT — 4/30'),
+    ("the rig's own text for a run the app has no plan of", 'other', '▶ Exposure 120 s LIGHT — 4/30'),
   ]) {
-    testWidgets(what, (tester) async {
+    testWidgets('the instruction line says $what', (tester) async {
       await _pump(
         tester,
         const SequenceRunStateInfo(

@@ -485,8 +485,13 @@ void main() {
       final button = tester
           .widget<TextButton>(find.descendant(of: find.byType(SnackBarAction), matching: find.byType(TextButton)))
           .style!;
-      double light(WidgetStateProperty<Color?>? c) => c!.resolve({})!.computeLuminance() + 0.05;
-      expect(light(button.foregroundColor) / light(button.backgroundColor), greaterThanOrEqualTo(4.5));
+      final bar = tester
+          .widgetList<Material>(find.descendant(of: find.byType(SnackBar), matching: find.byType(Material)))
+          .first
+          .color!;
+      final fill = Color.alphaBlend(button.backgroundColor?.resolve({}) ?? Colors.transparent, bar);
+      final (a, b) = (fill.computeLuminance(), button.foregroundColor!.resolve({})!.computeLuminance());
+      expect((math.max(a, b) + 0.05) / (math.min(a, b) + 0.05), greaterThanOrEqualTo(4.5));
       await tester.pump(const Duration(seconds: 10));
       await tester.pumpAndSettle();
       expect(find.text('Send again'), findsNothing);

@@ -106,8 +106,8 @@ final planFrameProvider = Provider.autoDispose<PlanFrame?>((ref) {
   final light = _lightFrame(info?.currentInstructionDescription);
   if (light == null ||
       info?.state != SequenceRunState.running ||
+      // What the run waits for, the meridian included.
       info!.reasonText != null ||
-      info.meridianWaitLeft != null ||
       info.meridianFlip?.state == 'flipping' ||
       info.meridianFlipUnconfirmed ||
       ref.watch(simpleRunProvider.select((r) => r.pausing))) {
