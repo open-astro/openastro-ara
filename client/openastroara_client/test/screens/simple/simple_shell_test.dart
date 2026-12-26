@@ -632,6 +632,25 @@ class _ChoosingMount extends _Mount {
   }
 }
 
+/// A camera the rig refuses to connect as the main one: the guider uses it.
+class _RefusedCamera extends _Camera {
+  _RefusedCamera() : super(EquipmentConnectionState.disconnected);
+
+  @override
+  Future<bool> connect(DiscoveredDevice device) async {
+    final request = RequestOptions(path: '/camera/connect');
+    throw DioException.badResponse(
+      statusCode: 409,
+      requestOptions: request,
+      response: Response(requestOptions: request, statusCode: 409, data: {
+        'reason': 'guide-camera-in-use',
+        'title': 'The guider is using that camera',
+        'detail': "The rig's English sentence.",
+      }),
+    );
+  }
+}
+
 class _Discovery extends EquipmentDiscoveryApi {
   _Discovery(super.server, this.devices);
   final List<DiscoveredDevice> devices;
@@ -5062,6 +5081,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(mount.picked, ['AM5 Bridge']);
     expect(find.text('Choose Mount'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  // #1847 — the raw 409 as the camera's API passes it on.
+  testWidgets("a guide camera picked as the main camera is refused in the app's own words", (tester) async {
+    const device = DiscoveredDevice(
+      deviceType: EquipmentDeviceType.camera, name: 'Mini', uniqueId: 'cam-1', alpacaDeviceNumber: 1,
+      hostName: 'rig', ipAddress: 'rig', ipPort: 32323, useHttps: false,
+    );
+    final c = await _pump(tester, const Size(1024, 768), linkUp: true, server: const AraServer(hostname: 'test', port: 1), gear: [
+      cameraStatusProvider.overrideWith(_RefusedCamera.new),
+      equipmentDiscoveryApiFactoryProvider.overrideWithValue((server) => _Discovery(server, const [device])),
+    ]);
+    await _openSection(tester, 'Devices');
+    await tester.ensureVisible(find.byKey(const Key('simple-gear-camera-choose')));
+    await tester.tap(find.byKey(const Key('simple-gear-camera-choose')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Mini'));
+    await tester.tap(find.text('Mini'));
+    await tester.pumpAndSettle();
+    expect(c.read(simpleMessagesProvider).map((m) => m.detail),
+        contains(lookupAppLocalizations(const Locale('en')).refusalGuideCameraInUse));
     await tester.pumpWidget(const SizedBox());
     c.dispose();
     await tester.pump(const Duration(seconds: 5));
