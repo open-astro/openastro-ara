@@ -484,9 +484,8 @@ public partial class Program {
         builder.Services.AddSingleton<DomeService>();
         builder.Services.AddSingleton<IDomeService>(sp => sp.GetRequiredService<DomeService>());
         // §14e — third real device service (first with a control action: SetValue). One singleton
-        // backs BOTH the REST ISwitchService and the Sequencer's ISwitchMediator (§8.1), so the
-        // SetSwitchValue instruction drives the live device (mediator wiring is below; this replaces
-        // the HeadlessSwitchMediator stub).
+        // backs BOTH the REST ISwitchService and the Sequencer's ISwitchRole (ADR 0023), so the
+        // SetSwitchValue instruction drives the live device (the role is registered below).
         // #1065 — explicit factory: the fan-off interlock probes the camera's cooler state through
         // a Func<> (breaks the CameraService ↔ SwitchService construction cycle), which constructor
         // activation would not inject.
@@ -1402,10 +1401,9 @@ public partial class Program {
         // so MoveRotatorMechanical drives the live Alpaca rotator.
         builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(
             sp => sp.GetRequiredService<RotatorService>());
-        // §14e — the real SwitchService backs ISwitchMediator too (replaces HeadlessSwitchMediator),
-        // so SetSwitchValue drives the live Alpaca switch hub (writable ports surfaced as
-        // IWritableSwitch wrappers with real min/max/step for Validate).
-        builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.ISwitchMediator>(
+        // #1545 / ADR 0023 — the Sequencer's switches are the real SwitchService, so SetSwitchValue
+        // drives the live Alpaca switches.
+        builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.ISwitchRole>(
             sp => sp.GetRequiredService<SwitchService>());
         // §14e — the real DomeService backs IDomeMediator too (replaces HeadlessDomeMediator), so the
         // Open/Close shutter, Park, FindHome and SlewAzimuth instructions drive the live Alpaca dome.
@@ -1453,7 +1451,7 @@ public partial class Program {
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFocuserMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ICameraMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(),
-                sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ISwitchMediator>(),
+                sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.ISwitchRole>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IDomeMediator>(),
                 domeFollower: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>(),
                 filterWheelMediator: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFilterWheelMediator>(),

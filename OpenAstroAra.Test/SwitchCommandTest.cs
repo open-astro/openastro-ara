@@ -15,7 +15,6 @@
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -62,7 +61,7 @@ namespace OpenAstroAra.Test {
             var svc = new SwitchService(faults: _faults) { DeviceFactory = _ => device, CommandPolicy = policy };
             await svc.ConnectAsync(new ConnectRequestDto(Device), null, CancellationToken.None);
             var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-            while (svc.GetInfo() is not { Connected: true, WritableSwitches.Count: > 0 }) {
+            while (!svc.HasCleanReadSinceConnect(Device.UniqueId)) {
                 Assert.That(DateTime.UtcNow, Is.LessThan(deadline), "timed out waiting for the connect");
                 await Task.Delay(5);
             }
@@ -70,7 +69,7 @@ namespace OpenAstroAra.Test {
         }
 
         private static Task Run(SwitchService svc, CancellationToken ct = default) =>
-            ((ISwitchMediator)svc).SetSwitchValue(0, 0, new Progress<ApplicationStatus>(), ct);
+            svc.SetPortAsync(deviceNumber: -1, writableIndex: 0, value: 0, ct);
 
         [Test]
         public async Task A_switch_write_that_never_returns_fails_with_one_StallTimeout_and_the_abandoned_call_is_observed() {

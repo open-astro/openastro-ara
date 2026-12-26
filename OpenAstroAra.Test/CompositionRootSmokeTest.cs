@@ -523,7 +523,7 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        [Test] public void Switch_mediator_is_the_live_service() => AssertLive<ISwitchMediator, SwitchService>();
+        [Test] public void The_switches_of_the_sequencer_are_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.ISwitchRole, SwitchService>();
         [Test] public void Dome_mediator_is_the_live_service() => AssertLive<IDomeMediator, DomeService>();
 
         [Test]
@@ -546,7 +546,7 @@ namespace OpenAstroAra.Test {
             AssertSame<ICameraService, IImagingMediator>();
             AssertSame<IFilterWheelService, IFilterWheelMediator>();
             AssertSame<IRotatorService, IRotatorMediator>();
-            AssertSame<ISwitchService, ISwitchMediator>();
+            AssertSame<ISwitchService, OpenAstroAra.Sequencer.Connections.ISwitchRole>();
             AssertSame<IDomeService, IDomeMediator>();
         }
     }

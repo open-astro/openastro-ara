@@ -72,6 +72,20 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void ProjectPorts_carries_each_ports_step_to_the_rest_dto() {
+            var ports = SwitchService.ProjectPorts([
+                new SwitchPortSnapshot(Id: 0, Name: "Mount power", Description: "12V relay",
+                    Value: 1, Min: 0, Max: 1, StepSize: 1, CanWrite: true),
+                new SwitchPortSnapshot(Id: 1, Name: "Ambient light", Description: "lux sensor",
+                    Value: 42, Min: 0, Max: 100000, StepSize: 0.1, CanWrite: false),
+            ]);
+
+            // #1680: a client slider snaps to the device's step instead of guessing one.
+            Assert.That(ports[0].Step, Is.EqualTo(1));
+            Assert.That(ports[1].Step, Is.EqualTo(0.1));
+        }
+
+        [Test]
         public async Task GetAll_is_empty_and_GetAsync_is_null_before_any_device_is_connected() {
             using var svc = new SwitchService();
             Assert.That(await svc.GetAllAsync(CancellationToken.None), Is.Empty);
