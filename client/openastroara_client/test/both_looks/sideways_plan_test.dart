@@ -303,6 +303,8 @@ void main() {
     shell.read(simpleRunPlanProvider.notifier).setExposure(1, 1);
     await settle(tester);
     expect(_key('simple-run-sub-outside').hitTestable(), findsOneWidget);
+    // The warning first.
+    expect(find.text('Subs too short · Sub length limited'), findsOneWidget);
     _expectWholeWords(tester);
     await _tap(tester, 'simple-run-filters');
     expect(find.text('Suggested: R 50 s'), findsOneWidget);
