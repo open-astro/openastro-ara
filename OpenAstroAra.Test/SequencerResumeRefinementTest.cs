@@ -124,11 +124,12 @@ namespace OpenAstroAra.Test {
             var centering = new Mock<ICenteringService>();
             centering.Setup(c => c.CenterOnTarget(
                     It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                    It.IsAny<CenterOptions>(),
                     It.IsAny<IProgress<PlateSolveProgress>?>(),
                     It.IsAny<IProgress<ApplicationStatus>?>(),
                     It.IsAny<CancellationToken>()))
-                .Returns<OpenAstroAra.Astrometry.Coordinates, IProgress<PlateSolveProgress>?, IProgress<ApplicationStatus>?, CancellationToken>(
-                    (_, _, _, ct) => centerBehaviour is null
+                .Returns<OpenAstroAra.Astrometry.Coordinates, CenterOptions, IProgress<PlateSolveProgress>?, IProgress<ApplicationStatus>?, CancellationToken>(
+                    (_, _, _, _, ct) => centerBehaviour is null
                         ? Task.FromResult(new PlateSolveResult { Success = true })
                         : centerBehaviour(ct));
             var svc = new SequencerService(new SequenceBodyDeserializer(factory),
@@ -222,6 +223,7 @@ namespace OpenAstroAra.Test {
             Assert.That(terminal!.State, Is.EqualTo(SequenceRunState.Completed));
             centering.Verify(c => c.CenterOnTarget(
                 It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                It.IsAny<CenterOptions>(),
                 It.IsAny<IProgress<PlateSolveProgress>?>(),
                 It.IsAny<IProgress<ApplicationStatus>?>(),
                 It.IsAny<CancellationToken>()), Times.Exactly(2), "the held pause kept its target for the next Resume");
@@ -239,6 +241,7 @@ namespace OpenAstroAra.Test {
             Assert.That(terminal!.State, Is.EqualTo(SequenceRunState.Completed));
             centering.Verify(c => c.CenterOnTarget(
                 It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                It.IsAny<CenterOptions>(),
                 It.IsAny<IProgress<PlateSolveProgress>?>(),
                 It.IsAny<IProgress<ApplicationStatus>?>(),
                 It.IsAny<CancellationToken>()), Times.Once,
@@ -275,6 +278,7 @@ namespace OpenAstroAra.Test {
             Assert.That(terminal!.State, Is.EqualTo(SequenceRunState.Completed));
             centering.Verify(c => c.CenterOnTarget(
                 It.Is<Coordinates>(k => Math.Abs(k.RADegrees - 5.5 * 15) < 1e-6 && Math.Abs(k.Dec + 5.0) < 1e-6),
+                It.IsAny<CenterOptions>(),
                 It.IsAny<IProgress<PlateSolveProgress>?>(),
                 It.IsAny<IProgress<ApplicationStatus>?>(),
                 It.IsAny<CancellationToken>()), Times.Once,
@@ -542,7 +546,7 @@ namespace OpenAstroAra.Test {
 
             Volatile.Write(ref calibrating, false);
             Assert.That((await WaitForTerminalAsync(svc, id))!.State, Is.EqualTo(SequenceRunState.Completed));
-            centering.Verify(c => c.CenterOnTarget(It.IsAny<OpenAstroAra.Astrometry.Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
+            centering.Verify(c => c.CenterOnTarget(It.IsAny<OpenAstroAra.Astrometry.Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
                 It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()), recenter ? Times.Once() : Times.Never());
         }
 
@@ -709,6 +713,7 @@ namespace OpenAstroAra.Test {
             Assert.That(terminal!.State, Is.EqualTo(SequenceRunState.Completed));
             centering.Verify(c => c.CenterOnTarget(
                 It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                It.IsAny<CenterOptions>(),
                 It.IsAny<IProgress<PlateSolveProgress>?>(),
                 It.IsAny<IProgress<ApplicationStatus>?>(),
                 It.IsAny<CancellationToken>()), Times.Never,
@@ -743,6 +748,7 @@ namespace OpenAstroAra.Test {
             Assert.That(terminal!.State, Is.EqualTo(SequenceRunState.Completed));
             centering.Verify(c => c.CenterOnTarget(
                 It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                It.IsAny<CenterOptions>(),
                 It.IsAny<IProgress<PlateSolveProgress>?>(),
                 It.IsAny<IProgress<ApplicationStatus>?>(),
                 It.IsAny<CancellationToken>()), Times.Never,
@@ -764,6 +770,7 @@ namespace OpenAstroAra.Test {
             Assert.That(terminal!.State, Is.EqualTo(SequenceRunState.Completed));
             centering.Verify(c => c.CenterOnTarget(
                 It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                It.IsAny<CenterOptions>(),
                 It.IsAny<IProgress<PlateSolveProgress>?>(),
                 It.IsAny<IProgress<ApplicationStatus>?>(),
                 It.IsAny<CancellationToken>()), Times.Once);

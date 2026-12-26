@@ -15132,6 +15132,18 @@ abstract class AppLocalizations {
   /// **'now'**
   String get shutdownStepNow;
 
+  /// In place of shutdownStepNow while the camera warms: the temperature of its sensor, with its unit, and the minutes that are left
+  ///
+  /// In en, this message translates to:
+  /// **'now {temperature}, about {minutes} min'**
+  String shutdownStepWarming(String temperature, int minutes);
+
+  /// Like shutdownStepWarming, when the rig does not say how long it still takes
+  ///
+  /// In en, this message translates to:
+  /// **'now {temperature}'**
+  String shutdownStepWarmingNow(String temperature);
+
   /// A step that is done
   ///
   /// In en, this message translates to:
@@ -18215,6 +18227,348 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'now'**
   String get skyHeightNow;
+
+  /// Where a rig is picked: an SBC (the small computer on the telescope) that has no Ara Server yet, by the name of its own Wi-Fi or its address
+  ///
+  /// In en, this message translates to:
+  /// **'New SBC found. {name}'**
+  String boxFound(String name);
+
+  /// Button beside a new SBC: opens its set-up page
+  ///
+  /// In en, this message translates to:
+  /// **'Set up'**
+  String get boxSetUp;
+
+  /// Where a rig is picked: the set-up of this SBC runs
+  ///
+  /// In en, this message translates to:
+  /// **'Setting up {name}…'**
+  String boxSettingUp(String name);
+
+  /// Button beside an SBC whose set-up runs: opens its set-up page
+  ///
+  /// In en, this message translates to:
+  /// **'Show'**
+  String get boxShow;
+
+  /// Quiet button where a rig is picked, and the title of the page it opens
+  ///
+  /// In en, this message translates to:
+  /// **'Set up a new SBC'**
+  String get boxSetUpNew;
+
+  /// Set-up page, before an SBC is found
+  ///
+  /// In en, this message translates to:
+  /// **'Looking for a new SBC on this network…'**
+  String get boxLooking;
+
+  /// Set-up page, before an SBC is found
+  ///
+  /// In en, this message translates to:
+  /// **'Connect the SBC to your router with a network cable, and switch it on. It shows up here about a minute later.'**
+  String get boxLookingCable;
+
+  /// Set-up page, before an SBC is found
+  ///
+  /// In en, this message translates to:
+  /// **'No cable? Connect this device to the SBC’s own Wi-Fi. Its name starts with OpenAstro.'**
+  String get boxLookingWifi;
+
+  /// Set-up page, while it reads what the SBC has
+  ///
+  /// In en, this message translates to:
+  /// **'Asking {name}…'**
+  String boxAsking(String name);
+
+  /// Set-up page, over the two parts
+  ///
+  /// In en, this message translates to:
+  /// **'Ara installs on this SBC:'**
+  String get boxInstalls;
+
+  /// Set-up page: the first part that is installed. Product names
+  ///
+  /// In en, this message translates to:
+  /// **'Ara Server with Ara Solver'**
+  String get boxServerPart;
+
+  /// Set-up page, under Ara Server with Ara Solver
+  ///
+  /// In en, this message translates to:
+  /// **'Runs your night on the SBC, and finds where the telescope points.'**
+  String get boxServerHint;
+
+  /// Set-up page: the second part that is installed. Product name
+  ///
+  /// In en, this message translates to:
+  /// **'Ara Guider'**
+  String get boxGuiderPart;
+
+  /// Set-up page, under Ara Guider
+  ///
+  /// In en, this message translates to:
+  /// **'Keeps the mount on its star.'**
+  String get boxGuiderHint;
+
+  /// Set-up page: the SBC needs a newer AlpacaBridge before Ara can be installed
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge on this SBC is updated first. It restarts, so equipment connected to it is disconnected. Don’t start this during an exposure or a slew.'**
+  String get boxBridgeFirst;
+
+  /// Set-up page, before Start
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC needs the internet for this. Connect it to your router with a network cable.'**
+  String get boxCable;
+
+  /// Set-up page: opens the SBC's own web page, where it joins a Wi-Fi
+  ///
+  /// In en, this message translates to:
+  /// **'Use Wi-Fi instead'**
+  String get boxUseWifi;
+
+  /// Set-up page: starts the installation
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get boxStart;
+
+  /// Set-up page, title while the first of two steps runs
+  ///
+  /// In en, this message translates to:
+  /// **'Step 1 of 2: updating AlpacaBridge'**
+  String get boxPartOne;
+
+  /// Set-up page, title while the second of two steps runs. parts: what is missing on the SBC; none: all of it is there already
+  ///
+  /// In en, this message translates to:
+  /// **'{parts, select, server{Step 2 of 2: installing Ara Server with Ara Solver} guider{Step 2 of 2: installing Ara Guider} none{Step 2 of 2: waiting for Ara to answer} other{Step 2 of 2: installing Ara Server with Ara Solver, and Ara Guider}}'**
+  String boxPartTwo(String parts);
+
+  /// Set-up page, title while the only step runs. parts: what is missing on the SBC; none: all of it is there already
+  ///
+  /// In en, this message translates to:
+  /// **'{parts, select, server{Installing Ara Server with Ara Solver} guider{Installing Ara Guider} none{Ara is installed. Waiting for it to answer} other{Installing Ara Server with Ara Solver, and Ara Guider}}'**
+  String boxInstalling(String parts);
+
+  /// Set-up page, one line of the list of steps
+  ///
+  /// In en, this message translates to:
+  /// **'Update AlpacaBridge'**
+  String get boxStepBridge;
+
+  /// Set-up page, one line of the list of steps
+  ///
+  /// In en, this message translates to:
+  /// **'Check the SBC'**
+  String get boxStepCheck;
+
+  /// Set-up page, one line of the list of steps
+  ///
+  /// In en, this message translates to:
+  /// **'Download'**
+  String get boxStepDownload;
+
+  /// Set-up page, one line of the list of steps
+  ///
+  /// In en, this message translates to:
+  /// **'Get ready'**
+  String get boxStepPrepare;
+
+  /// Set-up page, one line of the list of steps
+  ///
+  /// In en, this message translates to:
+  /// **'Install'**
+  String get boxStepInstall;
+
+  /// Set-up page, one line of the list of steps
+  ///
+  /// In en, this message translates to:
+  /// **'Start Ara'**
+  String get boxStepStart;
+
+  /// Set-up page, one line of the list of steps
+  ///
+  /// In en, this message translates to:
+  /// **'Test that Ara answers'**
+  String get boxStepVerify;
+
+  /// Screen readers: this line of the list of steps is done
+  ///
+  /// In en, this message translates to:
+  /// **'done'**
+  String get boxStepDone;
+
+  /// Screen readers: this line of the list of steps runs now
+  ///
+  /// In en, this message translates to:
+  /// **'running'**
+  String get boxStepNow;
+
+  /// Set-up page, while the installation runs
+  ///
+  /// In en, this message translates to:
+  /// **'Leave the SBC switched on. You can leave this page and come back.'**
+  String get boxLeaveOn;
+
+  /// Set-up page, while the installation runs and the SBC is silent
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC does not answer right now. It may be starting again.'**
+  String get boxSilent;
+
+  /// Set-up page: everything is installed, the app goes to the new rig by itself
+  ///
+  /// In en, this message translates to:
+  /// **'Done. Connecting…'**
+  String get boxDoneConnecting;
+
+  /// Set-up page: everything is installed, and a Connect button goes to the new rig
+  ///
+  /// In en, this message translates to:
+  /// **'Done. {name} is ready.'**
+  String boxDone(String name);
+
+  /// Set-up page, title over the reason why the SBC does not install
+  ///
+  /// In en, this message translates to:
+  /// **'Ara is not installed yet'**
+  String get boxNotInstalled;
+
+  /// Set-up page, title over the reason why the installation broke off
+  ///
+  /// In en, this message translates to:
+  /// **'The set-up did not finish'**
+  String get boxNotFinished;
+
+  /// Set-up page, under the reason
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get boxTryAgain;
+
+  /// Set-up page, after Use Wi-Fi instead
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the browser. Open {address} yourself.'**
+  String boxPageFailed(String address);
+
+  /// Set-up page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC is working with your equipment. Wait until it has finished, then try again.'**
+  String get boxProblemBusy;
+
+  /// Set-up page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'The mount is tracking. Stop its tracking or park it, then try again.'**
+  String get boxProblemTracking;
+
+  /// Set-up page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC is installing another update. Wait a few minutes, then try again.'**
+  String get boxProblemOtherUpdate;
+
+  /// Set-up page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'The download server does not have Ara for this SBC yet. Try again later.'**
+  String get boxProblemNotOnServer;
+
+  /// Set-up page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC has no internet. Connect it to your router with a network cable, then try again.'**
+  String get boxProblemNoInternet;
+
+  /// Set-up page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC can’t reach the download server. Check its internet connection, then try again.'**
+  String get boxProblemUnreachable;
+
+  /// Set-up page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC’s clock is wrong, and Ara could not set it. Connect the SBC to the internet, wait a minute, then try again.'**
+  String get boxProblemClock;
+
+  /// Set-up page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC has too little free space. Free some space or use a larger card, then try again.'**
+  String get boxProblemSpace;
+
+  /// Set-up page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC refused to install the packages. Restart the SBC, then try again.'**
+  String get boxProblemApt;
+
+  /// Set-up page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'Ara is installed, but it did not start. Restart the SBC, then try again.'**
+  String get boxProblemStart;
+
+  /// Set-up page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'The installation was interrupted, perhaps by a power cut. Try again.'**
+  String get boxProblemInterrupted;
+
+  /// Set-up page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong on the SBC. Restart it, then try again.'**
+  String get boxProblemInternal;
+
+  /// Set-up page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC does not answer. Check its power and its network, then try again.'**
+  String get boxProblemNoAnswer;
+
+  /// Set-up page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge on this SBC can’t install Ara yet, and there is no newer one to download. Try again later.'**
+  String get boxProblemBridgeOld;
+
+  /// Set-up page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge could not be updated. Restart the SBC, then try again.'**
+  String get boxProblemBridgeUpdate;
+
+  /// Set-up page, the reason: AlpacaBridge refuses its own update for now
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge can’t be updated right now. The SBC is working with your equipment, or with another update. Wait until it has finished, stop the mount’s tracking, then try again.'**
+  String get boxProblemBridgeRefused;
+
+  /// Set-up page, the reason: AlpacaBridge was not installed as a package
+  ///
+  /// In en, this message translates to:
+  /// **'This SBC can’t install Ara from the app. Set it up with an OpenAstro image.'**
+  String get boxProblemCannot;
+
+  /// Set-up page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'Ara is installed, but it does not answer yet. Restart the SBC, then try again.'**
+  String get boxProblemSilent;
+
+  /// Set-up page, the reason in the SBC's own English words, when the app does not know its code
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC says: {words}'**
+  String boxProblemUnknown(String words);
 }
 
 class _AppLocalizationsDelegate

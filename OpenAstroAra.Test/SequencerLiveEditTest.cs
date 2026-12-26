@@ -79,13 +79,16 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        /// <summary>Waits until the plan's wait step runs. The run reads Running before its first step starts,
+        /// and an edit in between may still touch every step; the step's progress comes from inside it.</summary>
         private static async Task WaitForRunningAsync(SequencerService svc, Guid id) {
+            SequenceRunStateDto? s = null;
             for (var i = 0; i < 250; i++) {
-                var s = await svc.GetRunStateAsync(id, CancellationToken.None);
-                if (s?.State == SequenceRunState.Running) return;
+                s = await svc.GetRunStateAsync(id, CancellationToken.None);
+                if (s is { State: SequenceRunState.Running, CurrentInstructionProgress: not null }) return;
                 await Task.Delay(20);
             }
-            Assert.Fail("run never reached Running");
+            Assert.Fail($"the wait step never ran (state {s?.State.ToString() ?? "no run"})");
         }
 
         private static async Task<SequenceRunStateDto?> WaitForTerminalAsync(SequencerService svc, Guid id) {
