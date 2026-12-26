@@ -36,14 +36,8 @@ namespace OpenAstroAra.Server.Services;
 /// registered / validated — never executed — so a non-null service with a
 /// default <see cref="ActiveProfile"/> and no-op mutators/events is sufficient.
 ///
-/// This intentionally does NOT solve the profile source-of-truth question. The
-/// daemon persists user-edited settings via <c>IProfileStore</c> /
-/// <c>profile.json</c> (the WILMA REST surface); the inherited NINA
-/// <c>ProfileService</c> has its own XML store. Reconciling those — so that an
-/// *executing* instruction reads the settings the user actually edited — is an
-/// execution-engine concern (there is no execution engine yet) and is decided
-/// then. At that point the DI registration swaps this stub for the real service,
-/// exactly as the equipment-mediator stubs swap for real Alpaca drivers.
+/// The daemon registers <see cref="StoreBackedProfileService"/> instead, so an
+/// *executing* instruction reads the settings the user edited.
 /// </summary>
 public sealed class HeadlessProfileService : IProfileService {
 
