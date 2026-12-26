@@ -1964,6 +1964,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       (api, id) => api.start(id),
       (l) => l.planActionStart,
       before: state.copyWith(started: true),
+      ownQueue: true,
     );
   }
 
@@ -1984,8 +1985,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   Future<bool> _settlePlan() async {
     final api = ref.read(sequenceApiProvider);
     final id = state.sequenceId;
-    final active =
-        ref.read(sequenceRunStateProvider).value?.state?.isActive ?? false;
+    final info = ref.read(sequenceRunStateProvider).value;
+    final active = (info?.state?.isActive ?? false) && info!.sequenceId == id;
     if (api == null || id == null || active || state.busy) return true;
     final now = ref.read(clockProvider)();
     // One that has passed starts now.
@@ -2118,15 +2119,18 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// Night done's New plan: back to the sheet.
   void newPlan() => state = const SimpleRun();
 
+  /// [ownQueue]: a Start is for the queue here, whatever runs. The rig answers
+  /// the Start of a plan that runs already as if it had just started (#1185).
   Future<bool> _op(
     Future<String> Function(SequenceClient api, String id) op,
     String Function(AppLocalizations l) action, {
     SimpleRun? before,
+    bool ownQueue = false,
   }) async {
     final api = ref.read(sequenceApiProvider);
     final info = ref.read(sequenceRunStateProvider).value;
     // A run in progress (perhaps adopted from the daemon), else our plan.
-    final id = (info?.state?.isActive ?? false)
+    final id = !ownQueue && (info?.state?.isActive ?? false)
         ? info!.sequenceId
         : state.sequenceId;
     // One at a time: a second tap while the first is on its way isn't sent.
@@ -2146,7 +2150,9 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         await op(api, id);
       }
       state = state.copyWith(busy: false);
+      if (ownQueue) ref.read(selectedSequenceIdProvider.notifier).select(id);
     } catch (e) {
+      ref.read(selectedSequenceIdProvider.notifier).openPlanInTheWay(e);
       _fail(
         _why(e, action),
         undo: undo,

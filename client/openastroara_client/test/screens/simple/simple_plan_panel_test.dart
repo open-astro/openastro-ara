@@ -3123,6 +3123,41 @@ void main() {
   });
 
   group('the progress panel', () {
+    testWidgets('Start while another plan runs says which, and has the Pause and Stop of that one', (tester) async {
+      final seq = _Seq();
+      final c = await _pump(tester, seq, SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
+          SimpleRunPanel(onAdd: () {}, onEdit: (_) {}),
+          const SimpleRunShutter(),
+        ]),
+      ));
+      await create(tester);
+      expect(find.byKey(const Key('simple-run-stop')), findsNothing, reason: 'precondition: nothing runs here');
+      seq
+        ..startError = DioException(
+          requestOptions: RequestOptions(),
+          response: Response(requestOptions: RequestOptions(), statusCode: 409, data: {
+            'reason': 'another-plan-running',
+            'running_sequence_id': 'seq-9',
+            'running_sequence_name': 'M31 night',
+            'running_state': 'running',
+          }),
+        )
+        ..runState = const SequenceRunStateInfo(sequenceId: 'seq-9', state: SequenceRunState.running);
+
+      await tester.tap(find.byKey(const Key('simple-shutter')));
+      await tester.pumpAndSettle();
+      expect(c.read(simpleMessagesProvider).single.title,
+          'Not started: the plan "M31 night" is not over yet. Stop it first.');
+      expect(c.read(simpleRunProvider).started, isFalse);
+      expect(c.read(selectedSequenceIdProvider), 'seq-9');
+      expect(find.byKey(const Key('simple-run-stop')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('simple-shutter')));
+      await tester.pumpAndSettle();
+      expect(seq.calls.last, 'pause seq-9');
+    });
+
     testWidgets('a panic stop reads Mount stopped while paused; resuming clears it', (tester) async {
       final ws = StreamController<WsEvent>.broadcast();
       addTearDown(ws.close);

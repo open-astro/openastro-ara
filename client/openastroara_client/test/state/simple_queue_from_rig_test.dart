@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/guider_status.dart';
@@ -154,8 +155,32 @@ class _Rig implements SequenceClient {
 
   @override
   Future<bool> deleteSequence(String id) async => bodies.remove(id) != null;
+  final starts = <String>[];
+
+  /// One plan at a time, as the rig has it (#1185). A plan that runs already is
+  /// answered as if it had just started.
   @override
   Future<String> start(String id) async {
+    starts.add(id);
+    for (final MapEntry(key: other, value: state) in runs.entries) {
+      if (other != id && state.isActive) {
+        final request = RequestOptions(path: '/api/v1/sequences/$id/start');
+        throw DioException.badResponse(
+          statusCode: 409,
+          requestOptions: request,
+          response: Response(
+            requestOptions: request,
+            statusCode: 409,
+            data: {
+              'reason': 'another-plan-running',
+              'running_sequence_id': other,
+              'running_sequence_name': 'M31 night',
+              'running_state': state.name,
+            },
+          ),
+        );
+      }
+    }
     runs[id] = SequenceRunState.running;
     return 'op';
   }
@@ -735,6 +760,97 @@ void main() {
     await _queue(phone, _m42, _oiii);
     await _open(tablet);
     expect(tablet.read(planEditLostProvider), isNull);
+  });
+
+  group('while another plan runs on the rig', () {
+    const says = 'Not started: the plan "M31 night" is not over yet. Stop it first.';
+    List<String> pills() => [
+      for (final m in phone.read(simpleMessagesProvider)) m.title,
+    ];
+    SimpleRunPhase phase() => simpleRunPhase(
+      phone.read(simpleRunProvider),
+      phone.read(sequenceRunStateProvider).value,
+    );
+
+    /// The plan another device made and started, open on this one or not.
+    Future<void> otherRuns({required bool open}) async {
+      rig.bodies['other'] = rig.bodies['seq-1'] ?? const {};
+      rig.runs['other'] = SequenceRunState.running;
+      if (open) phone.read(selectedSequenceIdProvider.notifier).select('other');
+      await pumpEventQueue();
+    }
+
+    test('Start says so, leaves the list to start later and shows the plan that runs', () async {
+      await _queue(phone, _m31, _oiii);
+      await otherRuns(open: false);
+      expect(phase(), SimpleRunPhase.ready, reason: 'precondition');
+
+      expect(await phone.read(simpleRunProvider.notifier).start(), isFalse);
+      await pumpEventQueue();
+      expect(pills(), [says]);
+      final list = phone.read(simpleRunProvider);
+      expect((list.sequenceId, list.started, list.busy), ('seq-1', false, false));
+      expect(phone.read(selectedSequenceIdProvider), 'other');
+      expect(phase(), SimpleRunPhase.imaging, reason: 'its Pause and Stop are on the screen');
+    });
+
+    test('with that plan open, Start now still means the list, and is refused', () async {
+      await _queue(phone, _m31, _oiii);
+      await otherRuns(open: true);
+
+      expect(await phone.read(simpleRunProvider.notifier).startQueue(), isFalse);
+      await pumpEventQueue();
+      expect(rig.starts, ['seq-1']);
+      expect(pills(), [says]);
+      expect(phone.read(simpleRunProvider).started, isFalse);
+      expect(phone.read(selectedSequenceIdProvider), 'other');
+    });
+
+    test('calibration frames wait in a list that is not started', () async {
+      await otherRuns(open: false);
+
+      final id = await phone
+          .read(simpleRunProvider.notifier)
+          .runCalibration(instructionForType(sequentialContainerType)!.build());
+      await pumpEventQueue();
+      expect(id, isNull);
+      expect(pills(), [says]);
+      final list = phone.read(simpleRunProvider);
+      expect((list.targets.single.calibration, list.started), (true, false));
+      expect(phone.read(selectedSequenceIdProvider), 'other');
+    });
+
+    test('once it is over, Start starts the list and shows it', () async {
+      await _queue(phone, _m31, _oiii);
+      await otherRuns(open: true);
+      rig.runs['other'] = SequenceRunState.stopped;
+      await phone.read(sequenceRunStateProvider.notifier).refresh();
+
+      expect(await phone.read(simpleRunProvider.notifier).start(), isTrue);
+      await pumpEventQueue();
+      expect(rig.starts, ['seq-1']);
+      expect(phone.read(selectedSequenceIdProvider), 'seq-1');
+      expect(phase(), SimpleRunPhase.imaging);
+    });
+
+    test('its end not heard of yet, the list still gets its start time', () async {
+      rig.now = DateTime(2026, 12, 16, 18).toUtc();
+      await _queue(phone, _m31, _oiii);
+      await otherRuns(open: true);
+      rig.runs['other'] = SequenceRunState.stopped;
+
+      final started = await phone
+          .read(simpleRunProvider.notifier)
+          .startQueue(startAt: DateTime(2026, 12, 16, 21));
+      expect(started, isTrue);
+      expect(
+        [
+          for (final c in childrenOf(rig.bodies['seq-1']!))
+            if (c[r'$type'] == waitForTimeType) '${c['Hours']}:${c['Minutes']}',
+        ],
+        contains('21:0'),
+      );
+    });
   });
 
   test('a change made here while the rig answers is kept', () async {
