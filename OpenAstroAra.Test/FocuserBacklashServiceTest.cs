@@ -553,6 +553,25 @@ namespace OpenAstroAra.Test {
             Assert.That((await PollAsync(svc, d => d.Runtime.Position == 1000))?.Runtime.Position, Is.EqualTo(1000));
         }
 
+        [TestCase(false, "idle")]
+        [TestCase(true, "moving")]
+        [CancelAfter(30_000)]
+        public async Task A_move_that_the_driver_refuses_leaves_the_state_as_it_was(bool moving, string state, CancellationToken ct) {
+            using var focuser = new HoldableFocuser();
+            using var svc = await ConnectHoldableAsync(focuser, ct, NoTick);
+            if (moving) {
+                focuser.MoveLeavesMoving = true;
+                await svc.MoveAsync(new FocuserMoveRequestDto(1400), idempotencyKey: null, ct); // no reversal
+                await PollAsync(svc, d => d.Runtime.State == "moving");
+            }
+            focuser.OnMove = () => throw new InvalidOperationException("driver says no");
+
+            Assert.That(() => svc.MoveFocuser(1000, ct), Throws.InstanceOf<SequenceEntityFailedException>()); // a reversal, with backlash steps
+
+            Assert.That((await svc.GetAsync(ct))!.Runtime.State, Is.EqualTo(state));
+            Assert.That(svc.GetInfo().IsMoving, Is.EqualTo(moving));
+        }
+
         [Test]
         [CancelAfter(30_000)]
         public async Task The_capabilities_read_before_a_move_are_kept(CancellationToken ct) {
