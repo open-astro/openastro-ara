@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../models/sequence/sequence_summary.dart' show SequenceRunState;
 import 'mount_pose_reason.dart';
 
 /// The causes the daemon declares for a refusal (ADR 0022): the `reason` of a
@@ -145,6 +146,20 @@ class Refusal implements Exception {
     };
     return r?.cause == RefusalCause.anotherPlanRunning ? r : null;
   }
+
+  /// The same refusal, made here for a rig from before it: the plan [id] is in
+  /// [state].
+  static Refusal anotherPlan(String id, String? name, SequenceRunState state) =>
+      Refusal(
+        cause: RefusalCause.anotherPlanRunning,
+        reason: RefusalCause.anotherPlanRunning.token,
+        detail: null,
+        parameters: {
+          'running_sequence_id': id,
+          'running_sequence_name': name,
+          'running_state': state.name.toLowerCase(),
+        },
+      );
 
   /// The plan that is not over yet, for a [RefusalCause.anotherPlanRunning];
   /// null otherwise.

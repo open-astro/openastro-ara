@@ -9,7 +9,7 @@ import '../models/sequence/queued_targets.dart';
 import '../models/sequence/sequence_summary.dart';
 import '../models/server.dart';
 import '../services/mount_pose_reason.dart' show MountHomeAsk;
-import '../services/refusal.dart' show Refusal, RefusalCause;
+import '../services/refusal.dart' show Refusal;
 import '../services/sequence_api.dart' show SequenceClient;
 import 'equipment/filter_wheel_state.dart';
 import 'guider/guider_state.dart' show guiderStatusProvider;
@@ -1280,21 +1280,12 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final open = _otherOpenRun(id)?.sequenceId;
     if (open == null) return null;
     final run = (await api.getRunState(open))?.state;
-    if (!(run?.isActive ?? false)) return null;
+    if (run == null || !run.isActive) return null;
     String? name;
     try {
       name = (await api.getSequenceDetail(open)).name;
     } catch (_) {} // said without its name
-    return Refusal(
-      cause: RefusalCause.anotherPlanRunning,
-      reason: RefusalCause.anotherPlanRunning.token,
-      detail: null,
-      parameters: {
-        'running_sequence_id': open,
-        'running_sequence_name': name,
-        'running_state': run!.name.toLowerCase(),
-      },
-    );
+    return Refusal.anotherPlan(open, name, run);
   }
 
   /// Opens the list [id], unless the run of another plan is open: its Pause and
