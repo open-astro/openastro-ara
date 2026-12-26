@@ -15,12 +15,13 @@ import 'package:openastroara/l10n/app_localizations_en.dart';
 import 'package:openastroara/l10n/app_localizations_pt.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/services/server_api.dart';
+import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/ws/client_session_state.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/theme/ara_theme.dart';
 import 'package:openastroara/screens/simple/simple_preview_panel.dart'
-    show SimpleShutterButton;
+    show SimpleShutterButton, SimpleStatusPill;
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 import 'package:openastroara/services/simple_mode_prefs_service.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
@@ -60,8 +61,11 @@ class _FakeServerApi implements ServerApi {
 class _FixedServers extends SavedServersNotifier {
   @override
   Future<List<AraServer>> build() async => const [
-    AraServer(hostname: 'pi-test', port: 5555),
+    AraServer(hostname: 'pi-test', port: 5555, uuid: 'rig-a'),
   ];
+
+  /// The app connects to [server].
+  void connect(AraServer server) => state = AsyncData([server]);
 }
 
 class _Prefs extends SimpleModePrefsService {
@@ -75,6 +79,12 @@ class _Prefs extends SimpleModePrefsService {
 
 void main() {
   late _FakeServerApi fake;
+
+  /// The rigs a stop was sent to, in order.
+  late List<AraServer> sentTo;
+
+  /// What a tap on a status line opened.
+  late List<SimpleStatusOrigin> opened;
 
   test('the confirmation says the mount stops where it is and names every step, in both languages (#1737)', () {
     final en = AppLocalizationsEn().estopConfirmBody.toLowerCase();
@@ -94,13 +104,21 @@ void main() {
     Widget button = const EmergencyStopButton(),
     bool simpleMode = false,
     bool pills = false,
+    bool statusLines = false,
   }) async {
     fake = _FakeServerApi();
+    sentTo = [];
+    opened = [];
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           savedServersProvider.overrideWith(_FixedServers.new),
-          serverApiFactoryProvider.overrideWithValue((server) => fake),
+          serverApiFactoryProvider.overrideWithValue((server) {
+            sentTo.add(server);
+            return fake;
+          }),
+          // The status lines read the safety policies: no network in a test.
+          if (statusLines) profileApiProvider.overrideWithValue(null),
           simpleModePrefsProvider.overrideWithValue(_Prefs(simpleMode)),
           // Simple Mode shows only with the Experimental switch on too.
           simpleModeFeaturePrefsProvider.overrideWithValue(_Prefs(true)),
@@ -113,6 +131,8 @@ void main() {
             body: pills
                 // The pill the stop's message lands in, as Simple Mode shows it.
                 ? Column(children: [const SizedBox(width: 420, child: SimpleMessagePills(maxHeight: 600)), button])
+                : statusLines
+                ? Column(children: [SimpleStatusPill(onOpen: opened.add), button])
                 : button,
           ),
         ),
@@ -372,6 +392,193 @@ void main() {
     for (final p in tester.renderObjectList<RenderParagraph>(find.descendant(of: pill, matching: find.byType(RichText)))) {
       expect(p.didExceedMaxLines, isFalse, reason: '"${p.text.toPlainText()}" is cut short');
     }
+  });
+
+  // #1911 — a stop that did not work is one press from the next one.
+  group('Send again', () {
+    const mountFailed = EmergencyStopResult(
+      alreadyInProgress: false,
+      runsAborted: 1,
+      exposureAborted: true,
+      guidingStopped: true,
+      mountStopped: false,
+      flatPanelLightOff: true,
+      failedRungs: ['stop_mount'],
+    );
+    const worked = EmergencyStopResult(
+      alreadyInProgress: false,
+      runsAborted: 0,
+      exposureAborted: false,
+      guidingStopped: false,
+      mountStopped: true,
+      flatPanelLightOff: false,
+    );
+
+    /// Sends one stop from the button, without a hold.
+    Future<void> stop(WidgetTester tester, {required bool simple}) async {
+      await activateWithoutPointer(tester);
+      await tester.pumpAndSettle();
+      simple ? await activateWithoutPointer(tester) : await tester.tap(find.text('EMERGENCY STOP'));
+      await tester.pumpAndSettle();
+    }
+
+    for (final (look, simple) in const [('Simple', true), ('Standard', false)]) {
+      for (final (what, reached, words) in const [
+        ('never reached the rig', false, 'EMERGENCY STOP FAILED'),
+        ('left one step undone', true, 'MOUNT STOP FAILED'),
+      ]) {
+        testWidgets('$look: a stop that $what offers Send again, which sends one more stop', (tester) async {
+          await pumpButton(tester, button: EmergencyStopButton(compact: simple), simpleMode: simple, pills: simple);
+          fake
+            ..error = reached ? null : Exception('connection refused')
+            ..result = mountFailed;
+          await stop(tester, simple: simple);
+          expect(find.textContaining(words), findsOneWidget);
+          expect(fake.calls, 1);
+          if (simple) {
+            expect(
+              tester.getRect(find.text('Send again')).top,
+              greaterThanOrEqualTo(tester.getRect(find.textContaining(words)).bottom),
+              reason: 'under the words, which are long',
+            );
+          }
+
+          fake
+            ..error = null
+            ..result = worked;
+          await tester.tap(find.text('Send again'));
+          await tester.pumpAndSettle();
+          expect(fake.calls, 2, reason: 'one press, one stop');
+          expect(find.textContaining(words), findsNothing, reason: 'the old failure goes');
+          expect(find.textContaining('Emergency stop executed'), findsOneWidget);
+          expect(find.text('Send again'), findsNothing, reason: 'nothing failed this time');
+        });
+      }
+
+      testWidgets('$look: holding STOP again takes the old failure away as well', (tester) async {
+        await pumpButton(tester, button: EmergencyStopButton(compact: simple), simpleMode: simple, pills: simple);
+        fake.error = Exception('connection refused');
+        await stop(tester, simple: simple);
+        expect(find.textContaining('EMERGENCY STOP FAILED'), findsOneWidget);
+        fake
+          ..error = null
+          ..hold = Completer<void>();
+        final press = await tester.startGesture(tester.getCenter(find.byType(EmergencyStopButton)));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 2100));
+        await press.up();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(fake.calls, 2);
+        expect(find.textContaining('EMERGENCY STOP FAILED'), findsNothing,
+            reason: 'the new stop is on its way: the old word on it is no longer true');
+        fake.hold!.complete();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Emergency stop executed'), findsOneWidget);
+      });
+    }
+
+    testWidgets('Standard: its button can be read, and the failure still goes by itself after 10 s', (tester) async {
+      await pumpButton(tester);
+      fake.error = Exception('connection refused');
+      await stop(tester, simple: false);
+      expect(find.text('Send again'), findsOneWidget);
+      final button = tester
+          .widget<TextButton>(find.descendant(of: find.byType(SnackBarAction), matching: find.byType(TextButton)))
+          .style!;
+      double light(WidgetStateProperty<Color?>? c) => c!.resolve({})!.computeLuminance() + 0.05;
+      expect(light(button.foregroundColor) / light(button.backgroundColor), greaterThanOrEqualTo(4.5));
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(find.text('Send again'), findsNothing);
+    });
+
+    for (final (what, answer) in const [
+      ('went through', worked),
+      (
+        'found another one at work',
+        EmergencyStopResult(
+          alreadyInProgress: true,
+          runsAborted: 0,
+          exposureAborted: false,
+          guidingStopped: false,
+          mountStopped: false,
+          flatPanelLightOff: false,
+        ),
+      ),
+    ]) {
+      testWidgets('a stop that $what offers nothing to send again', (tester) async {
+        await pumpButton(tester, button: const EmergencyStopButton(compact: true), simpleMode: true, pills: true);
+        fake.result = answer;
+        await stop(tester, simple: true);
+        expect(find.byKey(const Key('simple-message-0')), findsOneWidget);
+        expect(find.text('Send again'), findsNothing);
+      });
+    }
+
+    testWidgets('it still works when the page whose STOP was held has gone', (tester) async {
+      await pumpButton(tester, button: const SizedBox(), simpleMode: true, pills: true);
+      final nav = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: EmergencyStopButton(compact: true)))));
+      await tester.pumpAndSettle();
+      fake.error = Exception('connection refused');
+      await stop(tester, simple: true);
+      nav.pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(EmergencyStopButton), findsNothing);
+      await tester.tap(find.text('Send again'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(fake.calls, 2);
+      expect(find.textContaining('EMERGENCY STOP FAILED'), findsOneWidget, reason: 'one failure, the newest');
+    });
+
+    for (final (what, now, to) in const [
+      (
+        'the same rig at its new address',
+        AraServer(hostname: 'pi-hotspot', port: 5555, uuid: 'rig-a'),
+        'pi-hotspot',
+      ),
+      (
+        'the rig it failed on, not another one that is connected by now',
+        AraServer(hostname: 'other-pi', port: 5555, uuid: 'rig-b'),
+        'pi-test',
+      ),
+    ]) {
+      testWidgets('it goes to $what', (tester) async {
+        await pumpButton(tester, button: const EmergencyStopButton(compact: true), simpleMode: true, pills: true);
+        fake.error = Exception('connection refused');
+        await stop(tester, simple: true);
+        final container = ProviderScope.containerOf(tester.element(find.byType(EmergencyStopButton)));
+        (container.read(savedServersProvider.notifier) as _FixedServers).connect(now);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Send again'));
+        await tester.pumpAndSettle();
+        expect([for (final s in sentTo) s.hostname], ['pi-test', to]);
+      });
+    }
+  });
+
+  testWidgets('while the stop is on its way the status card says so, and it opens nothing (#1911)', (tester) async {
+    await pumpButton(tester, button: const EmergencyStopButton(compact: true), simpleMode: true, statusLines: true);
+    expect(find.byKey(const Key('simple-status-pill')), findsNothing);
+    fake.hold = Completer<void>();
+    await activateWithoutPointer(tester);
+    await activateWithoutPointer(tester);
+    await tester.pump();
+    final line = find.byKey(const Key('simple-status-pill'));
+    expect(line, findsOneWidget);
+    expect(
+      find.descendant(of: line, matching: find.textContaining('Stopping the mount and the camera…')),
+      findsOneWidget,
+    );
+    expect(tester.getSemantics(line).label, 'Emergency Stop, Stopping the mount and the camera…');
+    await tester.tap(line);
+    expect(opened, isEmpty, reason: 'there is no page about it');
+    fake.hold!.complete();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 1));
+    expect(line, findsNothing, reason: 'the outcome is a message now');
   });
 
   group('Simple Mode: keyboard and screen readers press again, no dialog', () {

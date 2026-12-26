@@ -959,6 +959,55 @@ void main() {
     },
   );
 
+  // #1911 — Monitor draws no message pills, so its top line has their action.
+  for (final (where, size, framed) in const [
+    ('a wide window', Size(1288, 780), false),
+    ('a phone held upright', Size(390, 844), true),
+    ('a phone held sideways', Size(844, 390), true),
+  ]) {
+    testWidgets("$where: a failed stop's outcome offers Send again beside Dismiss", (
+      tester,
+    ) async {
+      var sent = 0;
+      await _pump(
+        tester,
+        _snap(
+          verdict: MonitorVerdict(
+            MonitorVerdictKind.message,
+            MonitorStatus.fault,
+            message: SimpleMessage(
+              id: 1,
+              kind: SimpleMessageKind.error,
+              title: 'CHECK THE RIG: MOUNT STOP FAILED',
+              sticky: true,
+              actions: [SimpleMessageAction('Send again', () => sent++)],
+            ),
+          ),
+        ),
+        size: size,
+        framed: framed,
+      );
+      expect(tester.takeException(), isNull);
+      expect(_k('dismiss').hitTestable(), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Send again'));
+      expect(sent, 1);
+    });
+  }
+
+  testWidgets('a stop on its way reads as the top line', (tester) async {
+    await _pump(
+      tester,
+      _snap(
+        verdict: const MonitorVerdict(
+          MonitorVerdictKind.stopping,
+          MonitorStatus.changing,
+        ),
+      ),
+    );
+    expect(find.text('Emergency Stop'), findsWidgets);
+    expect(find.text('Stopping the mount and the camera…'), findsOneWidget);
+  });
+
   testWidgets('a wide window above 1.3x text leaves the title out', (
     tester,
   ) async {

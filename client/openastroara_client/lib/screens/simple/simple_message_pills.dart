@@ -477,9 +477,15 @@ class _Pill extends ConsumerWidget {
     // A question stacks too: its words take the pill's width, its answers go
     // underneath (#1745).
     // So does an error with a choice (the morning message: Review, OK).
+    // So does a failed stop, whose words are long (#1911).
     // Sideways a short one is one row, its detail under its title.
     final row = side && _short(m);
-    final stacked = !row && (warning || question || m.actions.length > 1);
+    final stacked =
+        !row &&
+        (warning ||
+            question ||
+            m.actions.length > 1 ||
+            (m.sticky && m.actions.isNotEmpty));
     final actionBelow = stacked && m.actions.isNotEmpty;
     // A warning's first line grows with the text size; its dot and × follow.
     final line = TextPainter(

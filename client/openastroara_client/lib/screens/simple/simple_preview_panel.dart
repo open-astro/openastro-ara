@@ -49,7 +49,8 @@ import '../../state/focus/filter_offset_calibration_state.dart';
 import '../../models/guide_focus.dart' show GuideFocusVerdict;
 import '../../state/focus/guide_focus_state.dart';
 import '../../state/polar_align/polar_align_state.dart';
-import '../../widgets/emergency_stop_button.dart' show EmergencyStopHold;
+import '../../widgets/emergency_stop_button.dart'
+    show EmergencyStopHold, emergencyStopInFlightProvider;
 import '../../widgets/equipment/guider_chip.dart' show guiderStatusLevel;
 import '../../widgets/focus/focusing_pane.dart' show MainFocusCard;
 import '../../widgets/focus/guide_focus_card.dart'
@@ -1782,7 +1783,9 @@ class _StatusPillState extends State<_StatusPill> {
     final graph = d.graph ? side?.onGraph : null;
     final open =
         graph ??
-        (widget.onOpen == null ? null : () => widget.onOpen!(d.origin));
+        (widget.onOpen == null || d.origin == SimpleStatusOrigin.emergencyStop
+            ? null
+            : () => widget.onOpen!(d.origin));
     final maxWidth = kSimpleMessagesMaxWidth;
     final pill = Semantics(
       container: true,
@@ -2208,6 +2211,15 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
     // a frame hid the guider). Each says it once when it changes, not each
     // second of a countdown, a calibration step or an RMS update.
     final pills = <_PillData>[
+      // Before all else: every other line is about to end (#1911).
+      if (ref.watch(emergencyStopInFlightProvider))
+        _PillData(
+          SimpleStatusOrigin.emergencyStop,
+          l10n.estopLabel,
+          l10n.estopUnderWay,
+          AraColors.accentInfo,
+          ring: true,
+        ),
       if (stopping)
         _PillData(
           SimpleStatusOrigin.preview,

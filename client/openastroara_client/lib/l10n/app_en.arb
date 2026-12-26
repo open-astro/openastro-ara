@@ -3033,6 +3033,14 @@
       }
     }
   },
+  "estopSendAgain": "Send again",
+  "@estopSendAgain": {
+    "description": "Button of an Emergency Stop message when the stop never reached the rig or a step failed: sends one more Emergency Stop"
+  },
+  "estopUnderWay": "Stopping the mount and the camera…",
+  "@estopUnderWay": {
+    "description": "After 'Emergency Stop' in Simple's status card, and under it on Monitor's top line, while the rig carries the stop out"
+  },
   "estopActionReach": "reach the rig",
   "@estopActionReach": {
     "description": "Emergency Stop: error message tail after \"Couldn't \" when the rig can't be reached; lower-case, no period"

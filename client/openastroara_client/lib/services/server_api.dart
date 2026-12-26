@@ -87,11 +87,12 @@ class ServerApi {
   /// §35.3 — trigger the daemon's emergency stop (abort runs → stop
   /// mount → abort exposure → stop guiding → flat panel light off). Synchronous on
   /// the server: the response reports honestly what each rung did. The
-  /// receive timeout outlasts the ladder's worst case (17 rungs at 10 s, #2066).
+  /// receive timeout outlasts the ladder's worst case, 250 s: 13 rungs and 12
+  /// routines of 10 s each (EmergencyStopService's RungTimeout, #1911).
   Future<EmergencyStopResult> emergencyStop() async {
     final res = await _dio.post<Map<String, dynamic>>(
       '/api/v1/server/emergency-stop',
-      options: Options(receiveTimeout: const Duration(seconds: 180)),
+      options: Options(receiveTimeout: const Duration(seconds: 300)),
     );
     return EmergencyStopResult.fromJson(res.data ?? const {});
   }

@@ -37,6 +37,8 @@ const kSimpleErrorLife = Duration(seconds: 20);
 /// Where something on screen came from: a tap on its status pill or its
 /// message opens it (user, 2026-11-04).
 enum SimpleStatusOrigin {
+  // A stop on its way (#1911): it has no page, so a tap opens nothing.
+  emergencyStop,
   preview,
   plan,
   mount,
@@ -228,8 +230,9 @@ final simpleMessagesProvider =
 
 /// Tells the user what happened: a pill in Simple Mode, the full UI's
 /// snackbar otherwise ("[title]: [detail]", red when [error] unless
-/// [snackBarRed] says otherwise, so the full UI keeps its look).
-typedef UserNotify = void Function(
+/// [snackBarRed] says otherwise, so the full UI keeps its look), each with
+/// [action] as its button. The answer takes the message off the screen again.
+typedef UserNotify = VoidCallback Function(
   String title, {
   String? detail,
   bool error,
@@ -238,6 +241,7 @@ typedef UserNotify = void Function(
   bool warning,
   bool refused,
   bool sticky,
+  SimpleMessageAction? action,
 });
 
 /// A [UserNotify] for [context], captured before any await (the context may
@@ -254,31 +258,50 @@ UserNotify userNotifier(BuildContext context, {SimpleStatusOrigin? origin}) {
     bool warning = false,
     bool refused = false,
     bool sticky = false,
+    SimpleMessageAction? action,
   }) {
     if (container.read(simpleModeActiveProvider)) {
-      container
-          .read(simpleMessagesProvider.notifier)
-          .show(
-            error
-                ? SimpleMessageKind.error
-                : warning
-                ? SimpleMessageKind.warning
-                : refused
-                ? SimpleMessageKind.refused
-                : SimpleMessageKind.result,
-            title,
-            detail: detail,
-            origin: origin,
-            sticky: sticky,
-          );
-      return;
+      final messages = container.read(simpleMessagesProvider.notifier);
+      final id = messages.show(
+        error
+            ? SimpleMessageKind.error
+            : warning
+            ? SimpleMessageKind.warning
+            : refused
+            ? SimpleMessageKind.refused
+            : SimpleMessageKind.result,
+        title,
+        detail: detail,
+        actions: [?action],
+        origin: origin,
+        sticky: sticky,
+      );
+      return () => messages.dismiss(id);
     }
-    messenger?.showSnackBar(
+    // Only the one on screen can be closed: another may wait before it.
+    var showing = false;
+    final bar = messenger?.showSnackBar(
       SnackBar(
         content: Text(detail == null ? title : '$title: $detail'),
         backgroundColor: (snackBarRed ?? error) ? AraColors.accentError : null,
         duration: snackBarDuration ?? const Duration(milliseconds: 4000),
+        action: action == null
+            ? null
+            : SnackBarAction(
+                label: action.label,
+                onPressed: action.onPressed,
+                // The default is near-white on the light snack bar.
+                backgroundColor: AraColors.buttonPrimary,
+                textColor: AraColors.selectionFg,
+              ),
+        // With a button it would stay until pressed.
+        persist: false,
+        onVisible: () => showing = true,
       ),
     );
+    unawaited(bar?.closed.whenComplete(() => showing = false));
+    return () {
+      if (showing) bar?.close();
+    };
   };
 }

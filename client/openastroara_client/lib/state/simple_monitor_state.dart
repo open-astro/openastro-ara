@@ -11,6 +11,7 @@ import '../models/stats/guiding_rms.dart';
 import '../services/storage_space_api.dart';
 import '../util/sky_tonight.dart';
 import '../widgets/imaging/histogram_strip.dart' show frameHistogramProvider;
+import 'alarm/local_emergency_stop_state.dart' show emergencyStopInFlightProvider;
 import 'equipment/camera_state.dart';
 import 'equipment/focuser_state.dart';
 import 'equipment/mount_state.dart';
@@ -55,6 +56,8 @@ enum MonitorStatus {
 
 /// The top line's condition, the first that applies in this order (#1724).
 enum MonitorVerdictKind {
+  // An Emergency Stop sent from this app is on its way (#1911).
+  stopping,
   linkLost,
   // The link is gone because someone shut the rig down or restarted it.
   rigShutsDown,
@@ -675,7 +678,9 @@ class MonitorState extends Notifier<MonitorSnapshot> {
       return MonitorSnapshot(
         asOf: last.asOf,
         frozenSince: since,
-        verdict: failed != null
+        verdict: ref.watch(emergencyStopInFlightProvider)
+            ? _stopping
+            : failed != null
             ? monitorMessageVerdict(failed)
             : ref.watch(rigLeavesProvider)
             ? MonitorVerdict(
@@ -821,7 +826,9 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         free < framesLeft * lastDims.width! * lastDims.height! * 2;
     final cooler = coolerOff != null && now.difference(coolerOff) >= kMonitorCoolerHold;
 
-    final verdict = failed != null
+    final verdict = ref.watch(emergencyStopInFlightProvider)
+        ? _stopping
+        : failed != null
         ? monitorMessageVerdict(failed)
         : droppedDevice != null
         ? MonitorVerdict(MonitorVerdictKind.deviceDropped, MonitorStatus.fault, device: droppedDevice)
@@ -1133,6 +1140,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
 }
 
 final monitorProvider = NotifierProvider.autoDispose<MonitorState, MonitorSnapshot>(MonitorState.new);
+
+const _stopping = MonitorVerdict(MonitorVerdictKind.stopping, MonitorStatus.changing);
 
 /// A sticky failure: a stop that failed a rung or never reached the rig.
 bool monitorFailedSticky(SimpleMessage m) => m.sticky && m.kind == SimpleMessageKind.error && !m.fromRig;
