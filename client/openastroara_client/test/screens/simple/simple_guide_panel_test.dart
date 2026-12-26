@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -32,6 +33,7 @@ import 'package:openastroara/services/guider_equipment_api.dart' show GuiderEqui
 import 'package:openastroara/services/profile_api.dart' show ProfileApi;
 
 import '../../support/phd2_section.dart';
+import '../../support/real_fonts.dart';
 import 'package:openastroara/state/guider/guider_equipment_state.dart' show guiderEquipmentApiProvider;
 import 'package:openastroara/state/profile_management_state.dart' show profileApiProvider;
 import 'package:openastroara/screens/simple/simple_device_windows.dart' show SimpleGuideGainSlider;
@@ -628,6 +630,44 @@ void main() {
       await tester.pump(const Duration(seconds: 11));
     });
 
+    for (final runtime in ['stopped', 'guiding']) {
+      testWidgets('the Guiding step runs ($runtime): both tools are off and the line says why', (tester) async {
+        await _pump(tester, _wire(runtime: runtime), rig: [
+          ...rig(_GuiderEquipment()),
+          guidingTuneProvider.overrideWith(_TuneMoves.new),
+        ]);
+        await _tab(tester, 'tools');
+        expect(button(tester, 'simple-guider-recalibrate').onPressed, isNull,
+            reason: 'it would forget the calibration, and the rig refuses the start after it');
+        expect(button(tester, 'simple-guider-assistant').onPressed, isNull);
+        expect(find.descendant(of: find.byKey(const Key('simple-guider-tools-refusal')),
+            matching: find.text('The Guiding step is running. Stop it, or let it finish, then try again.')), findsOneWidget);
+      });
+    }
+
+    group('in the letters of the app', () {
+      setUpAll(loadRealFonts);
+
+      for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
+        testWidgets('the whole reason for both tools shows on a narrow phone at 2x text ($locale)', (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await _pump(tester, _wire(runtime: 'stopped'),
+              child: const SizedBox(width: 360, child: SingleChildScrollView(child: SimpleGuidePanel())),
+              locale: locale,
+              rig: [
+                ...rig(_GuiderEquipment()),
+                guidingTuneProvider.overrideWith(_TuneMoves.new),
+              ]);
+          await _tab(tester, 'tools');
+          final reason = tester.renderObject<RenderParagraph>(find.descendant(
+              of: find.byKey(const Key('simple-guider-tools-refusal')), matching: find.byType(RichText)));
+          expect(reason.didExceedMaxLines, isFalse, reason: 'its end says what to do');
+          expect(tester.takeException(), isNull);
+        });
+      }
+    });
+
     testWidgets('a start already asked for refuses Recalibrate now', (tester) async {
       final c = await _pump(tester, _wire(runtime: 'stopped'), rig: rig(_GuiderEquipment()));
       c.read(simpleGuiderPendingProvider.notifier).set(true);
@@ -1146,6 +1186,26 @@ void main() {
     expect(_g.calls, isEmpty, reason: 'no start under a frame');
     expect(c.read(simpleMessagesProvider).single.title, 'The main camera is busy: wait for its frame, or stop it.');
     c.read(captureProgressProvider.notifier).reset();
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('the Guiding step runs: Start is off and a tap says why', (tester) async {
+    final c = await _pump(tester, _wire(runtime: 'stopped'),
+        child: const SimpleGuideShutter(), rig: [guidingTuneProvider.overrideWith(_TuneMoves.new)]);
+    await tester.tap(find.byKey(const Key('simple-shutter')));
+    await tester.pump();
+    expect(_g.calls, isEmpty, reason: 'the step moves the mount and starts guiding itself');
+    expect(c.read(simpleMessagesProvider).single.title,
+        'The Guiding step is running. Stop it, or let it finish, then try again.');
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('the Guiding step guides: Stop still works', (tester) async {
+    await _pump(tester, _wire(runtime: 'guiding'),
+        child: const SimpleGuideShutter(), rig: [guidingTuneProvider.overrideWith(_TuneMoves.new)]);
+    await tester.tap(find.byKey(const Key('simple-shutter')));
+    await tester.pump();
+    expect(_g.calls, ['stop']);
     await tester.pump(const Duration(seconds: 11));
   });
 

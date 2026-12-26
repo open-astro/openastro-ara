@@ -417,18 +417,27 @@ public sealed partial class ShutdownLadder {
     /// the set-point is <see cref="SetpointAheadC"/> above the sensor and the sensor got no warmer for
     /// <see cref="CameraService.CoolingStallTimeout"/> of ramp time with the cooler idle all along. A cooler that still
     /// works holds the sensor back itself, so its sensor only lags. A cooler whose power cannot be read counts as idle once
-    /// the sensor has warmed at all: before that, a sensor that stands still may be a cold one that has not begun to.</summary>
+    /// the sensor has warmed at all: before that, a sensor that stands still may be a cold one that has not begun to.
+    /// Some drivers report 0 % while the cooler still works, so the sensor must also stand still itself
+    /// (<see cref="SteadyC"/>): one that still gets colder, or still creeps up, is not at the outside temperature.</summary>
     private sealed class AsWarmAsTheNight(double startTemp) {
         private const double SetpointAheadC = 2.0;
+        private const double SteadyC = 0.25; // what a sensor at rest may waver
         private double _warmest = startTemp;
+        private double _restingAt = startTemp;
         private bool _warmed;
         private TimeSpan _still;
 
         /// <summary>One look at the camera, <paramref name="elapsed"/> of ramp time after the last one.</summary>
         public bool Look(double sensor, double? coolerPowerPct, double setpoint, TimeSpan elapsed) {
             if (sensor - _warmest >= CameraService.CoolingProgressC) {
-                _warmest = sensor;
+                _warmest = _restingAt = sensor;
                 _warmed = true;
+                _still = TimeSpan.Zero;
+                return false;
+            }
+            if (Math.Abs(sensor - _restingAt) > SteadyC) {
+                _restingAt = sensor;
                 _still = TimeSpan.Zero;
                 return false;
             }
