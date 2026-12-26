@@ -69,8 +69,9 @@ affected and what to do, in a bold **After upgrading:** sentence. Keep the
 The categories choose the next version (`--bump`): a `Breaking changes`
 subsection means a major release, an unqualified `Added` means a minor release,
 and anything else a patch. A qualified `Added (tests)` does not raise the minor.
-The same rules hold before 1.0. The old hand-named `0.0.1-ara.N` versions are
-retired.
+Before 1.0 a `Breaking changes` subsection raises the minor (`0.9.0` to
+`0.10.0`): `1.0.0` comes only when a maintainer names it. The old hand-named
+`0.0.1-ara.N` versions are retired.
 
 ## Correcting a released entry
 

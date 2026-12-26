@@ -3146,3 +3146,64 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Services/RigBusy.cs`, `Services/RigOccupancy.cs` (`RegisterGuidingStep`, `RegisterGuideDarks`), `Services/TelescopeService.cs` (`SlewWhileHoldingAsync`, `MotionReading`), `Services/GuiderService.DarkLibrary.cs` (`CalibrationBuildRunning`); tests `ServerBusyEndpointTest`, `RigBusyTest`, `RigOccupancyTest`, `EquipmentEndpointsSlewTest`, `GuiderServiceDarkLibraryProgressTest`.
 
 **Related:** ADR 0025, ADR 0026
+
+---
+
+## 2026-12-25 — Polar Align says when the mount shifted, measures again on request, and checks with a fourth point
+
+**Endpoint(s) or area:** new `POST /api/v1/equipment/polaralign/remeasure`; `GET /api/v1/equipment/polaralign/status` (`PolarAlignStateDto`), `polar_align.progress`, `polar_align.stage`, `polar_align.checked` and `polar_align.correction`.
+
+**Decision:**
+- `readout_caution` gains `mount_shifted`: more than the knobs moved (the RA axis, the tripod or the camera in its holder), so the live numbers count no more. It stands on the status and on each `polar_align.progress` until the axis is measured again. The numbers are still sent while the run adjusts, with `zone` null: they count for nothing. `last_result` is null from the notice on, as the mount no longer stands as an earlier run left it, and `check_result` has no adjust readout to compare with. A run that ends on such a readout leaves no numbers on the status; the caution stays there and says why.
+- `POST /polaralign/remeasure` answers 202 while the run adjusts: the mount goes back to where the run began and the `align` measurement is taken again, in the same run. The stage event says `align` with `homing` or `seeding`; `homing` is new in that stage. A second call while it goes there is a 202 that does nothing. Outside the adjust phase it is a 409 Problem. A run from here with no safe turn left answers the refusal `polar-align-not-safe-here` with its `risks`, as Start does, and goes on adjusting.
+- The correction's `cause` gains `mount_shifted`. `POST /polaralign/correction/resume` is a 409 while the readout carries the caution; the motors start again with the new measurement. They do not when the user stopped them, or when their Stop was not confirmed at first (`stop_not_confirmed`, sent again after each photo, then `stop_confirmed`): those wait for Resume.
+- `check_result` and `polar_align.checked` gain `misfit_arcsec` (number, null with three points) and `turn_not_clean` (bool). The σ holds the misfit.
+- The status gains `check_solves_total` (3 or 4), which the stage events already had. It is 4 where the check has room for a fourth point, and goes back to 3 with the first solve when that one took too long.
+
+**Reasoning:** the live readout is worked out from the pointing alone, which cannot tell a knob turn from a turn of the RA axis; the position angle of the same solve can. Three points always lie on one circle, so a mount that gave way during the check could not be seen; four do not.
+
+**Compatibility:** additive. An older app ignores `mount_shifted` and shows the number as before (its checklist keeps the last `zone` it was sent, until it reads the status again), and already reads `check_solves_total` from the stage events. A newer app never gets the caution from an older daemon, so it never offers the route there.
+
+**Spec ref:** `OpenAstroAra.Server/openapi.yaml#/paths/~1api~1v1~1equipment~1polaralign~1remeasure`; `Services/PolarAlignShiftWatch.cs`, `Services/PolarAlignService.Shift.cs`, `Services/PolarAlignService.MeasureAgain.cs`, `Services/PolarAlignService.FourthPoint.cs`, `Contracts/EquipmentDtos.cs`; client `lib/state/polar_align/polar_align_state.dart`, `lib/widgets/imaging/polar_flow.dart`; tests `PolarAlignShiftWatchTest`, `PolarAlignFourPointFitTest`, `PolarAlignServiceTest.Shift.cs`, `PolarAlignServiceTest.FourthPoint.cs`; playbook §45.8, §45.11, §45.19.
+
+**Related:** ADR 0022, ADR 0024, #2048, #2072.
+
+---
+
+## 2026-12-25 — End Night: `warm_minutes_left`, and the warm-up ends at the outside temperature (#1901)
+
+**Endpoint(s) or area:** `GET /api/v1/end-night/status` (and the answer to start and cancel) gains the optional field `warm_minutes_left` (integer or null). The step `warm_cooler` can end sooner. `end_night.progress` keeps its payload.
+
+**Decision:**
+- `warm_minutes_left` is how many minutes the ramp to +10 °C still takes at the profile's cooling rate, and never more than what is left of the limit of 30 minutes. It is null while no warm-up runs. It is an upper bound: on a night colder than +10 °C the warm-up ends sooner.
+- The daemon sends one `end_night.progress` with `step` null and `state` `running` after each step of the ramp, which is once a minute. As before, a client that hears an event about the action itself reads the status again, and finds the new value there.
+- `warm_cooler` is `done` once the sensor is as warm as the night: the set-point is 2 °C or more above the sensor, and the sensor got no warmer (by 0.5 °C) for two minutes with the cooler at 1 % power or less. The `detail` sentence then names both temperatures, or one if the camera was that warm from the start. Without a power reading this counts only after the sensor has warmed at all. A failed reading ends nothing. The unattended shutdown (§58.12) uses the same warm-up.
+
+**Reasoning:** a cooler can only cool. On a cold night the set-point climbed on to +10 °C for many minutes after the sensor had reached the outside temperature. The minutes are not in the event, so its declared payload stays as it is.
+
+**Compatibility:** additive. A daemon without the field leaves it out, and a client then shows no time.
+
+**Spec ref:** `OpenAstroAra.Server/Services/ShutdownLadder.cs` (`AsWarmAsTheNight`, `WarmCoolerAsync`), `Services/EndNightService.cs`, `Contracts/EndNightDtos.cs`; tests `EndNightServiceTest`.
+
+**Related:** #1901, #1187, #1210
+
+---
+
+## 2026-12-25 — The guider's guide logs: `GET /equipment/guider/logs` and `/logs/{name}`
+
+**Endpoint(s) or area:** new `GET /api/v1/equipment/guider/logs` (a list of `GuiderLogDto`) and `GET /api/v1/equipment/guider/logs/{name}` (the log as `text/plain`).
+
+**Decision:**
+- The list holds the `PHD2_GuideLog_*.txt` files of the guider's log folder (`/var/lib/openastro-guider/PHD2`, the bug report's folder): `name`, `size_bytes`, `modified_utc`, the one written to last first. The guider's debug logs and links are left out.
+- `name` is the key to read a log with. Only a name from the list opens a file, letter for letter; anything else is a 404. So no path, `..` or link leads out of the folder.
+- A folder that does not exist is an empty list (no guider on this host, or it never guided). A folder that Ara may not read is a 500 with the type `https://openastro.net/errors/guide-logs-unreadable`, on both routes, never an empty list.
+- One log is the text up to what the guider had written when the client asked: the guider adds a line for every guide frame, also while the log is sent. It is packed with gzip for a client that sends `Accept-Encoding: gzip` (`Content-Encoding: gzip`), and plain for any other.
+- The daemon does not read the log's content. The client does (`Phd2GuideLog`, `GuideLogStats`): one parser, also for a log that the user loads from a file.
+
+**Reasoning:** The app keeps only the last 1200 guide points and starts again with each session, so numbers over a whole session, and anything of an earlier night, need the guider's own log. #1874 asked for `/api/v1/guider/logs`; every other guider route is under `/api/v1/equipment/guider`, so these are too.
+
+**Compatibility:** additive. On an older daemon the list is a 404, and the app says that Ara on the rig needs an update.
+
+**Spec ref:** `OpenAstroAra.Server/Services/GuiderLogService.cs`, `OpenAstroAra.Server/Endpoints/GuiderLogEndpoints.cs`; tests `GuiderLogServiceTest`, `GuiderLogEndpointsTest`.
+
+**Related:** #1874, #1995.

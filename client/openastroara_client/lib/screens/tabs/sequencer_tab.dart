@@ -23,6 +23,7 @@ import '../../widgets/sequencer/sequence_load_dialog.dart';
 import '../../widgets/sequencer/sequence_new_dialog.dart';
 import '../../widgets/sequencer/sequencer_palette.dart';
 import '../../widgets/sequencer/sequencer_toolbar.dart';
+import '../../widgets/sequencer/sub_length_strip.dart';
 import '../../widgets/sky_atlas/session_plan_dialog.dart';
 
 /// Sequencer tab per playbook §25.5.3 / §38: toolbar + the NINA-style edit
@@ -247,6 +248,7 @@ class _SequencerTabState extends ConsumerState<SequencerTab> {
         // is active (SizedBox.shrink otherwise), so compose-mood layout and
         // its tests are untouched.
         const RunDashboardBand(),
+        const SubLengthStrip(),
         Expanded(
           // §Run-redesign S6 — with nothing loaded, the tab invites instead of
           // presenting three empty grey panes.

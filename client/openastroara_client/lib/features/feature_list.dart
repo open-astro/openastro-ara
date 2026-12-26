@@ -1202,6 +1202,23 @@ const features = <Feature>[
     full: Way(['Checklist', 'Polar align'], shows: '#polar-align-start-mode'),
   ),
   Feature(
+    'Be told that the mount shifted during polar align, and measure again',
+    simple: ByItself(
+      'the photos show that more than the bolts moved',
+      provenBy: 'test/both_looks/polar_live_test.dart',
+      test:
+          r'${look.title}: a mount that shifted under the bolts is said once, '
+          'and one tap measures again',
+    ),
+    full: ByItself(
+      'the photos show that more than the bolts moved',
+      provenBy: 'test/both_looks/polar_live_test.dart',
+      test:
+          r'${look.title}: a mount that shifted under the bolts is said once, '
+          'and one tap measures again',
+    ),
+  ),
+  Feature(
     'Get guiding ready for the night',
     simple: Way([
       'section:guide',
@@ -1246,6 +1263,16 @@ const features = <Feature>[
     simple: Way(['#simple-guide-bar'], shows: '#simple-guide-graph-load'),
     full: Way(['Live'], shows: 'Load log…'),
     covers: ['SimpleGuideGraphPanel'],
+  ),
+  Feature(
+    'Guide Stats: the numbers and graphs of a guiding session, from the log on the rig',
+    // Simple's guiding graph has it too, but only while the guider is busy.
+    simple: Way([
+      'section:stats',
+      '#stats-guide-stats',
+    ], shows: '#guide-stats-numbers'),
+    full: Way(['Live', '#guide-graph-stats'], shows: '#guide-stats-numbers'),
+    covers: ['GuideStatsScreen'],
   ),
   Feature(
     'Tune guiding',

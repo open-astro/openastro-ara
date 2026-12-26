@@ -43,6 +43,8 @@ namespace OpenAstroAra.Test {
         private static readonly int[] MovesAfterReversal = [1200, 970];
         private static readonly int[] MovesAfterSecondReversal = [1200, 970, 1210];
         private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(150);
+        // No regular tick comes during a test: every refresh is one that something asked for.
+        private static readonly TimeSpan NoTick = TimeSpan.FromHours(1);
 
         private sealed class StubFocuser : IAsyncDisposable {
             private readonly HttpListener _listener;
@@ -142,8 +144,16 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        /// <summary>Holds one read: it has its answer, signals <see cref="Taken"/> and returns only once
+        /// <see cref="Release"/> is set.</summary>
+        private sealed class Hold {
+            public readonly TaskCompletionSource Taken = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
         /// <summary>An in-process focuser whose next <c>IsMoving</c> read can be held: it takes its answer, signals
-        /// <see cref="HeldRead"/> and returns only once <see cref="Release"/> is set, so a refresh tick stays in flight.</summary>
+        /// <see cref="HeldRead"/> and returns only once <see cref="Release"/> is set, so a refresh tick stays in flight.
+        /// <see cref="PositionHold"/> does the same to the next <c>Position</c> read.</summary>
         private sealed class HoldableFocuser : FakeDeviceAdapter, IFocuserDevice {
             private int _position = 1000;
             private volatile bool _moving;
@@ -156,6 +166,9 @@ namespace OpenAstroAra.Test {
             // When set, Move signals MoveEntered and waits for it before the move lands: the dispatch stays in flight.
             public ManualResetEventSlim? MoveGate;
             public readonly TaskCompletionSource MoveEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            public Hold? PositionHold;
+            // Runs inside a Move call.
+            public Action? OnMove;
 
             public int IsMovingReads => Volatile.Read(ref _isMovingReads);
             public bool Moving { set => _moving = value; }
@@ -170,9 +183,24 @@ namespace OpenAstroAra.Test {
                     return moving;
                 }
             }
-            public int Position => Volatile.Read(ref _position);
-            public IList<string> SupportedActions => [];
-            public string Action(string actionName, string actionParameters) => throw new NotImplementedException();
+            public int Position {
+                get {
+                    var position = Volatile.Read(ref _position);
+                    if (Interlocked.Exchange(ref PositionHold, null) is { } hold) {
+                        hold.Taken.SetResult();
+                        hold.Release.Task.Wait(TimeSpan.FromSeconds(10));
+                    }
+                    return position;
+                }
+            }
+            public IList<string> SupportedActions => [FocuserService.SetZeroAction];
+            public string Action(string actionName, string actionParameters) {
+                if (actionName != FocuserService.SetZeroAction) {
+                    throw new NotImplementedException();
+                }
+                Volatile.Write(ref _position, 0);
+                return string.Empty;
+            }
             public double Temperature => 10;
             public bool TempComp { get; set; }
             public int MaxStep => 50_000;
@@ -180,6 +208,7 @@ namespace OpenAstroAra.Test {
             public bool TempCompAvailable => false;
             public bool Absolute => true;
             public void Move(int position) {
+                OnMove?.Invoke();
                 if (MoveGate is { } gate) {
                     MoveEntered.TrySetResult();
                     gate.Wait(TimeSpan.FromSeconds(10));
@@ -228,7 +257,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(stub.Moves, Is.EqualTo(MovesAfterReversal), "the reversal went 30 steps further in");
             Assert.That(settled, Is.EqualTo(1000), "the returned position is the user's scale (Logical subtraction)");
-            Assert.That(svc.GetInfo().Position, Is.EqualTo(1000), "and so is the cached runtime");
+            Assert.That(svc.GetInfo().Position, Is.EqualTo(1000), "and so is the cached runtime, at once: a refresh from before the move is dropped");
         }
 
         [Test]
@@ -273,8 +302,8 @@ namespace OpenAstroAra.Test {
             Assert.That((await PollAsync(svc, d => d.Runtime.State != "idle"))?.Runtime.State, Is.EqualTo("moving"));
         }
 
-        private static async Task<FocuserService> ConnectHoldableAsync(HoldableFocuser focuser, CancellationToken ct) {
-            var svc = new FocuserService(profiles: Store(backlashIn: 30, backlashOut: 40)) { RefreshPeriod = Tick, DeviceFactory = _ => focuser };
+        private static async Task<FocuserService> ConnectHoldableAsync(HoldableFocuser focuser, CancellationToken ct, TimeSpan? period = null) {
+            var svc = new FocuserService(profiles: Store(backlashIn: 30, backlashOut: 40)) { RefreshPeriod = period ?? Tick, DeviceFactory = _ => focuser };
             var device = new DiscoveredDeviceDto("focuser-under-test", "Bench Focuser", DeviceType.Focuser, "127.0.0.1", "127.0.0.1", 1, 0, false);
             await svc.ConnectAsync(new ConnectRequestDto(device), idempotencyKey: null, ct);
             Assert.That((await PollAsync(svc, d => d.Capabilities is not null))?.Capabilities, Is.Not.Null, "connected with capabilities");
@@ -356,6 +385,192 @@ namespace OpenAstroAra.Test {
                 "cleared once a read after the dispatch sees the focuser stopped");
         }
 
+        /// <summary>Starts a refresh and returns while it is under way: it has read the position the focuser has now.</summary>
+        private static async Task<Hold> HoldRefreshAsync(FocuserService svc, HoldableFocuser focuser, CancellationToken ct) {
+            var hold = new Hold();
+            focuser.PositionHold = hold;
+            _ = Task.Run(() => svc.ToggleTempComp(false), ct);
+            await hold.Taken.Task.WaitAsync(ct);
+            return hold;
+        }
+
+        /// <summary>Lets the held refresh go and stops the one after it at its first read: what the service reports
+        /// then is what the held refresh made of it.</summary>
+        private static async Task EndRefreshAsync(Hold refresh, HoldableFocuser focuser, CancellationToken ct) {
+            var next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            focuser.HeldRead = next;
+            refresh.Release.SetResult();
+            await next.Task.WaitAsync(ct);
+        }
+
+        [Test]
+        [CancelAfter(30_000)]
+        public async Task A_move_that_ends_while_a_refresh_is_under_way_shows_its_target_at_once(CancellationToken ct) {
+            using var focuser = new HoldableFocuser();
+            using var svc = await ConnectHoldableAsync(focuser, ct, NoTick);
+            var refresh = await HoldRefreshAsync(svc, focuser, ct);
+
+            Assert.That(await svc.MoveFocuser(1000, ct), Is.EqualTo(1000));
+
+            Assert.That(svc.GetInfo().Position, Is.EqualTo(1000), "the refresh under way still holds 1200");
+            Assert.That(svc.GetInfo().IsMoving, Is.False, "and the move is over");
+            refresh.Release.SetResult();
+        }
+
+        [Test]
+        [CancelAfter(30_000)]
+        public async Task A_position_read_before_a_move_does_not_come_back_after_it(CancellationToken ct) {
+            using var focuser = new HoldableFocuser();
+            using var svc = await ConnectHoldableAsync(focuser, ct, NoTick);
+            var refresh = await HoldRefreshAsync(svc, focuser, ct);
+            await svc.MoveFocuser(1000, ct);
+
+            await EndRefreshAsync(refresh, focuser, ct);
+
+            Assert.That(svc.GetInfo().Position, Is.EqualTo(1000), "not the old 1200, and not 1230 (1200 and the 30 backlash steps)");
+            focuser.Release.Set();
+        }
+
+        [Test]
+        [CancelAfter(30_000)]
+        public async Task A_refresh_from_the_middle_of_a_move_does_not_show_it_as_moving_after_its_end(CancellationToken ct) {
+            using var focuser = new HoldableFocuser();
+            using var svc = await ConnectHoldableAsync(focuser, ct, NoTick);
+            var before = await HoldRefreshAsync(svc, focuser, ct); // the move's own polls refresh nothing meanwhile
+            focuser.MoveLeavesMoving = true;
+            var sent = new BackgroundTaskEnd();
+            focuser.OnMove = sent.Mark;
+            var move = svc.MoveFocuser(1000, ct);
+            await sent.Ended.WaitAsync(ct);
+            // One more refresh, asked for while the first is still under way, reads the focuser as moving.
+            var during = new Hold();
+            focuser.PositionHold = during;
+            svc.ToggleTempComp(false);
+            before.Release.SetResult();
+            await during.Taken.Task.WaitAsync(ct);
+            focuser.Moving = false;
+            await move;
+
+            await EndRefreshAsync(during, focuser, ct);
+
+            Assert.That((await svc.GetAsync(ct))!.Runtime.State, Is.EqualTo("idle"));
+            Assert.That(svc.GetInfo().Position, Is.EqualTo(1000));
+            focuser.Release.Set();
+        }
+
+        [Test]
+        [CancelAfter(30_000)]
+        public async Task A_position_read_before_a_rest_move_is_never_shown_with_the_backlash_of_that_move(CancellationToken ct) {
+            using var focuser = new HoldableFocuser();
+            using var svc = await ConnectHoldableAsync(focuser, ct, NoTick);
+            var refresh = await HoldRefreshAsync(svc, focuser, ct);
+            var move = new BackgroundTaskEnd();
+            focuser.OnMove = move.Mark;
+            await svc.MoveAsync(new FocuserMoveRequestDto(1000), idempotencyKey: null, ct);
+            await move.Ended.WaitAsync(ct);
+
+            await EndRefreshAsync(refresh, focuser, ct);
+
+            Assert.That(svc.GetInfo().Position, Is.EqualTo(1200), "where it was, until a read from after the move");
+            focuser.Release.Set();
+            Assert.That((await PollAsync(svc, d => d.Runtime.Position == 1000))?.Runtime.Position, Is.EqualTo(1000));
+        }
+
+        [Test]
+        [CancelAfter(30_000)]
+        public async Task A_position_read_before_a_new_zero_is_never_shown_on_the_new_scale(CancellationToken ct) {
+            using var focuser = new HoldableFocuser();
+            using var svc = await ConnectHoldableAsync(focuser, ct, NoTick);
+            await svc.MoveFocuser(1000, ct); // hardware 970, offset -30
+            var refresh = await HoldRefreshAsync(svc, focuser, ct);
+            await svc.SetZeroAsync(idempotencyKey: null, ct);
+
+            await EndRefreshAsync(refresh, focuser, ct);
+
+            Assert.That(svc.GetInfo().Position, Is.EqualTo(1000), "not 970, the old hardware position without its offset");
+            focuser.Release.Set();
+            Assert.That((await PollAsync(svc, d => d.Runtime.Position == 0))?.Runtime.Position, Is.Zero);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        [CancelAfter(30_000)]
+        public async Task The_end_of_a_move_does_not_end_a_newer_one(bool newerIsStillBeingSent, CancellationToken ct) {
+            using var focuser = new HoldableFocuser();
+            using var svc = await ConnectHoldableAsync(focuser, ct, NoTick);
+            var refresh = await HoldRefreshAsync(svc, focuser, ct); // so that no refresh says anything
+            focuser.MoveLeavesMoving = true;
+            var first = svc.MoveFocuser(1400, ct);
+            while (focuser.Moves.Count < 2) {
+                await Task.Delay(10, ct);
+            }
+            // The first move is at rest, and its end reads the position when a newer move, a reversal, comes.
+            var end = new Hold();
+            focuser.PositionHold = end;
+            focuser.Moving = false;
+            await end.Taken.Task.WaitAsync(ct);
+            using var moveGate = new ManualResetEventSlim(false);
+            focuser.MoveGate = newerIsStillBeingSent ? moveGate : null;
+            var newer = new BackgroundTaskEnd();
+            focuser.OnMove = newer.Mark;
+            await svc.MoveAsync(new FocuserMoveRequestDto(1300), idempotencyKey: null, ct);
+            await (newerIsStillBeingSent ? focuser.MoveEntered.Task : newer.Ended).WaitAsync(ct);
+
+            end.Release.SetResult();
+            await first;
+
+            Assert.That((await svc.GetAsync(ct))!.Runtime.State, Is.EqualTo("backlash_compensating"));
+            moveGate.Set();
+            refresh.Release.SetResult();
+        }
+
+        [Test]
+        [CancelAfter(30_000)]
+        public async Task The_end_of_a_move_is_not_shown_on_a_new_connection(CancellationToken ct) {
+            using var focuser = new HoldableFocuser();
+            using var next = new HoldableFocuser();
+            var devices = new Queue<HoldableFocuser>([focuser, next]);
+            var refresh = new Hold();
+            focuser.PositionHold = refresh; // so that no refresh says anything
+            using var svc = new FocuserService { RefreshPeriod = NoTick, DeviceFactory = _ => devices.Dequeue() };
+            var request = new ConnectRequestDto(new DiscoveredDeviceDto("focuser-under-test", "Bench Focuser", DeviceType.Focuser, "127.0.0.1", "127.0.0.1", 1, 0, false));
+            await svc.ConnectAsync(request, idempotencyKey: null, ct);
+            await refresh.Taken.Task.WaitAsync(ct);
+            // The move is at rest, and its end reads the position when the user disconnects and connects again.
+            var end = new Hold();
+            focuser.OnMove = () => focuser.PositionHold = end;
+            var move = svc.MoveFocuser(1400, ct);
+            await end.Taken.Task.WaitAsync(ct);
+            await svc.DisconnectAsync(idempotencyKey: null, ct);
+            await svc.ConnectAsync(request, idempotencyKey: null, ct);
+            Assert.That((await PollAsync(svc, d => d.State == EquipmentConnectionState.Connected))?.State, Is.EqualTo(EquipmentConnectionState.Connected));
+
+            end.Release.SetResult();
+            await move;
+
+            Assert.That((await svc.GetAsync(ct))!.Runtime.Position, Is.Null, "nothing is read yet on the new connection");
+            refresh.Release.SetResult();
+            Assert.That((await PollAsync(svc, d => d.Runtime.Position == 1000))?.Runtime.Position, Is.EqualTo(1000));
+        }
+
+        [Test]
+        [CancelAfter(30_000)]
+        public async Task The_capabilities_read_before_a_move_are_kept(CancellationToken ct) {
+            using var focuser = new HoldableFocuser();
+            var refresh = new Hold();
+            focuser.PositionHold = refresh; // the first refresh of the connection
+            using var svc = new FocuserService { RefreshPeriod = NoTick, DeviceFactory = _ => focuser };
+            var device = new DiscoveredDeviceDto("focuser-under-test", "Bench Focuser", DeviceType.Focuser, "127.0.0.1", "127.0.0.1", 1, 0, false);
+            await svc.ConnectAsync(new ConnectRequestDto(device), idempotencyKey: null, ct);
+            await refresh.Taken.Task.WaitAsync(ct);
+            await svc.MoveFocuser(1200, ct);
+
+            await EndRefreshAsync(refresh, focuser, ct);
+
+            Assert.That((await svc.GetAsync(ct))!.Capabilities?.MaxPosition, Is.EqualTo(50_000));
+            focuser.Release.Set();
+        }
+
         [Test]
         public async Task A_relative_move_starts_from_the_logical_position_and_the_offset_accumulates() {
             await using var stub = StubFocuser.Start(1000);
@@ -418,7 +633,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(await sweep.RunAutofocusAsync(new Progress<ApplicationStatus>(), CancellationToken.None), Is.True);
 
-            // Compared move by move, not through GetInfo(): its cached position can trail the last move by a refresh tick.
+            // Compared move by move, not through GetInfo(): the reported position has the backlash steps taken out.
             Assert.That(asked, Is.Not.Empty, "the sweep moved the focuser");
             Assert.That(stub.Moves.ToArray()[before..], Is.EqualTo(asked.ToArray()),
                 "no backlash steps in the sweep: the hardware moved exactly where the sweep asked");

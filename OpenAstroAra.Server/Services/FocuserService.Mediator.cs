@@ -101,8 +101,8 @@ public sealed partial class FocuserService : IFocuserMediator {
     // #1541 — drive the focuser to the logical `target`; a reversal of the last move adds the new direction's
     // backlash to the same move (no return leg). The extra steps accumulate in _backlashOffset, so the hardware
     // sits at logical + offset and every reported position subtracts it. Blocking (runs on the pool); the sweep
-    // suppresses compensation.
-    private void MoveCompensated(IFocuserDevice client, int target) {
+    // suppresses compensation. Returns _positionChanges as this move left it.
+    private int MoveCompensated(IFocuserDevice client, int target) {
         int lastDirection, offset;
         FocuserCapabilitiesDto? caps;
         lock (_gate) {
@@ -145,6 +145,7 @@ public sealed partial class FocuserService : IFocuserMediator {
             if (move.Direction != 0) {
                 _lastDirection = move.Direction;
             }
+            return ++_positionChanges;
         }
     }
 
@@ -196,7 +197,7 @@ public sealed partial class FocuserService : IFocuserMediator {
             return; // not connected: no-op (the REST/sequencer caller has already validated)
         }
         TrySetTempComp(client, tempComp);
-        _lifecycle.Refresh();
+        _lifecycle.RequestRefresh();
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -226,20 +227,30 @@ public sealed partial class FocuserService : IFocuserMediator {
         }
         // Backlash compensation stays in MoveCompensated, inside the call; the module owns the race,
         // the settle poll (direct IsMoving reads, refreshing the §32.4 cache each tick) and the faults.
+        var sent = 0;
         await Command.RunAsync(new DeviceCommandRequest($"focuser Move to {target}",
-            Call: () => MoveCompensated(client, target),
+            Call: () => sent = MoveCompensated(client, target),
             IsLive: () => _lifecycle.IsLive(client),
             CurrentDevice: () => _lifecycle.DeviceIfCurrent(client),
             Terminal: () => ReadIsMoving(client) is bool moving ? !moving : null,
             Polled: _lifecycle.Refresh), ct).ConfigureAwait(false);
-        _lifecycle.Refresh();
-        // Prefer a direct device read for the returned position so a single-flight RefreshCacheOnce
-        // that no-op'd against a concurrent timer tick can't make us report a stale cache value
-        // instead of where the focuser actually settled. If both the live read and the cache are
-        // unavailable, report 0 ("unknown") rather than the requested target — a failed move must not
-        // hand back the target and let the caller infer it reached it.
+        var settled = ReportSettled(client, sent);
+        _lifecycle.RequestRefresh();
+        return settled;
+    }
+
+    // A move has come to rest: where the focuser stands, read directly and shown from now on. A refresh cannot do it, as
+    // one from before may be under way. After a newer move or a new zero the runtime is no longer this move's to write.
+    // If both the live read and the cache are unavailable, answers 0 ("unknown") rather than the requested target — a
+    // failed move must not hand back the target and let the caller infer it reached it.
+    private int ReportSettled(IFocuserDevice client, int sent) {
         var settled = Logical(ReadPosition(client));
         lock (_gate) {
+            if (sent == _positionChanges && _moveSequence % 2 == 0 && _lifecycle.IsLive(client)) {
+                _positionChanges++;
+                _compensating = false;
+                _runtime = _runtime with { State = "idle", Position = settled ?? _runtime.Position };
+            }
             return settled ?? _runtime.Position ?? 0;
         }
     }
