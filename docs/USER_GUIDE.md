@@ -874,9 +874,9 @@ If a part of the rig's software is missing, Ara cannot shut its computer down, a
 offers no **Shut down**. You can still end the night with it, but do not cut the computer's power while
 it runs. Update the rig's software, or install it again: then the button can shut the computer down.
 
-**Restart instead** in the same window does the same as a shutdown, but restarts the computer. Ara
-connects again by itself after a minute or two and says that the rig is back. After five minutes
-without it, Ara says what to check.
+**Restart instead** in the same window does the same as a shutdown, but it does not warm up the camera,
+and at the end the computer restarts. Ara connects again by itself after a minute or two and says that
+the rig is back. After five minutes without it, Ara says what to check.
 
 With no rig connected the button is off. A rig with older software cannot be shut down with it: it
 would move the mount without asking you, so Ara says that the rig needs an update.

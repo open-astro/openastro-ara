@@ -10394,6 +10394,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'The camera warms up and its cooler goes off. This can take up to 30 minutes.';
 
   @override
+  String get shutdownWontWarm =>
+      'The camera is not warmed up before a restart.';
+
+  @override
   String get shutdownCameraLost =>
       'Ara has no contact with the camera now, so it cannot warm it up. The camera may still be cold.';
 
@@ -23566,6 +23570,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get shutdownWillWarm =>
       'A câmera aquece e o resfriador dela é desligado. Isso pode levar até 30 minutos.';
+
+  @override
+  String get shutdownWontWarm => 'A câmera não é aquecida antes de reiniciar.';
 
   @override
   String get shutdownCameraLost =>
