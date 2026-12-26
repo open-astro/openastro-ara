@@ -14,6 +14,8 @@
 
 using System;
 using System.Net;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace OpenAstroAra.TestHarness.Net;
 
@@ -50,7 +52,24 @@ public static class LoopbackListener {
     }
 
     /// <summary>
-    /// Ends a listener: its port is free and its pending accept throws <see cref="ObjectDisposedException"/>. A fake calls
+    /// The next request, or null when the fake closes: <paramref name="closing"/> is cancelled or the listener has ended.
+    /// </summary>
+    /// <remarks>
+    /// The token is needed. On macOS and Linux an accept that begins while <see cref="Close"/> runs can come after the
+    /// listener has ended its waiting accepts and before it says that it is closed. Nothing ends that accept, and a fake
+    /// that waits for its loop then waits for ever.
+    /// </remarks>
+    public static async Task<HttpListenerContext?> AcceptAsync(HttpListener listener, CancellationToken closing) {
+        ArgumentNullException.ThrowIfNull(listener);
+        try {
+            return await listener.GetContextAsync().WaitAsync(closing).ConfigureAwait(false);
+        } catch (Exception ex) when (ex is OperationCanceledException or HttpListenerException or ObjectDisposedException) {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Ends a listener and frees its port. A fake first cancels the token of its <see cref="AcceptAsync"/>, then calls
     /// this alone, without <see cref="HttpListener.Stop"/> before it.
     /// </summary>
     /// <remarks>

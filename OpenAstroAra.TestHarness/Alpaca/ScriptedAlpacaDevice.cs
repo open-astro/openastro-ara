@@ -121,12 +121,7 @@ public sealed class ScriptedAlpacaDevice : IAsyncDisposable {
         Justification = "Test-harness serve loop: a client aborting mid-PUT must never fault the loop and silently stop the scripted device for the rest of the test.")]
     private async Task LoopAsync() {
         while (!_cts.IsCancellationRequested) {
-            HttpListenerContext ctx;
-            try {
-                ctx = await _listener.GetContextAsync().ConfigureAwait(false);
-            } catch (HttpListenerException) {
-                return;
-            } catch (ObjectDisposedException) {
+            if (await LoopbackListener.AcceptAsync(_listener, _cts.Token).ConfigureAwait(false) is not { } ctx) {
                 return;
             }
             var value = "true";

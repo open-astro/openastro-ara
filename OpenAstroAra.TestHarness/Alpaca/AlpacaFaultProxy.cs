@@ -124,13 +124,8 @@ public sealed class AlpacaFaultProxy : IAsyncDisposable {
 
     private async Task AcceptLoopAsync() {
         while (!_cts.IsCancellationRequested) {
-            HttpListenerContext context;
-            try {
-                context = await _listener.GetContextAsync().ConfigureAwait(false);
-            } catch (HttpListenerException) {
-                return; // listener stopped during disposal
-            } catch (ObjectDisposedException) {
-                return; // listener disposed during disposal
+            if (await LoopbackListener.AcceptAsync(_listener, _cts.Token).ConfigureAwait(false) is not { } context) {
+                return;
             }
             // Handle each request independently so a slow/hung one (Delay fault) never
             // blocks the accept loop or other in-flight requests. Track the task so

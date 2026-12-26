@@ -78,6 +78,18 @@ namespace OpenAstroAra.Test {
             Assert.DoesNotThrow(() => LoopbackListener.Close(listener));
         }
 
+        [Test]
+        public async Task A_TestHarness_LoopbackListener_accept_that_the_listener_never_ends_is_over_when_the_fake_closes() {
+            var (listener, _) = LoopbackListener.Bind();
+            using var closing = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+
+            // Nobody dials and the listener stays open: only the token can end the accept.
+            var context = await LoopbackListener.AcceptAsync(listener, closing.Token).WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+
+            Assert.That(context, Is.Null);
+            LoopbackListener.Close(listener);
+        }
+
         // An open connection on a port keeps the system from giving it to anybody who asks for a free one.
         private static bool IsHeld(int port) => IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections()
             .Any(c => c is { State: TcpState.Established } && c.LocalEndPoint.Port == port);

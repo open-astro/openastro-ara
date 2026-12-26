@@ -164,12 +164,7 @@ namespace OpenAstroAra.Test {
 
             private async Task LoopAsync() {
                 while (!_cts.IsCancellationRequested) {
-                    HttpListenerContext ctx;
-                    try {
-                        ctx = await _listener.GetContextAsync().ConfigureAwait(false);
-                    } catch (HttpListenerException) {
-                        return;
-                    } catch (ObjectDisposedException) {
+                    if (await OpenAstroAra.TestHarness.Net.LoopbackListener.AcceptAsync(_listener, _cts.Token).ConfigureAwait(false) is not { } ctx) {
                         return;
                     }
                     // Every read answers true, except the numeric essential read the §42.3 health tracker
