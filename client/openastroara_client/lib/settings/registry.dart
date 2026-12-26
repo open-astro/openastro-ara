@@ -798,7 +798,7 @@ const List<Setting> settingsRegistry = [
     id: 'imaging.defaults.exposure',
     tier: SettingTier.advanced,
     label: 'Default exposure (s)',
-    description: 'Seed exposure time for the Imaging tab when no target-specific override exists. New sequences inherit this.',
+    description: 'Exposure time a plain capture starts at. A new plan uses it only when no recommended length can be worked out.',
     keywords: ['exposure', 'time', 'seconds', 'default', 'shutter'],
     path: ['Settings', 'Imaging', 'Defaults'],
     type: SettingType.intRange(min: 1, max: 3600),
