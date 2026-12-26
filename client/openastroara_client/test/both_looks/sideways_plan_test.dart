@@ -779,6 +779,7 @@ void main() {
     ('sideways after a read that failed', Size(844, 390), 1.0, 1),
     ('upright', Size(375, 667), 1.0, 0),
     ('upright with large text', Size(390, 844), 1.5, 0),
+    ('upright and very small with text twice as large', Size(320, 568), 2.0, 0),
   ]) {
     testWidgets('on a phone $what New plan stays under the finger when the rig says late that flats are missing', (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = text;
@@ -799,6 +800,12 @@ void main() {
           ),
         ],
       );
+      if (size.width < 360) {
+        // The guiding card over the picture is another panel's.
+        tester.takeException();
+        await tester.ensureVisible(_key('simple-run-new-plan'));
+        await settle(tester);
+      }
       final at = tester.getRect(_key('simple-run-new-plan').hitTestable());
       expect(_mainButtons(tester), ['simple-run-new-plan']);
       nights.complete([CalibrationSession.fromJson(_night(onFile: false))]);

@@ -3409,23 +3409,26 @@ class _NightDone extends ConsumerWidget {
         foot: foot,
       );
     }
-    return PhoneSheetBody(
-      foot: foot,
-      children: [
-        PhoneGroup(
-          rows: [
-            PhoneCell(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: AraSpace.s8,
-                children: [...said, ...frames, ...calibration],
-              ),
-            ),
-          ],
+    final night = PhoneGroup(
+      rows: [
+        PhoneCell(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AraSpace.s8,
+            children: [...said, ...frames, ...calibration],
+          ),
         ),
       ],
+    );
+    return LayoutBuilder(
+      // Large text on a very small phone leaves no room for the two buttons
+      // above each other (130): they scroll with the rows then. They come
+      // first, so a row that comes late doesn't move them.
+      builder: (context, room) => room.maxHeight < 130
+          ? PhoneSheetBody(children: [foot, night])
+          : PhoneSheetBody(foot: foot, children: [night]),
     );
   }
 }
