@@ -48,7 +48,8 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
     private DomeCaps? _domeCaps;
     // Error maps to NINA ShutterError ("not yet read") so GetInfo honestly signals "unknown" in the
     // ≤2s window between connect and the first refresh, rather than a possibly-false ShutterClosed.
-    private ShutterState _shutterStatusRaw = ShutterState.Error;
+    // Null: the dome has no shutter (NINA ShutterNone).
+    private ShutterState? _shutterStatusRaw = ShutterState.Error;
     // Goes up when a command was sent and when one that a plan waits for is done. A runtime read that began before the
     // last of these holds an old state: it is dropped.
     private int _changes;
@@ -306,7 +307,7 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Per-field read boundary: an unsupported/transiently-failing dome property throws; that field falls back to its default rather than failing the whole runtime read. CA1031's log-and-recover boundary applies.")]
-    private static (DomeStateDto Runtime, ShutterState RawShutter) ReadRuntime(IDomeDevice c, out string? readError,
+    private static (DomeStateDto Runtime, ShutterState? RawShutter) ReadRuntime(IDomeDevice c, out string? readError,
             ShutterState unreadableShutter = ShutterState.Error) {
         readError = null;
         bool slewing;
@@ -317,8 +318,9 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
         catch (Exception ex) { slewing = false; readError = ex.Message; }
         double? azimuth;
         try { azimuth = c.Azimuth; } catch (Exception) { azimuth = null; }
-        ShutterState shutter;
-        try { shutter = c.ShutterStatus; } catch (Exception) { shutter = unreadableShutter; }
+        ShutterState? shutter;
+        try { shutter = c.ShutterStatus; }
+        catch (Exception) { shutter = SaysItHasNoShutter(c) ? null : unreadableShutter; }
         bool atHome;
         try { atHome = c.AtHome; } catch (Exception) { atHome = false; }
         bool parked;
@@ -336,6 +338,14 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
             : shutterOpen ? "shutter_open"
             : "idle";
         return (new DomeStateDto(state, azimuth, shutterOpen, atHome, parked), shutter);
+    }
+
+    // Asked again at each failed shutter read, and only a clear "no" counts: a read of CanSetShutter that failed too must
+    // not hide the fault of a real shutter.
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Per-field read boundary: a dome that does not answer has not said that it has no shutter, so the shutter fault stands. CA1031's log-and-recover boundary applies.")]
+    private static bool SaysItHasNoShutter(IDomeDevice c) {
+        try { return !c.CanSetShutter; } catch (Exception) { return false; }
     }
 
     private static OperationAcceptedDto Accepted(string operationType, string? idempotencyKey) =>

@@ -38,7 +38,8 @@ public enum GuiderRecoveryOutcome {
 /// <list type="bullet">
 ///   <item><c>activating</c> → systemd is already bringing it back; keep waiting.</item>
 ///   <item><c>inactive</c>/<c>failed</c> → systemd won't restart it on its own; nudge it once with a
-///         <c>systemctl restart</c>, then keep polling.</item>
+///         <c>systemctl restart</c>, then keep polling. A refused restart is told at once: nobody else is likely to
+///         bring the unit back, and the night runs on.</item>
 ///   <item><c>active</c> → the daemon is back; recovery succeeded.</item>
 ///   <item><c>unknown</c> → not a systemd host; leave the client's Error state and stop.</item>
 /// </list>
@@ -74,6 +75,11 @@ public sealed partial class GuiderRecoveryCoordinator {
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly TimeSpan _pollTimeout;
     private readonly HostGoingDown? _goingDown;
+    // The post of "Guider failed to recover" while that notice stands.
+    private Task? _failedNotice;
+
+    /// <summary>The post of "Guider failed to recover", once, while nothing has taken that notice back yet; else null.</summary>
+    internal Task? TakeFailedNotice() => Interlocked.Exchange(ref _failedNotice, null);
 
     public GuiderRecoveryCoordinator(
         IGuiderProcessSupervisor supervisor,
@@ -151,8 +157,17 @@ public sealed partial class GuiderRecoveryCoordinator {
                     // self-recover, nudge it" is correct). Either way we nudge a restart exactly once
                     // per pass (`restart` stays set) — re-issuing it every poll would just thrash
                     // systemd while it's already coming up — then keep polling for it to reach `active`.
-                    // A refused restart does not end the pass: the unit can still be started by hand.
-                    restart ??= await _supervisor.RequestRestartAsync(ct).ConfigureAwait(false);
+                    // A refused restart is told now, not when the window is over, and does not end the pass: the
+                    // unit can still be started by hand.
+                    if (restart is null) {
+                        var answer = await _supervisor.RequestRestartAsync(ct).ConfigureAwait(false);
+                        restart = answer;
+                        ct.ThrowIfCancellationRequested(); // a person took over meanwhile
+                        if (answer.RestartRefusedText is not null) {
+                            await HoldWhileGoingDownAsync(ct).ConfigureAwait(false);
+                            await NotifyFailedAsync(answer, ct).ConfigureAwait(false);
+                        }
+                    }
                     continue;
 
                 case GuiderProcessStatus.Unknown:
@@ -168,7 +183,10 @@ public sealed partial class GuiderRecoveryCoordinator {
 
         await HoldWhileGoingDownAsync(ct).ConfigureAwait(false);
         LogRecoveryFailed();
-        await NotifyFailedAsync(restart, ct).ConfigureAwait(false);
+        if (restart?.RestartRefusedText is null) {
+            await NotifyFailedAsync(restart, ct).ConfigureAwait(false);
+        }
+        await RecordFailedAsync(restart, ct).ConfigureAwait(false);
         return GuiderRecoveryOutcome.Failed;
     }
 
@@ -178,11 +196,13 @@ public sealed partial class GuiderRecoveryCoordinator {
             "Guider connection lost",
             "Lost the link to the guider daemon. Attempting to recover it…"), ct);
 
-    private Task NotifyRecoveredAsync(CancellationToken ct) =>
-        _notifications.CreateAsync(NewNotification(
+    private Task NotifyRecoveredAsync(CancellationToken ct) {
+        _ = TakeFailedNotice(); // this one takes its place
+        return _notifications.CreateAsync(NewNotification(
             NotificationSeverity.Info,
             "Guider recovered",
             "The guider daemon is back up. Reconnect the guider to resume guiding."), ct);
+    }
 
     private Task NotifyUnsupervisedAsync(CancellationToken ct) =>
         _notifications.CreateAsync(NewNotification(
@@ -190,16 +210,20 @@ public sealed partial class GuiderRecoveryCoordinator {
             "Guider not auto-recoverable here",
             "Lost the guider link, but automatic recovery isn't available on this host. Restart the guider service manually."), ct);
 
-    private async Task NotifyFailedAsync(GuiderUnitAnswer? restart, CancellationToken ct) {
+    private Task NotifyFailedAsync(GuiderUnitAnswer? restart, CancellationToken ct) {
         var refused = restart?.RestartRefusedText;
-        await _notifications.CreateAsync(NewNotification(
+        var post = _notifications.CreateAsync(NewNotification(
             NotificationSeverity.Critical,
             "Guider failed to recover",
             refused is null
                 ? "The guider daemon did not come back. Guiding is unavailable until it is restored."
-                : $"The guider daemon did not come back. {refused} Guiding is unavailable until it is restored."), ct)
-            .ConfigureAwait(false);
+                : $"The guider daemon did not come back. {refused} Guiding is unavailable until it is restored."), ct);
+        Volatile.Write(ref _failedNotice, post);
+        return post;
+    }
 
+    private async Task RecordFailedAsync(GuiderUnitAnswer? restart, CancellationToken ct) {
+        var refused = restart?.RestartRefusedText;
         // Only claim an auto-action if we actually issued the restart. If the unit stayed `activating`
         // the whole window, systemd was retrying on its own and ARA never nudged it; a refused restart
         // did not happen either (#1185).

@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
@@ -36,7 +37,8 @@ namespace OpenAstroAra.Test {
 
         private sealed class FaultSink : IEquipmentFaultSink {
             private readonly List<EquipmentFaultEvent> _faults = new();
-            public void Publish(EquipmentFaultEvent fault) { lock (_faults) { _faults.Add(fault); } }
+            public Action? OnPublish;
+            public void Publish(EquipmentFaultEvent fault) { OnPublish?.Invoke(); lock (_faults) { _faults.Add(fault); } }
             public List<EquipmentFaultEvent> Faults { get { lock (_faults) { return _faults.ToList(); } } }
         }
 
@@ -53,11 +55,11 @@ namespace OpenAstroAra.Test {
 
         private FakeDeviceAdapter Current { get { lock (_devices) { return _devices[^1]; } } }
 
-        private DeviceLifecycle<FakeDeviceAdapter> Build(int failedReadThreshold = DeviceHealthTracker.DefaultThreshold, TimeProvider? clock = null, bool regularTicks = false) {
+        private DeviceLifecycle<FakeDeviceAdapter> Build(int failedReadThreshold = DeviceHealthTracker.DefaultThreshold, TimeProvider? clock = null, bool regularTicks = false, ILogger? logger = null) {
             var lifecycle = new DeviceLifecycle<FakeDeviceAdapter>(this, DeviceType.Rotator, "rotator",
                 _ => { var d = new FakeDeviceAdapter { ReadFails = _readsFailOnConnect }; lock (_devices) { _devices.Add(d); } return d; },
                 d => new DeviceRead(d.ReadFails ? "CAA not responding" : null, CommitLocked: () => { }),
-                resetSessionLocked: () => { }, failedReadThreshold, NullLogger.Instance, events: null, _faults, clock: clock);
+                resetSessionLocked: () => { }, failedReadThreshold, logger ?? NullLogger.Instance, events: null, _faults, clock: clock);
             if (!regularTicks) {
                 lifecycle.RefreshPeriod = TimeSpan.FromMilliseconds(20);
             }
@@ -104,6 +106,35 @@ namespace OpenAstroAra.Test {
             await ConnectedAsync(l);
             Assert.That(l.Desired, Is.EqualTo(DesiredConnection.ConnectedByUser), "a recovered device is wanted connected again");
             lock (_devices) { Assert.That(_devices, Has.Count.EqualTo(2), "recovery built a fresh device"); }
+        }
+
+        private sealed class OnLostLine(Action act) : ILogger {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) {
+                if (formatter(state, exception).Contains("stopped answering", StringComparison.Ordinal)) {
+                    act();
+                }
+            }
+        }
+
+        [Test]
+        public async Task A_loss_is_told_before_the_device_can_be_connected_again() {
+            DeviceLifecycle<FakeDeviceAdapter> l = null!;
+            // The daemon writes its log line right after the loss is set; a reconnect that is that quick used to come first.
+            using var built = l = Build(logger: new OnLostLine(() => {
+                Assert.That(l.TryRecover(Device), Is.True);
+                Assert.That(SpinWait.SpinUntil(() => l.State == EquipmentConnectionState.Connected, TimeSpan.FromSeconds(10)), Is.True);
+            }));
+            EquipmentConnectionState? whenTold = null;
+            _faults.OnPublish = () => whenTold = l.State;
+            await l.ConnectAsync(Device, null);
+            await ConnectedAsync(l);
+            Current.Answers = false;
+            await WaitForAsync(() => _faults.Faults.Count > 0, "the loss");
+
+            Assert.That(whenTold, Is.EqualTo(EquipmentConnectionState.Error), "a late loss sets off its reaction over a device that is connected again");
+            await WaitForAsync(() => { lock (_devices) { return _devices.Count == 2; } }, "the reconnect");
         }
 
         [Test]

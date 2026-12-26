@@ -197,5 +197,48 @@ namespace OpenAstroAra.Test {
             Assert.That((await svc.GetAsync(CancellationToken.None))?.State, Is.EqualTo(EquipmentConnectionState.Connected));
             Assert.That(_faults.Faults.Select(f => f.Kind), Is.EqualTo(new[] { EquipmentFaultKind.StallTimeout }));
         }
+
+        private static async Task<string?> RuntimeStateAsync(DomeService svc) {
+            // The first refresh after the connect fills it.
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (true) {
+                if ((await svc.GetAsync(CancellationToken.None))?.Runtime is { AzimuthDeg: not null } runtime) {
+                    return runtime.State;
+                }
+                Assert.That(DateTime.UtcNow, Is.LessThan(deadline), "timed out waiting for the first reading");
+                await Task.Delay(5);
+            }
+        }
+
+        [TestCase(true, false, false, "parked")]
+        [TestCase(false, false, false, "idle")]
+        [TestCase(false, true, false, "slewing")]
+        [TestCase(false, false, true, "idle")]
+        public async Task A_dome_without_a_shutter_has_no_shutter_fault(bool atPark, bool slewing, bool plainError, string state) {
+            using var dome = new FakeDomeDevice {
+                AtPark = atPark,
+                SlewingScript = () => slewing,
+                CanSetShutterScript = () => false,
+                // Alpaca says "not implemented"; some drivers fail in their own way.
+                ShutterScript = () => throw (plainError ? new InvalidOperationException("no shutter") : new ASCOM.PropertyNotImplementedException("ShutterStatus", false)),
+            };
+            using var svc = await ConnectedAsync(dome, Policy());
+
+            Assert.That(await RuntimeStateAsync(svc), Is.EqualTo(state));
+            Assert.That(((IDomeMediator)svc).GetInfo().ShutterStatus, Is.EqualTo(OpenAstroAra.Equipment.Interfaces.ShutterState.ShutterNone));
+        }
+
+        [TestCase(true, true)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public async Task A_shutter_that_cannot_be_read_stays_a_fault(bool domeSaysItHasOne, bool plainError) {
+            using var dome = new FakeDomeDevice {
+                CanSetShutterScript = () => domeSaysItHasOne ? true : throw new InvalidOperationException("no answer"),
+                ShutterScript = () => throw (plainError ? new InvalidOperationException("no answer") : new ASCOM.PropertyNotImplementedException("ShutterStatus", false)),
+            };
+            using var svc = await ConnectedAsync(dome, Policy());
+
+            Assert.That(await RuntimeStateAsync(svc), Is.EqualTo("error"));
+        }
     }
 }
