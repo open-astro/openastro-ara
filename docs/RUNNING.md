@@ -194,7 +194,8 @@ Install the desktop toolchain + the libraries the runner links against (same lis
 sudo apt-get install -y git curl unzip xz-utils \
   clang cmake ninja-build pkg-config \
   libgtk-3-dev libwebkit2gtk-4.1-dev \
-  libsecret-1-dev libjsoncpp-dev
+  libsecret-1-dev libjsoncpp-dev \
+  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
 flutter config --enable-linux-desktop
 flutter run -d linux            # dev
 flutter build linux --release   # ships from build/linux/x64/release/bundle/
@@ -204,6 +205,8 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   (the client uses each platform's native webview — there is no bundled Chromium/CEF).
 - `libsecret-1-dev` + `libjsoncpp-dev` are required by the `flutter_secure_storage_linux`
   plugin — without them the build fails at CMake configure.
+- `libgstreamer1.0-dev` + `libgstreamer-plugins-base1.0-dev` are required by the
+  `audioplayers_linux` plugin (the safety alarm), at CMake configure too.
 - **Runtime packages** for running a built bundle on another machine, per
   supported family (Ubuntu/Kubuntu 24.04, Fedora KDE, Arch; #1203):
 
@@ -227,9 +230,9 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   decision it makes **on stderr** (GLib messages never go to stdout; under
   systemd they land in the journal), so a blank Planning tab is diagnosable
   from the terminal:
-  - `planetarium_overlay: Wayland display, using client-side overlay` — the
-    expected line on Wayland (#1200). It appears when the Planning tab first
-    opens, not at launch.
+  - `planetarium_overlay: Wayland display, using a subsurface` — the
+    expected line on Wayland. It appears at launch: the sky page loads under
+    the launch screens.
   - `planetarium_overlay: <reason>, setting WEBKIT_DISABLE_DMABUF_RENDERER=1` —
     WebKit's DMABUF renderer would fail, so it uses the shared-memory renderer
     instead. Harmless. `<reason>` is one of: `no DRM render node is present`
@@ -259,8 +262,9 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
     (4K at 125 % scale), so a maximised 4K Planning tab redraws at roughly
     15-30 fps while interacting; the same box is smooth at 1600x900. (The two
     software fills GTK3 and the embedder used to add are already skipped.)
-    This is GTK3's mixed cairo/GL repaint and is fixed only by a Wayland
-    subsurface for the overlay (#1204). Should a driver update bring the crash back, the
+    This was GTK3's mixed cairo/GL repaint. The sky has a Wayland subsurface of
+    its own now, but these figures are from before it and were not measured
+    again (#1204). Should a driver update bring the crash back, the
     runner falls to the shm renderer on the next launch (marker above), where
     4K manages only a few frames per second. Fractional
     desktop scaling (e.g. KDE at 125 %) makes it worse: GTK3 only scales by
@@ -269,8 +273,8 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
     roughly 1600x900 physical pixels while on Planning. And at exit,
     WebKitWebProcess segfaults inside `libnvidia-eglcore` during its own EGL
     teardown (after the app has already quit), which leaves a harmless
-    coredump. Both are driver/WebKitGTK behaviour outside the app; the
-    structural fix is a Wayland subsurface for the overlay (tracked in #1204).
+    coredump. Both are driver/WebKitGTK behaviour outside the app
+    (tracked in #1204).
 - **Taskbar icon on Wayland:** compositors resolve the icon from the app id via
   an installed `org.openastro.openastroara.desktop`, not from the window, so an
   unpacked bundle shows a generic icon until you register it once per user:
