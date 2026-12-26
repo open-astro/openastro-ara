@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/discovered_device.dart';
 import 'package:openastroara/models/profile_draft.dart' show ClearableField;
 import 'package:openastroara/models/server.dart';
@@ -76,7 +78,7 @@ class _NoCatalog extends FoundDevicesNotifier {
 }
 
 Future<ProviderContainer> _pump(WidgetTester tester, _FakeDiscoveryApi api,
-    {List<AraServer> servers = const [_server], ProfileApi? rig}) async {
+    {List<AraServer> servers = const [_server], ProfileApi? rig, Locale? locale}) async {
   final container = ProviderContainer(overrides: [
     savedServerServiceProvider.overrideWithValue(_FakeSavedServerService(servers)),
     equipmentDiscoveryApiFactoryProvider.overrideWithValue((_) => api),
@@ -91,7 +93,12 @@ Future<ProviderContainer> _pump(WidgetTester tester, _FakeDiscoveryApi api,
   await container.read(savedServersProvider.future);
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
-    child: const MaterialApp(home: Scaffold(body: ScreenAlpacaConnect())),
+    child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: const Scaffold(body: ScreenAlpacaConnect()),
+    ),
   ));
   // First pump mounts + runs the post-frame gate/auto-probe; the second lets
   // the (synchronously-completing) fake probe's continuations apply.
@@ -163,6 +170,51 @@ void main() {
     expect(message, isNot(contains('filter wheel')));
     expect(find.byIcon(Icons.check_circle), findsOneWidget);
     expect(find.byIcon(Icons.warning_amber_rounded), findsNothing);
+  });
+
+  testWidgets('what the probe found is in Brazilian Portuguese (#1751)', (tester) async {
+    const pt = Locale('pt', 'BR');
+    Future<void> shows(String words, _FakeDiscoveryApi api, {List<AraServer> servers = const [_server]}) async {
+      await tester.pumpWidget(const SizedBox());
+      await _pump(tester, api, servers: servers, locale: pt);
+      expect(find.textContaining(words), findsOneWidget);
+    }
+
+    Map<EquipmentDeviceType, List<DiscoveredDevice>> each(int n) => {
+      for (final t in EquipmentDeviceType.values) t: [for (var i = 0; i < n; i++) device(t, '$i')],
+    };
+    await shows(
+      'AlpacaBridge encontrado — nenhum dispositivo ainda. Conecte seu equipamento e toque em Detectar de novo, '
+      'ou continue e adicione depois.',
+      _FakeDiscoveryApi(),
+    );
+    await shows(
+      'AlpacaBridge encontrado — oferece 1 câmera. Cada um é verificado quando você o conecta nas próximas etapas.',
+      _FakeDiscoveryApi(devices: {EquipmentDeviceType.camera: [device(EquipmentDeviceType.camera, 'main')]}),
+    );
+    for (final (n, all) in [
+      (1, [
+        '1 câmera', '1 montagem', '1 focalizador', '1 roda de filtros', '1 rotador', '1 painel de flat', '1 cúpula',
+        '1 estação do clima', '1 monitor de segurança', '1 switch',
+      ]),
+      (2, [
+        '2 câmeras', '2 montagens', '2 focalizadores', '2 rodas de filtros', '2 rotadores', '2 painéis de flat',
+        '2 cúpulas', '2 estações do clima', '2 monitores de segurança', '2 switches',
+      ]),
+    ]) {
+      await shows('AlpacaBridge encontrado', _FakeDiscoveryApi(devices: each(n)));
+      final list = tester.widget<Text>(find.textContaining('oferece')).data!.split('oferece ').last.split('.').first;
+      expect(list.split(RegExp(', | e ')), unorderedEquals(all));
+      expect(list, contains(' e '));
+    }
+    await shows(
+      'Conecte-se ao seu setup para procurar dispositivos.',
+      _FakeDiscoveryApi(),
+      servers: const [],
+    );
+    // No raw network text either.
+    await shows('Não foi possível procurar equipamentos', _FakeDiscoveryApi(failing: true));
+    expect(find.textContaining('connection refused'), findsNothing);
   });
 
   testWidgets('an advertised phantom slot is counted as offered, never as '

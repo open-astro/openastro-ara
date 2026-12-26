@@ -13032,6 +13032,30 @@ abstract class AppLocalizations {
   /// **'AlpacaBridge is ARA\'s equipment hub. It should have been installed alongside ARA Core via apt. If it wasn\'t, install it on Ara host, then retry:'**
   String get wizardDiscoveryNotDetectedBody;
 
+  /// Setup wizard, AlpacaBridge step: one entry of the list in wizardDiscoveryFound
+  ///
+  /// In en, this message translates to:
+  /// **'{device, select, camera{{count, plural, =1{1 camera} other{{count} cameras}}} mount{{count, plural, =1{1 mount} other{{count} mounts}}} focuser{{count, plural, =1{1 focuser} other{{count} focusers}}} filterWheel{{count, plural, =1{1 filter wheel} other{{count} filter wheels}}} rotator{{count, plural, =1{1 rotator} other{{count} rotators}}} flatPanel{{count, plural, =1{1 flat panel} other{{count} flat panels}}} dome{{count, plural, =1{1 dome} other{{count} domes}}} weather{{count, plural, =1{1 weather device} other{{count} weather devices}}} safetyMonitor{{count, plural, =1{1 safety monitor} other{{count} safety monitors}}} switchDevice{{count, plural, =1{1 switch} other{{count} switches}}} other{{count, plural, =1{1 device} other{{count} devices}}}}'**
+  String wizardDiscoveryGear(String device, int count);
+
+  /// Setup wizard, AlpacaBridge step: joins the last two entries of the list in wizardDiscoveryFound
+  ///
+  /// In en, this message translates to:
+  /// **'{first} and {last}'**
+  String wizardDiscoveryAnd(String first, String last);
+
+  /// Setup wizard, AlpacaBridge step; list is e.g. 2 cameras, 1 mount and 1 focuser
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge found — offering {list}. Each one is checked when you connect it on the next steps.'**
+  String wizardDiscoveryFound(String list);
+
+  /// Setup wizard, AlpacaBridge step
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge found — no devices yet. Plug in your gear and press Retry detection, or continue and add it later.'**
+  String get wizardDiscoveryFoundNone;
+
   /// Wizard step 2: raw detection result
   ///
   /// In en, this message translates to:

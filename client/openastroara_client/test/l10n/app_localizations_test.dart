@@ -109,7 +109,7 @@ void main() {
       'noticesHoursAgo.count', 'noticesDaysAgo.count', 'diagnosticsCritical.count',
       'diagnosticsWarning.count', 'diagnosticsInfo.count', 'diagnosticsOpen.count',
       'diagnosticsEvents.count', 'faultsCritical.count', 'faultsAdvisory.count',
-      'preSleepUnforecast.count', 'nightPlanAdd.count', 'stepDitherEvery.n', 'planQueueTargets.count',
+      'preSleepUnforecast.count', 'wizardDiscoveryGear.count', 'nightPlanAdd.count', 'stepDitherEvery.n', 'planQueueTargets.count',
     };
     final arb = jsonDecode(File('lib/l10n/app_pt_BR.arb').readAsStringSync()) as Map<String, dynamic>;
     final without = {

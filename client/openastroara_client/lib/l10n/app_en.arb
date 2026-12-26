@@ -9388,6 +9388,14 @@
   "@wizardDiscoveryNotDetectedBody": {
     "description": "Wizard step 2: failure explanation, followed by an install command"
   },
+  "wizardDiscoveryGear": "{device, select, camera{{count, plural, =1{1 camera} other{{count} cameras}}} mount{{count, plural, =1{1 mount} other{{count} mounts}}} focuser{{count, plural, =1{1 focuser} other{{count} focusers}}} filterWheel{{count, plural, =1{1 filter wheel} other{{count} filter wheels}}} rotator{{count, plural, =1{1 rotator} other{{count} rotators}}} flatPanel{{count, plural, =1{1 flat panel} other{{count} flat panels}}} dome{{count, plural, =1{1 dome} other{{count} domes}}} weather{{count, plural, =1{1 weather device} other{{count} weather devices}}} safetyMonitor{{count, plural, =1{1 safety monitor} other{{count} safety monitors}}} switchDevice{{count, plural, =1{1 switch} other{{count} switches}}} other{{count, plural, =1{1 device} other{{count} devices}}}}",
+  "@wizardDiscoveryGear": {"description": "Setup wizard, AlpacaBridge step: one entry of the list in wizardDiscoveryFound", "placeholders": {"device": {"type": "String"}, "count": {"type": "int"}}},
+  "wizardDiscoveryAnd": "{first} and {last}",
+  "@wizardDiscoveryAnd": {"description": "Setup wizard, AlpacaBridge step: joins the last two entries of the list in wizardDiscoveryFound", "placeholders": {"first": {"type": "String"}, "last": {"type": "String"}}},
+  "wizardDiscoveryFound": "AlpacaBridge found — offering {list}. Each one is checked when you connect it on the next steps.",
+  "@wizardDiscoveryFound": {"description": "Setup wizard, AlpacaBridge step; list is e.g. 2 cameras, 1 mount and 1 focuser", "placeholders": {"list": {"type": "String"}}},
+  "wizardDiscoveryFoundNone": "AlpacaBridge found — no devices yet. Plug in your gear and press Retry detection, or continue and add it later.",
+  "@wizardDiscoveryFoundNone": {"description": "Setup wizard, AlpacaBridge step"},
   "wizardDiscoveryDetails": "Details: {details}",
   "@wizardDiscoveryDetails": {
     "description": "Wizard step 2: raw detection result",

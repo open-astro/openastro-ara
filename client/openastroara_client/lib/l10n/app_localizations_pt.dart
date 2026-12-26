@@ -7818,6 +7818,104 @@ class AppLocalizationsPt extends AppLocalizations {
       'AlpacaBridge is ARA\'s equipment hub. It should have been installed alongside ARA Core via apt. If it wasn\'t, install it on Ara host, then retry:';
 
   @override
+  String wizardDiscoveryGear(String device, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count cameras',
+      one: '1 camera',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count mounts',
+      one: '1 mount',
+    );
+    String _temp2 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count focusers',
+      one: '1 focuser',
+    );
+    String _temp3 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count filter wheels',
+      one: '1 filter wheel',
+    );
+    String _temp4 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count rotators',
+      one: '1 rotator',
+    );
+    String _temp5 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count flat panels',
+      one: '1 flat panel',
+    );
+    String _temp6 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count domes',
+      one: '1 dome',
+    );
+    String _temp7 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count weather devices',
+      one: '1 weather device',
+    );
+    String _temp8 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count safety monitors',
+      one: '1 safety monitor',
+    );
+    String _temp9 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count switches',
+      one: '1 switch',
+    );
+    String _temp10 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count devices',
+      one: '1 device',
+    );
+    String _temp11 = intl.Intl.selectLogic(device, {
+      'camera': '$_temp0',
+      'mount': '$_temp1',
+      'focuser': '$_temp2',
+      'filterWheel': '$_temp3',
+      'rotator': '$_temp4',
+      'flatPanel': '$_temp5',
+      'dome': '$_temp6',
+      'weather': '$_temp7',
+      'safetyMonitor': '$_temp8',
+      'switchDevice': '$_temp9',
+      'other': '$_temp10',
+    });
+    return '$_temp11';
+  }
+
+  @override
+  String wizardDiscoveryAnd(String first, String last) {
+    return '$first and $last';
+  }
+
+  @override
+  String wizardDiscoveryFound(String list) {
+    return 'AlpacaBridge found — offering $list. Each one is checked when you connect it on the next steps.';
+  }
+
+  @override
+  String get wizardDiscoveryFoundNone =>
+      'AlpacaBridge found — no devices yet. Plug in your gear and press Retry detection, or continue and add it later.';
+
+  @override
   String wizardDiscoveryDetails(String details) {
     return 'Details: $details';
   }
@@ -21239,6 +21337,104 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get wizardDiscoveryNotDetectedBody =>
       'O AlpacaBridge é o hub de equipamentos do ARA. Ele deveria ter sido instalado junto com o ARA Core via apt. Se não foi, instale-o no host do Ara e tente de novo:';
+
+  @override
+  String wizardDiscoveryGear(String device, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count câmeras',
+      one: '1 câmera',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count montagens',
+      one: '1 montagem',
+    );
+    String _temp2 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count focalizadores',
+      one: '1 focalizador',
+    );
+    String _temp3 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count rodas de filtros',
+      one: '1 roda de filtros',
+    );
+    String _temp4 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count rotadores',
+      one: '1 rotador',
+    );
+    String _temp5 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count painéis de flat',
+      one: '1 painel de flat',
+    );
+    String _temp6 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count cúpulas',
+      one: '1 cúpula',
+    );
+    String _temp7 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count estações do clima',
+      one: '1 estação do clima',
+    );
+    String _temp8 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count monitores de segurança',
+      one: '1 monitor de segurança',
+    );
+    String _temp9 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count switches',
+      one: '1 switch',
+    );
+    String _temp10 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count dispositivos',
+      one: '1 dispositivo',
+    );
+    String _temp11 = intl.Intl.selectLogic(device, {
+      'camera': '$_temp0',
+      'mount': '$_temp1',
+      'focuser': '$_temp2',
+      'filterWheel': '$_temp3',
+      'rotator': '$_temp4',
+      'flatPanel': '$_temp5',
+      'dome': '$_temp6',
+      'weather': '$_temp7',
+      'safetyMonitor': '$_temp8',
+      'switchDevice': '$_temp9',
+      'other': '$_temp10',
+    });
+    return '$_temp11';
+  }
+
+  @override
+  String wizardDiscoveryAnd(String first, String last) {
+    return '$first e $last';
+  }
+
+  @override
+  String wizardDiscoveryFound(String list) {
+    return 'AlpacaBridge encontrado — oferece $list. Cada um é verificado quando você o conecta nas próximas etapas.';
+  }
+
+  @override
+  String get wizardDiscoveryFoundNone =>
+      'AlpacaBridge encontrado — nenhum dispositivo ainda. Conecte seu equipamento e toque em Detectar de novo, ou continue e adicione depois.';
 
   @override
   String wizardDiscoveryDetails(String details) {
