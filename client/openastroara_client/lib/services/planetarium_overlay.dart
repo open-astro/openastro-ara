@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 /// On Linux the §36 planetarium can't be embedded through Flutter's
 /// platform-view / GL path without blanking the whole app
 /// (flutter/flutter#88168), so a native `WebKitWebView` is composited over
-/// `FlView` in its own GTK surface and positioned from Dart over this channel.
+/// `FlView` in its own Wayland subsurface and positioned from Dart over this channel.
 /// macOS (WKWebView) and Windows (WebView2) embed via `webview_all` instead and
 /// never touch this class.
 class PlanetariumOverlay {

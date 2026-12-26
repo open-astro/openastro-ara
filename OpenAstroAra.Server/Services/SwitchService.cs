@@ -608,7 +608,7 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
             return;
         }
         foreach (var lifecycle in lifecycles) {
-            lifecycle.Refresh();
+            lifecycle.RequestRefresh();
         }
     }
 

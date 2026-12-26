@@ -49,9 +49,9 @@ public sealed class SqlitePaResidualLog : IPaResidualLog {
             INSERT INTO pa_residuals
                 (id, session_id, started_at, completed_at, sample_seconds, frames, drift_arcsec_per_min,
                  pa_error_min_arcmin, uncertainty_arcmin, reliable, hour_angle_hours, dec_deg,
-                 align_error_arcmin, align_ended_at, align_sigma_arcmin, dec_pulses_unanswered)
+                 align_error_arcmin, align_ended_at, align_sigma_arcmin, dec_pulses_unanswered, above_align)
             VALUES ($id, $session, $started, $completed, $sample, $frames, $drift,
-                    $error, $uncertainty, $reliable, $ha, $dec, $align, $alignEnded, $alignSigma, $unanswered);
+                    $error, $uncertainty, $reliable, $ha, $dec, $align, $alignEnded, $alignSigma, $unanswered, $above);
             """;
         cmd.Parameters.AddWithValue("$id", result.Id.ToString());
         cmd.Parameters.AddWithValue("$session", result.SessionId is Guid session ? session.ToString() : DBNull.Value);
@@ -69,6 +69,7 @@ public sealed class SqlitePaResidualLog : IPaResidualLog {
         cmd.Parameters.AddWithValue("$alignEnded", result.AlignEndedUtc is DateTimeOffset a ? Iso(a) : DBNull.Value);
         cmd.Parameters.AddWithValue("$alignSigma", ToDb(result.AlignSigmaArcmin));
         cmd.Parameters.AddWithValue("$unanswered", result.DecPulsesUnanswered ? 1 : 0);
+        cmd.Parameters.AddWithValue("$above", result.AboveAlign is bool above ? (above ? 1 : 0) : DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
@@ -78,7 +79,7 @@ public sealed class SqlitePaResidualLog : IPaResidualLog {
         cmd.CommandText = """
             SELECT id, session_id, started_at, completed_at, sample_seconds, frames, drift_arcsec_per_min,
                    pa_error_min_arcmin, uncertainty_arcmin, reliable, hour_angle_hours, dec_deg,
-                   align_error_arcmin, align_ended_at, align_sigma_arcmin, dec_pulses_unanswered
+                   align_error_arcmin, align_ended_at, align_sigma_arcmin, dec_pulses_unanswered, above_align
             FROM pa_residuals
             WHERE ($session IS NULL OR session_id = $session)
             ORDER BY completed_at DESC
@@ -109,6 +110,7 @@ public sealed class SqlitePaResidualLog : IPaResidualLog {
                 AlignEndedUtc: await IsNull(13) ? null : ParseIso(reader.GetString(13)),
                 AlignSigmaArcmin: await IsNull(14) ? null : reader.GetDouble(14),
                 DecPulsesUnanswered: reader.GetInt32(15) != 0,
+                AboveAlign: await IsNull(16) ? null : reader.GetInt32(16) != 0,
                 SessionId: await IsNull(1) ? null : Guid.Parse(reader.GetString(1))));
         }
         return rows;

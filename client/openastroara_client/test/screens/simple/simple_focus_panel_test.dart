@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart' show DioException, RequestOptions, Response;
 import 'package:fl_chart/fl_chart.dart' show LineChart;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -816,8 +817,10 @@ void main() {
         bool measuredWheel = false,
         AutofocusRun run = AutofocusRun.idle,
         bool reading = false,
+        Object? error,
+        Locale? locale,
         Widget child = const SimpleFocusPanel()}) async {
-      final o = _Offsets(FilterOffsetLive(calibration: calibration, saved: saved));
+      final o = _Offsets(FilterOffsetLive(calibration: calibration, saved: saved, error: error));
       _c = ProviderContainer(overrides: [
         focuserProvider.overrideWith(() => _Focuser(_focuser())),
         autofocusLiveProvider.overrideWith(() => _Live(AutofocusLive(run: run))),
@@ -836,7 +839,12 @@ void main() {
       _c.read(simpleFocusOffsetsProvider.notifier).set(true);
       await tester.pumpWidget(UncontrolledProviderScope(
         container: _c,
-        child: MaterialApp(home: Scaffold(body: Center(child: SingleChildScrollView(child: child)))),
+        child: MaterialApp(
+          locale: locale,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: Center(child: SingleChildScrollView(child: child))),
+        ),
       ));
       await tester.pump();
       await tester.pump();
@@ -880,6 +888,23 @@ void main() {
     testWidgets('Offsets names the missing device', (tester) async {
       await offsets(tester, camera: false);
       expect(find.text(en.focusOffsetsNeedsCamera), findsOneWidget);
+    });
+
+    testWidgets("a start that the rig refused says why in the app's language (#1847)", (tester) async {
+      const locale = Locale('pt', 'BR');
+      final request = RequestOptions();
+      await offsets(tester,
+          locale: locale,
+          error: DioException(
+            requestOptions: request,
+            response: Response(requestOptions: request, statusCode: 409, data: const {
+              'title': 'Another routine is running',
+              'reason': 'another-routine-running',
+              'routine': 'live_view',
+              'detail': 'THE DAEMON SENTENCE',
+            }),
+          ));
+      expect(find.text(lookupAppLocalizations(locale).refusalAnotherRoutineRunning('live_view')), findsOneWidget);
     });
 
     testWidgets('Offsets says it needs a motorised wheel', (tester) async {

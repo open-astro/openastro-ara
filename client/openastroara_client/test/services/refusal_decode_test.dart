@@ -181,4 +181,25 @@ void main() {
     expect(Refusal.mountPoseOf(answer({'reason': 'camera-busy'})), isNull);
     expect(Refusal.mountPoseOf(StateError('no')), isNull);
   });
+
+  test('nowhere to save frames is read from the reason, and from the old title of a rig from before it', () {
+    final request = RequestOptions(path: '/start');
+    bool of(Map<String, Object?> body, {int status = 409}) =>
+        Refusal.of(
+          DioException.badResponse(
+            statusCode: status,
+            requestOptions: request,
+            response: Response(requestOptions: request, statusCode: status, data: body),
+          ),
+        )?.nowhereToSave ??
+        false;
+    expect(of({'title': 'The storage disk is missing', 'reason': 'storage-unavailable'}), isTrue);
+    expect(of({'title': 'The storage disk is full', 'reason': 'storage-full', 'free_gb': 0.4}), isTrue);
+    // An older rig has no reason.
+    expect(of({'title': 'store_unavailable', 'detail': 'No storage disk'}), isTrue);
+    expect(of({'title': 'bahtinov_focus_active', 'detail': 'The mask is on.'}), isFalse);
+    expect(of({'title': 'The Bahtinov focus readout is running', 'reason': 'bahtinov-focus-active'}), isFalse);
+    expect(of({'detail': 'The run is being stopped.'}), isFalse);
+    expect(of({'title': 'store_unavailable'}, status: 500), isFalse);
+  });
 }

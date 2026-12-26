@@ -217,11 +217,14 @@ public sealed partial class RotatorService : IRotatorFraming {
     // The sequencer's form of a refusal (it cannot see the contract's type).
     private static RotatorRangeException ForSequence(RefusalException refusal) => new(refusal.Message, refusal);
 
+    /// <summary>The newest REST move within limits; it never faults. A test waits for its end.</summary>
+    internal Task BackgroundMove { get; private set; } = Task.CompletedTask;
+
     // The REST move: refused before the 202, turned in the background after it.
     private async Task<OperationAcceptedDto> MoveWithinLimitsAsync(IRotatorDevice client, RotatorRange range, float target,
             AskedAngle kind, string? idempotencyKey) {
         var move = await Task.Run(() => PlanLimitedMove(client, range, target, kind), CancellationToken.None).ConfigureAwait(false);
-        _ = Task.Run(() => MoveWithinLimitsInBackgroundAsync(client, move), CancellationToken.None);
+        BackgroundMove = Task.Run(() => MoveWithinLimitsInBackgroundAsync(client, move), CancellationToken.None);
         return Accepted("rotator.move", idempotencyKey);
     }
 
@@ -232,7 +235,7 @@ public sealed partial class RotatorService : IRotatorFraming {
             // A manual move that fails is a log line, as it is without limits. But a refusal found out after the 202 (only
             // its first step told where the sky angle is) is a fault: nobody else says so.
             await TurnAsync(client, move, faultWhen: ex => ex is RefusalException, waitAtTarget: false, CancellationToken.None).ConfigureAwait(false);
-            _lifecycle.Refresh();
+            _lifecycle.RequestRefresh();
         } catch (Exception ex) {
             LogMoveFailed(ex, move.TargetDeg ?? (float)move.SkyDeg);
         }
@@ -250,7 +253,7 @@ public sealed partial class RotatorService : IRotatorFraming {
         // An angle the limits leave out is no fault of the rotator: the plan pauses with the reason.
         await TurnAsync(client, move, faultWhen: ex => ex is not RefusalException { Cause: var cause } || cause != RefusalCatalog.RotatorOutOfRange,
             waitAtTarget: true, ct).ConfigureAwait(false);
-        _lifecycle.Refresh();
+        _lifecycle.RequestRefresh();
         var mechanical = kind == AskedAngle.Mechanical;
         return ReadAngle(client, mechanical) ?? CachedAngle(mechanical);
     }
@@ -356,7 +359,7 @@ public sealed partial class RotatorService : IRotatorFraming {
         Stop: client.Halt,
         Stopped: () => {
             ResetDriftIfLive(client);
-            _lifecycle.Refresh();
+            _lifecycle.RequestRefresh();
         });
 
     // §42.2's one repeat of a move that slipped, on a profile with limits: only when the angle is still allowed and one

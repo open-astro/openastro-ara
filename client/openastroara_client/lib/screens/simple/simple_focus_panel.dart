@@ -233,6 +233,9 @@ final simpleBahtinovExposureProvider =
 typedef SimpleFocusAction = ({
   bool running,
   String label,
+
+  /// Before the first picture, what a tap on the shutter starts.
+  String hint,
   String? whyOff,
   VoidCallback? onPressed,
 });
@@ -255,6 +258,7 @@ SimpleFocusAction simpleFocusAction(BuildContext context, WidgetRef ref) {
     return (
       running: running,
       label: running ? l10n.focusOffsetsCancel : l10n.focusOffsetsStart,
+      hint: l10n.focusTapShutterOffsets,
       whyOff: offsets.busy ? null : blocker ?? l10n.shellMainCameraBusy,
       onPressed: offsets.busy || (!running && (blocker != null || cameraBusy))
           ? null
@@ -271,6 +275,7 @@ SimpleFocusAction simpleFocusAction(BuildContext context, WidgetRef ref) {
     return (
       running: active,
       label: active ? l10n.focusStopBahtinov : l10n.focusStartBahtinov,
+      hint: l10n.focusTapShutterBahtinov,
       whyOff: bahtinov.busy ? null : l10n.shellMainCameraBusy,
       onPressed: bahtinov.busy || (!active && cameraBusy)
           ? null
@@ -290,6 +295,7 @@ SimpleFocusAction simpleFocusAction(BuildContext context, WidgetRef ref) {
   return (
     running: running,
     label: running ? l10n.focusCancelAutofocus : l10n.focusAutofocus,
+    hint: l10n.focusTapShutter,
     onPressed: live.busy || !(running || connected) || (!running && cameraBusy)
         ? null
         : running
@@ -323,6 +329,7 @@ SimpleFocusAction simpleGuideLiveAction(BuildContext context, WidgetRef ref) {
   return (
     running: active,
     label: active ? l10n.focusStopGuide : l10n.focusStartGuide,
+    hint: l10n.focusTapShutterGuide,
     whyOff: guide.busy
         ? null
         : gated

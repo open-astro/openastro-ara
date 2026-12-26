@@ -39,6 +39,9 @@ namespace OpenAstroAra.Test {
             Assert.That(fake.Calls, Is.EqualTo(1));
         }
 
+        /// <summary>A rig where only the routines of <paramref name="occupancy"/> can run.</summary>
+        private static RigBusy RigWith(RigOccupancy occupancy) => new RigBusyTest.Rig(occupancy).Check();
+
         private sealed class RecordingBroadcaster : IWsBroadcaster {
             public readonly List<(string Type, string Payload)> Events = [];
             public long CurrentSequence => Events.Count;
@@ -47,12 +50,17 @@ namespace OpenAstroAra.Test {
                 return Task.CompletedTask;
             }
             public bool Has(string type) { lock (Events) { return Events.Any(e => e.Type == type); } }
+            public async Task WaitForAsync(string type) {
+                var deadline = DateTime.UtcNow.AddSeconds(10);
+                while (!Has(type) && DateTime.UtcNow < deadline) await Task.Delay(20);
+                Assert.That(Has(type), Is.True, type);
+            }
         }
 
         [Test]
         public async Task RestartOnIdleAsync_with_no_run_restarts_at_once_through_the_seam() {
             var fake = new FakeRestarter();
-            var svc = new PlaceholderServerStateService(restarter: fake, occupancy: new RigOccupancy().RegisterSession(new ActiveRunSessionRegistry(), () => null));
+            var svc = new PlaceholderServerStateService(restarter: fake, rigBusy: RigWith(new RigOccupancy().RegisterSession(new ActiveRunSessionRegistry(), () => null)));
 
             await svc.RestartOnIdleAsync("test", null, CancellationToken.None);
 
@@ -64,7 +72,7 @@ namespace OpenAstroAra.Test {
             var fake = new FakeRestarter();
             var ws = new RecordingBroadcaster();
             var runs = new ActiveRunSessionRegistry();
-            var svc = new PlaceholderServerStateService(broadcaster: ws, restarter: fake, occupancy: new RigOccupancy().RegisterSession(runs, () => null));
+            var svc = new PlaceholderServerStateService(broadcaster: ws, restarter: fake, rigBusy: RigWith(new RigOccupancy().RegisterSession(runs, () => null)));
             var run = Guid.NewGuid();
             runs.Enter(run);
 
@@ -95,7 +103,7 @@ namespace OpenAstroAra.Test {
             var fake = new FakeRestarter();
             var active = 1;
             var seq = SequencerWith(() => active);
-            var svc = new PlaceholderServerStateService(restarter: fake, occupancy: new RigOccupancy().RegisterSession(new ActiveRunSessionRegistry(), () => seq.Object));
+            var svc = new PlaceholderServerStateService(restarter: fake, rigBusy: RigWith(new RigOccupancy().RegisterSession(new ActiveRunSessionRegistry(), () => seq.Object)));
 
             await svc.RestartOnIdleAsync("test", null, CancellationToken.None);
 
@@ -113,7 +121,7 @@ namespace OpenAstroAra.Test {
             var fake = new FakeRestarter();
             var aligning = 1;
             var occupancy = new RigOccupancy().Register("polar alignment", RigHolding.Mount, () => Volatile.Read(ref aligning) == 1);
-            var svc = new PlaceholderServerStateService(restarter: fake, occupancy: occupancy);
+            var svc = new PlaceholderServerStateService(restarter: fake, rigBusy: RigWith(occupancy));
 
             var accepted = await svc.RestartOnIdleAsync("test", null, CancellationToken.None);
 
@@ -131,7 +139,7 @@ namespace OpenAstroAra.Test {
             var active = 0;
             var seq = SequencerWith(() => Volatile.Read(ref active));
             var runs = new ActiveRunSessionRegistry();
-            var svc = new PlaceholderServerStateService(broadcaster: ws, restarter: fake, occupancy: new RigOccupancy().RegisterSession(runs, () => seq.Object));
+            var svc = new PlaceholderServerStateService(broadcaster: ws, restarter: fake, rigBusy: RigWith(new RigOccupancy().RegisterSession(runs, () => seq.Object)));
             var session = Guid.NewGuid();
             runs.Enter(session);
             await svc.RestartOnIdleAsync("test", null, CancellationToken.None);
@@ -144,6 +152,7 @@ namespace OpenAstroAra.Test {
             Volatile.Write(ref active, 1); // the flats run starts inside the 2 s notice window
             await Task.Delay(3000);
             Assert.That(fake.Calls, Is.EqualTo(0), "the flats run must not be killed");
+            Assert.That(ws.Events.Count(e => e.Type == "server.restart_pending"), Is.EqualTo(2), "it waits again and says so");
 
             Volatile.Write(ref active, 0);
             Assert.That(await Task.WhenAny(fake.Called.Task, Task.Delay(TimeSpan.FromSeconds(10))), Is.SameAs(fake.Called.Task));
@@ -151,14 +160,100 @@ namespace OpenAstroAra.Test {
             Assert.That(fake.Calls, Is.EqualTo(1));
         }
 
+        // It waited in silence: the app showed nothing, Cancel did nothing, and the rig still restarted when the work ended.
+        [Test]
+        public async Task Work_that_starts_inside_the_notice_window_queues_the_restart_again_and_Cancel_works() {
+            var fake = new FakeRestarter();
+            var ws = new RecordingBroadcaster();
+            var working = 0;
+            var occupancy = new RigOccupancy().Register("work", RigHolding.MainCamera, () => Volatile.Read(ref working) == 1);
+            var svc = new PlaceholderServerStateService(broadcaster: ws, restarter: fake, rigBusy: RigWith(occupancy));
+            var first = await svc.RestartOnIdleAsync("because", null, CancellationToken.None);
+            Assert.That(first.Status, Is.EqualTo("restarting"));
+            await ws.WaitForAsync("server.restart_imminent");
+
+            Volatile.Write(ref working, 1);
+            await ws.WaitForAsync("server.restart_pending");
+
+            var queued = (await svc.GetSnapshotAsync(CancellationToken.None)).PendingRestart;
+            Assert.That(queued?.Reason, Is.EqualTo("because"));
+            Assert.That((await svc.RestartOnIdleAsync("again", null, CancellationToken.None)).Status, Is.EqualTo("queued"));
+
+            await svc.CancelRestartOnIdleAsync(CancellationToken.None);
+            Assert.That(ws.Has("server.restart_cancelled"), Is.True);
+            Assert.That((await svc.GetSnapshotAsync(CancellationToken.None)).PendingRestart, Is.Null);
+            Volatile.Write(ref working, 0);
+            await Task.Delay(3500);
+            Assert.That(fake.Calls, Is.EqualTo(0), "a cancelled request must not restart when the work ends");
+        }
+
+        // No routine on the register holds these: the restart came in the middle of them. One that never ends (guiding
+        // left on, a reading that always fails) stays visible and can be cancelled.
+        [TestCase("one exposure")]
+        [TestCase("a frame that is still being saved")]
+        [TestCase("guiding")]
+        [TestCase("a dark library build")]
+        [TestCase("a slew")]
+        [TestCase("a package install")]
+        [TestCase("a reading that throws")]
+        public async Task RestartOnIdleAsync_waits_for_what_no_routine_holds_and_can_be_cancelled(string what) {
+            var rig = new RigBusyTest.Rig();
+            switch (what) {
+                case "one exposure": rig.Camera.Setup(c => c.IsFreeToCapture(Moq.It.IsAny<object>())).Returns(false); break;
+                case "a frame that is still being saved": rig.Camera.SetupGet(c => c.HasPendingFrameSaves).Returns(true); break;
+                case "guiding": rig.Guider.SetupGet(g => g.AppState).Returns("Guiding"); break;
+                case "a dark library build": rig.CalibrationBuild = true; break;
+                case "a slew": rig.Mount("slewing"); break;
+                case "a package install": rig.Update.SetupGet(u => u.IsApplying).Returns(true); break;
+                default: rig.Telescope.SetupGet(t => t.MotionReading).Throws(new TimeoutException()); break;
+            }
+            var svc = new PlaceholderServerStateService(restarter: new FakeRestarter(), rigBusy: rig.Check());
+
+            var accepted = await svc.RestartOnIdleAsync("t", null, CancellationToken.None);
+
+            Assert.That(accepted.Status, Is.EqualTo("queued"));
+            Assert.That((await svc.GetSnapshotAsync(CancellationToken.None)).PendingRestart, Is.Not.Null);
+            await svc.CancelRestartOnIdleAsync(CancellationToken.None);
+            Assert.That((await svc.GetSnapshotAsync(CancellationToken.None)).PendingRestart, Is.Null);
+        }
+
+        [Test]
+        public async Task RestartOnIdleAsync_restarts_once_guiding_by_itself_ends() {
+            var fake = new FakeRestarter();
+            var rig = new RigBusyTest.Rig();
+            rig.Guider.SetupGet(g => g.AppState).Returns("Guiding");
+            var svc = new PlaceholderServerStateService(restarter: fake, rigBusy: rig.Check());
+
+            await svc.RestartOnIdleAsync("t", null, CancellationToken.None);
+
+            await Task.Delay(2500);
+            Assert.That(fake.Calls, Is.EqualTo(0), "it guides, so no restart");
+            rig.Guider.SetupGet(g => g.AppState).Returns("Stopped");
+            Assert.That(await Task.WhenAny(fake.Called.Task, Task.Delay(TimeSpan.FromSeconds(10))), Is.SameAs(fake.Called.Task));
+        }
+
+        [Test]
+        public async Task RestartAsync_restarts_at_once_while_guiding_holds_a_queued_restart() {
+            var fake = new FakeRestarter();
+            var rig = new RigBusyTest.Rig();
+            rig.Guider.SetupGet(g => g.AppState).Returns("Guiding");
+            var svc = new PlaceholderServerStateService(restarter: fake, rigBusy: rig.Check());
+            Assert.That((await svc.RestartOnIdleAsync("t", null, CancellationToken.None)).Status, Is.EqualTo("queued"));
+
+            await svc.RestartAsync("now", null, CancellationToken.None);
+
+            Assert.That(await Task.WhenAny(fake.Called.Task, Task.Delay(TimeSpan.FromSeconds(10))), Is.SameAs(fake.Called.Task));
+            await svc.CancelRestartOnIdleAsync(CancellationToken.None); // stop its waiter: the guiding never ends
+        }
+
         [Test]
         public async Task RestartOnIdleAsync_says_queued_with_a_run_and_restarting_without_one() {
             var runs = new ActiveRunSessionRegistry();
-            var idle = new PlaceholderServerStateService(restarter: new FakeRestarter(), occupancy: new RigOccupancy().RegisterSession(runs, () => null));
+            var idle = new PlaceholderServerStateService(restarter: new FakeRestarter(), rigBusy: RigWith(new RigOccupancy().RegisterSession(runs, () => null)));
             Assert.That((await idle.RestartOnIdleAsync("t", null, CancellationToken.None)).Status, Is.EqualTo("restarting"));
 
             runs.Enter(Guid.NewGuid());
-            var busy = new PlaceholderServerStateService(restarter: new FakeRestarter(), occupancy: new RigOccupancy().RegisterSession(runs, () => null));
+            var busy = new PlaceholderServerStateService(restarter: new FakeRestarter(), rigBusy: RigWith(new RigOccupancy().RegisterSession(runs, () => null)));
             Assert.That((await busy.RestartOnIdleAsync("t", null, CancellationToken.None)).Status, Is.EqualTo("queued"));
             await busy.CancelRestartOnIdleAsync(CancellationToken.None); // stop its waiter: the run never ends
         }
@@ -168,7 +263,7 @@ namespace OpenAstroAra.Test {
             var fake = new FakeRestarter();
             var ws = new RecordingBroadcaster();
             var runs = new ActiveRunSessionRegistry();
-            var svc = new PlaceholderServerStateService(broadcaster: ws, restarter: fake, occupancy: new RigOccupancy().RegisterSession(runs, () => null));
+            var svc = new PlaceholderServerStateService(broadcaster: ws, restarter: fake, rigBusy: RigWith(new RigOccupancy().RegisterSession(runs, () => null)));
             var run = Guid.NewGuid();
             runs.Enter(run);
             await svc.RestartOnIdleAsync("because", null, CancellationToken.None);
@@ -192,7 +287,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task CancelRestartOnIdleAsync_with_nothing_queued_does_nothing() {
             var ws = new RecordingBroadcaster();
-            var svc = new PlaceholderServerStateService(broadcaster: ws, restarter: new FakeRestarter(), occupancy: new RigOccupancy().RegisterSession(new ActiveRunSessionRegistry(), () => null));
+            var svc = new PlaceholderServerStateService(broadcaster: ws, restarter: new FakeRestarter(), rigBusy: RigWith(new RigOccupancy().RegisterSession(new ActiveRunSessionRegistry(), () => null)));
             await svc.CancelRestartOnIdleAsync(CancellationToken.None);
             Assert.That(ws.Events, Is.Empty);
         }
@@ -204,7 +299,7 @@ namespace OpenAstroAra.Test {
             var held = new[] { Guid.NewGuid() }; // what a paused or an aborting run reports as unfinished
             var unfinished = (IReadOnlyList<Guid>)held;
             states.SetupGet(x => x.HasUnfinishedRun).Returns(() => Volatile.Read(ref unfinished).Count > 0);
-            var svc = new PlaceholderServerStateService(restarter: fake, occupancy: new RigOccupancy().RegisterSession(new ActiveRunSessionRegistry(), () => states.Object));
+            var svc = new PlaceholderServerStateService(restarter: fake, rigBusy: RigWith(new RigOccupancy().RegisterSession(new ActiveRunSessionRegistry(), () => states.Object)));
 
             var accepted = await svc.RestartOnIdleAsync("t", null, CancellationToken.None);
 
