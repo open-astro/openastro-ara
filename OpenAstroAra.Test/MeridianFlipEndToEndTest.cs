@@ -252,6 +252,7 @@ namespace OpenAstroAra.Test {
         private readonly List<FlipNightFrame> _frames = new();
         private readonly List<NotificationDto> _notifications = new();
         private readonly List<string> _events = new();
+        private readonly RunEventLog _told;
         private readonly List<(string Who, Coordinates Target)> _centred = new();
         private readonly FlipNightPlan _plan;
         private readonly StoreBackedProfileService _profile;
@@ -533,7 +534,8 @@ namespace OpenAstroAra.Test {
 
             // Resume re-centres on the plan's target when the plan has one and a centring service is wired.
             var resumeCentering = plan.TargetBlock ? CenteringStandIn("resume recentre") : null;
-            Sequencer = new SequencerService(new SequenceBodyDeserializer(factory), ws: new RecordingWs(this),
+            _told = new RunEventLog(new RecordingWs(this));
+            Sequencer = new SequencerService(new SequenceBodyDeserializer(factory), ws: _told,
                 sequencesResolver: () => sequences.Object, checkpoint: null, profileStore: Store, notifications: notifications.Object,
                 centeringResolver: () => resumeCentering,
                 // As the daemon wires it: Resume after a failed flip reads this mount and brings it back.
@@ -758,6 +760,7 @@ namespace OpenAstroAra.Test {
             while (waited.Elapsed < (timeout ?? TimeSpan.FromSeconds(30))) {
                 last = await Sequencer.GetRunStateAsync(SequenceId, CancellationToken.None);
                 if (last is not null && reached(last)) {
+                    await _told.ToldAsync(Sequencer, SequenceId);
                     return last;
                 }
                 if (last is { State: SequenceRunState.Completed or SequenceRunState.Failed or SequenceRunState.Stopped }
