@@ -2406,6 +2406,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get planActionPutBack => 'put it back';
 
   @override
+  String get planActionEndFlats => 'add the end-of-night flats';
+
+  @override
   String get planActionReorder => 'reorder the queue';
 
   @override
@@ -2427,7 +2430,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get planActionStop => 'stop the run';
 
   @override
-  String get planRunEnding => 'The run is ending; this target can\'t join it.';
+  String get planRunEnding =>
+      'The run is ending; this target can\'t join it. To image again, stop the run, then start a new plan.';
 
   @override
   String get planQueueBusy =>
@@ -14089,6 +14093,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get planActionPutBack => 'colocá-lo de volta';
 
   @override
+  String get planActionEndFlats => 'adicionar os flats do fim da noite';
+
+  @override
   String get planActionReorder => 'reordenar a fila';
 
   @override
@@ -14111,7 +14118,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get planRunEnding =>
-      'A sessão está terminando; este alvo não pode entrar nela.';
+      'A sessão está terminando; este alvo não pode entrar nela. Para fotografar de novo, pare a sessão e depois comece um novo plano.';
 
   @override
   String get planQueueBusy =>

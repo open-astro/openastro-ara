@@ -683,14 +683,13 @@ Map<String, dynamic> buildTargetBlock({
   return withConditions(block, [onePass, horizon, ?dawn()]);
 }
 
-/// A copy of [root] with [targetBlock] appended as another target: inserted
-/// before the trailing run of session-END steps (Warm Camera / Park Scope)
-/// when the session ends with any — the new target must still image before
-/// the camera warms up or the scope parks — else at the end. (An imported
-/// NINA sequence that wraps its end steps in an "End" CONTAINER is not
-/// detected — containers are indistinguishable from target blocks here; see
-/// the P1–P5 issue backlog.) Throws [ArgumentError] when [root] isn't a
-/// container — the caller should fall back to creating a fresh run instead.
+/// A copy of [root] with [targetBlock] appended as another target, at
+/// [targetAppendIndex]: before what closes the night (the warm-up and the park,
+/// the Flats and Calibration blocks, the "End" area of an imported NINA plan),
+/// else at the end. The Flats and Calibration blocks themselves go after every
+/// target and block, at [liveAppendIndex]. Throws [ArgumentError] when [root]
+/// isn't a container: the caller should fall back to creating a fresh run
+/// instead.
 Map<String, dynamic> appendTargetToRunBody(
   Map<String, dynamic> root,
   Map<String, dynamic> targetBlock,
@@ -703,7 +702,9 @@ Map<String, dynamic> appendTargetToRunBody(
     );
   }
   final children = childrenOf(root);
-  final insertAt = liveAppendIndex(root);
+  final insertAt = _isFlatsOrCalibration(targetBlock)
+      ? liveAppendIndex(root)
+      : targetAppendIndex(root);
   return withChildren(
     root,
     [...children]..insert(insertAt, inheritDawnStop(root, targetBlock)),
@@ -733,11 +734,7 @@ Map<String, dynamic> withDawnStop(Map<String, dynamic> root, String? dawn) =>
     withChildren(root, [
       for (final c in childrenOf(root))
         // Darks and bias need no dark sky: the Calibration block runs after it.
-        isContainer(c) &&
-                c['Name'] != kCalibrationBlockName &&
-                c['Name'] != kEndFlatsBlockName
-            ? _blockDawn(c, dawn)
-            : c,
+        isContainer(c) && !_isFlatsOrCalibration(c) ? _blockDawn(c, dawn) : c,
     ]);
 
 /// Whether [block] is a target made for a rig with no guider: it measures how
@@ -1002,9 +999,9 @@ Map<String, dynamic> dawnCondition(String label) {
   return def.build()..['SelectedProvider'] = timeProviderValue(label);
 }
 
-/// The root-child index a new target block should land at: the end, but before
-/// any trailing session-end steps (warm/park). Shared by the compose-mood
-/// graft above and the §38.9 live-append (which sends the daemon this index).
+/// The root-child index after [root]'s last block and before any trailing
+/// session-end steps (warm/park): where the Flats and Calibration blocks and
+/// the park at the end go. A new target goes to [targetAppendIndex].
 int liveAppendIndex(Map<String, dynamic> root) {
   if (!isContainer(root)) return 0;
   final children = childrenOf(root);
@@ -1015,10 +1012,62 @@ int liveAppendIndex(Map<String, dynamic> root) {
   return insertAt;
 }
 
+/// The root-child index a new target block should land at: the end, but before
+/// the trailing steps and blocks that close the night. Shared by
+/// [appendTargetToRunBody] and the §38.9 live-append (which sends the daemon
+/// this index).
+int targetAppendIndex(Map<String, dynamic> root) {
+  if (!isContainer(root)) return 0;
+  final children = childrenOf(root);
+  var insertAt = children.length;
+  while (insertAt > 0 &&
+      (_isSessionEndStep(children[insertAt - 1]) ||
+          _closesTheNight(children[insertAt - 1]))) {
+    insertAt--;
+  }
+  return insertAt;
+}
+
 /// A leaf step that belongs at the very end of a session — appending a target
 /// after it would image with a warm sensor / a parked mount.
 bool _isSessionEndStep(Map<String, dynamic> node) =>
     isType(node, warmCameraType) || isType(node, parkScopeType);
+
+bool _isFlatsOrCalibration(Map<String, dynamic> block) =>
+    block['Name'] == kEndFlatsBlockName ||
+    block['Name'] == kCalibrationBlockName;
+
+/// Whether [block] closes the night: the Queue's Flats or Calibration block, or
+/// one that warms the camera or parks the mount and images no target. That is
+/// NINA's "End" area, known by what it holds: an import keeps no trace of its
+/// class, and its name is the user's.
+bool _closesTheNight(Map<String, dynamic> block) {
+  if (!isContainer(block)) return false;
+  if (_isFlatsOrCalibration(block)) return true;
+  final steps = _stepsIn(block).toList();
+  return steps.any(_isSessionEndStep) && !steps.any(_isTargetStep);
+}
+
+/// A step only a target has: a light frame, or a go-to on the sky. A slew by
+/// altitude and azimuth is not one: it turns the scope to a flat panel.
+bool _isTargetStep(Map<String, dynamic> step) =>
+    isLightFrame(step) ||
+    isType(step, slewScopeToRaDecType) ||
+    isType(step, centerAndRotateType);
+
+/// Every node under [node], at any depth.
+Iterable<Map<String, dynamic>> _stepsIn(Map<String, dynamic> node) sync* {
+  for (final c in childrenOf(node)) {
+    yield c;
+    yield* _stepsIn(c);
+  }
+}
+
+/// Whether [step] takes a light frame. The rig takes an exposure with no image
+/// type as one.
+bool isLightFrame(Map<String, dynamic> step) =>
+    isType(step, takeExposureType) &&
+    const {'', 'LIGHT'}.contains('${step['ImageType'] ?? ''}'.trim().toUpperCase());
 
 /// Index of the target block named [targetName] among [root]'s children — the
 /// per-target container [buildTargetBlock] emits and [appendTargetToRunBody]

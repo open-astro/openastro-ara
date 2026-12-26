@@ -2406,6 +2406,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planActionPutBack => 'put it back';
 
   @override
+  String get planActionEndFlats => 'add the end-of-night flats';
+
+  @override
   String get planActionReorder => 'reorder the queue';
 
   @override
@@ -2427,7 +2430,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planActionStop => 'stop the run';
 
   @override
-  String get planRunEnding => 'The run is ending; this target can\'t join it.';
+  String get planRunEnding =>
+      'The run is ending; this target can\'t join it. To image again, stop the run, then start a new plan.';
 
   @override
   String get planQueueBusy =>

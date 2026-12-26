@@ -4134,6 +4134,12 @@ abstract class AppLocalizations {
   /// **'put it back'**
   String get planActionPutBack;
 
+  /// Simple Mode queue, after Couldn't: Undo put the target back, but its end-of-night flats did not get on the rig
+  ///
+  /// In en, this message translates to:
+  /// **'add the end-of-night flats'**
+  String get planActionEndFlats;
+
   /// Simple Mode queue, after Couldn't
   ///
   /// In en, this message translates to:
@@ -4176,10 +4182,10 @@ abstract class AppLocalizations {
   /// **'stop the run'**
   String get planActionStop;
 
-  /// Plan sheet: Add to queue while the run is winding down (the rig refused the append)
+  /// Both looks: a target added after the blocks that close the night have started (the rig refused it)
   ///
   /// In en, this message translates to:
-  /// **'The run is ending; this target can\'t join it.'**
+  /// **'The run is ending; this target can\'t join it. To image again, stop the run, then start a new plan.'**
   String get planRunEnding;
 
   /// Message pill: Start (Preflight's last Done) while an edit or reorder of the queue is still on its way
