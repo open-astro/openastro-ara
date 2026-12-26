@@ -181,7 +181,7 @@ class _ScreenProfileBasicsState extends ConsumerState<ScreenProfileBasics> {
                 ? null
                 : l10n.wizardBasicsSqmHelper(sky.bortle),
             onChanged: (v) => setState(() {
-              final n = double.tryParse(v.trim());
+              final n = context.l10n.readNumber(v);
               _sqmError = n == null || !isSqmReading(n)
                   ? l10n.wizardBasicsSqmError
                   : null;
@@ -202,7 +202,7 @@ class _ScreenProfileBasicsState extends ConsumerState<ScreenProfileBasics> {
             errorText: _bortleError,
             helperText: l10n.wizardBasicsBortleHelper,
             onChanged: (v) => setState(() {
-              final n = int.tryParse(v.trim());
+              final n = l10n.readWhole(v);
               _bortleError = n == null || !SiteSettingsNotifier.isValidBortle(n)
                   ? l10n.wizardBasicsBortleError
                   : null;
@@ -272,7 +272,7 @@ class _ScreenProfileBasicsState extends ConsumerState<ScreenProfileBasics> {
         ? context.l10n.wizardBasicsRange(min, max)
         : null,
     onChanged: (v) => setState(() {
-      final n = double.tryParse(v.trim());
+      final n = context.l10n.readNumber(v);
       final good = n != null && n >= min && n <= max;
       good || v.trim().isEmpty ? _badPlace.remove(field) : _badPlace.add(field);
       ref.read(wizardStepValidProvider.notifier).setValid(_badPlace.isEmpty);

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../state/wizard_state.dart';
 import '../../theme/ara_colors.dart';
+import '../../util/typed_number.dart';
 
 /// Shared chrome + field widgets for the real §37 wizard screens. Every
 /// gear screen renders inside [WizardScreenScaffold] so the stage header,
@@ -170,6 +171,18 @@ class _WizardTextFieldState extends State<WizardTextField> {
     super.dispose();
   }
 
+  NumberFormatter? get _number =>
+      widget.inputFormatters?.whereType<NumberFormatter>().firstOrNull;
+
+  /// Why nothing is taken of the text in a number field.
+  String? _unreadable() {
+    final number = _number, l10n = context.l10n, text = _controller.text;
+    if (number == null || text.trim().isEmpty || number.reads(l10n, text)) {
+      return null;
+    }
+    return number.whole ? l10n.numberNotWhole : l10n.numberUnreadable;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -179,13 +192,16 @@ class _WizardTextFieldState extends State<WizardTextField> {
         obscureText: widget.obscureText,
         keyboardType: widget.keyboardType,
         inputFormatters: widget.inputFormatters,
-        onChanged: widget.onChanged,
+        onChanged: (text) {
+          if (_number != null) setState(() {});
+          widget.onChanged(text);
+        },
         style: const TextStyle(color: AraColors.textPrimary),
         decoration: InputDecoration(
           labelText: widget.required ? '${widget.label} *' : widget.label,
           hintText: widget.hint,
           helperText: widget.helperText,
-          errorText: widget.errorText,
+          errorText: widget.errorText ?? _unreadable(),
           helperMaxLines: 3,
           filled: true,
           fillColor: AraColors.bgInput,
@@ -324,22 +340,5 @@ class WizardSectionHeader extends StatelessWidget {
   }
 }
 
-/// Input formatters shared by the numeric fields.
-class WizardInput {
-  WizardInput._();
-
-  /// Signed decimals (latitude, slope, temperatures).
-  static final List<TextInputFormatter> signedDecimal = [
-    FilteringTextInputFormatter.allow(RegExp(r'[0-9.\-]')),
-  ];
-
-  /// Unsigned decimals (focal length, aperture, pixel size).
-  static final List<TextInputFormatter> unsignedDecimal = [
-    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-  ];
-
-  /// Unsigned integers (gain, offset, steps).
-  static final List<TextInputFormatter> unsignedInt = [
-    FilteringTextInputFormatter.digitsOnly,
-  ];
-}
+/// The characters the numeric fields take.
+typedef WizardInput = NumberInput;

@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/models/discovered_device.dart';
 import 'package:openastroara/models/profile_draft.dart' show FilterDef;
@@ -114,6 +116,7 @@ Future<ProviderContainer> _pump(
   OpticsSettings? baseOptics,
   bool fanLoaded = true,
   ProfileApi? profile,
+  Locale? locale,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -142,7 +145,12 @@ Future<ProviderContainer> _pump(
   addTearDown(container.dispose);
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
-    child: const MaterialApp(home: Scaffold(body: ScreenYourEquipment())),
+    child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: locale == null ? null : appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: const Scaffold(body: ScreenYourEquipment()),
+    ),
   ));
   // Let the saved-server load, the post-frame prepare, and the parallel reads
   // all land.
@@ -272,6 +280,86 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Focal length (mm) — manual fallback'),
         findsOneWidget);
+  });
+
+  /// The page with a camera and a mount that report nothing, Details open.
+  Future<ProviderContainer> pumpDetails(WidgetTester tester, {Locale? locale}) async {
+    tester.view.physicalSize = const Size(1000, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final container = await _pump(
+      tester,
+      byType: {
+        EquipmentDeviceType.camera: [
+          _device(EquipmentDeviceType.camera, 'cam-1', 'Camera'),
+        ],
+        EquipmentDeviceType.mount: [
+          _device(EquipmentDeviceType.mount, 'mnt-1', 'Mount'),
+        ],
+      },
+      mount: const MountProps(),
+      locale: locale,
+    );
+    for (final (i, _) in find.byType(ExpansionTile).evaluate().indexed) {
+      await tester.tap(find.byType(ExpansionTile).at(i));
+      await tester.pumpAndSettle();
+    }
+    return container;
+  }
+
+  Future<void> type(WidgetTester tester, String key, String text) async {
+    await tester.enterText(find.byKey(ValueKey('details-$key')), text);
+    await tester.pumpAndSettle();
+  }
+
+  String shown(WidgetTester tester, String key) => tester
+      .widget<EditableText>(
+        find.descendant(
+          of: find.byKey(ValueKey('details-$key')),
+          matching: find.byType(EditableText),
+        ),
+      )
+      .controller
+      .text;
+
+  for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
+    testWidgets('$locale: a wizard field takes a decimal comma', (tester) async {
+      final container = await pumpDetails(tester, locale: locale);
+      final draft = container.read(wizardControllerProvider).draft;
+      await type(tester, 'camera-pixel-size', '3,76');
+      expect(draft.camera.pixelSizeMicrons, 3.76);
+      expect(shown(tester, 'camera-pixel-size'), '3,76');
+      await type(tester, 'camera-cooling', '-7,5');
+      expect(draft.camera.coolingTargetC, -7.5);
+      await type(tester, 'mount-reducer', '0,63');
+      expect(draft.telescope.reducerFactor, 0.63);
+      // In English that is a thousand, as it was.
+      await type(tester, 'mount-fl', '1,000');
+      expect(
+        draft.telescope.focalLengthMm,
+        locale.languageCode == 'en' ? 1000 : 1,
+      );
+    });
+  }
+
+  testWidgets('a wizard field says when its text is no number, and joins no digits', (
+    tester,
+  ) async {
+    final container = await pumpDetails(tester);
+    final draft = container.read(wizardControllerProvider).draft;
+    await type(tester, 'camera-pixel-size', '3,7,6');
+    expect(find.text('Enter a number.'), findsOneWidget);
+    await type(tester, 'camera-pixel-size', '3,7');
+    expect(find.text('Enter a number.'), findsNothing);
+    for (final text in ['1,5', '1.5']) {
+      await type(tester, 'camera-gain', text);
+      expect(shown(tester, 'camera-gain'), text);
+      expect(draft.camera.defaultGain, isNull, reason: text);
+      expect(find.text('Enter a whole number.'), findsOneWidget);
+    }
+    await type(tester, 'camera-gain', '1,000');
+    expect(draft.camera.defaultGain, 1000);
+    expect(find.text('Enter a whole number.'), findsNothing);
   });
 
   testWidgets('an untouched reducer field is seeded from the cloned profile, and blank means an explicit 1× (§36.10)',
