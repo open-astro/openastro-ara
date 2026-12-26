@@ -32,23 +32,27 @@ Future<List<String>> applyWizardEquipment(
   // step, so treating every slot as a deliberate "None" would disconnect and
   // forget a rig they configured elsewhere.
   final singles = <(EquipmentDeviceType, String?, String)>[
-    (EquipmentDeviceType.camera, slots.cameraDeviceId, 'Camera'),
-    (EquipmentDeviceType.filterWheel, slots.filterWheelDeviceId, 'Filter wheel'),
-    (EquipmentDeviceType.focuser, slots.focuserDeviceId, 'Focuser'),
-    (EquipmentDeviceType.mount, slots.mountDeviceId, 'Mount'),
-    (EquipmentDeviceType.rotator, slots.rotatorDeviceId, 'Rotator'),
-    (EquipmentDeviceType.dome, slots.domeDeviceId, 'Dome'),
+    (EquipmentDeviceType.camera, slots.cameraDeviceId, l.wizardReviewSlotCamera),
+    (
+      EquipmentDeviceType.filterWheel,
+      slots.filterWheelDeviceId,
+      l.wizardReviewSlotFilterWheel
+    ),
+    (EquipmentDeviceType.focuser, slots.focuserDeviceId, l.wizardReviewSlotFocuser),
+    (EquipmentDeviceType.mount, slots.mountDeviceId, l.wizardReviewSlotMount),
+    (EquipmentDeviceType.rotator, slots.rotatorDeviceId, l.wizardReviewSlotRotator),
+    (EquipmentDeviceType.dome, slots.domeDeviceId, l.wizardReviewSlotDome),
     (
       EquipmentDeviceType.weather,
       slots.observingConditionsDeviceId,
-      'Weather'
+      l.shellWeather
     ),
     (
       EquipmentDeviceType.safetyMonitor,
       slots.safetyMonitorDeviceId,
-      'Safety monitor'
+      l.wizardReviewSlotSafety
     ),
-    (EquipmentDeviceType.flatPanel, slots.flatPanelDeviceId, 'Flat panel'),
+    (EquipmentDeviceType.flatPanel, slots.flatPanelDeviceId, l.wizardReviewSlotFlatPanel),
   ];
   final anyAssigned = slots.switchDeviceIds.isNotEmpty ||
       singles.any((s) => s.$2 != null);
@@ -89,7 +93,7 @@ Future<List<String>> applyWizardEquipment(
       for (final id in slots.switchDeviceIds) {
         final note = await _connect(
             dio, discovery, EquipmentDeviceType.switchDevice, 'switch', id,
-            'Switch', l);
+            l.wizardReviewSlotSwitches(1), l);
         if (note != null) notes.add(note);
       }
     }
@@ -117,7 +121,7 @@ Future<String?> _connect(
     final device =
         devices.where((d) => d.uniqueId == assignedId).firstOrNull;
     if (device == null) {
-      return '$label: assigned device is no longer on the Alpaca bridge.';
+      return l.wizardNoteDeviceGone(label);
     }
     await dio.post<void>(
       '/api/v1/equipment/$segment/connect',

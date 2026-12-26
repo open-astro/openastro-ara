@@ -276,6 +276,7 @@ class _CalibrationBody extends StatelessWidget {
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
           FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AraColors.accentError),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Delete'),
           ),
