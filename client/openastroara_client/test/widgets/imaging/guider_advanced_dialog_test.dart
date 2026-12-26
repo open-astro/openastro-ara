@@ -168,8 +168,12 @@ void main() {
     );
     expect(GuiderAdvancedPanelTestHooks.parse(snr, ''), (null, null));
     expect(GuiderAdvancedPanelTestHooks.parse(snr, '7.5'), (7.5, null));
+    expect(GuiderAdvancedPanelTestHooks.parse(snr, '7,5'), (7.5, null));
     expect(GuiderAdvancedPanelTestHooks.parse(snr, '0').$2, isNotNull);
     expect(GuiderAdvancedPanelTestHooks.parse(ms, '1500'), (1500, null));
+    expect(GuiderAdvancedPanelTestHooks.parse(snr, '7,125'), (7.125, null));
+    expect(GuiderAdvancedPanelTestHooks.parse(ms, '1,5').$2, 'A whole number');
+    expect(GuiderAdvancedPanelTestHooks.parse(ms, '1,500'), (1500, null));
     expect(
       GuiderAdvancedPanelTestHooks.parse(ms, '1500.5').$2,
       'A whole number',

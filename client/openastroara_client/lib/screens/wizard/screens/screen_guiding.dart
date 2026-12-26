@@ -21,21 +21,29 @@ import '../../../widgets/adaptive_controls.dart';
 
 // ── shared parse helpers (same guards as the other wizard screens) ──────────
 
-int? _toInt(String raw) {
-  final t = raw.trim();
-  return t.isEmpty ? null : int.tryParse(t);
+/// As [_assignDouble], for a whole number.
+void _assignInt(
+  AppLocalizations l10n,
+  String raw,
+  void Function(int?) set,
+) {
+  final v = l10n.readWhole(raw);
+  if (v != null || raw.trim().isEmpty) set(v);
 }
 
 /// Assign a parsed double to the draft: clear on empty, but KEEP the prior
 /// value on partial/invalid input (a lone "-" or "1." mid-keystroke) instead
 /// of nulling it. Mirrors the guard in screen_profile_basics.dart.
-void _assignDouble(String raw, void Function(double?) set) {
-  final t = raw.trim();
-  if (t.isEmpty) {
+void _assignDouble(
+  AppLocalizations l10n,
+  String raw,
+  void Function(double?) set,
+) {
+  if (raw.trim().isEmpty) {
     set(null);
     return;
   }
-  final v = double.tryParse(t);
+  final v = l10n.readNumber(raw);
   if (v != null) set(v);
 }
 
@@ -222,12 +230,24 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
     return guideCameraIsMainCamera(pick, d.deviceEndpoints[id] ?? const []);
   }
 
-  /// Publish the step's validity to the shell's Next gate: an inverted
-  /// exposure range, a missing guide camera or a Guide Camera that is the
-  /// Main Camera all hold Next.
+  /// The number fields whose text cannot be read.
+  final _badFields = <Object>{};
+
+  // A field that goes away reports from its dispose, where no provider may
+  // change.
+  void _fieldError(Object field, bool bad) => scheduleMicrotask(() {
+    if (!mounted) return;
+    bad ? _badFields.add(field) : _badFields.remove(field);
+    _publishValid();
+  });
+
+  /// Publish the step's validity to the shell's Next gate: an unreadable
+  /// number, an inverted exposure range, a missing guide camera or a Guide
+  /// Camera that is the Main Camera all hold Next.
   void _publishValid() {
     ref.read(wizardStepValidProvider.notifier).setValid(
-        _g.darkMinExposureMs <= _g.darkMaxExposureMs &&
+        _badFields.isEmpty &&
+            _g.darkMinExposureMs <= _g.darkMaxExposureMs &&
             !_cameraPickNeeded &&
             !_guideIsMainCamera);
   }
@@ -422,6 +442,7 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
     final rangeInvalid = _g.darkMinExposureMs > _g.darkMaxExposureMs;
     return WizardScreenScaffold(
       step: 4,
+      onUnreadable: _fieldError,
       intro: _edit != null ? l.wizardEditGuidingIntro : l.wizardGuidingIntro,
       children: [
         WizardTextField(
@@ -631,7 +652,8 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
             initialValue: _g.guideFocalLengthMm?.toString(),
             keyboardType: TextInputType.number,
             inputFormatters: WizardInput.unsignedInt,
-            onChanged: (v) => _g.guideFocalLengthMm = _toInt(v),
+            onChanged: (v) =>
+                _assignInt(context.l10n, v, (n) => _g.guideFocalLengthMm = n),
           ),
         WizardSectionHeader(l.wizardGuidingRange),
         Padding(
@@ -716,8 +738,11 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 inputFormatters: WizardInput.unsignedDecimal,
-                onChanged: (v) =>
-                    _assignDouble(v, (d) => _g.guidePixelSizeUm = d),
+                onChanged: (v) => _assignDouble(
+                  context.l10n,
+                  v,
+                  (d) => _g.guidePixelSizeUm = d,
+                ),
               ),
             WizardTextField(
               label: l.wizardGuidingDither,
@@ -725,7 +750,7 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
               inputFormatters: WizardInput.unsignedDecimal,
-              onChanged: (v) => _assignDouble(v, (d) {
+              onChanged: (v) => _assignDouble(context.l10n, v, (d) {
                 if (d != null) _g.ditherMainPx = d;
                 if (d == null) _edit?.restore(const {'dither_main_px'});
               }),
@@ -736,7 +761,7 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
               inputFormatters: WizardInput.unsignedDecimal,
-              onChanged: (v) => _assignDouble(v, (d) {
+              onChanged: (v) => _assignDouble(context.l10n, v, (d) {
                 if (d != null) _g.settleArcsec = d;
                 if (d == null) _edit?.restore(const {'settle_arcsec'});
               }),
@@ -746,11 +771,10 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
               initialValue: _g.settleDuration.inSeconds.toString(),
               keyboardType: TextInputType.number,
               inputFormatters: WizardInput.unsignedInt,
-              onChanged: (v) {
-                final s = _toInt(v);
+              onChanged: (v) => _assignInt(context.l10n, v, (s) {
                 if (s != null) _g.settleDuration = Duration(seconds: s);
                 if (s == null) _edit?.restore(const {'settle_time_sec'});
-              },
+              }),
             ),
           ],
         ),

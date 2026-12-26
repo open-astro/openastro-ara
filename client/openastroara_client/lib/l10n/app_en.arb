@@ -7470,6 +7470,18 @@
   "@calibrationLightPrompt": {
     "description": "The calibration run's first step with no flat panel: the question its pill asks before the flats"
   },
+  "calibrationDarkExposures": "Exposures (s, comma-separated)",
+  "@calibrationDarkExposures": {
+    "description": "Build dark library: label of the list of exposures. A language that writes 0,5 with a comma asks for a semicolon between the numbers"
+  },
+  "calibrationDarkExposuresBad": "Exposures: comma-separated seconds, e.g. 60, 300",
+  "@calibrationDarkExposuresBad": {
+    "description": "Build dark library: the list of exposures cannot be read. The sign between the numbers is the one calibrationDarkExposures asks for"
+  },
+  "calibrationDarkTemperatures": "Sensor temperatures (°C, comma-separated)",
+  "@calibrationDarkTemperatures": {
+    "description": "Build dark library: label of the list of sensor temperatures. The sign between the numbers is the one calibrationDarkExposures asks for"
+  },
   "calibrationNextTwilightDusk": "Next twilight: dusk, from {time}.",
   "@calibrationNextTwilightDusk": {
     "description": "Standard's flats window, Twilight sky picked: when the next twilight starts, at dusk (HH:MM, local)",
@@ -8536,6 +8548,14 @@
   "wizardKitResetOnSave": "Reset to default on Save",
   "@wizardKitResetOnSave": {
     "description": "Wizard: tooltip of the clear button on an optional field"
+  },
+  "numberUnreadable": "Enter a number.",
+  "@numberUnreadable": {
+    "description": "Under a number field whose text is no number"
+  },
+  "numberNotWhole": "Enter a whole number.",
+  "@numberNotWhole": {
+    "description": "Under a field for whole numbers whose text is none, for example 1.5"
   },
   "wizardBasicsIntro": "Name this profile and (optionally) set your observing site. Everything here can be changed later in Settings.",
   "@wizardBasicsIntro": {

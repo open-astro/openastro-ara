@@ -6195,6 +6195,17 @@ class AppLocalizationsPt extends AppLocalizations {
       'Put the screen or light box over the scope, then press Resume to take the flats.';
 
   @override
+  String get calibrationDarkExposures => 'Exposures (s, comma-separated)';
+
+  @override
+  String get calibrationDarkExposuresBad =>
+      'Exposures: comma-separated seconds, e.g. 60, 300';
+
+  @override
+  String get calibrationDarkTemperatures =>
+      'Sensor temperatures (°C, comma-separated)';
+
+  @override
   String calibrationNextTwilightDusk(String time) {
     return 'Next twilight: dusk, from $time.';
   }
@@ -7048,6 +7059,12 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get wizardKitResetOnSave => 'Reset to default on Save';
+
+  @override
+  String get numberUnreadable => 'Enter a number.';
+
+  @override
+  String get numberNotWhole => 'Enter a whole number.';
 
   @override
   String get wizardBasicsIntro =>
@@ -19204,6 +19221,18 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Coloque a tela ou caixa de luz sobre o telescópio e toque em Retomar para fazer os flats.';
 
   @override
+  String get calibrationDarkExposures =>
+      'Exposições (s), separadas por ponto e vírgula';
+
+  @override
+  String get calibrationDarkExposuresBad =>
+      'Exposições: segundos separados por ponto e vírgula, por exemplo 60; 300';
+
+  @override
+  String get calibrationDarkTemperatures =>
+      'Temperaturas do sensor (°C), separadas por ponto e vírgula';
+
+  @override
   String calibrationNextTwilightDusk(String time) {
     return 'Próximo crepúsculo: anoitecer, a partir das $time.';
   }
@@ -20067,6 +20096,12 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get wizardKitResetOnSave => 'Restaurar o padrão ao salvar';
+
+  @override
+  String get numberUnreadable => 'Digite um número.';
+
+  @override
+  String get numberNotWhole => 'Digite um número inteiro.';
 
   @override
   String get wizardBasicsIntro =>
