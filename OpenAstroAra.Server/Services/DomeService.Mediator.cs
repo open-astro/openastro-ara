@@ -229,7 +229,7 @@ public sealed partial class DomeService : IDomeMediator {
     private static bool ReadAtPark(IDomeDevice c) => c.AtPark;
     private static bool ReadAtHome(IDomeDevice c) => c.AtHome;
     private static bool ReadSlewing(IDomeDevice c) => c.Slewing;
-    private static bool AzimuthReached(IDomeDevice c, double target) => Math.Abs(c.Azimuth - target) < AzimuthToleranceDeg;
+    private static bool AzimuthReached(IDomeDevice c, double target) => RotatorDriftWatch.AngularDistanceDeg(c.Azimuth, target) < AzimuthToleranceDeg;
 
     private static double NormalizeAzimuth(double deg) {
         var a = deg % 360.0;
