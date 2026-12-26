@@ -92,6 +92,11 @@ void main() {
         r'profile C:\Users\Sam': r'profile C:\Users\[REDACTED-USER]',
         r"path = 'C:\Users\Sam Example\AppData\ara.log'":
             r"path = 'C:\Users\[REDACTED-USER]\AppData\ara.log'",
+        r"path = 'C:\Users\Sam Example', errno = 5":
+            r"path = 'C:\Users\[REDACTED-USER]', errno = 5",
+        r"path = 'C:\Users\Sam O'Example'": r"path = 'C:\Users\[REDACTED-USER]'",
+        r'{"path":"C:\\Users\\Sam Example","size":5}':
+            r'{"path":"C:\\Users\\[REDACTED-USER]","size":5}',
         'file:///C:/Users/Sam%20Example/ara/main.dart':
             'file:///C:/Users/[REDACTED-USER]/ara/main.dart',
       });
@@ -155,6 +160,8 @@ void main() {
             'ws://[REDACTED-HOST]/api/v1/ws closed',
         'GET http://observatory:5555/api/v1/server/info':
             'GET http://[REDACTED-HOST]:5555/api/v1/server/info',
+        'reached by 2026-rig:4400, by usb-box:4400 and by observatory.cc:4400':
+            'reached by [REDACTED-HOST]:4400, by [REDACTED-HOST]:4400 and by [REDACTED-HOST]:4400',
       });
       keeps([
         'http://localhost:5555/, address = localhost, port = 5555',
@@ -162,6 +169,17 @@ void main() {
         'done at 22:00:01, guider at localhost:4400, api at 8.8.8.8:443',
         'no such host: unknown error',
         'GET https://example.org/x',
+      ]);
+    });
+
+    test('a time, a source line or a USB port is not a computer name', () {
+      keeps([
+        'setting system clock to 2026-10-28T20:00:01 UTC (1793217601)',
+        'GPS fix taken at 2026-10-28T20:00+00:00',
+        'handler threw at alpaca_server.cpp:1234',
+        'at stellarium.js:1234:5',
+        'at main.dart:42',
+        'USB HID v1.10 Device [Example] on usb-0000:01:00.0-1.2/input0',
       ]);
     });
 

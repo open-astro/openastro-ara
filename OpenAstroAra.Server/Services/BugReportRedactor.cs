@@ -93,8 +93,9 @@ public static partial class BugReportRedactor {
     private static partial Regex PosixUserPath();
 
     // One or two backslashes: a Windows path inside serialized JSON (system-info, a CLEF log line) is
-    // escaped as C:\\Users\\name\\. A name may hold spaces, which only show as part of it when the path goes on.
-    [GeneratedRegex(@"([A-Za-z]:\\{1,2}Users\\{1,2})(?:[^\\/:*?""<>|\r\n]+(?=\\)|[^\\/:*?""<>|\s',;()\[\]{}]+)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    // escaped as C:\\Users\\name\\. A name may hold spaces, which only show as part of it when the path goes on or
+    // stands in quotes.
+    [GeneratedRegex(@"([A-Za-z]:\\{1,2}Users\\{1,2})(?:[^\\/:*?""<>|\r\n]+(?=\\)|(?<=[""'][A-Za-z]:\\{1,2}Users\\{1,2})[^\\/:*?""<>|\r\n]+?(?=[""'](?!\w))|[^\\/:*?""<>|\s',;()\[\]{}]+)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex WindowsUserPath();
 
     // RFC 1918 ranges only: a public address in a log is a deliberate remote-access config, not a LAN leak.
@@ -112,18 +113,21 @@ public static partial class BugReportRedactor {
     private static partial Regex LanHostname();
 
     // A name without a dot is a LAN name too, but reads like any other word: only where a host must stand, in a
-    // URL, in .NET's "Connection refused (name:port)" and in Ara's own "the guider at name:port".
-    [GeneratedRegex(@"((?:https?|wss?)://)(?!localhost\b)[\w-]+(?=[:/\s""'\\?#,;)\]]|\.?(?:\s|$))|(\()(?!localhost\b)[A-Za-z][\w-]*(?=:\d{3,5}\))|(\b(?:at|to|from|on|by|host|server|camera|started:|skipped:) )(?!localhost\b)(?=[\d.-]*[A-Za-z_])[\w.-]+(?=:\d{2,5}\b)", RegexOptions.CultureInvariant)]
+    // URL, in .NET's "Connection refused (name:port)" and in Ara's own "the guider at name:port". The last also fits a
+    // time ("at 2026-10-28T20:00"), a source line ("at main.cpp:42") and a USB port ("on usb-0000:01:00.0"): those stay.
+    [GeneratedRegex(@"((?:https?|wss?)://)(?!localhost\b)[\w-]+(?=[:/\s""'\\?#,;)\]]|\.?(?:\s|$))|(\()(?!localhost\b)[A-Za-z][\w-]*(?=:\d{3,5}\))|(\b(?:at|to|from|on|by|host|server|camera|started:|skipped:) )(?!localhost\b|" + NotAHost + @")(?=[\d.-]*[A-Za-z_])[\w.-]+(?=:\d{2,5}\b)", RegexOptions.CultureInvariant)]
     private static partial Regex BareHostname();
+
+    private const string NotAHost = @"\d{4}-\d\d-\d\dT\d\d:|(?:usb|pci)-?\d{4}:|[\w.-]+\.(?:c|cpp|cs|dart|h|hpp|js):";
 
     // The computers Ara's own log names (the app's in "slot granted to …", a device's or the guider's in "… at
     // {Host}:{Port}", the rig's in "mDNS advertising …"), by property in the log file, where the message holds the
-    // same value once more in quotes. BugReportRedactorTest holds every such message against these two patterns.
-    [GeneratedRegex(@"""(?:(?:Old|New)?Hostname|Host|Instance|Endpoint|(?<=""Hostname"":""[^""]*"","")Holder)"":""(?!localhost["":]|[\d.:/]*"")([^""\\:\[][^""\\:]*)", RegexOptions.CultureInvariant)]
+    // same value once more in quotes. BugReportRedactorTest holds every message with such a field against these two patterns.
+    [GeneratedRegex(@"""(?:(?:Old|New)?Hostname|Host|OldAddress|Instance|Endpoint|(?<=""Hostname"":""[^""]*"","")Holder)"":""(?!localhost["":]|[\d.:/]*"")([^""\\:\[][^""\\:]*)", RegexOptions.CultureInvariant)]
     private static partial Regex LoggedHost();
 
     // The same messages in the journal, which holds the console's text: no quotes, so the words around the name decide.
-    [GeneratedRegex(@"slot (?:granted to|claimed by) (?<pc>" + PcName + @") \((?:dead|takeover)|takeover: (?<pc>" + PcName + @") allowed (?<pc>" + PcName + @") to take over|takeover request to (?<pc>" + PcName + @") timed out|delivered to holder (?<pc>" + PcName + @")$|claim by (?<pc>" + PcName + @") refused \S+ (?<pc>" + PcName + @") holds the slot|backup-stream slot released by (?<pc>" + PcName + @")$|frame \S+ acked by (?<pc>" + PcName + @")$|ack for frame \S+ from (?<pc>" + PcName + @") refused|mDNS advertising '(?<pc>" + PcName + @")' as |resolve PHD2 server (?<pc>" + PcName + @"): ", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"slot (?:granted to|claimed by) (?<pc>" + PcName + @") \((?:dead|takeover)|takeover: (?<pc>" + PcName + @") allowed (?<pc>" + PcName + @") to take over|takeover request to (?<pc>" + PcName + @") timed out|delivered to holder (?<pc>" + PcName + @")$|claim by (?<pc>" + PcName + @") refused \S+ (?<pc>" + PcName + @") holds the slot|backup-stream slot released by (?<pc>" + PcName + @")$|frame \S+ acked by (?<pc>" + PcName + @")$|ack for frame \S+ from (?<pc>" + PcName + @") refused|mDNS advertising '(?<pc>" + PcName + @")' as |resolve PHD2 server (?<pc>" + PcName + @"): |was saved under (?!\[|[\d.]+,)(?<pc>" + PcName + @"), which no longer serves", RegexOptions.CultureInvariant)]
     private static partial Regex SpokenHost();
 
     private const string PcName = @"[^""\\\r\n]+?";

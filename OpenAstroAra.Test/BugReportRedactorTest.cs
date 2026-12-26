@@ -27,6 +27,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace OpenAstroAra.Test {
 
@@ -204,6 +205,9 @@ namespace OpenAstroAra.Test {
         [TestCase("at main (file:///home/sam/ara/lib/main.dart:12:3)", "at main (file:///home/[REDACTED-USER]/ara/lib/main.dart:12:3)")]
         [TestCase(@"profile C:\Users\Sam", @"profile C:\Users\[REDACTED-USER]")]
         [TestCase(@"open C:\Users\Sam Example\AppData\ara.log", @"open C:\Users\[REDACTED-USER]\AppData\ara.log")]
+        [TestCase(@"path = 'C:\Users\Sam Example', errno = 5", @"path = 'C:\Users\[REDACTED-USER]', errno = 5")]
+        [TestCase(@"path = 'C:\Users\Sam O'Example'", @"path = 'C:\Users\[REDACTED-USER]'")]
+        [TestCase(@"{""path"":""C:\\Users\\Sam Example"",""size"":5}", @"{""path"":""C:\\Users\\[REDACTED-USER]"",""size"":5}")]
         [TestCase("file:///C:/Users/Sam%20Example/ara/main.dart", "file:///C:/Users/[REDACTED-USER]/ara/main.dart")]
         [TestCase("GET /api/v1/telescope/home 200", "GET /api/v1/telescope/home 200")]
         public void A_home_path_loses_the_user_name(string line, string expected) {
@@ -252,10 +256,21 @@ namespace OpenAstroAra.Test {
         [TestCase("GET http://observatory.fritz.box:11111/", "GET http://[REDACTED-HOST].fritz.box:11111/")]
         [TestCase("Lost the link to the guider at observatory:4400. It runs on another machine", "Lost the link to the guider at [REDACTED-HOST]:4400. It runs on another machine")]
         [TestCase("done at 22:00:01, guider at localhost:4400, api at 8.8.8.8:443", "done at 22:00:01, guider at localhost:4400, api at 8.8.8.8:443")]
+        [TestCase("reached by 2026-rig:4400, by usb-box:4400 and by observatory.cc:4400", "reached by [REDACTED-HOST]:4400, by [REDACTED-HOST]:4400 and by [REDACTED-HOST]:4400")]
+        [TestCase("Telescope 'Mount' (7) was saved under 192.168.0.10, which no longer serves it", "Telescope 'Mount' (7) was saved under [REDACTED-IP], which no longer serves it")]
         [TestCase("systemd[1]: Hostname set to <observatory>.", "systemd[1]: Hostname set to <[REDACTED-HOST]>.")]
         [TestCase("Requested-By: sam (1000)", "Requested-By: [REDACTED-USER] (1000)")]
         public void A_bare_computer_or_login_name_is_scrubbed_where_its_place_is_known(string line, string expected) {
             Assert.That(BugReportRedactor.RedactText(line, BugReportSharingMode.Redacted), Is.EqualTo(expected));
+        }
+
+        [TestCase("rtc_cmos PNP0B00:00: setting system clock to 2026-10-28T20:00:01 UTC (1793217601)")]
+        [TestCase("GPS fix taken at 2026-10-28T20:00+00:00")]
+        [TestCase("handler threw at alpaca_server.cpp:1234")]
+        [TestCase("at stellarium.js:1234:5")]
+        [TestCase("input,hidraw0: USB HID v1.10 Device [Example] on usb-0000:01:00.0-1.2/input0")]
+        public void A_time_a_source_line_or_a_usb_port_is_not_a_computer_name(string line) {
+            Assert.That(BugReportRedactor.RedactText(line, BugReportSharingMode.Redacted), Is.EqualTo(line));
         }
 
         [Test]
@@ -269,27 +284,29 @@ namespace OpenAstroAra.Test {
             });
         }
 
-        // Every message of the daemon that names a computer, as each log holds it: the log file (compact JSON, with the
-        // properties) and the journal (the console's text). A new message that no pattern knows fails here.
+        // Every message of the daemon with a field that by its name holds a computer, as each log holds it: the log file
+        // (compact JSON, with the properties) and the journal (the console's text). A new one that no pattern knows fails here.
         [Test]
         public void Every_log_message_that_names_a_computer_is_scrubbed_in_both_logs() {
-            string[] named = ["Hostname", "OldHostname", "NewHostname", "Host", "Instance", "Endpoint"];
+            string[] yesOrNo = ["ShutDownHost", "RestartHost"];
+            bool NamesAComputer(string field) =>
+                Regex.IsMatch(field, "Host|Address|Endpoint|Instance|Machine|Computer|Server", RegexOptions.CultureInvariant) && !yesOrNo.Contains(field);
             var messages = typeof(BugReportRedactor).Assembly.GetTypes()
                 .SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
                 .Select(m => m.GetCustomAttribute<LoggerMessageAttribute>()?.Message)
                 .OfType<string>()
-                .Where(m => named.Any(n => m.Contains("{" + n + "}", StringComparison.Ordinal)))
+                .Select(m => new MessageTemplateParser().Parse(m))
+                .Where(t => t.Tokens.OfType<PropertyToken>().Any(p => NamesAComputer(p.PropertyName)))
                 .ToList();
             Assert.That(messages, Has.Count.GreaterThanOrEqualTo(20), "the messages were found");
 
             Assert.Multiple(() => {
-                foreach (var message in messages) {
-                    var template = new MessageTemplateParser().Parse(message);
+                foreach (var template in messages) {
                     var properties = template.Tokens.OfType<PropertyToken>().Select(p => p.PropertyName).Distinct()
                         .Select((name, i) => new LogEventProperty(name, new ScalarValue(name switch {
                             "Port" => 11111,
                             "Endpoint" => "SAMS-LAPTOP:11111/0",
-                            _ when named.Contains(name) || name == "Holder" => i == 0 ? "SAMS-LAPTOP" : "SAMS-TABLET",
+                            _ when NamesAComputer(name) || name == "Holder" => i == 0 ? "SAMS-LAPTOP" : "SAMS-TABLET",
                             _ => "7",
                         })));
                     var logged = new LogEvent(new DateTimeOffset(2026, 10, 28, 22, 0, 1, TimeSpan.Zero), LogEventLevel.Information, null, template, properties);

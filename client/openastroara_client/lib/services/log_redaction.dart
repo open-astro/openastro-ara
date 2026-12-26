@@ -61,9 +61,9 @@ class LogRedaction {
   );
 
   /// `C:\Users\<user>`. A name may hold spaces, which only show as part of it
-  /// when the path goes on.
+  /// when the path goes on or stands in quotes.
   static final RegExp _windowsUser = RegExp(
-    r'''([A-Z]:\\{1,2}Users\\{1,2})(?:[^\\/:*?"<>|\r\n]+(?=\\)|[^\\/:*?"<>|\s',;()\[\]{}]+)''',
+    r'''([A-Z]:\\{1,2}Users\\{1,2})(?:[^\\/:*?"<>|\r\n]+(?=\\)|(?<=["'][A-Z]:\\{1,2}Users\\{1,2})[^\\/:*?"<>|\r\n]+?(?=["'](?!\w))|[^\\/:*?"<>|\s',;()\[\]{}]+)''',
     caseSensitive: false,
   );
 
@@ -97,11 +97,18 @@ class LogRedaction {
   /// only where a host must stand, in a URL, in Dart's socket errors
   /// (`Failed host lookup: 'name'`, `address = name, port = 5555`,
   /// `host: name, port: 5555`) and in the daemon's (`Connection refused
-  /// (name:port)`, `the guider at name:port`).
+  /// (name:port)`, `the guider at name:port`). The last also fits a time (`at
+  /// 2026-10-28T20:00`), a source line (`at main.cpp:42`) and a USB port (`on
+  /// usb-0000:01:00.0`): those stay.
   static final RegExp _bareHost = RegExp(
-    r'''((?:https?|wss?)://|Failed host lookup: '|\baddress = |\bhost: (?=[\w-]+(?:, port: |:\d)))(?!localhost\b)[\w-]+(?=[:/\s"'\\?#,;)\]]|\.?(?:\s|$))|(\()(?!localhost\b)[a-z][\w-]*(?=:\d{3,5}\))|(\b(?:at|to|from|on|by|host|server|camera|started:|skipped:) )(?!localhost\b)(?=[\d.-]*[a-z_])[\w.-]+(?=:\d{2,5}\b)''',
+    r'''((?:https?|wss?)://|Failed host lookup: '|\baddress = |\bhost: (?=[\w-]+(?:, port: |:\d)))(?!localhost\b)[\w-]+(?=[:/\s"'\\?#,;)\]]|\.?(?:\s|$))|(\()(?!localhost\b)[a-z][\w-]*(?=:\d{3,5}\))|(\b(?:at|to|from|on|by|host|server|camera|started:|skipped:) )(?!localhost\b|'''
+    '$_notAHost'
+    r')(?=[\d.-]*[a-z_])[\w.-]+(?=:\d{2,5}\b)',
     caseSensitive: false,
   );
+
+  static const _notAHost =
+      r'\d{4}-\d\d-\d\dT\d\d:|(?:usb|pci)-?\d{4}:|[\w.-]+\.(?:c|cpp|cs|dart|h|hpp|js):';
 
   static final RegExp _beginKey = RegExp(
     r'-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----',
