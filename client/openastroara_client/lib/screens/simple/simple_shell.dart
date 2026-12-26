@@ -4224,7 +4224,12 @@ class _GuidingBar extends ConsumerWidget {
         vertical: AraSpace.s4,
       ),
       child: LayoutBuilder(
-        builder: (context, box) => Row(
+        builder: (context, box) {
+          // Beside large labels on a small phone there is no room to draw a
+          // graph: the labels have the row.
+          final graph =
+              box.maxWidth >= MediaQuery.textScalerOf(context).scale(80);
+          return Row(
         children: [
           // The labels take what they need (a third at most, and less than half
           // of a phone's half row); the graph fills
@@ -4232,10 +4237,12 @@ class _GuidingBar extends ConsumerWidget {
           // half the width and 32 pt).
           ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: math.min(
-                MediaQuery.sizeOf(context).width / 3,
-                box.maxWidth * 0.45,
-              ),
+              maxWidth: graph
+                  ? math.min(
+                      MediaQuery.sizeOf(context).width / 3,
+                      box.maxWidth * 0.45,
+                    )
+                  : box.maxWidth,
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -4262,6 +4269,7 @@ class _GuidingBar extends ConsumerWidget {
               ],
             ),
           ),
+          if (graph) ...[
           const SizedBox(width: 14),
           Expanded(
             child: CustomPaint(
@@ -4287,8 +4295,10 @@ class _GuidingBar extends ConsumerWidget {
               ),
             ],
           ),
+          ],
         ],
-      ),
+      );
+        },
       ),
     );
   }

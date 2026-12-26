@@ -438,12 +438,20 @@ class PhoneSheetBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(builder: _body);
+  }
+
+  Widget _body(BuildContext context, BoxConstraints room) {
     // Typing in a short window: the buttons scroll with the rest, or the field
-    // would have no room.
+    // would have no room. The same with large text on a very small phone, where
+    // they would stand over the deck.
     final typing =
         MediaQuery.viewInsetsOf(context).bottom > 0 ||
         PhoneHeaderSlot.typingIn(context);
-    final pinned = foot != null && !typing;
+    final pinned =
+        foot != null &&
+        !typing &&
+        room.maxHeight >= 22 + MediaQuery.textScalerOf(context).scale(60);
     final sideways = PhoneLook.sidewaysOf(context);
     final gap = sideways ? AraSpace.s8 : AraSpace.s12;
     // A lone child that has groups of its own puts them side by side itself.

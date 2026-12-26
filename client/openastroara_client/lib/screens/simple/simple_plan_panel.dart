@@ -2834,9 +2834,21 @@ class _TargetCard extends StatelessWidget {
             ? l.planNotAbove30
             : l.planHoursLeft(hours.toStringAsFixed(1)),
     ].join(' · ');
+    final pick = TextButton(
+      key: const Key('simple-run-pick-in-sky'),
+      onPressed: onPickInSky,
+      // linkText pinned on the card, not left to the TextButton theme.
+      style: TextButton.styleFrom(foregroundColor: AraColors.linkText),
+      child: Text(l.planPickInSky),
+    );
     return KeyedSubtree(
       key: const Key('simple-run-target-card'),
-      child: Row(
+      child: LayoutBuilder(builder: (context, box) {
+        // Large text on a very small phone: beside the button the name would
+        // have no room.
+        final under =
+            box.maxWidth < MediaQuery.textScalerOf(context).scale(150);
+        return Row(
         spacing: AraSpace.s8,
         children: [
           SimpleTargetPicture(sel: sel, id: 'simple-run-target'),
@@ -2856,18 +2868,14 @@ class _TargetCard extends StatelessWidget {
                   style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
                 ),
                 Text(status, style: kSimpleText),
+                if (under) pick,
               ],
             ),
           ),
-          TextButton(
-            key: const Key('simple-run-pick-in-sky'),
-            onPressed: onPickInSky,
-            // linkText pinned on the card, not left to the TextButton theme.
-            style: TextButton.styleFrom(foregroundColor: AraColors.linkText),
-            child: Text(l.planPickInSky),
-          ),
+          if (!under) pick,
         ],
-      ),
+      );
+      }),
     );
   }
 }
