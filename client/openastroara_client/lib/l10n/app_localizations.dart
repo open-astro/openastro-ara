@@ -3258,6 +3258,12 @@ abstract class AppLocalizations {
   /// **'Tap the shutter to start the plan'**
   String get planTapShutter;
 
+  /// Plan whose target is still down: hint in the middle of the screen before the first picture, in place of planTapShutter (HH:MM). The plan does not start by itself
+  ///
+  /// In en, this message translates to:
+  /// **'The target rises at {time}. You can start the plan then.'**
+  String planWaitsForRise(String time);
+
   /// Shutter screen-reader label: start the run
   ///
   /// In en, this message translates to:

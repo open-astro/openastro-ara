@@ -224,6 +224,15 @@ final _ways = <(String, String, _Pick, String, String)>[
   ),
 ];
 
+/// Last of all: its queue stays, so that Plan has no other words after it.
+final (String, String, _Pick, String, String) _toRise = (
+  'Plan with a target that is down',
+  'plan',
+  (app, _, _) => app.read(simpleRunProvider.notifier).state = _riseAt(DateTime(2100, 1, 1, 23, 58)),
+  'The target rises at 23:58. You can start the plan then.',
+  'O alvo nasce às 23:58. Você pode iniciar o plano nessa hora.',
+);
+
 void main() {
   setUpAll(prepareLooks);
 
@@ -371,7 +380,7 @@ void main() {
     await closeLook(tester, shell);
   });
 
-  testWidgets("no hint in the middle while the plan's target is down; at its rise it comes by itself", (tester) async {
+  testWidgets("the hint in the middle says when a plan's target that is down rises; at its rise it says to start", (tester) async {
     var now = DateTime(2026, 1, 10, 21);
     final shell = await _show(
       tester,
@@ -383,7 +392,7 @@ void main() {
       ],
     );
     await _mode(tester, 'plan');
-    expect((_says(tester), _live(tester)), (null, false));
+    expect((_says(tester), _live(tester)), ('The target rises at 21:00. You can start the plan then.', false));
     now = now.add(const Duration(seconds: 5));
     await tester.pump(const Duration(seconds: 5));
     await tester.pump();
@@ -401,7 +410,7 @@ void main() {
       ],
     );
     await _mode(tester, 'plan');
-    expect((_says(tester), _live(tester)), (null, false));
+    expect((_says(tester), _live(tester)), ('The target rises at 22:00. You can start the plan then.', false));
     // Asleep: the clock goes on, the app's timers stand still.
     now = now.add(const Duration(hours: 2));
     await tester.pump(const Duration(seconds: 10));
@@ -454,7 +463,7 @@ void main() {
       for (final size in const [Size(360, 640), _upright, Size(667, 375), _side]) {
         final (rig, link) = (_rig(), RigLink());
         final shell = await _show(tester, size: size, rig: rig, link: link);
-        for (final (name, mode, pick, en, pt) in _ways) {
+        for (final (name, mode, pick, en, pt) in [..._ways, _toRise]) {
           await _mode(tester, mode);
           pick(shell, rig, link);
           await settle(tester);

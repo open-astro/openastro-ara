@@ -731,9 +731,9 @@ final simplePlanWaitsForRiseProvider = Provider.autoDispose<bool>((ref) {
   return true;
 });
 
-/// Before the first picture, what [SimpleRunShutter] starts. None while the
-/// plan runs, or waits for its target to rise; nor in Preflight, where focus
-/// and polar alignment come first.
+/// Before the first picture, what [SimpleRunShutter] starts, or when: a plan
+/// waits for its target to rise. None while the plan runs; nor in Preflight,
+/// where focus and polar alignment come first.
 String? simplePlanHint(BuildContext context, WidgetRef ref) {
   final l10n = context.l10n;
   final run = ref.watch(simpleRunProvider);
@@ -749,7 +749,10 @@ String? simplePlanHint(BuildContext context, WidgetRef ref) {
   if (run.busy) return null;
   return switch (simpleRunPhase(run, info)) {
     SimpleRunPhase.none => starts ? words : l10n.planPickTargetFirst,
-    SimpleRunPhase.ready when !waits => words,
+    SimpleRunPhase.ready when !waits || words == null => words,
+    SimpleRunPhase.ready => l10n.planWaitsForRise(
+      _hhmm(run.targets.first.rise!.toLocal()),
+    ),
     _ => null,
   };
 }
