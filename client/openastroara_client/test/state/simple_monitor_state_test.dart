@@ -407,14 +407,23 @@ void main() {
     });
   }
 
-  test('Monitor opened while the rig centres shows no time left of a frame', () async {
-    final rig = await _rig(
-      run: _running(step: 'Centring on M 42'),
-      cam: _cam(runtime: 'exposing', pct: 50),
-    );
-    expect(rig.read().now.word, MonitorNowWord.working);
-    expect(rig.read().now.frameEndsAt, isNull);
-  });
+  // The last three: Resume first brings the mount back or waits for the guider
+  // (SequencerService.FlipResume.cs, SequencerService.PanelGuiding.cs).
+  for (final step in [
+    'Centring on M 42',
+    'Resumed — going back to the target',
+    'Resumed — unparking the mount and going back to the target',
+    'Resumed — waiting for the guider to finish starting',
+  ]) {
+    test('Monitor opened while the rig says $step shows no time left of a frame', () async {
+      final rig = await _rig(
+        run: _running(step: step),
+        cam: _cam(runtime: 'exposing', pct: 50),
+      );
+      expect(rig.read().now.word, MonitorNowWord.working);
+      expect(rig.read().now.frameEndsAt, isNull);
+    });
+  }
 
   // After Pause and Resume the rig takes the same light again, and its step keeps
   // these words until the next one (SequencerService.ResumedDescription).

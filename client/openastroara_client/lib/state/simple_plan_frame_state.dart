@@ -74,7 +74,7 @@ bool simpleTakesFrame(String? rigStep, String? shot, {bool light = false}) =>
       'plate-solve' || 'analysis' => false,
       null =>
         rigStep == null ||
-            rigStep.startsWith('Resumed') ||
+            rigStep == 'Resumed — trying the step again' ||
             (light
                 ? rigStep.startsWith('Exposure ') && rigStep.contains(' s LIGHT')
                 : rigStep.startsWith(RegExp('Exposure |Flat |Sky flat'))),
