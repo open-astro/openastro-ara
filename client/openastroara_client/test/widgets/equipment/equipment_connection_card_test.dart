@@ -1,8 +1,15 @@
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/discovered_device.dart';
 import 'package:openastroara/models/equipment_device_status.dart';
+import 'package:openastroara/models/server.dart';
+import 'package:openastroara/services/equipment_discovery_api.dart';
+import 'package:openastroara/state/equipment/equipment_discovery_provider.dart';
+import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/equipment_connection_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/widgets/equipment/equipment_connection_card.dart';
@@ -18,8 +25,12 @@ class _Status extends EquipmentDeviceStatus {
 
 class _Calls {
   final List<String> log = [];
+
+  /// The rig refuses the connect with this.
+  Object? refuseConnect;
   Future<bool> connect(DiscoveredDevice d) async {
     log.add('connect:${d.name}');
+    if (refuseConnect case final Object e) throw e;
     return true;
   }
 
@@ -39,17 +50,46 @@ class _Calls {
   }
 }
 
+const _server = AraServer(hostname: 'h', port: 5555);
+
+/// One device to pick in the chooser.
+class _Discovery extends EquipmentDiscoveryApi {
+  _Discovery(super.server);
+
+  @override
+  Future<List<DiscoveredDevice>> discover(EquipmentDeviceType type, {bool forceRefresh = false}) async => const [
+    DiscoveredDevice(
+      uniqueId: 'cam-1',
+      name: 'Mini',
+      deviceType: EquipmentDeviceType.camera,
+      hostName: 'rig.example',
+      ipAddress: 'rig.example',
+      ipPort: 6800,
+      alpacaDeviceNumber: 1,
+      useHttps: false,
+    ),
+  ];
+}
+
 Future<_Calls> _pump(
   WidgetTester tester,
   _Status? status, {
   bool withForget = true,
   bool withReconnect = true,
+  Locale? locale,
 }) async {
   final calls = _Calls();
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [serverLinkUpProvider.overrideWith((ref) => true)],
+      overrides: [
+        serverLinkUpProvider.overrideWith((ref) => true),
+        activeServerProvider.overrideWithValue(_server),
+        equipmentDiscoveryApiFactoryProvider.overrideWithValue(_Discovery.new),
+      ],
       child: MaterialApp(
+        locale: locale,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
           body: EquipmentConnectionCard<_Status>(
             status: AsyncData<_Status?>(status),
@@ -165,6 +205,32 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
     await tester.pumpAndSettle();
     expect(calls.log, ['forget']);
+  });
+
+  // #1847 — the card both looks connect with; the raw 409 as the device's API passes it on.
+  testWidgets("a refused connect says why in the app's language", (tester) async {
+    const locale = Locale('pt', 'BR');
+    final calls = await _pump(tester, null, locale: locale);
+    final request = RequestOptions(path: '/camera/connect');
+    calls.refuseConnect = DioException.badResponse(
+      statusCode: 409,
+      requestOptions: request,
+      response: Response(
+        requestOptions: request,
+        statusCode: 409,
+        data: {
+          'reason': 'guide-camera-in-use',
+          'title': 'The guider is using that camera',
+          'detail': "The rig's English sentence.",
+        },
+      ),
+    );
+    await tester.tap(find.text('Connect…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mini'));
+    await tester.pumpAndSettle();
+    expect(calls.log, ['connect:Mini']);
+    expect(find.textContaining(lookupAppLocalizations(locale).refusalGuideCameraInUse), findsOneWidget);
   });
 
   testWidgets(

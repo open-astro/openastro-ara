@@ -166,6 +166,24 @@ void main() {
     }
   });
 
+  // As most API files pass it on: the raw 409.
+  test('a refused filter wheel, main camera or cancel says what is wrong and what to do, in both languages', () {
+    const words = {
+      'filter-wheel-not-connected': ('No filter wheel is connected. Connect it', 'Nenhuma roda de filtros está conectada. Conecte-a'),
+      'not-manual-filter-wheel': ('manual filter wheel is not in use', 'roda de filtros manual não está em uso'),
+      'manual-wheel-no-filters': ('Name them in Filter wheel settings', 'Dê nome a eles em Configurações da roda de filtros'),
+      'guide-camera-in-use': ('disconnect the guider first', 'desconecte o guia primeiro'),
+      'offset-calibration-not-running': ('nothing to stop', 'nada para parar'),
+      'offset-calibration-no-results': ('to save or discard', 'para salvar ou descartar'),
+      'autofocus-not-running': ('nothing to cancel', 'nada para cancelar'),
+    };
+    for (final MapEntry(key: reason, value: (en, pt)) in words.entries) {
+      final refused = _raw({'reason': reason, 'title': 'A human title', 'detail': _detail});
+      expect(failureReason(_en, refused), contains(en));
+      expect(failureReason(_pt, refused), contains(pt));
+    }
+  });
+
   // Every `routine` the daemon sends (CompositionRootSmokeTest, ComposedRoutines).
   test('a start refused for another routine names that routine, in both languages', () {
     String words(AppLocalizations l, String? routine) => failureReason(
