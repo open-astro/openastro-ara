@@ -13,7 +13,7 @@
 - **Live View says why the rig refused it**, in place of "server returned 409".
 
 ### Fixed (Sequence tab and Monitor)
-- **An app that starts in Standard knows the targets and frames of the running plan**: before, it read that plan only in Simple.
+- **An app that starts in Standard knows the targets and frames of a running plan made in Simple**: before, it read that plan only when Simple was open. A plan made in Standard is as before.
 - **Monitor counts down only the plan's own frames**: a picture to centre on or to focus with no longer looks like one.
 - **A plan change the rig refuses during a run says why in your language** when Ara knows the reason, and what to check when the rig did not answer.
 - **Undo is readable after you delete a step**: its text was too pale on the light message.
