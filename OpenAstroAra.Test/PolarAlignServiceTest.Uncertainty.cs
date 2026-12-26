@@ -192,9 +192,10 @@ namespace OpenAstroAra.Test {
             var status = await RunThroughDoneAsync(svc).ConfigureAwait(false);
             var checkedEvent = await WaitForEventAsync(ws, WsEventCatalog.PolarAlignChecked).ConfigureAwait(false);
 
-            var expected = ExpectedSigma(solver.RaOf("check-1-1"), solver.RaOf("check-2-1"), solver.RaOf("check-3-1"), 1.0);
+            var points = Enumerable.Range(1, 4).Select(i => (solver.RaOf($"check-{i}-1"), PoleMountDecDeg, 1.0)).ToArray();
+            var expected = PolarAlignGeometry.AxisErrorSigma(points, northernHemisphere: true, SiteLatDeg, SiteLonDeg, DateTimeOffset.UtcNow);
             Assert.That(status.State, Is.EqualTo("checked"));
-            Assert.That(status.CheckResult!.TotalSigmaArcmin, Is.EqualTo(Math.Round(expected.Total, 2)).Within(0.011));
+            Assert.That(status.CheckResult!.TotalSigmaArcmin, Is.EqualTo(Math.Round(expected.TotalSigmaArcmin, 2)).Within(0.011));
             Assert.That(checkedEvent.GetProperty("total_sigma_arcmin").GetDouble(), Is.EqualTo(status.CheckResult.TotalSigmaArcmin));
             Assert.That(status.CurrentSigmaArcmin, Is.EqualTo(status.CheckResult.TotalSigmaArcmin), "the status shows the verdict's σ");
         }

@@ -70,6 +70,137 @@ void main() {
     });
   });
 
+  group('LogRedaction.redactLine, everything (a redacted bug report)', () {
+    // The lines both sides see are also in the daemon's BugReportRedactorTest:
+    // the ZIP and the app log beside it are scrubbed alike.
+    void scrubs(Map<String, String> lines) {
+      lines.forEach((line, expected) {
+        expect(LogRedaction.redactLine(line, everything: true), expected);
+      });
+    }
+
+    void keeps(List<String> lines) => scrubs({for (final l in lines) l: l});
+
+    test('a home path loses the user name', () {
+      scrubs({
+        'save to /home/sam/Pictures/ara': 'save to /home/[REDACTED-USER]/Pictures/ara',
+        'HOME=/home/sam': 'HOME=/home/[REDACTED-USER]',
+        "no write access to '/Users/sam', using /tmp":
+            "no write access to '/Users/[REDACTED-USER]', using /tmp",
+        '#4 main (file:///home/sam/ara/lib/main.dart:12:3)':
+            '#4 main (file:///home/[REDACTED-USER]/ara/lib/main.dart:12:3)',
+        r'profile C:\Users\Sam': r'profile C:\Users\[REDACTED-USER]',
+        r"path = 'C:\Users\Sam Example\AppData\ara.log'":
+            r"path = 'C:\Users\[REDACTED-USER]\AppData\ara.log'",
+        r"path = 'C:\Users\Sam Example', errno = 5":
+            r"path = 'C:\Users\[REDACTED-USER]', errno = 5",
+        r"path = 'C:\Users\Sam O'Example'": r"path = 'C:\Users\[REDACTED-USER]'",
+        r'{"path":"C:\\Users\\Sam Example","size":5}':
+            r'{"path":"C:\\Users\\[REDACTED-USER]","size":5}',
+        'file:///C:/Users/Sam%20Example/ara/main.dart':
+            'file:///C:/Users/[REDACTED-USER]/ara/main.dart',
+      });
+      scrubs({
+        r'{"detail":"Access to \u0027/home/sam\u0027 is denied"}':
+            r'{"detail":"Access to \u0027/home/[REDACTED-USER]\u0027 is denied"}',
+      });
+      keeps(['GET /api/v1/telescope/home 200']);
+    });
+
+    test('a private address goes, a version number and a public address stay', () {
+      scrubs({
+        'uri=http://192.168.0.10:5555/api/v1/server/info':
+            'uri=http://[REDACTED-IP]:5555/api/v1/server/info',
+        'address = 10.0.0.7, port = 51234': 'address = [REDACTED-IP], port = 51234',
+        'via 172.16.4.2.': 'via [REDACTED-IP].',
+        'bridge version 192.168.0.10': 'bridge version [REDACTED-IP]',
+        'connecting to...10.0.0.7:11111': 'connecting to...[REDACTED-IP]:11111',
+        'server version: 10.0.0.7:5555': 'server version: [REDACTED-IP]:5555',
+        'curl -v 10.0.0.7': 'curl -v [REDACTED-IP]',
+        'conversion 10.0.0.7': 'conversion [REDACTED-IP]',
+        'IP 192.168.0.10.5555 > 172.16.4.2.80':
+            'IP [REDACTED-IP].5555 > [REDACTED-IP].80',
+      });
+      keeps([
+        'driver version 10.1.2.3 loaded',
+        '{"driver_version":"10.1.2.3"}',
+        'firmware v10.1.2.3',
+        'firmware ver. 10.1.2.3',
+        'build 3.10.2.1.4',
+        'range 10.300.2.1',
+        'range 192.168.0.256',
+        '{"DriverVersion":"10.1.2.3"}',
+        'dns 192.0.2.8',
+        'outside 172.32.0.1',
+      ]);
+    });
+
+    test('a computer name goes, a public host name stays', () {
+      scrubs({
+        "Failed host lookup: 'observatory.local' (OS Error: x, errno = 8)":
+            "Failed host lookup: '[REDACTED-HOST].local' (OS Error: x, errno = 8)",
+        'GET http://mount.observatory.lan:11111/':
+            'GET http://[REDACTED-HOST].lan:11111/',
+        "Failed host lookup: 'observatory'":
+            "Failed host lookup: '[REDACTED-HOST]'",
+        'Connection refused, address = observatory, port = 5555':
+            'Connection refused, address = [REDACTED-HOST], port = 5555',
+        'SocketException: Connection timed out, host: observatory, port: 5555':
+            'SocketException: Connection timed out, host: [REDACTED-HOST], port: 5555',
+        'HTTP connection timed out after 0:00:10.000000, host: observatory, port: 5555':
+            'HTTP connection timed out after 0:00:10.000000, host: [REDACTED-HOST], port: 5555',
+        'host: observatory:5555': 'host: [REDACTED-HOST]:5555',
+        'Lost the link to the guider at observatory:4400. It runs on another machine':
+            'Lost the link to the guider at [REDACTED-HOST]:4400. It runs on another machine',
+        'GET http://observatory.fritz.box:11111/':
+            'GET http://[REDACTED-HOST].fritz.box:11111/',
+        'Connection refused (observatory:11111)':
+            'Connection refused ([REDACTED-HOST]:11111)',
+        'Connection refused (observatory:80)':
+            'Connection refused ([REDACTED-HOST]:80)',
+        'Bad value (line:42)': 'Bad value (line:42)',
+        'ws://observatory/api/v1/ws closed':
+            'ws://[REDACTED-HOST]/api/v1/ws closed',
+        'GET http://observatory:5555/api/v1/server/info':
+            'GET http://[REDACTED-HOST]:5555/api/v1/server/info',
+        'reached by 2026-rig:4400, by usb-box:4400 and by observatory.cc:4400':
+            'reached by [REDACTED-HOST]:4400, by [REDACTED-HOST]:4400 and by [REDACTED-HOST]:4400',
+      });
+      keeps([
+        'http://localhost:5555/, address = localhost, port = 5555',
+        'Connection timed out, host: localhost, port: 5555',
+        'done at 22:00:01, guider at localhost:4400, api at 8.8.8.8:443',
+        'no such host: unknown error',
+        'GET https://example.org/x',
+      ]);
+    });
+
+    test('a time, a source line or a USB port is not a computer name', () {
+      keeps([
+        'setting system clock to 2026-10-28T20:00:01 UTC (1793217601)',
+        'GPS fix taken at 2026-10-28T20:00+00:00',
+        'handler threw at alpaca_server.cpp:1234',
+        'at stellarium.js:1234:5',
+        'at main.dart:42',
+        'USB HID v1.10 Device [Example] on usb-0000:01:00.0-1.2/input0',
+      ]);
+    });
+
+    test('credentials go as in every export', () {
+      scrubs({
+        'x-ara-token: abcdefghij12345 to 10.0.0.7':
+            'x-ara-token: [REDACTED-TOKEN] to [REDACTED-IP]',
+      });
+      expect(
+        LogRedaction.redactText(
+          'on 10.0.0.7\n-----BEGIN RSA PRIVATE KEY-----\nxx\n-----END RSA PRIVATE KEY-----',
+          everything: true,
+        ),
+        'on [REDACTED-IP]\n[REDACTED-KEY]',
+      );
+    });
+  });
+
   group('LineRedactor', () {
     test('a private-key block becomes one placeholder line', () {
       final text = [

@@ -28,12 +28,16 @@ abstract interface class PolarAlignClient {
   /// alignment and sends the mount Home again, ending in `checked`.
   Future<void> complete();
   Future<void> requestCapture();
+
+  /// While the bolts are turned: the mount goes back to where the run began
+  /// and the axis is measured afresh, in the same run.
+  Future<void> measureAgain();
   Future<Uint8List?> getLiveFrame();
   void close();
 }
 
 /// Client wrapper around the §45 surface: the routine
-/// (`/api/v1/equipment/polaralign/{status,start,stop,complete}` — the POSTs are
+/// (`/api/v1/equipment/polaralign/{status,start,stop,complete,remeasure}` — the POSTs are
 /// 202-Accepted; live progress arrives on the `polar_align.*` WS stream). The
 /// §45.12 profile section (`/api/v1/profile/polar-align`) is a profile section
 /// like the others: `ProfileApi` and `polarAlignSettingsProvider` (ADR 0015).
@@ -130,6 +134,19 @@ class PolarAlignApi implements PolarAlignClient {
   @override
   Future<void> requestCapture() async {
     await _dio.post<void>('/api/v1/equipment/polaralign/capture');
+  }
+
+  /// 202-Accepted; a 409 outside the adjust phase, and a [Refusal] when no safe
+  /// turn is left from here (the run goes on adjusting).
+  @override
+  Future<void> measureAgain() async {
+    try {
+      await _dio.post<void>('/api/v1/equipment/polaralign/remeasure');
+    } on DioException catch (e) {
+      final refusal = Refusal.fromDio(e);
+      if (refusal != null) throw refusal;
+      rethrow;
+    }
   }
 
   /// The guide camera's latest frame as JPEG bytes (the live view), or

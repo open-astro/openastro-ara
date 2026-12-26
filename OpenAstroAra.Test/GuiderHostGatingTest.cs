@@ -402,7 +402,7 @@ namespace OpenAstroAra.Test {
             await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", ClosedLoopbackPort()), null, CancellationToken.None).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected == false && StateAsync(svc).Result == EquipmentConnectionState.Error), Is.True,
                 "an unreachable remote guider must settle into Error");
-            supervisor.Verify(s => s.RequestStart(), Times.Never, "a remote guider host must not start the LOCAL systemd unit");
+            supervisor.Verify(s => s.RequestStartAsync(It.IsAny<CancellationToken>()), Times.Never, "a remote guider host must not start the LOCAL systemd unit");
         }
 
         [Test]
@@ -413,7 +413,7 @@ namespace OpenAstroAra.Test {
 
             // 127.0.0.1 is loopback → local by the real decision; the closed port makes the probe fail.
             await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", ClosedLoopbackPort()), null, CancellationToken.None).ConfigureAwait(false);
-            Assert.That(await WaitUntilAsync(() => supervisor.Invocations.Count > 0 && supervisor.Invocations[0].Method.Name == nameof(IGuiderProcessSupervisor.RequestStart)), Is.True,
+            Assert.That(await WaitUntilAsync(() => supervisor.Invocations.Count > 0 && supervisor.Invocations[0].Method.Name == nameof(IGuiderProcessSupervisor.RequestStartAsync)), Is.True,
                 "a local unreachable guider is started through systemd before connecting");
         }
 
@@ -431,8 +431,8 @@ namespace OpenAstroAra.Test {
                 "a remote guider that comes back must be reconnected within the grace window");
             supervisor.Verify(s => s.QueryStatusAsync(It.IsAny<CancellationToken>()), Times.Never,
                 "a remote guider has no local unit to supervise");
-            supervisor.Verify(s => s.RequestRestart(), Times.Never);
-            supervisor.Verify(s => s.RequestStart(), Times.Never);
+            supervisor.Verify(s => s.RequestRestartAsync(It.IsAny<CancellationToken>()), Times.Never);
+            supervisor.Verify(s => s.RequestStartAsync(It.IsAny<CancellationToken>()), Times.Never);
             // The skipped coordinator would have posted "Guider connection lost"; with no sequence
             // running the fault reaction stays quiet too, so the remote branch must alert on its own.
             notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(d => d.Title == "Guider connection lost"), It.IsAny<CancellationToken>()), Times.Once,
@@ -448,7 +448,7 @@ namespace OpenAstroAra.Test {
 
             var accepted = await svc.RestartGuiderAsync("idem-r", CancellationToken.None).ConfigureAwait(false);
             Assert.That(accepted.OperationType, Is.EqualTo("guider.restart"));
-            supervisor.Verify(s => s.RequestRestart(), Times.Never, "the local unit is not the guider this profile uses");
+            supervisor.Verify(s => s.RequestRestartAsync(It.IsAny<CancellationToken>()), Times.Never, "the local unit is not the guider this profile uses");
         }
 
 

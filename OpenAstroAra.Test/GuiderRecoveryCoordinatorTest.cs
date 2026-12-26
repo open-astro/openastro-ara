@@ -50,9 +50,12 @@ namespace OpenAstroAra.Test {
                 return Task.FromResult(_last);
             }
 
-            public void RequestRestart() => RestartCount++;
-            public void RequestStart() => StartCount++;
-            public int StartCount { get; private set; }
+            public GuiderUnitAnswer RestartAnswer { get; init; }
+            public Task<GuiderUnitAnswer> RequestRestartAsync(CancellationToken ct) {
+                RestartCount++;
+                return Task.FromResult(RestartAnswer);
+            }
+            public Task<GuiderUnitAnswer> RequestStartAsync(CancellationToken ct) => throw new NotSupportedException("recovery only restarts");
         }
 
         private static readonly IReadOnlyList<TimeSpan> FastBackoff = new[] {
@@ -93,8 +96,8 @@ namespace OpenAstroAra.Test {
                 }
                 return GuiderProcessStatus.Active;
             }
-            public void RequestRestart() { }
-            public void RequestStart() { }
+            public Task<GuiderUnitAnswer> RequestRestartAsync(CancellationToken ct) => Task.FromResult(default(GuiderUnitAnswer));
+            public Task<GuiderUnitAnswer> RequestStartAsync(CancellationToken ct) => Task.FromResult(default(GuiderUnitAnswer));
         }
 
         [Test]
@@ -154,6 +157,40 @@ namespace OpenAstroAra.Test {
                     && x.EventType == "guider.process.failed" && x.AutoActionTaken),
                 It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()),
                 Times.Once);
+        }
+
+        [TestCase(GuiderUnitRefusal.NotAllowed, "Ara was not allowed to restart the guider.")]
+        [TestCase(GuiderUnitRefusal.Failed, "Ara could not restart the guider.")]
+        public async Task A_refused_restart_is_not_claimed_as_an_action(GuiderUnitRefusal refusal, string told) {
+            var supervisor = new FakeSupervisor(GuiderProcessStatus.Failed) {
+                RestartAnswer = new GuiderUnitAnswer(refusal, "systemctl's own words"),
+            };
+            var coordinator = NewCoordinator(supervisor, out var notifications, out var diagnostics);
+
+            Assert.That(await coordinator.RecoverAsync(CancellationToken.None), Is.EqualTo(GuiderRecoveryOutcome.Failed));
+
+            notifications.Verify(n => n.CreateAsync(
+                It.Is<NotificationDto>(x => x.Severity == NotificationSeverity.Critical && x.Title == "Guider failed to recover"
+                    && x.Message.Contains(told, StringComparison.Ordinal)),
+                It.IsAny<CancellationToken>()), Times.Once);
+            diagnostics.Verify(d => d.CreateEventAsync(
+                It.Is<DiagnosticEventDto>(x => x.EventType == "guider.process.failed"
+                    && !x.AutoActionTaken && x.AutoActionDescription == null
+                    && x.Description.Contains(told, StringComparison.Ordinal)
+                    && x.Description.Contains("systemctl's own words", StringComparison.Ordinal)),
+                It.IsAny<string?>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
+        public async Task A_refused_restart_still_waits_for_a_guider_somebody_else_starts() {
+            var supervisor = new FakeSupervisor(GuiderProcessStatus.Failed, GuiderProcessStatus.Failed, GuiderProcessStatus.Active) {
+                RestartAnswer = new GuiderUnitAnswer(GuiderUnitRefusal.NotAllowed, "Access denied"),
+            };
+            var coordinator = NewCoordinator(supervisor, out _, out var diagnostics);
+
+            Assert.That(await coordinator.RecoverAsync(CancellationToken.None), Is.EqualTo(GuiderRecoveryOutcome.Recovered));
+            Assert.That(supervisor.RestartCount, Is.EqualTo(1));
+            diagnostics.VerifyNoOtherCalls();
         }
 
         [Test]
@@ -245,8 +282,8 @@ namespace OpenAstroAra.Test {
                 }
                 return Task.FromResult(GuiderProcessStatus.Failed);
             }
-            public void RequestRestart() { }
-            public void RequestStart() { }
+            public Task<GuiderUnitAnswer> RequestRestartAsync(CancellationToken ct) => Task.FromResult(default(GuiderUnitAnswer));
+            public Task<GuiderUnitAnswer> RequestStartAsync(CancellationToken ct) => Task.FromResult(default(GuiderUnitAnswer));
         }
 
         [Test]

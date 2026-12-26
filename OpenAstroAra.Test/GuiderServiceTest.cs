@@ -240,7 +240,60 @@ namespace OpenAstroAra.Test {
                 NullLogger<GuiderService>.Instance, supervisor.Object);
             var accepted = await svc.RestartGuiderAsync("idem-r", CancellationToken.None);
             Assert.That(accepted.OperationType, Is.EqualTo("guider.restart"));
-            supervisor.Verify(s => s.RequestRestart(), Times.Once);
+            supervisor.Verify(s => s.RequestRestartAsync(It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
+        public async System.Threading.Tasks.Task RestartGuiderAsync_answers_at_once_and_tells_the_user_when_the_restart_is_refused() {
+            // #1185: the app got its 202 and nothing else, though systemd had said no.
+            var systemd = new System.Threading.Tasks.TaskCompletionSource<GuiderUnitAnswer>();
+            var supervisor = new Mock<IGuiderProcessSupervisor>();
+            supervisor.Setup(s => s.RequestRestartAsync(It.IsAny<CancellationToken>())).Returns(systemd.Task);
+            var posted = new System.Threading.Tasks.TaskCompletionSource<NotificationDto>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+            var notifications = new Mock<INotificationService>();
+            notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
+                .Callback<NotificationDto, CancellationToken>((n, _) => posted.SetResult(n))
+                .Returns(System.Threading.Tasks.Task.CompletedTask);
+            using var svc = new GuiderService(new HeadlessProfileService(), NewRecovery(),
+                NullLogger<GuiderService>.Instance, supervisor.Object, notifications: notifications.Object);
+
+            await svc.RestartGuiderAsync("idem-r", CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.That(posted.Task.IsCompleted, Is.False, "systemd has not answered yet");
+
+            systemd.SetResult(new GuiderUnitAnswer(GuiderUnitRefusal.NotAllowed, "Access denied"));
+            var notice = await posted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Multiple(() => {
+                Assert.That(notice.Title, Is.EqualTo("Guider not restarted"));
+                Assert.That(notice.Message, Is.EqualTo("Ara was not allowed to restart the guider. Restart the rig's computer instead."));
+                Assert.That(notice.Severity, Is.EqualTo(NotificationSeverity.Warning));
+                Assert.That(notice.RelatedEntityId, Is.Null, "under guider.link it would take the place of an open guider alarm");
+            });
+        }
+
+        [Test]
+        public async System.Threading.Tasks.Task RestartGuiderAsync_gives_the_reason_when_the_restart_failed() {
+            // The guider package is only recommended, so a rig can be without it: restarting the computer does not help.
+            var supervisor = new Mock<IGuiderProcessSupervisor>();
+            supervisor.Setup(s => s.RequestRestartAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new GuiderUnitAnswer(GuiderUnitRefusal.Failed, "Failed to restart openastro-guider.service: Unit openastro-guider.service not found."));
+            var notifications = new Mock<INotificationService>();
+            using var svc = new GuiderService(new HeadlessProfileService(), NewRecovery(),
+                NullLogger<GuiderService>.Instance, supervisor.Object, notifications: notifications.Object);
+
+            await svc.RestartGuiderAsync(null, CancellationToken.None);
+
+            notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(d => d.Title == "Guider not restarted"
+                && d.Message == "Ara could not restart the guider. systemd said: Failed to restart openastro-guider.service: Unit openastro-guider.service not found."),
+                It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Test]
+        public async System.Threading.Tasks.Task RestartGuiderAsync_says_nothing_when_the_restart_is_not_refused() {
+            var notifications = new Mock<INotificationService>();
+            using var svc = new GuiderService(new HeadlessProfileService(), NewRecovery(),
+                NullLogger<GuiderService>.Instance, Mock.Of<IGuiderProcessSupervisor>(), notifications: notifications.Object);
+            await svc.RestartGuiderAsync(null, CancellationToken.None);
+            notifications.VerifyNoOtherCalls();
         }
 
         [Test]
