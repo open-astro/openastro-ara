@@ -333,12 +333,12 @@ class SimpleInfoPanel extends ConsumerWidget {
         : ref.watch(frameHistogramProvider(id)).asData?.value;
     // The frame's own header values, not the controls' (they differ when the
     // shot came from a sequence).
+    final l10n = context.l10n;
     final clipped = analysed == null
         ? '—'
-        : '${(analysed.highClipFraction * 100).toStringAsFixed(analysed.highClipFraction < 0.001 ? 0 : 2)} %';
-    final l10n = context.l10n;
+        : '${l10n.decimal(analysed.highClipFraction * 100, analysed.highClipFraction < 0.001 ? 0 : 2)} %';
     final facts = [
-      (l10n.previewHfr, analysed?.hfr?.toStringAsFixed(2) ?? '—'),
+      (l10n.previewHfr, switch (analysed?.hfr) { final hfr? => l10n.decimal(hfr, 2), null => '—' }),
       (l10n.previewStars, analysed?.stars?.toString() ?? '—'),
       (
         l10n.previewExposure,
@@ -374,7 +374,7 @@ class _GuideInfoTiles extends ConsumerWidget {
       phd2SettingsProvider.select((p) => p.value?.guideCameraGain),
     );
     final facts = [
-        (l10n.previewHfr, status.smoothedHfr?.toStringAsFixed(2) ?? '—'),
+        (l10n.previewHfr, switch (status.smoothedHfr) { final hfr? => l10n.decimal(hfr, 2), null => '—' }),
         (l10n.previewStars, status.latest?.stars.toString() ?? '—'),
         (
           l10n.previewExposure,
@@ -2528,7 +2528,7 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
         _PillData(
           SimpleStatusOrigin.camera,
           l10n.previewCooling,
-          '${simpleCelsius(ccd)} → ${simpleCelsius(target)}',
+          '${simpleCelsius(l10n, ccd)} → ${simpleCelsius(l10n, target)}',
           AraColors.accentInfo,
           ring: true,
           footProgress: (_coolStart! - target) <= 0
@@ -2541,7 +2541,7 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
         _PillData(
           SimpleStatusOrigin.camera,
           l10n.previewWarming,
-          simpleCelsius(ccd!),
+          simpleCelsius(l10n, ccd!),
           AraColors.accentInfo,
           ring: true,
           spoken: l10n.previewWarming,
