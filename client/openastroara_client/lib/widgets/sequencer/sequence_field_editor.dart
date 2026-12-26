@@ -866,10 +866,11 @@ class _FieldControl extends StatelessWidget {
 /// ([port] true): the switch and its writable port picked by name from
 /// [switchListProvider]. Stored values stay the same ints and are never
 /// rewritten; one the list cannot match is shown as an extra "(not connected)" /
-/// "(not available)" item. Resolution is the daemon's (`TargetConnectionLocked`):
-/// only connected switches count, for -1, an explicit number and ambiguity.
-/// While the list is loading, errored or empty, or no connected switch resolves
-/// for the port, [fallback] (the integer editor) is shown instead.
+/// "(not available)" item. Resolution is the daemon's (`FindSwitchLocked`): all
+/// known switches count, also those that are not connected, for -1, an explicit
+/// number and ambiguity. While the list is loading, errored or empty, or no
+/// connected switch resolves for the port, [fallback] (the integer editor) is
+/// shown instead.
 class _SwitchPicker extends ConsumerWidget {
   const _SwitchPicker({
     required this.port,
@@ -905,16 +906,15 @@ class _SwitchPicker extends ConsumerWidget {
     String label(int number) {
       final same = switches
           .where((s) => s.alpacaDeviceNumber == number)
-          .toList();
-      final connected = same.where((s) => s.isConnected).toList()
+          .toList()
         ..sort(_byDeviceId);
-      if (connected.length > 1) {
-        return '${connected.map((s) => s.name).join(' / ')} (#$number, ambiguous)';
+      if (same.length > 1) {
+        return '${same.map((s) => s.name).join(' / ')} (#$number, ambiguous)';
       }
-      if (connected.isEmpty) {
+      if (!same.first.isConnected) {
         return '${same.first.name} (#$number, not connected)';
       }
-      return '${connected.first.name} (#$number)';
+      return '${same.first.name} (#$number)';
     }
 
     return _dropdown<int>(
@@ -929,15 +929,16 @@ class _SwitchPicker extends ConsumerWidget {
   }
 
   Widget _portPicker(List<SwitchDevice> switches, int n) {
-    final connected = switches.where((s) => s.isConnected).toList()
+    final known = [...switches]
       ..sort((a, b) {
         final byNumber = a.alpacaDeviceNumber.compareTo(b.alpacaDeviceNumber);
         return byNumber != 0 ? byNumber : _byDeviceId(a, b);
       });
     final matches = n < 0
-        ? connected.take(1).toList()
-        : connected.where((s) => s.alpacaDeviceNumber == n).toList();
-    if (matches.length != 1) return fallback; // none connected, or ambiguous
+        ? known.take(1).toList()
+        : known.where((s) => s.alpacaDeviceNumber == n).toList();
+    // Not known, ambiguous, or not connected: another switch's ports would be the wrong ones.
+    if (matches.length != 1 || !matches.first.isConnected) return fallback;
     final ports = matches.first.ports.where((p) => p.canWrite).toList();
     final index = value is num ? (value as num).toInt() : 0;
     return _dropdown<int>(

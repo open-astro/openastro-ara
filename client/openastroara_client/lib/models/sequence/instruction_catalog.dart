@@ -939,9 +939,9 @@ const List<InstructionDef> instructionCatalog = [
   // §10.6 Switch multi-instance PR3 — drives one writable port of a power-box /
   // switch hub. SwitchIndex addresses the WRITABLE-port collection (the order the
   // Settings → Equipment → Switch panel lists writable ports), not the raw ASCOM
-  // port id. AlpacaDeviceNumber picks the hub when several are connected; -1 (the
+  // port id. AlpacaDeviceNumber picks the hub when Ara knows several; -1 (the
   // default every NINA import carries, since NINA has no such field) = the
-  // lowest-numbered one.
+  // lowest-numbered one, connected or not.
   InstructionDef(
     type:
         'OpenAstroAra.Sequencer.SequenceItem.Switch.SetSwitchValue, OpenAstroAra.Sequencer',

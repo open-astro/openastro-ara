@@ -1073,7 +1073,7 @@ void main() {
       'the default -1 reads as the first switch and offers its ports',
       (tester) async {
         // Falsified by: the default rendered as the number -1. "First" is the
-        // lowest-numbered connected switch, the daemon's own -1 rule.
+        // lowest-numbered switch, the daemon's own -1 rule.
         await _pump(
           tester,
           detail: _detailWith(_setSwitch),
@@ -1121,9 +1121,10 @@ void main() {
       },
     );
 
-    // The daemon resolves a number against CONNECTED switches only
-    // (SwitchService TargetConnectionLocked): for -1, for an explicit n and for
-    // the ambiguity check. The picker uses the same rule.
+    // The daemon resolves a number against all the switches it KNOWS
+    // (SwitchService FindSwitchLocked): for -1, for an explicit n and for the
+    // ambiguity check. It writes only to a connected one, so a step never goes to
+    // another switch when its own drops off. The picker uses the same rule.
     final offHub = SwitchDevice(
       deviceId: 'pb',
       alpacaDeviceNumber: 0,
@@ -1132,12 +1133,12 @@ void main() {
       ports: const [], // the daemon projects no ports for a switch that is not connected
     );
 
-    testWidgets('-1 skips a lower-numbered switch that is not connected', (
+    testWidgets('the first switch is not another one while it is not connected', (
       tester,
     ) async {
-      // Falsified by: a "first switch" that is the lowest number among KNOWN
-      // switches; the daemon would write RelayBox (#3), the picker would show
-      // PowerBox's ports.
+      // Falsified by: a "first switch" that is the lowest number among CONNECTED
+      // switches; the picker would offer RelayBox's ports for a step that the
+      // daemon sends to PowerBox.
       await _pump(
         tester,
         detail: _detailWith(_setSwitch),
@@ -1145,9 +1146,15 @@ void main() {
         switches: [offHub, _hubs[1]],
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(portField));
-      await tester.pumpAndSettle();
-      expect(find.text('Port 0'), findsWidgets);
+      expect(find.text('First switch'), findsOneWidget);
+      expect(find.text('Port 0'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(portField),
+          matching: find.byType(TextField),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets(
@@ -1176,10 +1183,10 @@ void main() {
     );
 
     testWidgets(
-      'a number is ambiguous only when two connected switches share it',
+      'a number that two switches share is ambiguous, also when one is not connected',
       (tester) async {
-        // Falsified by: no picker, or an ambiguity check over KNOWN switches (the
-        // daemon writes the one connected RelayBox #3; it refuses only #0 here).
+        // Falsified by: no picker, or an ambiguity check over CONNECTED switches
+        // only (the daemon refuses #3 too: the step may mean OldRelay).
         await _pump(
           tester,
           detail: _detailWith(_setSwitch),
@@ -1206,7 +1213,7 @@ void main() {
         await tester.tap(find.byKey(deviceField));
         await tester.pumpAndSettle();
         expect(find.text('AuxBox / PowerBox (#0, ambiguous)'), findsWidgets);
-        expect(find.text('RelayBox (#3)'), findsWidgets);
+        expect(find.text('OldRelay / RelayBox (#3, ambiguous)'), findsWidgets);
       },
     );
 
