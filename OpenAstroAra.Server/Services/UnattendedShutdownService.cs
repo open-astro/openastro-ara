@@ -263,6 +263,7 @@ public sealed partial class UnattendedShutdownService : IHostedService, IDisposa
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort by design: a fault in one step must not stop the rest of the shutdown/countdown.")]
     private async Task CountdownAsync(Guid sequenceId, Guid runId, TimeSpan wait, CancellationTokenSource ownCts) {
+        LeftMoves.Leave();
         try {
             await Task.Delay(wait, ownCts.Token).ConfigureAwait(false);
         } catch (OperationCanceledException) {
