@@ -855,6 +855,14 @@ recommended action. Diagnostics mode (notify-only vs auto-correct) is a profile 
 For bugs: **Help → Report a bug** builds a zip (logs + profile + diagnostics) ready to attach to a
 GitHub issue. See `CONTRIBUTING.md`.
 
+If Ara on the rig hangs, restart it from the app: Settings → **Logs & bug report** → *Server maintenance*
+(in Simple Mode, press **All settings** first). This restarts Ara Server, not the rig's computer.
+
+- **Restart now…** asks first. It stops whatever runs.
+- **Restart when idle** restarts at once if nothing runs. If a plan (also a paused one), polar alignment
+  or centering is on, the restart waits for its end. The card then reads *Restarts when the rig is idle*,
+  also when another device asked for it, and **Cancel** takes the restart back.
+
 ## 10. Backups
 
 Settings → Storage: the daemon snapshots your configuration (profile + sequences) **and your
@@ -890,6 +898,7 @@ resumes where it left off, and transfers pause while an exposure is downloading 
 | pick tonight's target | Planning → Tonight's Sky |
 | define the night | Sequencer (or import your NINA sequence) |
 | shut down or restart the rig's computer | the power button, right of the gear, in both looks |
+| restart Ara on the rig, or cancel a restart that waits | Settings → Logs & bug report, behind All settings in Simple Mode |
 | check on it from bed | Monitor (phone works — same app) |
 | see why the pill is amber | tap the health pill |
 | morning report | Notifications + the Stats tab |

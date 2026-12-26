@@ -306,7 +306,12 @@ void main() {
 
     await page.press('Restart now…');
     expect(find.text('Restart the server now?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
     expect(page.rig.asked, ['GET $_state']);
+    page.expectQueued();
+
+    await page.press('Restart now…');
     await tester.tap(find.widgetWithText(FilledButton, 'Restart now'));
     await tester.pumpAndSettle();
 
@@ -380,7 +385,7 @@ void main() {
     tester,
   ) async {
     final page = await _Page.open(tester, _Rig()..waits = true);
-    // The rest of the app hears every event; a covered page only the last.
+    // The rest of the app listens on.
     page.container.listen(wsEventsProvider, (_, _) {});
     final navigator = tester.state<NavigatorState>(find.byType(Navigator));
     unawaited(

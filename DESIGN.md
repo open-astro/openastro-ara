@@ -578,6 +578,8 @@ A trading card (2.5:3.5) in the binder grid, 130 px wide. The front is the objec
 - **Border:** 1 px Hairline.
 - **Internal Padding:** 8–16 px from the spacing scale.
 
+**Server maintenance card** (Logs & bug report, the same page in both looks; #1951, no mock by the maintainer's decision, 2026-12-25): the outlined buttons Restart when idle and Restart now… beside the heading, under it where they do not fit. While a restart waits, the line "Restarts when the rig is idle" with an outlined Cancel takes the place of Restart when idle, so the one state is never shown beside a button that asks for it again; Restart now… stays. Cancel asks nothing and gives no message: the button that comes back is the answer. When Ara cannot tell whether one waits, a Dim Text line under the buttons says why and both buttons keep working.
+
 ### Inputs / Fields
 Filled with Input Well, using the outline border. Focus uses the Material 3 primary focus outline in Console Blue. A guider setting the latest push did not land is listed at the top of the settings in small text, under an amber warning icon and heading, with the Guider's own reason (#1748); an unsaved value keeps its error under the field.
 

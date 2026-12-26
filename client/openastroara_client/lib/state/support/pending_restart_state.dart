@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/ws_event_types.dart';
@@ -29,13 +27,6 @@ class PendingRestartNotifier extends AsyncNotifier<bool> {
     });
     ref.listen(serverLinkUpProvider, (_, up) {
       if (up) ref.invalidateSelf();
-    });
-    // Out of sight it is told the last event only, whatever that was about.
-    ref.onResume(() {
-      // Not inside the callback: Riverpod forbids it.
-      scheduleMicrotask(() {
-        if (ref.mounted) ref.invalidateSelf();
-      });
     });
     if (api == null) return false;
     final heard = _heard;
