@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../widgets/status_indicator.dart' show StatusBlink;
@@ -21,6 +20,7 @@ import '../../../widgets/settings/auto_connect_row.dart';
 import '../../../widgets/settings/section_load_state.dart';
 import '../../../widgets/settings/settings_row.dart';
 import '../../../util/friendly_error.dart';
+import '../../../util/typed_number.dart';
 import '../../../l10n/l10n.dart';
 
 /// §37.4 Dome panel. Shows the connected dome's live shutter / azimuth / park
@@ -136,7 +136,7 @@ class _DomeFollowSection extends ConsumerWidget {
       currentValue: _num(value),
       getCanonical: () => _num(value),
       parse: (text) {
-        final v = double.tryParse(text.trim());
+        final v = context.l10n.readNumber(text);
         if (v != null && v != value) save(apply(v));
       },
     );
@@ -389,11 +389,7 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(
-                        RegExp(r'^[0-9]*\.?[0-9]*$'),
-                      ),
-                    ],
+                    inputFormatters: NumberInput.unsignedDecimal,
                     decoration: const InputDecoration(
                       isDense: true,
                       labelText: 'Azimuth (°)',
@@ -431,7 +427,7 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
     final messenger = ScaffoldMessenger.of(context);
     // ASCOM azimuth is [0, 360) — 360° ≡ 0° (North), so 360 is rejected (matches
     // the daemon's IsAzimuthOutOfRange).
-    final v = double.tryParse(_az.text.trim());
+    final v = context.l10n.readNumber(_az.text);
     if (v == null || v < 0 || v >= 360) {
       messenger.showSnackBar(
         const SnackBar(
@@ -446,7 +442,7 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
   Future<void> _sync() async {
     final messenger = ScaffoldMessenger.of(context);
     // Same [0, 360) rule as _slew — sync re-labels the current position, no motion.
-    final v = double.tryParse(_az.text.trim());
+    final v = context.l10n.readNumber(_az.text);
     if (v == null || v < 0 || v >= 360) {
       messenger.showSnackBar(
         const SnackBar(

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../services/profile_api.dart';
 import 'loaded_section.dart';
 
@@ -76,17 +77,17 @@ class UnguidedSettings {
       .join(', ');
 
   /// Parse "10, 30, 60" into an ascending positive ladder; null when it is
-  /// not one (the row then keeps its canonical value).
-  static List<double>? parseRungs(String text) {
-    final parts = text.split(RegExp(r'[,\s]+')).where((p) => p.isNotEmpty);
-    final out = <double>[];
-    for (final p in parts) {
-      final v = double.tryParse(p);
-      if (v == null || !v.isFinite || v <= 0) return null;
-      if (out.isNotEmpty && v <= out.last) return null;
-      out.add(v);
+  /// not one (the row then keeps its canonical value). A blank alone may stand
+  /// between two rungs too.
+  static List<double>? parseRungs(AppLocalizations l10n, String text) {
+    final rungs = l10n.readNumbers(
+      text.replaceAll(RegExp(r'(?<=\d)\s+(?=\d)'), ', '),
+    );
+    if (rungs == null || rungs.isEmpty || rungs.length > 10) return null;
+    for (final (i, v) in rungs.indexed) {
+      if (v <= (i == 0 ? 0 : rungs[i - 1])) return null;
     }
-    return out.isEmpty || out.length > 10 ? null : out;
+    return rungs;
   }
 }
 

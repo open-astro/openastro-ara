@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import '../../../widgets/status_indicator.dart' show StatusBlink;
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../models/equipment_device_status.dart';
@@ -18,6 +17,7 @@ import '../../../widgets/equipment/equipment_connection_card.dart';
 import '../../../widgets/settings/auto_connect_row.dart';
 import '../../../widgets/settings/settings_row.dart';
 import '../../../util/friendly_error.dart';
+import '../../../util/typed_number.dart';
 import '../../../l10n/l10n.dart';
 import '../../../widgets/adaptive_controls.dart';
 
@@ -164,12 +164,9 @@ class _FocuserBodyState extends ConsumerState<_FocuserBody> {
               child: TextField(
                 controller: _target,
                 keyboardType: TextInputType.number,
-                inputFormatters: [
-                  // Anchored so a dash is only ever a leading sign (no '50-00').
-                  FilteringTextInputFormatter.allow(
-                    absolute ? RegExp(r'^[0-9]*$') : RegExp(r'^-?[0-9]*$'),
-                  ),
-                ],
+                inputFormatters: absolute
+                    ? NumberInput.unsignedInt
+                    : NumberInput.signedInt,
                 decoration: InputDecoration(
                   isDense: true,
                   labelText: absolute ? 'Target' : 'Steps (±)',
@@ -329,7 +326,7 @@ class _FocuserBodyState extends ConsumerState<_FocuserBody> {
 
   Future<void> _move(FocuserCapabilities? caps, bool absolute) async {
     final messenger = ScaffoldMessenger.of(context);
-    final raw = int.tryParse(_target.text.trim());
+    final raw = context.l10n.readWhole(_target.text);
     if (raw == null) {
       messenger.showSnackBar(
         const SnackBar(content: Text('Enter a target position.')),

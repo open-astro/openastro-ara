@@ -236,6 +236,29 @@ void main() {
     );
   });
 
+  testWidgets('the manual modal takes a place written with decimal commas', (
+    tester,
+  ) async {
+    final api = _FakeTimeSyncClient(const TimeSyncState(synced: false));
+    await _pump(tester, api);
+    await tester.tap(find.byKey(const ValueKey('time_sync_manual_open')));
+    await tester.pumpAndSettle();
+    for (final (field, text) in [
+      ('lat', '-23,55'),
+      ('lng', '-46,6333'),
+      ('alt', '760,5'),
+    ]) {
+      await tester.enterText(
+        find.byKey(ValueKey('time_sync_manual_$field')),
+        text,
+      );
+    }
+    await tester.tap(find.byKey(const ValueKey('time_sync_manual_apply')));
+    await tester.pumpAndSettle();
+    final call = api.lastManual!;
+    expect((call.lat, call.lng, call.alt), (-23.55, -46.6333, 760.5));
+  });
+
   testWidgets('the manual modal refuses latitude without longitude', (
     tester,
   ) async {

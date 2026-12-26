@@ -110,14 +110,14 @@ class _ProfileRigPanelState extends ConsumerState<ProfileRigPanel>
           helpKey: 'profile.rig.rotator_limits',
           currentValue: angle(v.rotatorMinDeg),
           getCanonical: () => angle(now().rotatorMinDeg),
-          parse: (s) => number(s, double.tryParse, n.setRotatorMin),
+          parse: (s) => number(s, l.readNumber, n.setRotatorMin),
         ),
         EditableNumberRow(
           label: l.rigRotatorMax,
           helpKey: 'profile.rig.rotator_limits',
           currentValue: angle(v.rotatorMaxDeg),
           getCanonical: () => angle(now().rotatorMaxDeg),
-          parse: (s) => number(s, double.tryParse, n.setRotatorMax),
+          parse: (s) => number(s, l.readNumber, n.setRotatorMax),
         ),
         if (rotatorLimitsProblem(v.rotatorMinDeg, v.rotatorMaxDeg)
             case final problem?)

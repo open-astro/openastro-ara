@@ -199,9 +199,8 @@ class _DurationSecondsFieldState extends State<DurationSecondsField> {
   }
 
   void _commit(String s) {
-    // Accept a comma decimal separator too (European keyboards).
-    final parsed = double.tryParse(s.trim().replaceFirst(',', '.'));
-    if (parsed == null || !parsed.isFinite || parsed <= 0) {
+    final parsed = context.l10n.readNumber(s);
+    if (parsed == null || parsed <= 0) {
       // Zero, negative or unparseable: the controller would ignore it, so
       // show the value that is actually in force.
       _ctrl.text = _formatSeconds(widget.value);

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../l10n/l10n.dart';
 import '../../../services/plate_solve_database_api.dart';
 import '../../../state/settings/panel_save_registry.dart';
 import '../../../state/settings/plate_solve_settings_state.dart';
@@ -106,7 +107,7 @@ class _ImagingPlateSolvePanelState extends ConsumerState<ImagingPlateSolvePanel>
               .searchRadiusDeg
               .toString(),
           parse: (str) {
-            final v = double.tryParse(str);
+            final v = context.l10n.readNumber(str);
             if (v != null) n.setSearchRadiusDeg(v);
           },
         ),
@@ -194,7 +195,7 @@ class _ImagingPlateSolvePanelState extends ConsumerState<ImagingPlateSolvePanel>
               .convergenceToleranceArcsec
               .toString(),
           parse: (str) {
-            final v = double.tryParse(str);
+            final v = context.l10n.readNumber(str);
             if (v != null) n.setConvergenceToleranceArcsec(v);
           },
         ),

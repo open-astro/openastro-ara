@@ -181,7 +181,7 @@ class _OptimalSubCalculatorState extends State<OptimalSubCalculatorForm> {
       getCanonical: fmt,
       hint: hint,
       parse: (s) {
-        final v = double.tryParse(s.trim());
+        final v = context.l10n.readNumber(s);
         if (v != null) apply(v);
       },
     );

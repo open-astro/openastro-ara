@@ -166,7 +166,7 @@ class _AlpacaBridgeDriverFormState extends State<AlpacaBridgeDriverForm> {
               f.key,
               f.type == BridgeFieldType.integer
                   ? int.tryParse(t)
-                  : double.tryParse(t),
+                  : context.l10n.readNumber(t),
             );
           } else if (f.type == BridgeFieldType.stringList) {
             set(f.key, [

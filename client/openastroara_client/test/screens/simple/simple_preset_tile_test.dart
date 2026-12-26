@@ -289,6 +289,16 @@ void main() {
       );
     });
 
+    testWidgets('a comma joins no digits of a count', (tester) async {
+      final sets = await pumpCount(tester);
+      await tester.enterText(find.byKey(const Key('n')), '1,5');
+      await tester.pump();
+      expect(sets, isEmpty);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(find.text('10'), findsOneWidget, reason: 'the last count is back');
+    });
+
     testWidgets('after typing a count, + steps from it and the field shows the new count', (
       tester,
     ) async {

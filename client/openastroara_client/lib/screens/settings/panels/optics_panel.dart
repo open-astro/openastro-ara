@@ -132,7 +132,7 @@ class _OpticsPanelState extends ConsumerState<OpticsPanel>
           currentValue: _fmt(o.focalLengthMm),
           getCanonical: () => _fmt(now().focalLengthMm),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s);
             if (v != null) n.setFocalLengthMm(v);
           },
         ),
@@ -142,7 +142,7 @@ class _OpticsPanelState extends ConsumerState<OpticsPanel>
           currentValue: _fmt(o.reducerFactor),
           getCanonical: () => _fmt(now().reducerFactor),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s);
             if (v != null) n.setReducerFactor(v);
           },
         ),
@@ -152,7 +152,7 @@ class _OpticsPanelState extends ConsumerState<OpticsPanel>
           currentValue: _fmt(o.apertureMm),
           getCanonical: () => _fmt(now().apertureMm),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s);
             if (v != null) n.setApertureMm(v);
           },
         ),
@@ -182,7 +182,7 @@ class _OpticsPanelState extends ConsumerState<OpticsPanel>
           currentValue: _fmt(o.pixelSizeUm),
           getCanonical: () => _fmt(now().pixelSizeUm),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s);
             if (v != null) n.setPixelSizeUm(v);
           },
         ),
