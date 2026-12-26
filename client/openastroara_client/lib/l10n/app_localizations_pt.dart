@@ -2083,6 +2083,85 @@ class AppLocalizationsPt extends AppLocalizations {
   String get planUseAll => 'Use all';
 
   @override
+  String subNoteFor(String filters, String note) {
+    return '$filters: $note';
+  }
+
+  @override
+  String subNoteShortest(String sub) {
+    return '$sub is Ara\'s shortest sub, and your sky needs less.';
+  }
+
+  @override
+  String subNoteLongest(String sub) {
+    return '$sub is Ara\'s longest sub, and a longer one would have less noise.';
+  }
+
+  @override
+  String subNoteBrightSky(String sub) {
+    return '$sub, because longer subs overexpose under your bright sky.';
+  }
+
+  @override
+  String subNoteDefaultOptics(String sub) {
+    return '$sub is your default exposure. Set your telescope and camera in Settings to get a recommended length.';
+  }
+
+  @override
+  String subNoteDefaultNotLoaded(String sub) {
+    return '$sub is your default exposure: the settings are not loaded from the rig.';
+  }
+
+  @override
+  String subNoteDefaultFilter(int count, String sub) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'these filters are',
+      one: 'this filter is',
+    );
+    return '$sub is your default exposure: $_temp0 not in your filter set.';
+  }
+
+  @override
+  String subNoteShort(String sub) {
+    return '$sub is short for this sky and adds noise.';
+  }
+
+  @override
+  String subNoteLong(String sub) {
+    return '$sub is long for this sky and can overexpose.';
+  }
+
+  @override
+  String get subFootShort => 'Subs too short';
+
+  @override
+  String get subFootLong => 'Subs too long';
+
+  @override
+  String get subFootDefaultOptics => 'Default exposure: optics not set';
+
+  @override
+  String get subFootDefaultNotLoaded => 'Default exposure: settings not loaded';
+
+  @override
+  String get subFootDefaultFilter => 'Default exposure: unknown filter';
+
+  @override
+  String get subFootLimit => 'Sub length limited';
+
+  @override
+  String get subNoteTypicalCamera =>
+      'Suggested lengths are for a typical camera. Set your camera\'s read noise in Settings for better ones.';
+
+  @override
+  String get subFootTypical => 'Typical camera: read noise not set';
+
+  @override
+  String get subNoteShow => 'Show';
+
+  @override
   String planFrameCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -3948,6 +4027,40 @@ class AppLocalizationsPt extends AppLocalizations {
       'This server can\'t read exFAT drives. Erase the drive as ext4 and ARA can use it.';
 
   @override
+  String get storageInternalBit => 'internal disk';
+
+  @override
+  String storageInternalUnusable(String reason) {
+    return 'can\'t be used ($reason): Ara never erases the internal disk';
+  }
+
+  @override
+  String get storageInternalNote =>
+      'This is the server\'s internal disk. Ara never erases it.';
+
+  @override
+  String get storageInternalAskTitle => 'Save frames to internal storage?';
+
+  @override
+  String get storageInternalAskBody =>
+      'The server runs from this disk, so saving frames to it all night is unusual.';
+
+  @override
+  String get storageInternalAskUnknown =>
+      'Ara can\'t tell what kind of disk this is, so it treats it as an SD card.';
+
+  @override
+  String get storageInternalUse => 'Use Anyway';
+
+  @override
+  String get storageInternalNow =>
+      'Frames are going to the server\'s internal storage.';
+
+  @override
+  String get storageInternalWear =>
+      'Sustained imaging wears out SD cards — choose an external drive and it will be reconnected automatically after every restart.';
+
+  @override
   String storageConfigureFailed(String name) {
     return 'Could not use $name.';
   }
@@ -4238,6 +4351,10 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get storageEjected => 'Ejected — safe to unplug the drive.';
+
+  @override
+  String get storageEjectedInternal =>
+      'Ejected. Choose a disk before you save more frames.';
 
   @override
   String get storageEjectBusy =>
@@ -13468,6 +13585,86 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get planUseAll => 'Usar todos';
 
   @override
+  String subNoteFor(String filters, String note) {
+    return '$filters: $note';
+  }
+
+  @override
+  String subNoteShortest(String sub) {
+    return '$sub é a exposição mais curta do Ara, e o seu céu pede menos.';
+  }
+
+  @override
+  String subNoteLongest(String sub) {
+    return '$sub é a exposição mais longa do Ara; uma mais longa teria menos ruído.';
+  }
+
+  @override
+  String subNoteBrightSky(String sub) {
+    return '$sub, porque exposições mais longas estouram com o seu céu claro.';
+  }
+
+  @override
+  String subNoteDefaultOptics(String sub) {
+    return '$sub é a sua exposição padrão. Defina o telescópio e a câmera em Configurações para receber uma duração recomendada.';
+  }
+
+  @override
+  String subNoteDefaultNotLoaded(String sub) {
+    return '$sub é a sua exposição padrão: as configurações não foram carregadas do setup.';
+  }
+
+  @override
+  String subNoteDefaultFilter(int count, String sub) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'estes filtros não estão',
+      one: 'este filtro não está',
+    );
+    return '$sub é a sua exposição padrão: $_temp0 no seu conjunto de filtros.';
+  }
+
+  @override
+  String subNoteShort(String sub) {
+    return '$sub é pouco para este céu e aumenta o ruído.';
+  }
+
+  @override
+  String subNoteLong(String sub) {
+    return '$sub é muito para este céu e pode estourar.';
+  }
+
+  @override
+  String get subFootShort => 'Exposições curtas demais';
+
+  @override
+  String get subFootLong => 'Exposições longas demais';
+
+  @override
+  String get subFootDefaultOptics => 'Exposição padrão: óptica não definida';
+
+  @override
+  String get subFootDefaultNotLoaded =>
+      'Exposição padrão: configurações não carregadas';
+
+  @override
+  String get subFootDefaultFilter => 'Exposição padrão: filtro desconhecido';
+
+  @override
+  String get subFootLimit => 'Duração limitada';
+
+  @override
+  String get subNoteTypicalCamera =>
+      'As durações sugeridas são para uma câmera típica. Defina o ruído de leitura da sua câmera em Configurações para ter durações melhores.';
+
+  @override
+  String get subFootTypical => 'Câmera típica: ruído de leitura não definido';
+
+  @override
+  String get subNoteShow => 'Mostrar';
+
+  @override
   String planFrameCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -15344,6 +15541,41 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Este servidor não consegue ler discos exFAT. Apague o disco como ext4 para o ARA poder usá-lo.';
 
   @override
+  String get storageInternalBit => 'disco interno';
+
+  @override
+  String storageInternalUnusable(String reason) {
+    return 'não pode ser usado ($reason): o Ara nunca apaga o disco interno';
+  }
+
+  @override
+  String get storageInternalNote =>
+      'Este é o disco interno do servidor. O Ara nunca o apaga.';
+
+  @override
+  String get storageInternalAskTitle =>
+      'Salvar os quadros no armazenamento interno?';
+
+  @override
+  String get storageInternalAskBody =>
+      'O servidor roda a partir deste disco, então não é comum salvar quadros nele a noite toda.';
+
+  @override
+  String get storageInternalAskUnknown =>
+      'O Ara não consegue saber que tipo de disco é este, então o trata como um cartão SD.';
+
+  @override
+  String get storageInternalUse => 'Usar mesmo assim';
+
+  @override
+  String get storageInternalNow =>
+      'Os quadros estão indo para o armazenamento interno do servidor.';
+
+  @override
+  String get storageInternalWear =>
+      'Fotografar por muito tempo desgasta cartões SD. Escolha um disco externo: ele será reconectado automaticamente depois de cada reinício.';
+
+  @override
   String storageConfigureFailed(String name) {
     return 'Não foi possível usar $name.';
   }
@@ -15635,6 +15867,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get storageEjected => 'Ejetado. Já pode desconectar o disco.';
+
+  @override
+  String get storageEjectedInternal =>
+      'Ejetado. Escolha um disco antes de salvar mais quadros.';
 
   @override
   String get storageEjectBusy =>

@@ -39,6 +39,37 @@ void main() {
   final winStart = DateTime.utc(2026, 7, 18, 4); // 22:00 MDT
   final winEnd = DateTime.utc(2026, 7, 18, 7); // 01:00 MDT
 
+  test('#1532 the subs of a slice are the ones a run takes, not those of the bare physics', () {
+    final slice = planImagingSession(
+      ranked: [
+        TonightSkyObject(
+          id: 'A',
+          name: 'A',
+          type: 'HII',
+          magnitude: 7,
+          raDeg: 0,
+          decDeg: 0,
+          altitudeDeg: 50,
+          maxAltitudeDeg: 80,
+          windowStartUtc: winStart,
+          windowEndUtc: winEnd,
+          score: 80,
+          hoursFreeScore: 70,
+          optimalSubS: 9,
+          plannedSubS: 30,
+        ),
+      ],
+      windowStartUtc: winStart,
+      windowEndUtc: winEnd,
+    ).targets.single;
+    expect(slice.subSeconds, 30);
+    expect(slice.subCount, const SessionOverheads().subsIn(3, 30));
+    expect(
+      integrationHoursOf(slice.object, 3, const SessionOverheads()),
+      closeTo(slice.subCount! * 30 / 3600, 0.001),
+    );
+  });
+
   test('one target: the best-valued object gets the whole usable window', () {
     final plan = planImagingSession(
       ranked: [
