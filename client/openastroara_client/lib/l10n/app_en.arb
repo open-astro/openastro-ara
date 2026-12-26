@@ -11668,10 +11668,6 @@
   "@searchWordsSettingsAll": {
     "description": "Simple Mode search panel: never shown: space-separated lower-case words that also find All settings; translate as search words people might type"
   },
-  "deviceClearanceLimitChange": "Change the clearance limit",
-  "@deviceClearanceLimitChange": {
-    "description": "Simple Mode Mount window: what a screen reader hears for the Change button beside the clearance limit; it opens the page with the limit"
-  },
   "searchWordsSwitchLook": "standard full ui advanced simple mode design layout",
   "@searchWordsSwitchLook": {
     "description": "Simple Mode search panel: never shown: space-separated lower-case words that also find Switch look; translate as search words people might type"

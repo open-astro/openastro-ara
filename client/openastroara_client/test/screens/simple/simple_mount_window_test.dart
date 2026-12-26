@@ -294,6 +294,7 @@ void main() {
     await _pump(tester, _wire(), safety: off);
     await tester.pump();
     expect(tester.widget<Text>(find.byKey(const Key('simple-mount-clearance'))).data, 'Off');
+    expect(find.text('Change'), findsNothing, reason: 'a row that opens, as sideways');
     final on = FakeSafetySection(initial: const TestSafetyPolicies(clearanceLimitEnabled: true, clearanceMaxAltitudeDeg: 78));
     await _pump(tester, _wire(), safety: on);
     await tester.pump();

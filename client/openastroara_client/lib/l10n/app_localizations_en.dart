@@ -9827,9 +9827,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats software updates versions';
 
   @override
-  String get deviceClearanceLimitChange => 'Change the clearance limit';
-
-  @override
   String get searchWordsSwitchLook =>
       'standard full ui advanced simple mode design layout';
 

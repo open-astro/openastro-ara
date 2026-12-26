@@ -1790,41 +1790,29 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
 
   /// #1589 — the rig's clearance limit, read-only here: it is measured per rig
   /// and set on its page in All settings.
-  Widget _clearanceRow(BuildContext context, SafetyPolicies p) =>
-      simpleWindowRow(
-        context.l10n.deviceClearanceLimit,
-        id: 'Clearance limit',
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Tooltip(
-              message: context.l10n.deviceClearanceLimitHint,
-              child: Text(
-                p.clearanceLimitEnabled
-                    ? context.l10n.deviceClearanceLimitAt(
-                        _clearanceDegText(p.clearanceMaxAltitudeDeg),
-                      )
-                    : context.l10n.deviceOff,
-                key: const Key('simple-mount-clearance'),
-                style: kSimpleText,
-              ),
-            ),
-            TextButton(
-              key: const Key('simple-mount-clearance-change'),
-              onPressed: () {
-                ref
-                    .read(highlightedSettingProvider.notifier)
-                    .highlight('safety.policies.clearance_limit_enabled');
-                openSettingsPanel(ref, 'safety.policies');
-              },
-              child: Text(
-                context.l10n.shellChange,
-                semanticsLabel: context.l10n.deviceClearanceLimitChange,
-              ),
-            ),
-          ],
-        ),
-      );
+  Widget _clearanceRow(BuildContext context, SafetyPolicies p) => PhoneRow(
+    key: const Key('simple-mount-clearance-change'),
+    label: context.l10n.deviceClearanceLimit,
+    trailing: Tooltip(
+      message: context.l10n.deviceClearanceLimitHint,
+      child: Text(
+        p.clearanceLimitEnabled
+            ? context.l10n.deviceClearanceLimitAt(
+                _clearanceDegText(p.clearanceMaxAltitudeDeg),
+              )
+            : context.l10n.deviceOff,
+        key: const Key('simple-mount-clearance'),
+        textAlign: TextAlign.right,
+        style: kPhoneText.copyWith(color: AraColors.textSecondary),
+      ),
+    ),
+    onTap: () {
+      ref
+          .read(highlightedSettingProvider.notifier)
+          .highlight('safety.policies.clearance_limit_enabled');
+      openSettingsPanel(ref, 'safety.policies');
+    },
+  );
 
   Widget _policiesNotLoaded(LoadedSection<SafetyPolicies> section) =>
       SectionNotLoaded(

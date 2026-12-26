@@ -6,7 +6,8 @@ import 'package:openastroara/features/feature_list.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/screens/simple/phone_pick.dart' show PhonePick;
-import 'package:openastroara/screens/simple/phone_sheet.dart' show PhoneLines;
+import 'package:openastroara/screens/simple/phone_sheet.dart'
+    show PhoneLines, PhoneRow;
 import 'package:openastroara/screens/simple/simple_device_windows.dart'
     show SimpleWindowButton;
 import 'package:openastroara/screens/simple/simple_plan_sideways.dart'
@@ -1611,6 +1612,27 @@ void main() {
         );
       }
     }
+  });
+
+  testWidgets('a list to choose from has the colours of a choice of segments', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Material(
+          child: Column(
+            children: [
+              PhoneRow(key: Key('on'), label: 'One', picked: true),
+              PhoneRow(key: Key('off'), label: 'Two', picked: false),
+            ],
+          ),
+        ),
+      ),
+    );
+    final on = _paint(tester.element(find.byKey(const Key('on'))));
+    expect((on.fill, on.ink), (AraColors.selectionBg, AraColors.selectionFg));
+    final off = _paint(tester.element(find.byKey(const Key('off'))));
+    expect((off.fill, off.ink), (null, AraColors.textSecondary));
   });
 
   for (final size in [_phone.$1, _phone.$2]) {

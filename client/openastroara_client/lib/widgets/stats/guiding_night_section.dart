@@ -102,63 +102,66 @@ class _GuidingNightSectionState extends ConsumerState<GuidingNightSection>
       key: const Key('stats-guiding-night'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: AraSpace.s8,
-      children: [_title(l10n), PhoneGroup(
-      rows: [
-        if (numbers)
-          // One button to a screen reader, its numbers in its name.
-          MergeSemantics(
-            child: Semantics(
-              button: true,
-              label: l10n.frameNightTitle,
-              expanded: _open,
-              child: InkWell(
-                key: const Key('stats-guiding-open'),
-                onTap: () => setState(() => _open = !_open),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: PhoneStats(
-                        columns: usual == null ? 2 : 3,
-                        stats: [
-                          if (usual != null)
-                            PhoneStat(
-                              '${usual.toStringAsFixed(2)}″', // l10n-ok
-                              l10n.statsGuidingError,
-                            ),
-                          PhoneStat(
-                            '${night.measuredFrames}',
-                            l10n.statsGuidedFrames,
+      children: [
+        _title(l10n),
+        PhoneGroup(
+          rows: [
+            if (numbers)
+              // One button to a screen reader, its numbers in its name.
+              MergeSemantics(
+                child: Semantics(
+                  button: true,
+                  label: l10n.frameNightTitle,
+                  expanded: _open,
+                  child: InkWell(
+                    key: const Key('stats-guiding-open'),
+                    onTap: () => setState(() => _open = !_open),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: PhoneStats(
+                            columns: usual == null ? 2 : 3,
+                            stats: [
+                              if (usual != null)
+                                PhoneStat(
+                                  '${usual.toStringAsFixed(2)}″', // l10n-ok
+                                  l10n.statsGuidingError,
+                                ),
+                              PhoneStat(
+                                '${night.measuredFrames}',
+                                l10n.statsGuidedFrames,
+                              ),
+                              PhoneStat(
+                                '${night.flagged.length}',
+                                l10n.statsStoodOut,
+                                color: night.flagged.isEmpty
+                                    ? null
+                                    : AraColors.accentBusy,
+                              ),
+                            ],
                           ),
-                          PhoneStat(
-                            '${night.flagged.length}',
-                            l10n.statsStoodOut,
-                            color: night.flagged.isEmpty
-                                ? null
-                                : AraColors.accentBusy,
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Icon(
+                            _open ? Icons.expand_less : Icons.expand_more,
+                            color: AraColors.textSecondary,
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Icon(
-                        _open ? Icons.expand_less : Icons.expand_more,
-                        color: AraColors.textSecondary,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ),
-        if (_open || !numbers)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-            child: _body(l10n, night, kSimpleUnit),
-          ),
-        _guideStats(l10n),
+            if (_open || !numbers)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                child: _body(l10n, night, kSimpleUnit),
+              ),
+            _guideStats(l10n),
+          ],
+        ),
       ],
-      )],
     );
   }
 

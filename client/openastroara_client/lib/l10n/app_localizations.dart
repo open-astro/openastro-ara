@@ -16092,12 +16092,6 @@ abstract class AppLocalizations {
   /// **'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats software updates versions'**
   String get searchWordsSettingsAll;
 
-  /// Simple Mode Mount window: what a screen reader hears for the Change button beside the clearance limit; it opens the page with the limit
-  ///
-  /// In en, this message translates to:
-  /// **'Change the clearance limit'**
-  String get deviceClearanceLimitChange;
-
   /// Simple Mode search panel: never shown: space-separated lower-case words that also find Switch look; translate as search words people might type
   ///
   /// In en, this message translates to:

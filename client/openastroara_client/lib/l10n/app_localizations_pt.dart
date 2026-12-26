@@ -9827,9 +9827,6 @@ class AppLocalizationsPt extends AppLocalizations {
       'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats software updates versions';
 
   @override
-  String get deviceClearanceLimitChange => 'Change the clearance limit';
-
-  @override
   String get searchWordsSwitchLook =>
       'standard full ui advanced simple mode design layout';
 
@@ -22843,9 +22840,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get searchWordsSettingsAll =>
       'avançado segurança inseguro limites clima tempo sem vigilância folga notificações alertas alarme som push plate solving autofoco foco polar nomes filtros arquivos calibração cúpula backup servidor reiniciar log estatísticas configurações software atualizações versões';
-
-  @override
-  String get deviceClearanceLimitChange => 'Alterar o limite de folga';
 
   @override
   String get searchWordsSwitchLook =>
