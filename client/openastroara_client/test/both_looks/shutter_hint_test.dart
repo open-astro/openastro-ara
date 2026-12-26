@@ -181,7 +181,7 @@ final _ways = <(String, String, _Pick, String, String)>[
     'focus',
     (app, _, _) => app.read(simpleFocusScopeProvider.notifier).set(SimpleFocusScope.guide),
     "Tap the shutter to start the guide camera's live focus",
-    'Toque no obturador para iniciar o foco ao vivo da câmera de guia',
+    'Toque no obturador para iniciar o foco ao vivo da câmera de guiagem',
   ),
   ('Polar align', 'polarAlign', _asItOpens, 'Tap the shutter to start Polar align', 'Toque no obturador para iniciar o alinhamento polar'),
   ('Guider', 'guide', _asItOpens, 'Tap the shutter to start guiding', 'Toque no obturador para iniciar a guiagem'),
@@ -206,7 +206,7 @@ final _ways = <(String, String, _Pick, String, String)>[
     'calibration',
     (app, _, _) => app.read(simpleCalibrationTabProvider.notifier).set(SimpleCalibrationTab.guide),
     "Tap the shutter to take the guide camera's darks",
-    'Toque no obturador para fazer os darks da câmera de guia',
+    'Toque no obturador para fazer os darks da câmera de guiagem',
   ),
   (
     'Calibration, Guide Camera once its darks are there',
@@ -220,7 +220,7 @@ final _ways = <(String, String, _Pick, String, String)>[
       link.send('guider.dark_library.complete');
     },
     "Tap the shutter to map the guide camera's bad pixels",
-    'Toque no obturador para mapear pixels ruins da guia',
+    'Toque no obturador para mapear os pixels ruins',
   ),
 ];
 

@@ -4656,6 +4656,48 @@ abstract class AppLocalizations {
   /// **'Autofocus failed — see Support → Logs'**
   String get focusCardFailedSeeLogs;
 
+  /// Standard, Focuser page: the Run autofocus button while a run goes on
+  ///
+  /// In en, this message translates to:
+  /// **'Autofocusing…'**
+  String get focuserAutofocusing;
+
+  /// Standard, Focuser page: the Run autofocus button while a run goes on; frames taken of all frames
+  ///
+  /// In en, this message translates to:
+  /// **'Autofocusing… ({done}/{total})'**
+  String focuserAutofocusingAt(int done, int total);
+
+  /// Standard, Focuser page: under Run autofocus
+  ///
+  /// In en, this message translates to:
+  /// **'Lost contact with the server while autofocusing — autofocus may still be running. Check the Focuser panel.'**
+  String get focuserAutofocusLostContact;
+
+  /// Standard, Focuser page: under Run autofocus
+  ///
+  /// In en, this message translates to:
+  /// **'Lost track of the sweep — the server may have restarted mid-autofocus. Check the focuser position before imaging.'**
+  String get focuserAutofocusLostTrack;
+
+  /// Standard, Focuser page: under Run autofocus
+  ///
+  /// In en, this message translates to:
+  /// **'Autofocus complete — focuser is at the fitted best position.'**
+  String get focuserAutofocusComplete;
+
+  /// Standard, Focuser page: under Run autofocus, for an end the app does not know
+  ///
+  /// In en, this message translates to:
+  /// **'Autofocus finished.'**
+  String get focuserAutofocusFinished;
+
+  /// Standard, Focuser page: under the greyed Run autofocus
+  ///
+  /// In en, this message translates to:
+  /// **'Connect a focuser to run autofocus.'**
+  String get focuserAutofocusConnect;
+
   /// Focus panel, main telescope card (Simple Mode Focus and full UI): failure banner tail; position is the focuser step
   ///
   /// In en, this message translates to:
@@ -4937,6 +4979,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'your rig didn\'t answer. Check it\'s powered on and on the same network as {device}.'**
   String errorNoAnswer(String device);
+
+  /// The machine the app runs on, inside a sentence (errorNoAnswer, shellUseLocation)
+  ///
+  /// In en, this message translates to:
+  /// **'this Mac'**
+  String get thisDeviceMac;
+
+  /// The Windows machine the app runs on, inside a sentence (errorNoAnswer, shellUseLocation)
+  ///
+  /// In en, this message translates to:
+  /// **'this PC'**
+  String get thisDevicePc;
+
+  /// The Linux machine the app runs on, inside a sentence (errorNoAnswer, shellUseLocation)
+  ///
+  /// In en, this message translates to:
+  /// **'this computer'**
+  String get thisDeviceComputer;
+
+  /// The phone or tablet the app runs on, inside a sentence (errorNoAnswer, shellUseLocation)
+  ///
+  /// In en, this message translates to:
+  /// **'this Android device'**
+  String get thisDeviceAndroid;
+
+  /// The phone or tablet the app runs on, inside a sentence (errorNoAnswer, shellUseLocation)
+  ///
+  /// In en, this message translates to:
+  /// **'this iPhone or iPad'**
+  String get thisDeviceApple;
 
   /// Error message (every screen), after "Couldn't <action> — "; lower-case start
   ///
@@ -7626,6 +7698,204 @@ abstract class AppLocalizations {
   /// **'Retry'**
   String get deviceChooserRetry;
 
+  /// Standard, Devices pages: state chip of a device that connects
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting'**
+  String get equipmentConnectingChip;
+
+  /// Standard, Devices pages: state chip of a device in error
+  ///
+  /// In en, this message translates to:
+  /// **'Error'**
+  String get equipmentErrorChip;
+
+  /// Standard, Devices pages: a tap on Connect, Disconnect or Remove was dropped
+  ///
+  /// In en, this message translates to:
+  /// **'Another connect/disconnect is still in progress.'**
+  String get equipmentBusy;
+
+  /// Standard, Devices pages; device is the English name of its type
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read the {device}: {reason}'**
+  String equipmentUnread(String device, String reason);
+
+  /// Standard, Devices pages
+  ///
+  /// In en, this message translates to:
+  /// **'Server disconnected — device status is unavailable until the connection is restored.'**
+  String get equipmentOffline;
+
+  /// Standard, Devices pages: Reconnect on a rig that knows no device of the type; device is the English name of its type
+  ///
+  /// In en, this message translates to:
+  /// **'No previous {device} to reconnect — use Connect… first.'**
+  String equipmentNonePrevious(String device);
+
+  /// Standard, Devices pages: tooltip while a device connects
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel connecting'**
+  String get equipmentCancelConnecting;
+
+  /// Standard, Devices pages: tooltip; device is the English name of its type
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this {device}'**
+  String equipmentRemoveTip(String device);
+
+  /// Standard, Devices pages: a known device that is not connected
+  ///
+  /// In en, this message translates to:
+  /// **'Not connected.'**
+  String get equipmentNotConnected;
+
+  /// Standard, Devices pages: the question before a known device is dropped; device is the English name of its type
+  ///
+  /// In en, this message translates to:
+  /// **'The {device} is dropped and will no longer auto-connect on boot. Connect it again any time via Connect….'**
+  String equipmentRemoveBody(String device);
+
+  /// Standard, Devices pages; device is the English name of its type
+  ///
+  /// In en, this message translates to:
+  /// **'The server could not remove this {device} — it may need updating.'**
+  String equipmentRemoveOld(String device);
+
+  /// Follows errorCouldnt: Couldn't reconnect
+  ///
+  /// In en, this message translates to:
+  /// **'reconnect'**
+  String get equipmentActionReconnect;
+
+  /// Follows errorCouldnt: Couldn't disconnect
+  ///
+  /// In en, this message translates to:
+  /// **'disconnect'**
+  String get equipmentActionDisconnect;
+
+  /// Follows errorCouldnt: Couldn't remove
+  ///
+  /// In en, this message translates to:
+  /// **'remove'**
+  String get equipmentActionRemove;
+
+  /// Standard, Switch page: title of the list
+  ///
+  /// In en, this message translates to:
+  /// **'Connected switches'**
+  String get switchesTitle;
+
+  /// Standard, Switch page
+  ///
+  /// In en, this message translates to:
+  /// **'Server disconnected — switch status is unavailable until the connection is restored.'**
+  String get switchesOffline;
+
+  /// Standard, Switch page: the last read failed
+  ///
+  /// In en, this message translates to:
+  /// **'Switch status may be stale: {reason}'**
+  String switchesStale(String reason);
+
+  /// Standard, Switch page
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read the switch list: {reason}'**
+  String switchesUnread(String reason);
+
+  /// Standard, Switch page: Reconnect on a rig that knows no switch
+  ///
+  /// In en, this message translates to:
+  /// **'No previous switches to reconnect — use “Add switch” first.'**
+  String get switchesNonePrevious;
+
+  /// Follows errorCouldnt: Couldn't reconnect switches
+  ///
+  /// In en, this message translates to:
+  /// **'reconnect switches'**
+  String get switchesActionReconnect;
+
+  /// Follows errorCouldnt: Couldn't connect PowerBox
+  ///
+  /// In en, this message translates to:
+  /// **'connect {name}'**
+  String switchesActionConnectOne(String name);
+
+  /// Standard, Switch page: a switch without a name, by its Alpaca device number
+  ///
+  /// In en, this message translates to:
+  /// **'Switch {number}'**
+  String switchUnnamed(int number);
+
+  /// Standard, Switch page: a switch's Alpaca device number
+  ///
+  /// In en, this message translates to:
+  /// **'device #{number}'**
+  String switchNumber(int number);
+
+  /// Standard, Switch page: tooltip
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this switch'**
+  String get switchRemoveTip;
+
+  /// Standard, Switch page
+  ///
+  /// In en, this message translates to:
+  /// **'No ports reported by this switch.'**
+  String get switchNoPorts;
+
+  /// Standard, Switch page
+  ///
+  /// In en, this message translates to:
+  /// **'Ports appear once the switch is connected.'**
+  String get switchPortsLater;
+
+  /// Standard, Switch page
+  ///
+  /// In en, this message translates to:
+  /// **'The switch change wasn\'t sent — try again.'**
+  String get switchNotSent;
+
+  /// Follows errorCouldnt: Couldn't set Dew A
+  ///
+  /// In en, this message translates to:
+  /// **'set {port}'**
+  String switchActionSet(String port);
+
+  /// Standard, Devices pages: title of the question before a known device is dropped
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {name}?'**
+  String equipmentRemoveTitle(String name);
+
+  /// Standard, Switch page: the question before a switch is dropped
+  ///
+  /// In en, this message translates to:
+  /// **'The switch is dropped from the list and will no longer auto-connect on boot. Reconnect it any time via Add switch.'**
+  String get switchRemoveBody;
+
+  /// Standard, Switch page: Connect on a switch the rig no longer knows
+  ///
+  /// In en, this message translates to:
+  /// **'The server could not reconnect this switch — it may need updating; otherwise use Add switch.'**
+  String get switchReconnectOld;
+
+  /// Standard, Switch page: empty list
+  ///
+  /// In en, this message translates to:
+  /// **'No switches connected'**
+  String get switchesNone;
+
+  /// Standard, Switch page: empty list
+  ///
+  /// In en, this message translates to:
+  /// **'Use “Add switch” to discover and connect a power/relay box.'**
+  String get switchesNoneHint;
+
   /// Device chooser: no rig
   ///
   /// In en, this message translates to:
@@ -7829,6 +8099,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t confirm the filter'**
   String get filterSwapCouldntConfirm;
+
+  /// Standard, Filter wheel page of a wheel changed by hand: label of the filter that is in
+  ///
+  /// In en, this message translates to:
+  /// **'Installed filter'**
+  String get manualWheelInstalled;
+
+  /// Standard, Filter wheel page of a wheel changed by hand
+  ///
+  /// In en, this message translates to:
+  /// **'No filters yet. Name them under Filters below.'**
+  String get manualWheelNoFilters;
+
+  /// Standard, Filter wheel page of a wheel changed by hand: nobody said which filter is in
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the filter that is in the train now.'**
+  String get manualWheelTap;
+
+  /// Standard, Filter wheel page of a wheel changed by hand
+  ///
+  /// In en, this message translates to:
+  /// **'Swapped by hand? Tap the filter that is in now.'**
+  String get manualWheelSwapped;
 
   /// Manual filter swap failure
   ///
@@ -10104,6 +10398,138 @@ abstract class AppLocalizations {
   /// **'Bad-pixel map'**
   String get calibrationGuideDefect;
 
+  /// Standard, Guider page, calibration files: a build was refused
+  ///
+  /// In en, this message translates to:
+  /// **'Another calibration build is already running — wait for it to finish.'**
+  String get guiderCalBuildRunning;
+
+  /// Standard, Guider page, calibration files: a request was refused
+  ///
+  /// In en, this message translates to:
+  /// **'The guider is not connected — connect it and try again.'**
+  String get guiderCalNotConnected;
+
+  /// Standard, Guider page, calibration files: a request was refused without a reason
+  ///
+  /// In en, this message translates to:
+  /// **'The guider server rejected the request — stop any active capture and try again.'**
+  String get guiderCalRefused;
+
+  /// Standard, Guider page, calibration files
+  ///
+  /// In en, this message translates to:
+  /// **'The last guider request failed. Tap Refresh to recheck.'**
+  String get guiderCalFailed;
+
+  /// Standard, Guider page, calibration files: no guider
+  ///
+  /// In en, this message translates to:
+  /// **'Connect the guider to manage calibration.'**
+  String get guiderCalConnectFirst;
+
+  /// Standard, Guider page, calibration files
+  ///
+  /// In en, this message translates to:
+  /// **'Calibration status unavailable — tap Refresh.'**
+  String get guiderCalUnavailable;
+
+  /// Standard, Guider page, calibration files: the guide camera's bad-pixel map
+  ///
+  /// In en, this message translates to:
+  /// **'Defect map'**
+  String get guiderCalDefectMap;
+
+  /// Standard, Guider page: title of the question before guide darks or a defect map are taken
+  ///
+  /// In en, this message translates to:
+  /// **'Cover the scope'**
+  String get guiderCalCoverTitle;
+
+  /// Standard, Guider page: the question before guide darks or a defect map are taken
+  ///
+  /// In en, this message translates to:
+  /// **'{what, select, defects{Building the defect map} other{Building the dark library}} captures dark frames — cap the guide scope (or close the flip-flat) first. Any light reaching the sensor silently corrupts every frame in the build.'**
+  String guiderCalCoverBody(String what);
+
+  /// Standard, Guider page: the button that starts the build
+  ///
+  /// In en, this message translates to:
+  /// **'It\'s covered — build'**
+  String get guiderCalCovered;
+
+  /// Standard, Guider page: title of the question before a calibration file is deleted
+  ///
+  /// In en, this message translates to:
+  /// **'{what, select, defects{Delete the defect map?} other{Delete the dark library?}}'**
+  String guiderCalDeleteTitle(String what);
+
+  /// Standard, Guider page: the question before a calibration file is deleted
+  ///
+  /// In en, this message translates to:
+  /// **'This removes the stored {what, select, defects{defect map} other{dark library}} from the guider profile. Rebuilding it needs a covered scope and several minutes of capture.'**
+  String guiderCalDeleteBody(String what);
+
+  /// Standard, Guider page: how many darks the guider has loaded
+  ///
+  /// In en, this message translates to:
+  /// **'{count} darks'**
+  String guiderCalDarks(int count);
+
+  /// Standard, Guider page: banner over the calibration files
+  ///
+  /// In en, this message translates to:
+  /// **'Guide camera changed — the dark library may be stale. Rebuild recommended.'**
+  String get guiderCalCameraChanged;
+
+  /// Standard, Guider page: state of the dark library or the defect map
+  ///
+  /// In en, this message translates to:
+  /// **'Not built'**
+  String get guiderCalNotBuilt;
+
+  /// Standard, Guider page: state of the dark library or the defect map
+  ///
+  /// In en, this message translates to:
+  /// **'Loaded'**
+  String get guiderCalLoaded;
+
+  /// Standard, Guider page: state of the dark library or the defect map
+  ///
+  /// In en, this message translates to:
+  /// **'Built (not loaded)'**
+  String get guiderCalBuiltNotLoaded;
+
+  /// Standard, Guider page: the switch beside the dark library or the defect map, for screen readers
+  ///
+  /// In en, this message translates to:
+  /// **'{what} auto-load'**
+  String guiderCalAutoLoad(String what);
+
+  /// Standard, Guider page: under the bar of a build that runs
+  ///
+  /// In en, this message translates to:
+  /// **'Building — keep the scope covered.'**
+  String get guiderCalKeepCovered;
+
+  /// Standard, Guider page: a build that failed; the guider's reason can follow after a colon
+  ///
+  /// In en, this message translates to:
+  /// **'Build failed'**
+  String get guiderCalBuildFailed;
+
+  /// Standard, Guider page: the button that builds the dark library or the defect map
+  ///
+  /// In en, this message translates to:
+  /// **'Build'**
+  String get guiderCalBuild;
+
+  /// Standard, Guider page: the Delete button, for screen readers
+  ///
+  /// In en, this message translates to:
+  /// **'{what, select, defects{Delete defect map} other{Delete dark library}}'**
+  String guiderCalDeleteLabel(String what);
+
   /// Calibration, Guide Camera: the question before a build (the frames must be dark)
   ///
   /// In en, this message translates to:
@@ -11064,6 +11490,138 @@ abstract class AppLocalizations {
   /// **'{count, plural, =2{Also at the top of Checklist until both are done.} other{Also at the top of Checklist until all four are done.}}'**
   String rigSetupAlsoInChecklist(int count);
 
+  /// Standard, Checklist: row title of the step that connects the devices
+  ///
+  /// In en, this message translates to:
+  /// **'Connect equipment'**
+  String get checklistConnect;
+
+  /// Standard, Checklist: status line under Connect equipment
+  ///
+  /// In en, this message translates to:
+  /// **'Mount and camera connected'**
+  String get checklistMountCameraConnected;
+
+  /// Standard, Checklist: status line under Connect equipment
+  ///
+  /// In en, this message translates to:
+  /// **'Mount and camera not connected'**
+  String get checklistMountCameraNotConnected;
+
+  /// Standard, Checklist: status line under Connect equipment
+  ///
+  /// In en, this message translates to:
+  /// **'Camera not connected'**
+  String get checklistCameraNotConnected;
+
+  /// Standard, Checklist: status line under Connect equipment
+  ///
+  /// In en, this message translates to:
+  /// **'Mount not connected'**
+  String get checklistMountNotConnected;
+
+  /// Standard, Checklist: status line under Smart Focus; position is the focuser's step
+  ///
+  /// In en, this message translates to:
+  /// **'In focus — HFR {hfr} at {position}'**
+  String checklistInFocusAt(String hfr, String position);
+
+  /// Standard, Checklist: status line under Smart Focus
+  ///
+  /// In en, this message translates to:
+  /// **'Autofocus failed — see the panel'**
+  String get checklistFocusFailed;
+
+  /// Standard, Checklist: status line under Smart Focus before a run
+  ///
+  /// In en, this message translates to:
+  /// **'Main scope and guide camera'**
+  String get checklistFocusPending;
+
+  /// Standard, Checklist: status line under Polar align; error in arcminutes
+  ///
+  /// In en, this message translates to:
+  /// **'Aligned — {error}′ from the pole'**
+  String checklistAlignedAt(String error);
+
+  /// Standard, Checklist: status line under Polar align
+  ///
+  /// In en, this message translates to:
+  /// **'Aligned'**
+  String get checklistAligned;
+
+  /// Standard, Checklist: status line under Polar align
+  ///
+  /// In en, this message translates to:
+  /// **'Alignment in progress…'**
+  String get checklistAligning;
+
+  /// Standard, Checklist: status line under Polar align
+  ///
+  /// In en, this message translates to:
+  /// **'Alignment failed — see the panel'**
+  String get checklistAlignFailed;
+
+  /// Standard, Checklist: status line under Polar align
+  ///
+  /// In en, this message translates to:
+  /// **'Not aligned this session'**
+  String get checklistNotAligned;
+
+  /// Standard, Checklist: row title of the darks, flats and bias step
+  ///
+  /// In en, this message translates to:
+  /// **'Calibration frames'**
+  String get checklistCalibration;
+
+  /// Standard, Checklist: line under Calibration frames
+  ///
+  /// In en, this message translates to:
+  /// **'Optional — darks, flats & the dark library'**
+  String get checklistCalibrationAbout;
+
+  /// Standard, Checklist: status line under Before you sleep
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read the checklist'**
+  String get checklistSleepUnread;
+
+  /// Standard, Checklist: status line under Before you sleep
+  ///
+  /// In en, this message translates to:
+  /// **'The pre-flight check, once before bed'**
+  String get checklistSleepPending;
+
+  /// Standard, Checklist: status line under Before you sleep
+  ///
+  /// In en, this message translates to:
+  /// **'Something needs attention — see the panel'**
+  String get checklistSleepFailure;
+
+  /// Standard, Checklist: status line under Before you sleep
+  ///
+  /// In en, this message translates to:
+  /// **'Answered tonight, with warnings'**
+  String get checklistSleepAnsweredWarnings;
+
+  /// Standard, Checklist: status line under Before you sleep, once answered
+  ///
+  /// In en, this message translates to:
+  /// **'All good tonight'**
+  String get checklistSleepGood;
+
+  /// Standard, Checklist: status line under Before you sleep
+  ///
+  /// In en, this message translates to:
+  /// **'Warnings to look at before bed'**
+  String get checklistSleepWarnings;
+
+  /// Standard, Checklist: status line under Before you sleep, not answered yet
+  ///
+  /// In en, this message translates to:
+  /// **'Everything checks out'**
+  String get checklistSleepOk;
+
   /// Fault log: how many times one device dropped within one run of faults, shown on the collapsed row
   ///
   /// In en, this message translates to:
@@ -11621,6 +12179,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'\"{name}\" is saved on this device. It will be applied to your rig the next time you connect.'**
   String wizardSavedLocally(String name);
+
+  /// Follows errorCouldnt: Couldn't save the profile
+  ///
+  /// In en, this message translates to:
+  /// **'save the profile'**
+  String get wizardActionSaveProfile;
+
+  /// Setup wizard: Save failed for a reason the app does not know
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the profile. Please try again.'**
+  String get wizardSaveFailed;
+
+  /// Setup wizard: Save without a rig failed
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the profile on this device. Please try again.'**
+  String get wizardSaveLocallyFailed;
 
   /// Wizard: last-step button
   ///
@@ -12762,6 +13338,30 @@ abstract class AppLocalizations {
   /// **'AlpacaBridge is ARA\'s equipment hub. It should have been installed alongside ARA Core via apt. If it wasn\'t, install it on Ara host, then retry:'**
   String get wizardDiscoveryNotDetectedBody;
 
+  /// Setup wizard, AlpacaBridge step: one entry of the list in wizardDiscoveryFound
+  ///
+  /// In en, this message translates to:
+  /// **'{device, select, camera{{count, plural, =1{1 camera} other{{count} cameras}}} mount{{count, plural, =1{1 mount} other{{count} mounts}}} focuser{{count, plural, =1{1 focuser} other{{count} focusers}}} filterWheel{{count, plural, =1{1 filter wheel} other{{count} filter wheels}}} rotator{{count, plural, =1{1 rotator} other{{count} rotators}}} flatPanel{{count, plural, =1{1 flat panel} other{{count} flat panels}}} dome{{count, plural, =1{1 dome} other{{count} domes}}} weather{{count, plural, =1{1 weather device} other{{count} weather devices}}} safetyMonitor{{count, plural, =1{1 safety monitor} other{{count} safety monitors}}} switchDevice{{count, plural, =1{1 switch} other{{count} switches}}} other{{count, plural, =1{1 device} other{{count} devices}}}}'**
+  String wizardDiscoveryGear(String device, int count);
+
+  /// Setup wizard, AlpacaBridge step: joins the last two entries of the list in wizardDiscoveryFound
+  ///
+  /// In en, this message translates to:
+  /// **'{first} and {last}'**
+  String wizardDiscoveryAnd(String first, String last);
+
+  /// Setup wizard, AlpacaBridge step; list is e.g. 2 cameras, 1 mount and 1 focuser
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge found — offering {list}. Each one is checked when you connect it on the next steps.'**
+  String wizardDiscoveryFound(String list);
+
+  /// Setup wizard, AlpacaBridge step
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge found — no devices yet. Plug in your gear and press Retry detection, or continue and add it later.'**
+  String get wizardDiscoveryFoundNone;
+
   /// Wizard step 2: raw detection result
   ///
   /// In en, this message translates to:
@@ -13302,10 +13902,10 @@ abstract class AppLocalizations {
   /// **'Connected to {name} at {address}.'**
   String wizardGuidingTestOk(String name, String address);
 
-  /// Wizard step 4 (guiding): answer of Test connection. Tools → Enable Server is a menu of the guider, which is in English
+  /// Wizard step 4 (guiding): answer of Test connection
   ///
   /// In en, this message translates to:
-  /// **'No OpenAstro Guider answered at {address} within 10 s. Check that OpenAstro Guider is running on that machine and its server is enabled (Tools → Enable Server).'**
+  /// **'No OpenAstro Guider answered at {address} within 10 s. Check that OpenAstro Guider is running on that machine.'**
   String wizardGuidingTestNoAnswer(String address);
 
   /// Wizard step 4 (guiding): after "Couldn't ": Test connection failed
@@ -19468,6 +20068,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Import'**
   String get profilesImport;
+
+  /// Profiles: Import was tapped without a rig
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to your rig first to import a profile.'**
+  String get profileImportNoRig;
+
+  /// Profiles: title of the file picker that Import opens
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a shared profile file'**
+  String get profileImportPick;
+
+  /// Follows errorCouldnt: Couldn't open the file picker
+  ///
+  /// In en, this message translates to:
+  /// **'open the file picker'**
+  String get profileImportActionPick;
+
+  /// Profiles: the file picked for Import
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read the selected file.'**
+  String get profileImportUnreadable;
+
+  /// Profiles: the file picked for Import
+  ///
+  /// In en, this message translates to:
+  /// **'That file is too large to be a profile share.'**
+  String get profileImportTooLarge;
+
+  /// Profiles: the file picked for Import
+  ///
+  /// In en, this message translates to:
+  /// **'That file isn\'t a profile share.'**
+  String get profileImportNotShare;
+
+  /// Follows errorCouldnt: Couldn't read that share file
+  ///
+  /// In en, this message translates to:
+  /// **'read that share file'**
+  String get profileImportActionRead;
+
+  /// Follows errorCouldnt: Couldn't import that profile
+  ///
+  /// In en, this message translates to:
+  /// **'import that profile'**
+  String get profileImportActionImport;
+
+  /// Profiles: message after an import
+  ///
+  /// In en, this message translates to:
+  /// **'Imported \"{name}\" — make it active, then set up your equipment in the wizard.'**
+  String profileImportDone(String name);
+
+  /// Profiles: title of the question before an import
+  ///
+  /// In en, this message translates to:
+  /// **'Import \"{name}\"?'**
+  String profileImportTitle(String name);
+
+  /// Profiles: the question before an import, when the rig has nothing to warn about
+  ///
+  /// In en, this message translates to:
+  /// **'Import this shared profile as a new template?'**
+  String get profileImportAsk;
+
+  /// Profiles: over the list of what a shared profile leaves out
+  ///
+  /// In en, this message translates to:
+  /// **'You\'ll set these up yourself after importing:'**
+  String get profileImportYouSetUp;
+
+  /// Profiles: under the question before an import
+  ///
+  /// In en, this message translates to:
+  /// **'This preview has expired — pick the file again to import.'**
+  String get profileImportExpired;
+
+  /// Profiles: under the question before an import
+  ///
+  /// In en, this message translates to:
+  /// **'Import within {minutes, plural, =0{less than a minute} =1{about a minute} other{about {minutes} minutes}} — this preview expires after that.'**
+  String profileImportExpires(int minutes);
 
   /// Profile list page: button that starts the setup of a new profile
   ///

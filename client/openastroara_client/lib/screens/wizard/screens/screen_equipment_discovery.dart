@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -51,45 +50,24 @@ class ScreenAlpacaConnect extends ConsumerStatefulWidget {
 /// The types the Connect probe counts (see [equipmentProbeTypes]).
 const _summaryTypes = equipmentProbeTypes;
 
-String _countNoun(EquipmentDeviceType t, int n) {
-  final (one, many) = switch (t) {
-    EquipmentDeviceType.camera => ('camera', 'cameras'),
-    EquipmentDeviceType.mount => ('mount', 'mounts'),
-    EquipmentDeviceType.focuser => ('focuser', 'focusers'),
-    EquipmentDeviceType.filterWheel => ('filter wheel', 'filter wheels'),
-    EquipmentDeviceType.rotator => ('rotator', 'rotators'),
-    EquipmentDeviceType.flatPanel => ('flat panel', 'flat panels'),
-    EquipmentDeviceType.dome => ('dome', 'domes'),
-    EquipmentDeviceType.weather => ('weather device', 'weather devices'),
-    EquipmentDeviceType.safetyMonitor => ('safety monitor', 'safety monitors'),
-    EquipmentDeviceType.switchDevice => ('switch', 'switches'),
-    EquipmentDeviceType.guider => ('guider', 'guiders'),
-  };
-  return '$n ${n == 1 ? one : many}';
-}
-
 /// "AlpacaBridge found — offering 2 cameras, 1 mount and 1 focuser." [found] lines
 /// up with [_summaryTypes]. The daemon's driverless manual filter wheel is
 /// not bridge gear, so it isn't counted.
-String _summary(List<List<DiscoveredDevice>> found) {
+String _summary(AppLocalizations l, List<List<DiscoveredDevice>> found) {
   final parts = <String>[
     for (var i = 0; i < _summaryTypes.length; i++)
       if (found[i].where((d) => !d.isManualFilterWheel).length case final n
           when n > 0)
-        _countNoun(_summaryTypes[i], n),
+        l.wizardDiscoveryGear(_summaryTypes[i].name, n),
   ];
-  if (parts.isEmpty) {
-    return 'AlpacaBridge found — no devices yet. Plug in your gear and '
-        'press Retry detection, or continue and add it later.';
-  }
+  if (parts.isEmpty) return l.wizardDiscoveryFoundNone;
   final list = parts.length == 1
       ? parts.single
-      : '${parts.sublist(0, parts.length - 1).join(', ')} and ${parts.last}';
+      : l.wizardDiscoveryAnd(parts.sublist(0, parts.length - 1).join(', '), parts.last);
   // "Offering", not "connected": a vendor SDK slot can be advertised with no
   // hardware behind it (2026-08-10 phantom-slot fix), so each device is only
   // verified when the user connects it.
-  return 'AlpacaBridge found — offering $list. Each one is checked when you '
-      'connect it on the next steps.';
+  return l.wizardDiscoveryFound(list);
 }
 
 class _ScreenAlpacaConnectState extends ConsumerState<ScreenAlpacaConnect> {
@@ -184,7 +162,7 @@ class _ScreenAlpacaConnectState extends ConsumerState<ScreenAlpacaConnect> {
       setState(() {
         _ok = false;
         _noServer = true;
-        _result = 'Connect to your rig to look for equipment.';
+        _result = context.l10n.wizardDiscoveryNoRig;
       });
       // Same re-gate as the failure paths below (a retry can land here after
       // an earlier success if the active server was removed meanwhile).
@@ -225,27 +203,18 @@ class _ScreenAlpacaConnectState extends ConsumerState<ScreenAlpacaConnect> {
       if (!mounted) return;
       setState(() {
         _ok = true;
-        _result = _summary(found);
+        _result = _summary(context.l10n, found);
       });
       _setValid(true); // §68.2 — handshake succeeded, Next unblocks
-    } on DioException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _ok = false;
-        _result =
-            '${e.message ?? 'network error'} '
-            '(${e.response?.statusCode ?? 'no response'})';
-      });
-      // Re-gate on EVERY failure, not just the initial one: a retry that fails
-      // after an earlier success (bridge power-cycled) must re-lock Next — a
-      // still-granted non-standard-bridge skip stands on its own.
-      _setValid(_skipped);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _ok = false;
         _result = friendlyError(context.l10n, e, action: context.l10n.actionLookForEquipment);
       });
+      // Re-gate on EVERY failure, not just the initial one: a retry that fails
+      // after an earlier success (bridge power-cycled) must re-lock Next — a
+      // still-granted non-standard-bridge skip stands on its own.
       _setValid(_skipped);
     } finally {
       api.close();

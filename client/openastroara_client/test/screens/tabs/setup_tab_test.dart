@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/autofocus_run.dart';
 import 'package:openastroara/models/polar_align.dart';
 import 'package:openastroara/screens/tabs/setup_tab.dart';
@@ -83,6 +85,7 @@ Widget _harness({
   AutofocusLive autofocus = AutofocusLive.idle,
   PreflightChecklist? checklist,
   List<Override> more = const [],
+  Locale? locale,
 }) {
   return ProviderScope(
     overrides: [
@@ -101,7 +104,12 @@ Widget _harness({
         // waits for the rig's copy).
         phd2FromRig(),
     ],
-    child: const MaterialApp(home: Scaffold(body: SetupTab())),
+    child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: const Scaffold(body: SetupTab()),
+    ),
   );
 }
 
@@ -159,6 +167,49 @@ void main() {
     // Default pane is the connect step.
     expect(find.text('Mount'), findsOneWidget);
     expect(find.text('Camera'), findsOneWidget);
+  });
+
+  testWidgets('the Checklist rows are in Brazilian Portuguese (#1751)', (t) async {
+    PreflightChecklist check(String state) => PreflightChecklist(
+      items: [PreflightItem(key: 'x', status: state, title: 'x', detail: '')],
+      generatedUtc: DateTime.utc(2026),
+      allGood: state == 'ok',
+    );
+    for (final (focus, polar, sleep) in [
+      (AutofocusLive.idle, const PolarAlignLive(), null),
+      (
+        const AutofocusLive(
+          focusedThisSession: true,
+          run: AutofocusRun(state: AutofocusRunStates.complete, finalPosition: 9850, finalHfr: 1.42),
+        ),
+        const PolarAlignLive(phase: PolarAlignStates.stopped, zone: 'green', totalErrorArcmin: 0.8),
+        check('ok'),
+      ),
+      (
+        const AutofocusLive(run: AutofocusRun(state: AutofocusRunStates.failed)),
+        const PolarAlignLive(phase: PolarAlignStates.failed),
+        check('fail'),
+      ),
+    ]) {
+      Future<Set<String>> rows(Locale locale) async {
+        await t.pumpWidget(const SizedBox());
+        await t.pumpWidget(_harness(autofocus: focus, live: polar, checklist: sleep, locale: locale));
+        await t.pump();
+        await t.pump();
+        return {
+          for (final e in find.descendant(of: find.byType(ListTile), matching: find.byType(Text)).evaluate())
+            (e.widget as Text).data!,
+        };
+      }
+
+      final english = await rows(const Locale('en'));
+      final portuguese = await rows(const Locale('pt', 'BR'));
+      expect(english, hasLength(12));
+      expect(portuguese.intersection(english), {'Smart Focus'});
+      if (sleep?.hasFailure == false) {
+        expect(portuguese, containsAll(['Em foco — HFR 1,42 em 9850', 'Alinhado — a 0,8′ do polo']));
+      }
+    }
   });
 
   testWidgets('selecting Focusing shows the focusing pane', (t) async {

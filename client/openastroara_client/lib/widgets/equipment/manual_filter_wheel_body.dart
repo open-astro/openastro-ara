@@ -59,8 +59,8 @@ class _ManualFilterWheelBodyState extends ConsumerState<ManualFilterWheelBody> {
       children: [
         Row(
           children: [
-            const Expanded(child: Text('Installed filter')),
-            Text(current?.name ?? 'Unknown'),
+            Expanded(child: Text(context.l10n.manualWheelInstalled)),
+            Text(current?.name ?? context.l10n.guiderStateUnknown),
           ],
         ),
         if (pending != null) ...[
@@ -81,12 +81,12 @@ class _ManualFilterWheelBodyState extends ConsumerState<ManualFilterWheelBody> {
         ],
         const Divider(height: 20, color: AraColors.border),
         if (status.slots.isEmpty)
-          const Text('No filters yet. Name them under Filters below.')
+          Text(context.l10n.manualWheelNoFilters)
         else ...[
           Text(
             current == null
-                ? 'Tap the filter that is in the train now.'
-                : 'Swapped by hand? Tap the filter that is in now.',
+                ? context.l10n.manualWheelTap
+                : context.l10n.manualWheelSwapped,
             style: secondary,
           ),
           const SizedBox(height: 4),
@@ -148,7 +148,7 @@ class ManualSwapCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Install the $target filter',
+            context.l10n.filterSwapInstall(target),
             style: Theme.of(context).textTheme.titleSmall,
           ),
           const SizedBox(height: 4),
@@ -160,11 +160,11 @@ class ManualSwapCard extends StatelessWidget {
             children: [
               FilledButton(
                 onPressed: busy ? null : onDone,
-                child: Text('$target is in'),
+                child: Text(context.l10n.filterSwapIsIn(target)),
               ),
               TextButton(
                 onPressed: busy ? null : onCancel,
-                child: const Text('Cancel swap'),
+                child: Text(context.l10n.filterSwapCancel),
               ),
             ],
           ),

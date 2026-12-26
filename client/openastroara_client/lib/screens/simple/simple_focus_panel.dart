@@ -627,7 +627,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
                         (
                           focuser?.temperature == null
                               ? '—'
-                              : l10n.decimalSign(simpleCelsius(focuser!.temperature!)),
+                              : simpleCelsius(l10n, focuser!.temperature!),
                           l10n.deviceTemperature,
                         ),
                       ],
@@ -860,7 +860,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
               (
                 focuser?.temperature == null
                     ? '—'
-                    : l10n.decimalSign(simpleCelsius(focuser!.temperature!)),
+                    : simpleCelsius(l10n, focuser!.temperature!),
                 l10n.deviceTemperature,
                 null,
               ),
