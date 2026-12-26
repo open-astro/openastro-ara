@@ -60,6 +60,10 @@ namespace OpenAstroAra.Test {
                 return Task.CompletedTask;
             }),
             ["rotator move in a plan, with limits"] = () => Rotator(new SimRotatorDevice(10), (svc, _, ct) => svc.MoveMechanical(20, ct), Limits(-90, 90)),
+            ["rotator move, with limits"] = () => Rotator(new SimRotatorDevice(10), async (svc, _, ct) => {
+                await svc.MoveAsync(new RotatorMoveRequestDto(20, false), null, ct);
+                await svc.BackgroundMove.WaitAsync(ct);
+            }, Limits(-90, 90)),
             // The driver turns the other way round, so Ara stops it; the fault is the last thing it does about that.
             ["rotator stopped by Ara"] = () => {
                 var faults = new FaultSink();

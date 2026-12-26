@@ -217,11 +217,14 @@ public sealed partial class RotatorService : IRotatorFraming {
     // The sequencer's form of a refusal (it cannot see the contract's type).
     private static RotatorRangeException ForSequence(RefusalException refusal) => new(refusal.Message, refusal);
 
+    /// <summary>The newest REST move within limits; it never faults. A test waits for its end.</summary>
+    internal Task BackgroundMove { get; private set; } = Task.CompletedTask;
+
     // The REST move: refused before the 202, turned in the background after it.
     private async Task<OperationAcceptedDto> MoveWithinLimitsAsync(IRotatorDevice client, RotatorRange range, float target,
             AskedAngle kind, string? idempotencyKey) {
         var move = await Task.Run(() => PlanLimitedMove(client, range, target, kind), CancellationToken.None).ConfigureAwait(false);
-        _ = Task.Run(() => MoveWithinLimitsInBackgroundAsync(client, move), CancellationToken.None);
+        BackgroundMove = Task.Run(() => MoveWithinLimitsInBackgroundAsync(client, move), CancellationToken.None);
         return Accepted("rotator.move", idempotencyKey);
     }
 
