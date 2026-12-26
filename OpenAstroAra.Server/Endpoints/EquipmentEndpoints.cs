@@ -685,7 +685,11 @@ public static partial class EquipmentEndpoints {
         guider.MapPost("/disconnect", async ([FromHeader(Name = "Idempotency-Key")] string? key, IGuiderService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.DisconnectAsync(key, ct)));
         guider.MapPost("/start", async ([FromHeader(Name = "Idempotency-Key")] string? key, IGuiderService svc, CancellationToken ct) =>
-            Results.Accepted(value: await svc.StartGuidingAsync(key, ct)));
+            Results.Accepted(value: await svc.StartGuidingAsync(key, ct)))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("While the Checklist's Guiding step runs, the 409 problem carries the `reason` `another-routine-running` with the `routine` `guiding_step` (ADR 0022).")
+            .WithName("StartGuiding");
         guider.MapPost("/stop", async ([FromHeader(Name = "Idempotency-Key")] string? key, IGuiderService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.StopGuidingAsync(key, ct)));
         guider.MapPost("/dither", async (double pixels, [FromHeader(Name = "Idempotency-Key")] string? key, IGuiderService svc, CancellationToken ct) =>

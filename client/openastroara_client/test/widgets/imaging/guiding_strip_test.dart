@@ -379,6 +379,45 @@ void main() {
     await _teardownPanel(tester, container);
   });
 
+  testWidgets('a start the rig refuses while the Guiding step runs says so',
+      (tester) async {
+    final request = RequestOptions(path: '/api/v1/equipment/guider/start');
+    final guider = _FakeGuiderApi()
+      ..startError = DioException(
+        requestOptions: request,
+        response: Response(
+          requestOptions: request,
+          statusCode: 409,
+          data: const {
+            'title': 'Another routine is running',
+            'reason': 'another-routine-running',
+            'routine': 'guiding_step',
+            'detail': 'THE DAEMON SENTENCE',
+          },
+        ),
+      );
+    final container = await _pump(
+      tester,
+      guider: guider,
+      status: const GuiderStatus(
+        name: 'OpenAstro Guider',
+        connectionState: GuiderConnectionState.connected,
+        runtimeState: GuiderRuntimeState.stopped,
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('guide-toggle-button')));
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      find.text('Guide failed: The Guiding step is running. '
+          'Stop it, or let it finish, then try again.'),
+      findsOneWidget,
+    );
+    await _teardownPanel(tester, container);
+  });
+
   testWidgets('a start that fails during calibration shows the same snackbar '
       '(#1756)', (tester) async {
     final container = await _pump(tester,

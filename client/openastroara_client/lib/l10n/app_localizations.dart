@@ -14585,7 +14585,7 @@ abstract class AppLocalizations {
   /// **'A focus offset calibration is running. Stop it, or let it finish, then try again.'**
   String get refusalOffsetCalibrationActive;
 
-  /// Refusal (another-routine-running): the focus offset calibration or the Bahtinov readout was started while a plan or another routine holds a camera or the focuser; routine is the rig's name for it
+  /// Refusal (another-routine-running): the focus offset calibration or the Bahtinov readout was started while a plan or another routine holds a camera or the focuser, or guiding was started while the Guiding step runs; routine is the rig's name for it
   ///
   /// In en, this message translates to:
   /// **'{routine, select, plan{A plan is running.} polar_align{Polar alignment is running.} center{Centering is running.} end_night{End Night is running.} guiding_step{The Guiding step is running.} position_check{The check of the mount\'s position is running.} offset_calibration{A focus offset calibration is running.} autofocus{Autofocus is running.} bahtinov{The Bahtinov readout is running.} guide_focus{The guide camera\'s live focus is running.} guide_darks{The guide dark build is running.} rotation{The Rotate camera readout is running.} live_view{Live View is running.} other{A plan or another routine is using a camera or the focuser.}} Stop it, or let it finish, then try again.'**

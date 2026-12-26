@@ -3289,3 +3289,19 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `OpenAstroAra.Server/Services/ShutdownLadder.cs` (`AsWarmAsTheNight`); test `EndNightServiceTest`.
 
 **Related:** #1901
+
+---
+
+## 2026-12-26 — A start of guiding is refused while the Checklist's Guiding step runs
+
+**Endpoint(s) or area:** the 409 of `POST /api/v1/equipment/guider/start`. No new route and no new cause.
+
+**Decision:** while the Guiding step runs, the start answers `another-routine-running` with `routine` `guiding_step` (ADR 0022). Only this step refuses it. A plan that holds the mount does not: a paused plan can get its guiding back from the guider panel. The other 409 of the route (no guider connected) has no `reason` yet.
+
+**Reasoning:** the step moves the mount, calibrates and starts guiding itself. A start from a panel guided against its slew.
+
+**Compatibility:** the app knew the cause and the routine already. An older app shows the same sentence when a person taps Guide.
+
+**Spec ref:** `Services/GuiderService.cs` (`StartGuidingAsync`), `Services/RigOccupancy.cs` (`GuidingStep`); client `lib/screens/simple/simple_guide_panel.dart` (`SimpleGuideShutter`). Tests `GuiderPanelStartTest`, `CompositionRootSmokeTest`.
+
+**Related:** #1589, #1847, ADR 0022, ADR 0025

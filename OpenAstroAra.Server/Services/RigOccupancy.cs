@@ -67,6 +67,9 @@ public sealed class RigOccupancy {
     /// <summary>The Guiding step's name: its own GoTo is not refused by its own hold of the mount.</summary>
     public const string GuidingStep = "the Guiding step";
 
+    /// <summary>The Guiding step's <see cref="RunningRoutine.Token"/>.</summary>
+    public const string GuidingStepToken = "guiding_step";
+
     private sealed record Routine(string Name, RigHolding Holds, Func<bool> IsRunning,
         Func<string, CancellationToken, Task>? Stop, string FailedRung, string BusyReason, string Token);
 
@@ -121,7 +124,7 @@ public sealed class RigOccupancy {
         Register(GuidingStep, RigHolding.Mount | RigHolding.GuideCamera,
             () => step()?.IsRunning == true,
             (_, _) => step()?.StopAsync() ?? Task.CompletedTask,
-            failedRung: "stop_guiding_step", busyReason: RigBusyReasons.Guiding, token: "guiding_step");
+            failedRung: "stop_guiding_step", busyReason: RigBusyReasons.Guiding, token: GuidingStepToken);
 
     /// <summary>Guide darks: a build runs, from its cover closing to its cover open again. A build that only waits for the
     /// person's cap uses nothing and does not count. It registers no stop (record 0025 rule 7): the guider has no cancel for
