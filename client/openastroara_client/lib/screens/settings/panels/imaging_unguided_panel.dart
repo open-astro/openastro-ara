@@ -148,17 +148,17 @@ class _ImagingUnguidedPanelState extends ConsumerState<ImagingUnguidedPanel>
         // first unguided run starts from when nothing is measured yet.
         if (connected)
           SettingsRow(
-            label: 'Mount spec sheet',
+            label: context.l10n.mountSpecRow,
             value: switch (mount) {
               AsyncData(value: final m) when m == null =>
-                'Mount not connected.',
+                context.l10n.mountSpecNoMount,
               AsyncData(value: final m) => switch (m!.capabilities?.specs) {
-                null => 'No spec sheet for this mount — the first unguided run measures the ceiling from the ladder.',
+                null => context.l10n.mountSpecNone,
                 final sheet =>
-                  '${sheet.model ?? 'This mount'}: ${sheet.trackingFact(context.l10n)}${sheet.hasPec ? ' · PEC available' : ''}',
+                  '${sheet.model ?? context.l10n.mountSpecThisMount}: ${sheet.trackingFact(context.l10n)}${sheet.hasPec ? ' · ${context.l10n.mountSpecPec}' : ''}',
               },
-              AsyncError() => 'Couldn\'t read the mount — check its connection.',
-              _ => 'Reading the mount…',
+              AsyncError() => context.l10n.mountSpecUnreadable,
+              _ => context.l10n.mountSpecReading,
             },
             helpKey: 'img.unguided.ceiling',
           ),
