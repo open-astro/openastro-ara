@@ -143,7 +143,7 @@ public static partial class EquipmentEndpoints {
     internal static Task<IResult> ClearGuiderCalibrationAsync(IGuiderLiveService live, RigOccupancy occupancy, CancellationToken ct) =>
         GuiderLiveActionAsync(() => occupancy.Holders(RigHolding.Mount).Contains(RigOccupancy.GuidingStep)
             ? throw new RefusalException(RefusalCatalog.AnotherRoutineRunning, $"The guider's calibration can't be cleared while {RigOccupancy.GuidingStep} is running.",
-                new Dictionary<string, object?> { ["routine"] = "guiding_step" })
+                new Dictionary<string, object?> { ["routine"] = RigOccupancy.GuidingStepToken })
             : live.ClearCalibrationAsync(ct));
 
     /// <summary>#1364 item 5 — <c>GET /equipment/guider/history</c>: the guider's recent guide steps,
