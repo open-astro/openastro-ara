@@ -184,21 +184,21 @@ public static partial class EquipmentEndpoints {
         }
     }
 
-    /// <summary>#1450 — POST /equipment/camera/exposure: 409 when there is nowhere to save the frame (the
+    /// <summary>#1450 — POST /equipment/camera/exposure: refused when there is nowhere to save the frame (the
     /// store drive is not mounted, or the disk is full under an abort/pause policy), the same refusal as
-    /// sequence start. Before this Take One got a 202, the capture was dropped in the background and the
+    /// sequence start; <c>no-camera</c> or <c>camera-busy</c> (#1847) when the camera is not connected or exposes. Before this Take One got a 202, the capture was dropped in the background and the
     /// client waited out exposure + 20 s for a frame that was never taken.</summary>
     internal static async Task<IResult> StartExposureAsync(ExposureRequestDto request, string? key, ICameraService svc, CancellationToken ct) {
         if (svc.StoreRefusal() is { } noStore) {
-            return Results.Problem(title: SequenceEndpoints.NoStoreProblemTitle, detail: noStore, statusCode: StatusCodes.Status409Conflict);
+            throw noStore;
         }
         try {
             return Results.Accepted(value: await svc.StartExposureAsync(request, key, ct));
         } catch (ArgumentOutOfRangeException ex) {
             // A gain, offset, binning or exposure the camera cannot take is a bad request, not a 500.
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-        } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
-            // #1584: camera not connected / an exposure already in flight is a state conflict, not a 500.
+        } catch (InvalidOperationException ex) when (ex is not (ObjectDisposedException or RefusalException)) {
+            // #1584: a state conflict, not a 500. A declared Refusal goes on to the refusal handler, with its reason.
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         }
     }
@@ -329,6 +329,7 @@ public static partial class EquipmentEndpoints {
             Results.Accepted(value: await svc.DisconnectAsync(key, ct)));
         camera.MapPost("/exposure", async ([FromBody] ExposureRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, ICameraService svc, CancellationToken ct) =>
             await StartExposureAsync(request, key, svc, ct))
+            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `storage-unavailable`, `storage-full` (with `free_gb`), `no-camera` or `camera-busy`. The first two keep the token that older apps look for as the `title`.")
             .Produces<ExposureResponseDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -512,6 +513,7 @@ public static partial class EquipmentEndpoints {
                 FilterOffsetCalibrationService offsets) => RunAutofocus(autofocus, jobs, profiles, tracker, bahtinov, offsets))
             .Produces<BatchJobDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("While the Bahtinov readout runs, the 409 problem carries the `reason` `bahtinov-focus-active` (ADR 0022), and keeps the older token as the `title`.")
             .WithName("RunAutofocus");
 
         // ─── FilterWheel ───
@@ -1142,7 +1144,7 @@ public static partial class EquipmentEndpoints {
         }
     }
 
-    /// <summary>The body of <c>POST /equipment/focuser/autofocus</c>: 409 while the Bahtinov readout runs, else
+    /// <summary>The body of <c>POST /equipment/focuser/autofocus</c>: the <c>bahtinov-focus-active</c> Refusal while the Bahtinov readout runs, else
     /// the sweep enqueued as a background job (202).</summary>
     internal static IResult RunAutofocus(
             OpenAstroAra.Sequencer.SequenceItem.Autofocus.IAutofocusExecutor autofocus,
@@ -1157,9 +1159,7 @@ public static partial class EquipmentEndpoints {
         }
         // #1299 — the Bahtinov readout has the camera, and the mask is probably still on: a sweep through
         // it would fit diffraction spikes. The user finishes (and takes the mask off) first.
-        if (BahtinovFocusEndpoints.MaskOnConflict(bahtinov, "running autofocus") is { } refused) {
-            return refused;
-        }
+        BahtinovFocusEndpoints.ThrowIfMaskOn(bahtinov, "running autofocus");
         // Real progress: the job's total is the sweep's probe count (from the
         // profile's §37.11 settings), and the sweep reports structured
         // Progress/MaxProgress per probe — a polling client sees 3/9, not 0→1.

@@ -309,6 +309,7 @@ paths:
     post:
       tags:
         - Equipment
+      description: 'A 409 problem carries a stable `reason` (ADR 0022): `storage-unavailable`, `storage-full` (with `free_gb`), `no-camera` or `camera-busy`. The first two keep the token that older apps look for as the `title`.'
       parameters:
         - name: Idempotency-Key
           in: header
@@ -901,6 +902,7 @@ paths:
     post:
       tags:
         - Equipment
+      description: 'While the Bahtinov readout runs, the 409 problem carries the `reason` `bahtinov-focus-active` (ADR 0022), and keeps the older token as the `title`.'
       operationId: RunAutofocus
       responses:
         '202':
@@ -3350,6 +3352,7 @@ paths:
     post:
       tags:
         - Sequences
+      description: 'A 409 problem carries a stable `reason` (ADR 0022): `bahtinov-focus-active`, `storage-unavailable`, `storage-full` (with `free_gb`) or `mount-position-unverified`. The first three keep the token that older apps look for as the `title`.'
       operationId: StartSequence
       parameters:
         - name: id
@@ -3486,6 +3489,7 @@ paths:
     post:
       tags:
         - Sequences
+      description: 'The 409 problem carries the `reason` `no-target-in-hand` (ADR 0022), and keeps the older token as the `title`.'
       operationId: SkipTarget
       parameters:
         - name: id
@@ -16582,6 +16586,9 @@ components:
         - host-busy
         - rotator-out-of-range
         - rotator-angle-unreadable
+        - storage-full
+        - bahtinov-focus-active
+        - no-target-in-hand
       type: string
       description: 'The cause of a refusal: the `reason` extension of a 409 or 422 problem. See ADR 0022.'
     ReleaseNotesDto:

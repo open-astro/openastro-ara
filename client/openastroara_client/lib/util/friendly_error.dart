@@ -103,6 +103,11 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     RefusalCause.captureSettingsUnsupported =>
       l.refusalCaptureSettingsUnsupported,
     RefusalCause.storageUnavailable => l.refusalStorageUnavailable,
+    RefusalCause.storageFull => l.refusalStorageFull(
+      _gigabytes(r.parameters['free_gb']),
+    ),
+    RefusalCause.bahtinovFocusActive => l.refusalBahtinovFocusActive,
+    RefusalCause.noTargetInHand => l.refusalNoTargetInHand,
     RefusalCause.belowHorizonLimit => l.refusalBelowHorizonLimit(
       _degrees(r.parameters['altitude_deg']),
       _degrees(r.parameters['limit_deg']),
@@ -165,6 +170,10 @@ String _notSafeHere(AppLocalizations l, Object? risks) {
 
 /// A refusal's altitude or limit in degrees, one decimal; "?" when absent.
 String _degrees(Object? value) => value is num ? value.toStringAsFixed(1) : '?';
+
+/// A refusal's free space in GB, one decimal; "?" when absent.
+String _gigabytes(Object? value) =>
+    value is num ? value.toStringAsFixed(1) : '?';
 
 /// A refusal's counterweight angle or limit in whole degrees; "?" when absent.
 String _wholeDegrees(Object? value) =>

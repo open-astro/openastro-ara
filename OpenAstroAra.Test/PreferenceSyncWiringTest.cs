@@ -131,6 +131,19 @@ namespace OpenAstroAra.Test {
             Assert.That(OpenAstroAra.Server.Contracts.Refusals.RefusalCatalog.All.Select(c => c.Token), Does.Contain(reason));
         }
 
+        /// <summary>#1847 — a moved refusal over the real pipeline: the declared <c>reason</c> for this app, and the
+        /// token an older one looks for still in <c>title</c>.</summary>
+        [Test]
+        public async Task A_target_skip_with_no_target_in_hand_answers_its_reason_and_the_old_title_over_HTTP() {
+            using var response = await http.PostAsync(new Uri($"/api/v1/sequences/{Guid.NewGuid()}/skip-target", UriKind.Relative), null);
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.That((int)response.StatusCode, Is.EqualTo(409), body);
+            Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo("application/problem+json"));
+            using var json = System.Text.Json.JsonDocument.Parse(body);
+            Assert.That(json.RootElement.GetProperty("reason").GetString(), Is.EqualTo("no-target-in-hand"));
+            Assert.That(json.RootElement.GetProperty("title").GetString(), Is.EqualTo("no_target_in_hand"));
+        }
+
         /// <summary>The rig setup over HTTP: snake_case fields, the section's ETag rule, and a 400 with a sentence.</summary>
         [Test]
         public async Task The_rig_setup_is_saved_over_HTTP_with_the_tag_of_the_copy_it_was_made_from() {

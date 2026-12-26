@@ -34,7 +34,10 @@ enum RefusalCause {
   hostActionUnavailable('host-action-unavailable'),
   hostBusy('host-busy'),
   rotatorOutOfRange('rotator-out-of-range'),
-  rotatorAngleUnreadable('rotator-angle-unreadable');
+  rotatorAngleUnreadable('rotator-angle-unreadable'),
+  storageFull('storage-full'),
+  bahtinovFocusActive('bahtinov-focus-active'),
+  noTargetInHand('no-target-in-hand');
 
   const RefusalCause(this.token);
 
@@ -61,6 +64,7 @@ class Refusal implements Exception {
     required this.detail,
     this.parameters = const {},
     this.status,
+    this.title,
   });
 
   final RefusalCause? cause;
@@ -69,9 +73,13 @@ class Refusal implements Exception {
 
   /// The problem's extensions other than `reason` (`missing`, `job_id`, `altitude_deg`, `limit_deg`,
   /// `position_unverified_reason`, `home_is_sensor_search`, `hour_angle_hours`, `counterweight_angle_deg`, `direction`, `offset_deg`,
-  /// `target_deg`, `min_deg`, `max_deg`).
+  /// `target_deg`, `min_deg`, `max_deg`, `free_gb`).
   final Map<String, Object?> parameters;
   final int? status;
+
+  /// The problem's own title: a sentence, or on a few answers the token that a
+  /// rig from before the reasons (ADR 0022) sent instead of one.
+  final String? title;
 
   static const _problemFields = {
     'type',
@@ -99,6 +107,7 @@ class Refusal implements Exception {
     if (body is! Map) return null;
     final reason = body['reason'];
     final detail = body['detail'];
+    final title = body['title'];
     return Refusal(
       cause: reason is String ? RefusalCause.fromToken(reason) : null,
       reason: reason is String ? reason : null,
@@ -109,6 +118,7 @@ class Refusal implements Exception {
             f.key as String: f.value,
       },
       status: status,
+      title: title is String ? title : null,
     );
   }
 
@@ -126,6 +136,14 @@ class Refusal implements Exception {
     final r = of(error);
     return r?.cause == RefusalCause.mountPositionUnverified ? r : null;
   }
+
+  /// The rig has nowhere to save the frames, so the Storage page is the way out:
+  /// the drive is missing or full. A rig from before the reasons says it only
+  /// in the title, for both.
+  bool get nowhereToSave =>
+      cause == RefusalCause.storageUnavailable ||
+      cause == RefusalCause.storageFull ||
+      title == 'store_unavailable';
 
   /// Why the mount's position is unverified, for a
   /// [RefusalCause.mountPositionUnverified]; null otherwise.

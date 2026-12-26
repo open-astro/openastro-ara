@@ -3129,3 +3129,24 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Services/RigBusy.cs`, `Services/RigOccupancy.cs` (`RegisterGuidingStep`, `RegisterGuideDarks`), `Services/TelescopeService.cs` (`SlewWhileHoldingAsync`, `MotionReading`), `Services/GuiderService.DarkLibrary.cs` (`CalibrationBuildRunning`); tests `ServerBusyEndpointTest`, `RigBusyTest`, `RigOccupancyTest`, `EquipmentEndpointsSlewTest`, `GuiderServiceDarkLibraryProgressTest`.
 
 **Related:** ADR 0025, ADR 0026
+
+---
+
+## 2026-12-25 — #1847 Sequence start, Take One, autofocus and skip-target carry a declared `reason` (ADR 0022)
+
+**Endpoint(s) or area:** the 409 of `POST /api/v1/sequences/{id}/start`, `POST /api/v1/sequences/{id}/skip-target`, `POST /api/v1/equipment/camera/exposure` and `POST /api/v1/equipment/focuser/autofocus`; the `RefusalReason` schema. No new routes.
+
+**Decision:**
+- Three new causes: `storage-full` (with `free_gb`, a number with one decimal), `bahtinov-focus-active` and `no-target-in-hand`. Start and Take One also answer `storage-unavailable`, and Take One answers `no-camera` and `camera-busy`.
+- A missing drive and a full disk were one answer. Now `storage-unavailable` means that the drive is not there, and `storage-full` that it is there and critically full. The checks behind them do not change.
+- Exception to the 2026-11-18 entry ("`title` is never a token"): where one of these answers had a token as its `title`, the token stays beside the new `reason`. These are `store_unavailable` (start and Take One, for both storage causes), `bahtinov_focus_active` (start and autofocus) and `no_target_in_hand`. `OldRefusalTitles` holds them, and a new refusal never gets one. The same cause on a route that never had a token, for example Check, keeps its human title. Do not match on the token: read `reason`.
+- `detail` does not change.
+- The autofocus 409 while a filter offset calibration runs has no `reason` yet.
+
+**Reasoning:** the app can word a refusal in the person's language only when it knows the cause. With one answer for two causes its ready sentence for a missing disk would have been wrong for a full one (the dialog in the full look already said "No storage disk" for both).
+
+**Compatibility:** an app from before this change opens its storage page by the `store_unavailable` title and shows `detail`; both are still sent. An app from after it, on an older rig, gets no `reason`: it opens the storage page by the title and shows `detail`.
+
+**Spec ref:** `Contracts/Refusals/RefusalCatalog.cs` (`OldRefusalTitles`), `Contracts/Refusals/RefusalException.cs` (`OldTitle`), `Endpoints/RefusalHandler.cs`, `Endpoints/SequenceEndpoints.cs`, `Endpoints/EquipmentEndpoints.cs` (`StartExposureAsync`, `RunAutofocus`), `Endpoints/BahtinovFocusEndpoints.cs` (`ThrowIfMaskOn`), `Services/CameraService.cs` (`StoreRefusal`); client `lib/services/refusal.dart` (`nowhereToSave`). Tests `OldRefusalTitlesTest`, `NoStorageDiskTest`, `BahtinovRunGuardTest`, `PreferenceSyncWiringTest`.
+
+**Related:** #1847, #1374, #1450, #1299, ADR 0022

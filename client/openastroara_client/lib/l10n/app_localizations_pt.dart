@@ -7620,6 +7620,22 @@ class AppLocalizationsPt extends AppLocalizations {
       'The storage disk is missing. Plug it back in, then try again.';
 
   @override
+  String refusalStorageFull(String free) {
+    return 'The storage disk is full: $free GB free. Free some space or plug in another drive, then try again.';
+  }
+
+  @override
+  String get refusalBahtinovFocusActive =>
+      'The Bahtinov readout is running. Finish it and take the mask off, then try again.';
+
+  @override
+  String get refusalNoTargetInHand =>
+      'The plan is not on a target right now, so there is none to skip.';
+
+  @override
+  String get runNowhereToSaveTitle => 'Can\'t save frames';
+
+  @override
   String refusalBelowHorizonLimit(String altitude, String limit) {
     return 'That target is at $altitude°, below your $limit° horizon limit. Pick a higher target, or lower the horizon limit.';
   }
@@ -18742,6 +18758,22 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get refusalStorageUnavailable =>
       'O disco de armazenamento não foi encontrado. Reconecte-o e tente de novo.';
+
+  @override
+  String refusalStorageFull(String free) {
+    return 'O disco de armazenamento está cheio: $free GB livres. Libere espaço ou conecte outro disco e tente de novo.';
+  }
+
+  @override
+  String get refusalBahtinovFocusActive =>
+      'A leitura de Bahtinov está em andamento. Conclua-a, tire a máscara e tente de novo.';
+
+  @override
+  String get refusalNoTargetInHand =>
+      'O plano não está em um alvo agora, então não há nenhum para pular.';
+
+  @override
+  String get runNowhereToSaveTitle => 'Não é possível salvar os quadros';
 
   @override
   String refusalBelowHorizonLimit(String altitude, String limit) {

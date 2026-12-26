@@ -12701,6 +12701,30 @@ abstract class AppLocalizations {
   /// **'The storage disk is missing. Plug it back in, then try again.'**
   String get refusalStorageUnavailable;
 
+  /// Refusal (storage-full): a plan or Take One was refused because the disk that frames are saved to is there, but critically full; free is the free space left, e.g. 0.4
+  ///
+  /// In en, this message translates to:
+  /// **'The storage disk is full: {free} GB free. Free some space or plug in another drive, then try again.'**
+  String refusalStorageFull(String free);
+
+  /// Refusal (bahtinov-focus-active): a plan or autofocus was started while the Bahtinov mask readout runs, so the mask is still on the telescope
+  ///
+  /// In en, this message translates to:
+  /// **'The Bahtinov readout is running. Finish it and take the mask off, then try again.'**
+  String get refusalBahtinovFocusActive;
+
+  /// Refusal (no-target-in-hand): Skip this target was pressed while the plan is in its start or end steps, between two targets, or not running
+  ///
+  /// In en, this message translates to:
+  /// **'The plan is not on a target right now, so there is none to skip.'**
+  String get refusalNoTargetInHand;
+
+  /// Title of the dialog when Run is refused because the storage disk is missing or full; the text under it says which
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t save frames'**
+  String get runNowhereToSaveTitle;
+
   /// Refusal (below-horizon-limit): a GoTo to a target under the profile's horizon; altitude and limit are degrees with one decimal
   ///
   /// In en, this message translates to:

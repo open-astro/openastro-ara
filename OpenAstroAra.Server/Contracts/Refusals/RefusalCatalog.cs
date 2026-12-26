@@ -47,6 +47,13 @@ public static class RefusalCatalog {
     public static readonly RefusalCause CaptureSettingsUnsupported = new("capture-settings-unsupported", 422, "The camera cannot take that exposure");
     public static readonly RefusalCause StorageUnavailable = new("storage-unavailable", 409, "The storage disk is missing");
 
+    // The drive is there and critically full, under a policy that then stops imaging (#1847): not the same as a missing one.
+    public static readonly RefusalCause StorageFull = new("storage-full", 409, "The storage disk is full", "free_gb");
+    // The Bahtinov readout runs, so the mask is on: no plan and no autofocus sweep through it (#1299).
+    public static readonly RefusalCause BahtinovFocusActive = new("bahtinov-focus-active", 409, "The Bahtinov focus readout is running");
+    // A skip of the whole target while the plan is on none: not running, in its own start or end steps, or between two.
+    public static readonly RefusalCause NoTargetInHand = new("no-target-in-hand", 409, "The plan is not on a target");
+
     // Slice 2: a GoTo under the profile's horizon limit (#2044).
     public static readonly RefusalCause BelowHorizonLimit = new("below-horizon-limit", 409, "The target is below the horizon limit", "altitude_deg", "limit_deg");
 
@@ -111,5 +118,18 @@ public static class RefusalCatalog {
         AboveClearanceLimit,
         PoseCheckNotNeeded, PoseSyncNotOffered, MountNotConnected, HostActionUnavailable, HostBusy,
         RotatorOutOfRange, RotatorAngleUnreadable,
+        StorageFull, BahtinovFocusActive, NoTargetInHand,
     ];
+}
+
+/// <summary>The tokens that three refusals had as their problem <c>title</c> before they carried a <c>reason</c> (#1847).
+/// An app from before that opens Storage by <c>store_unavailable</c>, so these answers keep the token as
+/// <see cref="RefusalException.OldTitle"/>. A new refusal never gets one.</summary>
+public static class OldRefusalTitles {
+    /// <summary>Sequence start and Take One: the storage drive is missing, or full.</summary>
+    public const string StoreUnavailable = "store_unavailable";
+    /// <summary>Sequence start and autofocus while the Bahtinov readout runs.</summary>
+    public const string BahtinovFocusActive = "bahtinov_focus_active";
+    /// <summary>Skip this target.</summary>
+    public const string NoTargetInHand = "no_target_in_hand";
 }

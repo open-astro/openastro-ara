@@ -28,6 +28,7 @@ using OpenAstroAra.Sequencer.Trigger.Autofocus;
 using OpenAstroAra.Sequencer.Trigger.Guider;
 using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Endpoints;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.Server.Services.Equipment;
@@ -66,22 +67,24 @@ namespace OpenAstroAra.Test {
             return readout;
         }
 
+        /// <summary>The refusal of a rig whose storage drive is not there.</summary>
+        private static RefusalException NoDisk() {
+            using var camera = new CameraService(profileStore: StoreAt()) { StoreMountedProbe = () => false };
+            return camera.StoreRefusal()!;
+        }
+
         // ── the run-start gate ──────────────────────────────────────────────
 
         [Test]
         public async Task A_run_without_its_disk_is_refused_and_never_started() {
             var sequencer = new Mock<ISequencerService>(MockBehavior.Strict);
             var camera = new Mock<ICameraService>();
-            camera.Setup(c => c.StoreRefusal()).Returns("No storage disk: nothing is mounted at /media/openastroara.");
+            camera.Setup(c => c.StoreRefusal()).Returns(NoDisk());
 
-            var result = await SequenceEndpoints.StartSequenceAsync(Guid.NewGuid(), Start, null,
-                sequencer.Object, NoReadout().Object, camera.Object, CancellationToken.None);
+            var refusal = await Assert.ThrowsAsync<RefusalException>(() => SequenceEndpoints.StartSequenceAsync(Guid.NewGuid(), Start, null,
+                sequencer.Object, NoReadout().Object, camera.Object, CancellationToken.None));
 
-            var problem = result as ProblemHttpResult;
-            Assert.That(problem, Is.Not.Null, "a Problem response");
-            Assert.That(problem!.StatusCode, Is.EqualTo(StatusCodes.Status409Conflict));
-            Assert.That(problem.ProblemDetails.Title, Is.EqualTo("store_unavailable"), "the wire token");
-            Assert.That(problem.ProblemDetails.Detail, Does.Contain("No storage disk"), "the client shows the daemon's words");
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.StorageUnavailable));
             sequencer.VerifyNoOtherCalls();
         }
 
@@ -93,7 +96,7 @@ namespace OpenAstroAra.Test {
             sequencer.Setup(s => s.StartAsync(id, It.IsAny<SequenceStartRequestDto>(), null, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(accepted);
             var camera = new Mock<ICameraService>();
-            camera.Setup(c => c.StoreRefusal()).Returns((string?)null);
+            camera.Setup(c => c.StoreRefusal()).Returns((RefusalException?)null);
 
             var result = await SequenceEndpoints.StartSequenceAsync(id, Start, null,
                 sequencer.Object, NoReadout().Object, camera.Object, CancellationToken.None);
@@ -106,16 +109,12 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Take_one_without_its_disk_is_refused_and_never_exposed() {
             var camera = new Mock<ICameraService>();
-            camera.Setup(c => c.StoreRefusal()).Returns("No storage disk: nothing is mounted at /media/openastroara.");
+            camera.Setup(c => c.StoreRefusal()).Returns(NoDisk());
 
-            var result = await EquipmentEndpoints.StartExposureAsync(new ExposureRequestDto(1.0, Gain: null), null,
-                camera.Object, CancellationToken.None);
+            var refusal = await Assert.ThrowsAsync<RefusalException>(() => EquipmentEndpoints.StartExposureAsync(new ExposureRequestDto(1.0, Gain: null), null,
+                camera.Object, CancellationToken.None), "refused, not a 202 for a frame that is never taken");
 
-            var problem = result as ProblemHttpResult;
-            Assert.That(problem, Is.Not.Null, "a Problem response, not a 202 for a frame that is never taken");
-            Assert.That(problem!.StatusCode, Is.EqualTo(StatusCodes.Status409Conflict));
-            Assert.That(problem.ProblemDetails.Title, Is.EqualTo("store_unavailable"));
-            Assert.That(problem.ProblemDetails.Detail, Does.Contain("No storage disk"));
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.StorageUnavailable));
             camera.Verify(c => c.StartExposureAsync(It.IsAny<ExposureRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
@@ -123,7 +122,7 @@ namespace OpenAstroAra.Test {
         public async Task Take_one_with_its_disk_is_accepted() {
             var response = new ExposureResponseDto("f-1", new Uri("/api/v1/frames/f-1/preview", UriKind.Relative), 1.0, "2026-10-27T21:00:00Z");
             var camera = new Mock<ICameraService>();
-            camera.Setup(c => c.StoreRefusal()).Returns((string?)null);
+            camera.Setup(c => c.StoreRefusal()).Returns((RefusalException?)null);
             camera.Setup(c => c.StartExposureAsync(It.IsAny<ExposureRequestDto>(), null, It.IsAny<CancellationToken>())).ReturnsAsync(response);
 
             var result = await EquipmentEndpoints.StartExposureAsync(new ExposureRequestDto(1.0, Gain: null), null,
@@ -132,13 +131,29 @@ namespace OpenAstroAra.Test {
             Assert.That((result as Accepted<ExposureResponseDto>)?.Value, Is.SameAs(response));
         }
 
-        /// <summary>#1584 — a start while one is in flight (or no camera) is a state conflict, not a 500.</summary>
+        /// <summary>#1847 — the camera's own refusal (busy, not connected) goes on to the refusal handler with its cause;
+        /// the 409 for an undeclared state conflict below would drop it.</summary>
         [Test]
-        public async Task Take_one_while_an_exposure_is_in_flight_is_a_409_with_the_message() {
+        public async Task Take_one_on_a_busy_or_missing_camera_keeps_the_declared_cause() {
+            foreach (var cause in new[] { RefusalCatalog.CameraBusy, RefusalCatalog.NoCamera }) {
+                var camera = new Mock<ICameraService>();
+                camera.Setup(c => c.StoreRefusal()).Returns((RefusalException?)null);
+                camera.Setup(c => c.StartExposureAsync(It.IsAny<ExposureRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                    .ThrowsAsync(new RefusalException(cause, "refused"));
+
+                var refusal = await Assert.ThrowsAsync<RefusalException>(() => EquipmentEndpoints.StartExposureAsync(
+                    new ExposureRequestDto(1.0, Gain: null), null, camera.Object, CancellationToken.None));
+                Assert.That(refusal!.Cause, Is.EqualTo(cause));
+            }
+        }
+
+        /// <summary>#1584 — any other state conflict is a 409, not a 500.</summary>
+        [Test]
+        public async Task Take_one_with_no_frame_catalog_is_a_409_with_the_message() {
             var camera = new Mock<ICameraService>();
-            camera.Setup(c => c.StoreRefusal()).Returns((string?)null);
+            camera.Setup(c => c.StoreRefusal()).Returns((RefusalException?)null);
             camera.Setup(c => c.StartExposureAsync(It.IsAny<ExposureRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ThrowsAsync(new InvalidOperationException("an exposure is already in progress"));
+                .ThrowsAsync(new InvalidOperationException("frame catalog is not configured; captures cannot be stored"));
 
             var result = await EquipmentEndpoints.StartExposureAsync(new ExposureRequestDto(1.0, Gain: null), null,
                 camera.Object, CancellationToken.None);
@@ -146,7 +161,7 @@ namespace OpenAstroAra.Test {
             var problem = result as ProblemHttpResult;
             Assert.That(problem, Is.Not.Null);
             Assert.That(problem!.StatusCode, Is.EqualTo(StatusCodes.Status409Conflict));
-            Assert.That(problem.ProblemDetails.Detail, Is.EqualTo("an exposure is already in progress"));
+            Assert.That(problem.ProblemDetails.Detail, Does.StartWith("frame catalog is not configured"));
         }
 
         /// <summary>#1589 field report — a gain the camera cannot take is the caller's mistake: a 400 with the
@@ -154,7 +169,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Take_one_with_a_gain_out_of_range_is_a_400_with_the_reason() {
             var camera = new Mock<ICameraService>();
-            camera.Setup(c => c.StoreRefusal()).Returns((string?)null);
+            camera.Setup(c => c.StoreRefusal()).Returns((RefusalException?)null);
             camera.Setup(c => c.StartExposureAsync(It.IsAny<ExposureRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new ArgumentOutOfRangeException("request", 9999, "Gain is outside the camera's supported range."));
 
@@ -170,7 +185,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Take_one_on_a_disposed_service_stays_a_server_error() {
             var camera = new Mock<ICameraService>();
-            camera.Setup(c => c.StoreRefusal()).Returns((string?)null);
+            camera.Setup(c => c.StoreRefusal()).Returns((RefusalException?)null);
             camera.Setup(c => c.StartExposureAsync(It.IsAny<ExposureRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new ObjectDisposedException("camera"));
 
@@ -180,8 +195,9 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public void An_ejected_store_is_a_refusal_naming_the_mount_point() {
-            using var camera = new CameraService(profileStore: StoreAt()) { StoreMountedProbe = () => false };
-            Assert.That(camera.StoreRefusal(), Does.StartWith("No storage disk: nothing is mounted at /media/openastroara")
+            var refusal = NoDisk();
+            Assert.That(refusal.Cause, Is.EqualTo(RefusalCatalog.StorageUnavailable));
+            Assert.That(refusal.Message, Does.StartWith("No storage disk: nothing is mounted at /media/openastroara")
                 .And.Contain("before imaging"));
         }
 
@@ -208,7 +224,10 @@ namespace OpenAstroAra.Test {
             store.PutStorageSettings(store.GetStorageSettings() with { MinFreeDiskWarnGb = 2_000_000, MinFreeDiskCriticalGb = 1_000_000 });
             store.PutSafetyPolicies(store.GetSafetyPolicies() with { OnDiskSpaceCritical = "abort" });
             using var camera = new CameraService(profileStore: store) { StoreMountedProbe = () => null };
-            Assert.That(camera.StoreRefusal(), Does.StartWith("The storage disk is full"));
+            var refusal = camera.StoreRefusal();
+            Assert.That(refusal?.Cause, Is.EqualTo(RefusalCatalog.StorageFull), "the drive is there: it must not read as missing");
+            Assert.That(refusal!.Message, Does.StartWith("The storage disk is full"));
+            Assert.That(refusal.Parameters["free_gb"], Is.TypeOf<double>().And.GreaterThanOrEqualTo(0.0));
         }
 
         [Test]

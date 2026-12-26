@@ -28,6 +28,10 @@ public sealed class RefusalException : InvalidOperationException {
     public RefusalCause Cause { get; }
     public IReadOnlyDictionary<string, object?> Parameters { get; }
 
+    /// <summary>One of <see cref="OldRefusalTitles"/>: the token this answer's <c>title</c> held before it carried a
+    /// <c>reason</c>, kept for an app from then. Null for every other refusal: the title is the cause's.</summary>
+    public string? OldTitle { get; init; }
+
     public RefusalException(RefusalCause cause, string detail, IReadOnlyDictionary<string, object?>? parameters = null) : base(detail) {
         Cause = cause;
         Parameters = parameters ?? new Dictionary<string, object?>();

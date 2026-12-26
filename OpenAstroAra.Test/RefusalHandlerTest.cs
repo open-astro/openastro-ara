@@ -64,6 +64,9 @@ namespace OpenAstroAra.Test {
             new object[] { "host-busy", 409, Array.Empty<string>() },
             new object[] { "rotator-out-of-range", 409, new[] { "target_deg", "min_deg", "max_deg" } },
             new object[] { "rotator-angle-unreadable", 409, Array.Empty<string>() },
+            new object[] { "storage-full", 409, new[] { "free_gb" } },
+            new object[] { "bahtinov-focus-active", 409, Array.Empty<string>() },
+            new object[] { "no-target-in-hand", 409, Array.Empty<string>() },
         };
 
         private static readonly string[] BothOptics = { "focal_length", "pixel_size" };
