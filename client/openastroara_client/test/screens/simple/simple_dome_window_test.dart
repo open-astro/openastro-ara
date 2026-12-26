@@ -9,7 +9,7 @@ import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/dome_status.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
-import 'package:openastroara/screens/simple/phone_sheet.dart' 
+import 'package:openastroara/screens/simple/phone_sheet.dart'
     show PhoneLook, PhoneSwitch;
 import 'package:openastroara/screens/simple/simple_device_windows.dart';
 import 'package:openastroara/screens/simple/simple_shell.dart'
