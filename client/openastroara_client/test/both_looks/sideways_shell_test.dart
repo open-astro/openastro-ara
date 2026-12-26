@@ -410,9 +410,17 @@ void main() {
       for (final waiting in [false, true]) {
         if (waiting) _warn(shell);
         await settle(tester);
-        for (final name in ['plan', 'guide', 'preflight', 'focus', 'polarAlign', 'the menu']) {
+        for (final name in ['the graph', 'plan', 'guide', 'preflight', 'focus', 'polarAlign', 'the menu']) {
           final reason = '$name${waiting ? ' and a message that waits' : ''}';
-          name == 'the menu' ? await openPhoneMenu(tester) : await _open(tester, shell, name);
+          switch (name) {
+            case 'the graph':
+              if (_close.evaluate().isNotEmpty) await _tap(tester, _close);
+              await _tap(tester, find.textContaining('Guiding'));
+            case 'the menu':
+              await openPhoneMenu(tester);
+            default:
+              await _open(tester, shell, name);
+          }
           stops.begin();
           await settle(tester);
           expect(tester.takeException(), isNull, reason: reason);
@@ -420,6 +428,11 @@ void main() {
           _whole(tester, said, reason);
           expect(_stop, findsOneWidget, reason: reason);
           if (name != 'the menu') expect(_close, findsWidgets, reason: reason);
+          if (name == 'the graph' && text == 1) {
+            final graph = tester.getRect(find.text('Frames shown').hitTestable());
+            expect(tester.getRect(said).bottom, lessThan(graph.top), reason: reason);
+            expect(tester.getRect(said).bottom, lessThanOrEqualTo(tester.getRect(_close).top), reason: reason);
+          }
           stops.end();
           await settle(tester);
           expect(said, findsNothing, reason: reason);
