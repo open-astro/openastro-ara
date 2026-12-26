@@ -8,6 +8,8 @@ import 'package:openastroara/services/ws_event_stream.dart';
 import 'package:openastroara/state/imaging/exposure_activity_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 
+import '../../support/frame_events.dart';
+
 WsEvent _ev(String type, Map<String, dynamic> payload, [int seq = 1]) => WsEvent(
     type: type, ts: DateTime.utc(2026, 10, 4), seq: seq, payload: payload);
 
@@ -78,10 +80,13 @@ void main() {
     rig.ws.add(_ev('camera.exposure_started', _started('f2', 5, kind: 'analysis')));
     await Future<void>.delayed(Duration.zero);
     expect(rig.state!.kindLabel, 'Focus probe');
-    rig.ws.add(_ev('frame.complete', {'frame_id': 'other'}, 2));
+    rig.ws.add(_ev('frame.complete', frameComplete('other'), 2));
     await Future<void>.delayed(Duration.zero);
     expect(rig.state, isNotNull, reason: 'a late orphan registering is not ours');
-    rig.ws.add(_ev('frame.complete', _complete('f2'), 3));
+    rig.ws.add(_ev('frame.complete', {'frame_id': 'f2'}, 3));
+    await Future<void>.delayed(Duration.zero);
+    expect(rig.state, isNotNull, reason: 'a malformed one is ignored');
+    rig.ws.add(_ev('frame.complete', frameComplete('f2'), 3));
     await Future<void>.delayed(Duration.zero);
     expect(rig.state, isNull);
 
