@@ -170,6 +170,25 @@ const features = <Feature>[
     covers: ['FirstRunScreen', '_HandshakePanel'],
   ),
   Feature(
+    'Set up a new SBC',
+    simple: ByItself(
+      'the app finds an SBC with no Ara Server where you pick a rig',
+      provenBy: 'test/both_looks/new_sbc_test.dart',
+      test: 'a new SBC is offered where you pick a rig, is set up, and becomes your rig',
+    ),
+    phone: ByItself(
+      'the app finds an SBC with no Ara Server where you pick a rig',
+      provenBy: 'test/both_looks/new_sbc_test.dart',
+      test: 'a new SBC is offered where you pick a rig, is set up, and becomes your rig',
+    ),
+    full: ByItself(
+      'the app finds an SBC with no Ara Server where you pick a rig',
+      provenBy: 'test/both_looks/new_sbc_test.dart',
+      test: 'a new SBC is offered where you pick a rig, is set up, and becomes your rig',
+    ),
+    covers: ['SetupBoxScreen'],
+  ),
+  Feature(
     'Pick a profile when the app starts',
     simple: ByItself(
       'the app starts',
