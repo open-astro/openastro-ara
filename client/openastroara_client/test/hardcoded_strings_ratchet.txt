@@ -135,4 +135,3 @@ lib/widgets/storage/sky_photo_cache_row.dart 4
 lib/widgets/storage/storage_copy_dialog.dart 26
 lib/widgets/support/bug_report_card.dart 1
 lib/widgets/support/client_log_card.dart 2
-lib/widgets/support/daemon_restart_card.dart 9

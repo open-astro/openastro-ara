@@ -5375,6 +5375,41 @@ class AppLocalizationsPt extends AppLocalizations {
   String get actionRestartRig => 'restart your rig';
 
   @override
+  String get actionCancelRestart => 'cancel the restart';
+
+  @override
+  String get actionReadPendingRestart => 'check whether a restart is waiting';
+
+  @override
+  String get serverRestartHeading => 'Server maintenance';
+
+  @override
+  String get serverRestartWhenIdle => 'Restart when idle';
+
+  @override
+  String get serverRestartWaits => 'Restarts when the rig is idle';
+
+  @override
+  String get serverRestartQueued =>
+      'Queued — the server restarts when the rig is idle.';
+
+  @override
+  String get serverRestartRequested => 'Restart requested — reconnecting…';
+
+  @override
+  String get serverRestartNow => 'Restart now…';
+
+  @override
+  String get serverRestartNowTitle => 'Restart the server now?';
+
+  @override
+  String get serverRestartNowBody =>
+      'Any running sequence, capture or guiding session stops immediately. Ara reconnects on its own once the server is back (usually a few seconds).';
+
+  @override
+  String get serverRestartNowConfirm => 'Restart now';
+
+  @override
   String get actionResumeSequence => 'resume the sequence';
 
   @override
@@ -17558,6 +17593,43 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get actionRestartRig => 'reiniciar seu setup';
+
+  @override
+  String get actionCancelRestart => 'cancelar a reinicialização';
+
+  @override
+  String get actionReadPendingRestart =>
+      'verificar se há uma reinicialização na fila';
+
+  @override
+  String get serverRestartHeading => 'Manutenção do servidor';
+
+  @override
+  String get serverRestartWhenIdle => 'Reiniciar quando ocioso';
+
+  @override
+  String get serverRestartWaits => 'Reinicia quando o setup estiver ocioso';
+
+  @override
+  String get serverRestartQueued =>
+      'Na fila — o servidor reinicia quando o setup estiver ocioso.';
+
+  @override
+  String get serverRestartRequested =>
+      'Reinicialização solicitada — reconectando…';
+
+  @override
+  String get serverRestartNow => 'Reiniciar agora…';
+
+  @override
+  String get serverRestartNowTitle => 'Reiniciar o servidor agora?';
+
+  @override
+  String get serverRestartNowBody =>
+      'Qualquer sequência, captura ou guiagem em andamento para na hora. O Ara se reconecta sozinho quando o servidor volta (em geral, em alguns segundos).';
+
+  @override
+  String get serverRestartNowConfirm => 'Reiniciar agora';
 
   @override
   String get actionResumeSequence => 'retomar a sequência';

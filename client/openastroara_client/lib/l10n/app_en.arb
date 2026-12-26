@@ -6356,6 +6356,50 @@
   "@actionRestartRig": {
     "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
   },
+  "actionCancelRestart": "cancel the restart",
+  "@actionCancelRestart": {
+    "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
+  },
+  "actionReadPendingRestart": "check whether a restart is waiting",
+  "@actionReadPendingRestart": {
+    "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
+  },
+  "serverRestartHeading": "Server maintenance",
+  "@serverRestartHeading": {
+    "description": "Heading of the card on Logs & bug report that restarts Ara Server"
+  },
+  "serverRestartWhenIdle": "Restart when idle",
+  "@serverRestartWhenIdle": {
+    "description": "Button: Ara Server restarts as soon as nothing runs on the rig"
+  },
+  "serverRestartWaits": "Restarts when the rig is idle",
+  "@serverRestartWaits": {
+    "description": "In place of the Restart when idle button, beside Cancel, while such a restart waits"
+  },
+  "serverRestartQueued": "Queued — the server restarts when the rig is idle.",
+  "@serverRestartQueued": {
+    "description": "Message after Restart when idle, when something still runs on the rig"
+  },
+  "serverRestartRequested": "Restart requested — reconnecting…",
+  "@serverRestartRequested": {
+    "description": "Message after Restart now, and after Restart when idle when nothing runs on the rig"
+  },
+  "serverRestartNow": "Restart now…",
+  "@serverRestartNow": {
+    "description": "Button: asks, then restarts Ara Server at once"
+  },
+  "serverRestartNowTitle": "Restart the server now?",
+  "@serverRestartNowTitle": {
+    "description": "Title of the question after Restart now…"
+  },
+  "serverRestartNowBody": "Any running sequence, capture or guiding session stops immediately. Ara reconnects on its own once the server is back (usually a few seconds).",
+  "@serverRestartNowBody": {
+    "description": "The question after Restart now…"
+  },
+  "serverRestartNowConfirm": "Restart now",
+  "@serverRestartNowConfirm": {
+    "description": "Button of the question that restarts Ara Server at once"
+  },
   "actionResumeSequence": "resume the sequence",
   "@actionResumeSequence": {
     "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"

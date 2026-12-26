@@ -9039,6 +9039,72 @@ abstract class AppLocalizations {
   /// Error message tail after "Couldn't " (friendlyError action); lower-case verb phrase, no period
   ///
   /// In en, this message translates to:
+  /// **'cancel the restart'**
+  String get actionCancelRestart;
+
+  /// Error message tail after "Couldn't " (friendlyError action); lower-case verb phrase, no period
+  ///
+  /// In en, this message translates to:
+  /// **'check whether a restart is waiting'**
+  String get actionReadPendingRestart;
+
+  /// Heading of the card on Logs & bug report that restarts Ara Server
+  ///
+  /// In en, this message translates to:
+  /// **'Server maintenance'**
+  String get serverRestartHeading;
+
+  /// Button: Ara Server restarts as soon as nothing runs on the rig
+  ///
+  /// In en, this message translates to:
+  /// **'Restart when idle'**
+  String get serverRestartWhenIdle;
+
+  /// In place of the Restart when idle button, beside Cancel, while such a restart waits
+  ///
+  /// In en, this message translates to:
+  /// **'Restarts when the rig is idle'**
+  String get serverRestartWaits;
+
+  /// Message after Restart when idle, when something still runs on the rig
+  ///
+  /// In en, this message translates to:
+  /// **'Queued — the server restarts when the rig is idle.'**
+  String get serverRestartQueued;
+
+  /// Message after Restart now, and after Restart when idle when nothing runs on the rig
+  ///
+  /// In en, this message translates to:
+  /// **'Restart requested — reconnecting…'**
+  String get serverRestartRequested;
+
+  /// Button: asks, then restarts Ara Server at once
+  ///
+  /// In en, this message translates to:
+  /// **'Restart now…'**
+  String get serverRestartNow;
+
+  /// Title of the question after Restart now…
+  ///
+  /// In en, this message translates to:
+  /// **'Restart the server now?'**
+  String get serverRestartNowTitle;
+
+  /// The question after Restart now…
+  ///
+  /// In en, this message translates to:
+  /// **'Any running sequence, capture or guiding session stops immediately. Ara reconnects on its own once the server is back (usually a few seconds).'**
+  String get serverRestartNowBody;
+
+  /// Button of the question that restarts Ara Server at once
+  ///
+  /// In en, this message translates to:
+  /// **'Restart now'**
+  String get serverRestartNowConfirm;
+
+  /// Error message tail after "Couldn't " (friendlyError action); lower-case verb phrase, no period
+  ///
+  /// In en, this message translates to:
   /// **'resume the sequence'**
   String get actionResumeSequence;
 

@@ -5375,6 +5375,41 @@ class AppLocalizationsEn extends AppLocalizations {
   String get actionRestartRig => 'restart your rig';
 
   @override
+  String get actionCancelRestart => 'cancel the restart';
+
+  @override
+  String get actionReadPendingRestart => 'check whether a restart is waiting';
+
+  @override
+  String get serverRestartHeading => 'Server maintenance';
+
+  @override
+  String get serverRestartWhenIdle => 'Restart when idle';
+
+  @override
+  String get serverRestartWaits => 'Restarts when the rig is idle';
+
+  @override
+  String get serverRestartQueued =>
+      'Queued — the server restarts when the rig is idle.';
+
+  @override
+  String get serverRestartRequested => 'Restart requested — reconnecting…';
+
+  @override
+  String get serverRestartNow => 'Restart now…';
+
+  @override
+  String get serverRestartNowTitle => 'Restart the server now?';
+
+  @override
+  String get serverRestartNowBody =>
+      'Any running sequence, capture or guiding session stops immediately. Ara reconnects on its own once the server is back (usually a few seconds).';
+
+  @override
+  String get serverRestartNowConfirm => 'Restart now';
+
+  @override
   String get actionResumeSequence => 'resume the sequence';
 
   @override
