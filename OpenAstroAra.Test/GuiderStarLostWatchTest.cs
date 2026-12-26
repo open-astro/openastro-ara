@@ -87,7 +87,7 @@ namespace OpenAstroAra.Test {
                     .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => (IReadOnlyList<Guid>)ids.ToList());
                 Sequencer.Setup(s => s.GetActiveTargetCoordinatesAsync(RunId, It.IsAny<CancellationToken>()))
                     .ReturnsAsync(Target);
-                Centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>?>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
+                Centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync(new PlateSolveResult());
                 var notifications = new Mock<INotificationService>();
                 notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
@@ -432,6 +432,7 @@ namespace OpenAstroAra.Test {
             Assert.That(fake.ReceivedMethods, Does.Contain("stop_capture"), "the guider was stopped before the slew");
             Assert.That(rig.Centered(), Is.EqualTo(1), "one re-center on the active target");
             rig.Centering.Verify(c => c.CenterOnTarget(It.Is<Coordinates>(x => x.RADegrees == Rig.Target.RADegrees && x.Dec == Rig.Target.Dec),
+                It.IsAny<CenterOptions>(),
                 It.IsAny<IProgress<PlateSolveProgress>?>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()), Times.Once);
             Assert.That(rig.Restarts, Is.EqualTo(1), "guiding restarted once, after the re-center");
             rig.Sequencer.Verify(s => s.ResumeRunsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Single() == rig.RunId), It.IsAny<CancellationToken>()), Times.Once);
@@ -543,7 +544,7 @@ namespace OpenAstroAra.Test {
         public async Task A_failed_re_center_keeps_the_run_paused_warns_once_and_a_later_attempt_resumes() {
             using var rig = new Rig(runActive: true);
             var solves = 0;
-            rig.Centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>?>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
+            rig.Centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => new PlateSolveResult { Success = ++solves >= 3 });
             await using var fake = await LostStarPastTheGraceAsync(rig).ConfigureAwait(false);
             fake.OnRpc("get_star_centroids", _ => Stars());
@@ -694,7 +695,7 @@ namespace OpenAstroAra.Test {
         public async Task A_second_episode_after_a_failed_attempt_warns_again_from_a_fresh_backoff() {
             using var rig = new Rig(runActive: true);
             var solves = 0;
-            rig.Centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>?>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
+            rig.Centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => new PlateSolveResult { Success = ++solves % 2 == 0 }); // fail, succeed, fail, succeed
             await using var fake = await LostStarPastTheGraceAsync(rig).ConfigureAwait(false);
             fake.OnRpc("get_star_centroids", _ => Stars());
