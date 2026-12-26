@@ -584,17 +584,8 @@ public sealed partial class SequencerService {
             }
             var aim = recovery.Target is null ? "get the mount ready for the next target" : "bring the mount back to the target";
             var line = $"Resume could not {aim}: {failure}. {rest}. Check the mount, then press Resume";
-            // The state goes back before the claim is released: a second tap in between must find
-            // either this task holding the gate or a paused run, never a free gate on a mount at rest.
-            // The alert comes last, after the claim: the next tap never waits on the notification store.
-            var pausedAgain = run.TryTransition(SequenceRunState.Running, SequenceRunState.PausedAwaitingUser);
-            if (pausedAgain) {
-                run.Gate.RequestPause(OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser); // the claim had settled the kind
-                run.SetDescription(line);
+            if (run.PauseAgainAfterRecovery(line)) {
                 AnnouncePause(id, run, needsUser: true);
-            }
-            run.ReleaseResumeRefinementClaim();
-            if (pausedAgain) {
                 await NotifyFlipResumeAsync(NotificationSeverity.Critical, FlipHoldTitle, line + ".").ConfigureAwait(false);
             }
             return;

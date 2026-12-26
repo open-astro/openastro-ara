@@ -238,6 +238,23 @@ namespace OpenAstroAra.Test {
             Assert.That(bench.Shutdown.IsCountingDown, Is.False, "the user is there: the clock of a rig nobody looks after must not run");
         }
 
+        // The clock starts after the state, so a Resume that follows the state at once has no clock to stop yet.
+        [Test]
+        public async Task A_Resume_just_before_the_shutdown_clock_starts_leaves_no_clock() {
+            using var bench = new Bench();
+            await bench.StartAsync();
+            bench.Shutdown.WaitFromMinutes = minutes => { // read as the clock is about to start
+                Assert.That(Task.Run(bench.ResumeAsync).Wait(Soon), Is.True);
+                return TimeSpan.FromMinutes(minutes);
+            };
+
+            await bench.HoldForUserAsync();
+            HeldStep.Release.SetResult();
+
+            await HeldStep.NextReached.Task.WaitAsync(Soon);
+            Assert.That(bench.Shutdown.IsCountingDown, Is.False, "the run goes on, so nobody is waited for");
+        }
+
         [Test]
         public async Task A_skip_before_the_first_step_counts_no_run() {
             using var bench = new Bench();

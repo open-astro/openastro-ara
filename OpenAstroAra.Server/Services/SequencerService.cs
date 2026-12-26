@@ -558,6 +558,10 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     private void AnnouncePause(Guid id, RunState run, bool needsUser) {
         if (needsUser) {
             _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
+            if (run.State == SequenceRunState.Running) {
+                // A Resume followed the state at once: it came before the clock, so it had none to stop.
+                _unattendedShutdown?.NotifyUserActivity("sequencer.resume");
+            }
         }
         _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
         WriteCheckpointIfOwner(run, id);
@@ -2137,12 +2141,29 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         private int _resumeRefinement;
         public bool ResumeRefinementInFlight => Volatile.Read(ref _resumeRefinement) == 1;
         public bool TryClaimResumeRefinement() {
-            if (Interlocked.CompareExchange(ref _resumeRefinement, 1, 0) != 0) {
-                return false;
+            lock (_refinementEnd) { // a claim that is being given up is free for the Resume that follows the state
+                if (Interlocked.CompareExchange(ref _resumeRefinement, 1, 0) != 0) {
+                    return false;
+                }
+                // This Resume settles what had stopped the run; whatever needs the user from here on is kept for its end.
+                Gate.SettleKind();
+                return true;
             }
-            // This Resume settles what had stopped the run; whatever needs the user from here on is kept for its end.
-            Gate.SettleKind();
-            return true;
+        }
+
+        /// <summary>A recovery that failed: the run waits for the user again and the claim is given up, as one step for a
+        /// Resume. One that comes before finds the claim taken, one that follows the state gets it and tries again: no tap
+        /// is lost, and none finds a free gate on a mount at rest. False = the run ended meanwhile.</summary>
+        public bool PauseAgainAfterRecovery(string line) {
+            lock (_refinementEnd) {
+                var paused = TryTransition(SequenceRunState.Running, SequenceRunState.PausedAwaitingUser);
+                if (paused) {
+                    Gate.RequestPause(OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser); // the claim had settled the kind
+                    SetDescription(line);
+                }
+                ReleaseResumeRefinementClaim();
+                return paused;
+            }
         }
 
         /// <summary>Gives the claim up without opening the gate (a Stop, or a recovery that failed and
