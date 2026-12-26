@@ -265,6 +265,8 @@ public sealed class FilterOffsetCalibrationService {
         Justification = "Job boundary: a filter-change fault of any kind ends the calibration as failed with its reason, after the end state is restored.")]
     private Func<Action<int>, CancellationToken, Task> Work(Run run) =>
         async (tick, ct) => {
+            // Published only at the end: the run is over when the wheel and the focuser rest again, not before.
+            var ending = "failed";
             try {
                 for (var i = 0; i < run.Order.Count; i++) {
                     var row = run.Rows.First(r => r.Position == run.Order[i]);
@@ -295,24 +297,22 @@ public sealed class FilterOffsetCalibrationService {
                     tick(i + 1);
                 }
                 lock (_gate) {
-                    run.State = run.ReferenceFirst is null && run.ReferenceSecond is null ? "failed" : "complete";
-                    if (run.State == "failed") {
+                    ending = run.ReferenceFirst is null && run.ReferenceSecond is null ? "failed" : "complete";
+                    if (ending == "failed") {
                         var name = run.Rows.First(r => r.Position == run.Reference).Name;
                         run.Reason = $"The reference filter {name} failed both autofocus runs: {run.Rows.First(r => r.Position == run.Reference).FailureReason}";
                     }
                 }
             } catch (OperationCanceledException) {
-                lock (_gate) {
-                    run.State = "cancelled";
-                }
+                ending = "cancelled";
             } catch (Exception ex) {
                 lock (_gate) {
-                    run.State = "failed";
                     run.Reason = ex.Message;
                 }
             } finally {
                 await ReturnToReferenceAsync(run).ConfigureAwait(false);
                 lock (_gate) {
+                    run.State = ending;
                     run.CurrentPosition = null;
                     foreach (var row in run.Rows.Where(r => r.Status == "pending")) {
                         row.Status = row.Position == run.Reference && row.FailureReason is not null ? "failed" : "skipped";
@@ -320,10 +320,10 @@ public sealed class FilterOffsetCalibrationService {
                 }
             }
             // The job lands as the calibration did; a calibration with failed filters is still complete.
-            if (run.State == "cancelled") {
+            if (ending == "cancelled") {
                 throw new OperationCanceledException("Offset calibration was cancelled.");
             }
-            if (run.State == "failed") {
+            if (ending == "failed") {
                 throw new InvalidOperationException(run.Reason);
             }
         };
