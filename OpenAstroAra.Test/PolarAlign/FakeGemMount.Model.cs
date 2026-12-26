@@ -220,10 +220,13 @@ namespace OpenAstroAra.Test.PolarAlign {
     /// <c>Task.Delay(span, clock)</c> ends when <see cref="Advance"/> takes the clock past it. With
     /// <see cref="AutoAdvance"/> a timer's wait passes at once: the clock jumps to the timer's due time as it is set, so a
     /// routine that times a turn on this clock runs through it without real time passing.</summary>
-    internal sealed class ManualMountClock : TimeProvider {
+    internal sealed class ManualMountClock(DateTimeOffset start) : TimeProvider {
+        /// <summary>A clock that starts at a fixed date, for a test that asks nothing about the sky.</summary>
+        public ManualMountClock() : this(new(2026, 11, 20, 3, 0, 0, TimeSpan.Zero)) { }
+
         private readonly object _lock = new();
         private readonly List<ManualTimer> _timers = new();
-        private DateTimeOffset _now = new(2026, 11, 20, 3, 0, 0, TimeSpan.Zero);
+        private DateTimeOffset _now = start;
         private long _ticks;
 
         /// <summary>A timer's wait passes as soon as it is set (the clock jumps to its due time).</summary>

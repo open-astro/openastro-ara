@@ -76,6 +76,26 @@ namespace OpenAstroAra.Test {
         private static Task<bool> Park(DomeService svc, CancellationToken ct = default) =>
             ((IDomeMediator)svc).Park(ct);
 
+        [TestCase(0.1, 359.9)]
+        [TestCase(359.9, 0.1)]
+        [TestCase(2, 358)]
+        public async Task A_dome_turned_to_north_is_there_on_either_side_of_north(double target, double standsAt) {
+            using var dome = new FakeDomeDevice { StandsAt = standsAt };
+            using var svc = await ConnectedAsync(dome, Policy());
+
+            Assert.That(await ((IDomeMediator)svc).SlewToAzimuth(target, CancellationToken.None), Is.True);
+            Assert.That(_faults.Faults, Is.Empty);
+        }
+
+        [TestCase(0.1, 354)]
+        [TestCase(0.1, 180)]
+        public async Task A_dome_that_stands_elsewhere_has_not_reached_north(double target, double standsAt) {
+            using var dome = new FakeDomeDevice { StandsAt = standsAt };
+            using var svc = await ConnectedAsync(dome, Policy());
+
+            await Assert.ThrowsAsync<SequenceEntityFailedException>(() => ((IDomeMediator)svc).SlewToAzimuth(target, CancellationToken.None));
+        }
+
         [Test]
         public async Task A_dome_call_that_never_returns_fails_with_one_StallTimeout_and_the_abandoned_call_is_observed() {
             // The handler is process-wide: count only this call's exception, not a stray task from another test.

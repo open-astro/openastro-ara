@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../state/focus/guide_focus_state.dart';
 import '../../state/guider/guider_live_state.dart';
+import '../../state/guider/guider_state.dart';
+import '../../state/imaging/capture_progress_state.dart';
 import '../../state/simple_preflight_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../widgets/imaging/guide_camera_panel.dart' show GuideCameraView, GuideMarksPainter;
@@ -39,6 +41,20 @@ class SimplePreviewScreen extends SimpleScreen {
 
   @override
   Widget get shutter => const SimpleShutter();
+
+  @override
+  String? hint(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    if (!simplePreviewGuide(ref)) {
+      return ref.watch(captureProgressProvider.select((c) => c.isCapturing))
+          ? null
+          : l10n.shellTapShutter;
+    }
+    final loops =
+        ref.watch(guideFocusProvider.select((g) => g.status.active)) ||
+        simpleGuideLooping(ref.watch(guiderStatusProvider).value);
+    return loops ? l10n.guideFocusStarting : l10n.previewGuideEmpty;
+  }
 
   @override
   String caption(BuildContext context, WidgetRef ref) =>

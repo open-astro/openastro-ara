@@ -193,6 +193,11 @@ public interface ISequencerService {
     /// waiting: the Session's reading in <see cref="RigOccupancy"/>.</summary>
     bool HasUnfinishedRun { get; }
 
+    /// <summary>#1185 — whether a Start of plan <paramref name="id"/> would begin no run now: it runs already (the Start is
+    /// answered and starts nothing), or the run of another plan is not over (the Start is refused). Flats that Ara started by
+    /// itself do not count: they give way.</summary>
+    bool StartBeginsNothing(Guid id);
+
     /// <summary>#1589 — a start of guiding from the guider panel has ended. A paused run stays paused: the user is told so
     /// when the start worked, and a run held by a failure gets its unattended-shutdown clock back, which the tap on the
     /// panel had cancelled.</summary>
@@ -245,7 +250,8 @@ public interface ISequencerService {
     /// <summary>
     /// §42.2 — skip the target of every active run (the guider-fault flow's <c>skip_target</c> action), or
     /// the step in hand of a run that is on none. A Flats or Calibration block goes on: it needs no guiding. As <see cref="SkipTargetAsync"/> per run, but
-    /// daemon-automated (no §58.12 user-activity signal). Returns the count of runs a skip was issued on.
+    /// daemon-automated (no §58.12 user-activity signal). Returns how many runs it skipped something of: a run with no
+    /// step in hand (between two steps, before the first) is not counted.
     /// </summary>
     Task<int> SkipActiveRunsAsync(CancellationToken ct);
 

@@ -81,16 +81,16 @@ them: the Stellarium Web Engine (AGPL-3.0,
 client/.../assets/stellarium/README.md + the open-astro/stellarium-web-engine
 fork).
 
-License summary (109 packages):
-    MIT: 72 packages
-    Apache-2.0: 19 packages
+License summary (104 packages):
+    MIT: 69 packages
+    Apache-2.0: 17 packages
     BSD-3-Clause: 14 packages
     Microsoft .NET Library License: 2 packages
     BSD-2-Clause: 1 package
     MIT AND Ms-PL: 1 package
 
 
-SERVER — OpenAstroAra.Server NuGet dependency graph (84 packages, transitive closure)
+SERVER — OpenAstroAra.Server NuGet dependency graph (79 packages, transitive closure)
 =====================================================================================
 
 ------------------------------------------------------------------------
@@ -129,22 +129,6 @@ Authors:        Daniel Van Noord and Peter Simpson
 Copyright:      Copyright (c) ASCOM Initiative 2019-2026
 License:        MIT
 License source: https://licenses.nuget.org/MIT
-
-------------------------------------------------------------------------
-Package:        Castle.Core 5.2.1
-Authors:        Castle Project Contributors
-Copyright:      Copyright (c) 2004-2025 Castle Project - http://www.castleproject.org/
-License:        Apache-2.0
-License source: https://licenses.nuget.org/Apache-2.0
-Project:        http://www.castleproject.org/
-
-------------------------------------------------------------------------
-Package:        Castle.Core.AsyncInterceptor 2.1.0
-Authors:        James Skimming
-Copyright:      Copyright © 2016-2022 James Skimming
-License:        Apache-2.0
-License source: https://licenses.nuget.org/Apache-2.0
-Project:        https://github.com/JSkimming/Castle.Core.AsyncInterceptor
 
 ------------------------------------------------------------------------
 Package:        Common.Logging 3.4.1
@@ -305,14 +289,6 @@ License source: https://licenses.nuget.org/MIT
 Project:        https://github.com/Microsoft/OpenAPI.NET
 
 ------------------------------------------------------------------------
-Package:        Namotion.Reflection 3.5.0
-Authors:        Namotion.Reflection
-Copyright:      Copyright © Rico Suter, 2025
-License:        MIT
-License source: https://licenses.nuget.org/MIT
-Project:        https://github.com/RicoSuter/Namotion.Reflection
-
-------------------------------------------------------------------------
 Package:        NETStandard.Library 1.6.1
 Authors:        Microsoft
 Copyright:      © Microsoft Corporation. All rights reserved.
@@ -390,22 +366,6 @@ Authors:        Stephen Cleary
 License:        MIT
 License source: https://licenses.nuget.org/MIT
 Project:        https://github.com/StephenCleary/Disposables
-
-------------------------------------------------------------------------
-Package:        NJsonSchema 11.6.2
-Authors:        Rico Suter
-Copyright:      Copyright © Rico Suter, 2025
-License:        MIT
-License source: https://licenses.nuget.org/MIT
-Project:        http://njsonschema.org/
-
-------------------------------------------------------------------------
-Package:        NJsonSchema.Annotations 11.6.2
-Authors:        Rico Suter
-Copyright:      Copyright © Rico Suter, 2025
-License:        MIT
-License source: https://licenses.nuget.org/MIT
-Project:        http://njsonschema.org/
 
 ------------------------------------------------------------------------
 Package:        runtime.android-arm.runtime.native.System.IO.Ports 10.0.16

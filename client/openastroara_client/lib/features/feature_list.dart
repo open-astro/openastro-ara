@@ -309,6 +309,12 @@ const features = <Feature>[
     covers: ['safety.diagnostics', 'DiagnosticsModePanel'],
   ),
   Feature(
+    'Software and updates',
+    simple: Way(['tip:Settings', '#simple-software'], shows: '#software-versions'),
+    full: Way(['tip:Settings', 'Software & updates'], shows: '#software-versions'),
+    covers: ['app.updates', 'SoftwarePanel'],
+  ),
+  Feature(
     'Version and licences',
     simple: Way(['#simple-ara-mark'], shows: '#simple-ara-licenses'),
     full: Way(['tip:Settings', 'About'], shows: 'Open-source licenses'),
@@ -326,6 +332,17 @@ const features = <Feature>[
     simple: Way(['tip:Shut down'], shows: '#shutdown-go'),
     full: Way(['tip:Shut down'], shows: '#shutdown-go'),
     covers: ['ShutdownWindow'],
+  ),
+  Feature(
+    "End the night and keep the rig's computer on",
+    simple: Way([
+      'tip:Shut down',
+      '#shutdown-instead-keepOn',
+    ], shows: 'End the night'),
+    full: Way([
+      'tip:Shut down',
+      '#shutdown-instead-keepOn',
+    ], shows: 'End the night'),
   ),
   Feature(
     'Emergency Stop on the pages that cover the main screen',
@@ -918,15 +935,19 @@ const features = <Feature>[
     'Swap a filter by hand',
     simple: ByItself(
       'the run wants another filter',
-      provenBy: 'test/widgets/manual_filter_swap_listener_test.dart',
-      test: 'the prompt is a question pill, no dialog; its answer reports the filter',
+      provenBy: 'test/both_looks/rig_prompts_test.dart',
+      test: 'Simple: a filter to swap by hand is asked in a pill until it is in',
+    ),
+    phone: ByItself(
+      'the run wants another filter',
+      provenBy: 'test/both_looks/rig_prompts_test.dart',
+      test: 'Simple on an upright phone: a filter to swap by hand is asked in a pill until it is in',
     ),
     full: ByItself(
       'the run wants another filter',
-      provenBy: 'test/widgets/manual_filter_swap_listener_test.dart',
-      test: 'the swap event opens the prompt from its payload; a resolve event closes it',
+      provenBy: 'test/both_looks/rig_prompts_test.dart',
+      test: 'Full: a filter to swap by hand is asked in a window until it is in',
     ),
-    covers: ['_ManualSwapDialog'],
   ),
   Feature(
     'Name the filters',
@@ -1078,7 +1099,7 @@ const features = <Feature>[
     simple: ByItself(
       'you tap the picture',
       provenBy: 'test/screens/simple/simple_shell_test.dart',
-      test: 'a tap on the image hides everything (Stop too); the status stays and drops into the corner',
+      test: 'a tap on the image hides everything but Stop; the status stays and drops into the corner',
     ),
     full: ByItself(
       'you tap the picture',

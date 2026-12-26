@@ -1,4 +1,6 @@
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/services/notifications_api.dart';
 import 'package:openastroara/util/session_summary.dart';
@@ -21,6 +23,9 @@ AraNotification _n(
   relatedEntityType: sequenceId == null ? null : 'sequence',
   relatedEntityId: sequenceId,
 );
+
+final _en = lookupAppLocalizations(const Locale('en'));
+final _pt = lookupAppLocalizations(const Locale('pt', 'BR'));
 
 void main() {
   final start = DateTime.utc(2026, 10, 12, 22, 0);
@@ -50,9 +55,9 @@ void main() {
             ),
           ],
         )!;
-        expect(s.title, 'Session finished overnight');
-        expect(s.headline, startsWith('M81 night (M81) ran to completion at '));
-        expect(s.framesLine, '47 frames captured');
+        expect(s.title(_en), 'Session finished overnight');
+        expect(s.headline(_en), startsWith('M81 night (M81) ran to completion at '));
+        expect(s.framesLine(_en), '47 frames captured');
         expect(
           s.incidents,
           isEmpty,
@@ -77,10 +82,10 @@ void main() {
       );
       final s = buildSessionSummary(sequence: seq, run: run, notifications: const [])!;
       expect(s.hadErrors, isTrue);
-      expect(s.title, 'Session ended with errors');
-      expect(s.headline, startsWith('M81 night (M81) ended with errors at '));
-      expect(s.headline, endsWith(why));
-      expect(s.headline, isNot(contains('ran to completion')));
+      expect(s.title(_en), 'Session ended with errors');
+      expect(s.headline(_en), startsWith('M81 night (M81) ended with errors at '));
+      expect(s.headline(_en), endsWith(why));
+      expect(s.headline(_en), isNot(contains('ran to completion')));
     });
 
     test('a shutdown leaves the run paused awaiting the user: the shutdown record is the incident and the end time', () {
@@ -119,8 +124,8 @@ void main() {
           _n('Next week', start.add(const Duration(days: 3))), // long after
         ],
       )!;
-      expect(s.title, 'Session paused — the rig needs you');
-      expect(s.headline, contains('the rig was dealt with at'));
+      expect(s.title(_en), 'Session paused — the rig needs you');
+      expect(s.headline(_en), contains('the rig was dealt with at'));
       expect(
         s.endedUtc,
         shutdown.postedUtc,
@@ -130,7 +135,7 @@ void main() {
         'Unattended shutdown executed',
         'Meridian flip failed',
       ]);
-      expect(s.headline, contains('waiting for you'));
+      expect(s.headline(_en), contains('waiting for you'));
     });
 
     test('the daemon\'s wire record for the shutdown anchors a parked run end to end', () {
@@ -183,9 +188,76 @@ void main() {
         reason: 'nothing the daemon tied to this sequence',
       );
       expect(
-        s.headline,
+        s.headline(_en),
         'M81 night paused and is waiting for you — resume it or stop it.',
       );
+    });
+
+    test('a finished night reads wholly in Portuguese (#1751)', () {
+      final end = start.add(const Duration(hours: 5)).toLocal();
+      final at = '${'${end.hour}'.padLeft(2, '0')}:${'${end.minute}'.padLeft(2, '0')}';
+      const why = 'The disk is full.';
+      SessionSummary night(
+        SequenceRunState state, {
+        bool ended = true,
+        String? reason,
+        int frames = 47,
+        String name = 'M81 night',
+        String? target = 'M81',
+      }) => buildSessionSummary(
+        sequence: SequenceListItem(id: 'seq-1', name: name),
+        run: SequenceRunStateInfo(
+          sequenceId: 'seq-1',
+          runId: 'r1',
+          state: state,
+          currentTargetName: target,
+          startedUtc: start,
+          completedUtc: ended ? start.add(const Duration(hours: 5)) : null,
+          framesCaptured: frames,
+          reasonCode: reason,
+          reasonText: reason == null ? null : why,
+        ),
+        notifications: const [],
+      )!;
+      const done = SequenceRunState.completed;
+      const failed = SequenceRunState.failed;
+      const stopped = SequenceRunState.stopped;
+      const paused = SequenceRunState.pausedAwaitingUser;
+      const step = 'instruction_failed';
+      final rows = [
+        (night(done), 'Sessão concluída durante a noite', 'M81 night (M81) foi concluída às $at.'),
+        (night(done, ended: false), 'Sessão concluída durante a noite', 'M81 night (M81) foi concluída.'),
+        (night(done, reason: step), 'A sessão terminou com erros', 'M81 night (M81) terminou com erros às $at. $why'),
+        (
+          night(done, reason: step, ended: false),
+          'A sessão terminou com erros',
+          'M81 night (M81) terminou com erros. $why',
+        ),
+        (night(failed, reason: 'run_failed'), 'A sessão terminou durante a noite', 'M81 night (M81) falhou às $at. $why'),
+        (night(failed, ended: false), 'A sessão terminou durante a noite', 'M81 night (M81) falhou.'),
+        (night(stopped), 'A sessão terminou durante a noite', 'M81 night (M81) foi parada às $at.'),
+        (night(stopped, ended: false), 'A sessão terminou durante a noite', 'M81 night (M81) foi parada.'),
+        (
+          night(paused),
+          'Sessão pausada — o setup precisa de você',
+          'M81 night (M81) pausou e está à sua espera; o Ara cuidou do setup às $at. Retome ou pare.',
+        ),
+        (
+          night(paused, ended: false, target: null),
+          'Sessão pausada — o setup precisa de você',
+          'M81 night pausou e está à sua espera — retome ou pare.',
+        ),
+      ];
+      for (final (s, title, headline) in rows) {
+        expect((s.title(_pt), s.headline(_pt)), (title, headline));
+      }
+      expect(
+        [for (final n in [0, 1, 47]) night(done, frames: n).framesLine(_pt)],
+        ['Nenhum quadro capturado', '1 quadro capturado', '47 quadros capturados'],
+      );
+      final unnamed = night(stopped, name: ' ', ended: false, target: null);
+      expect(unnamed.headline(_pt), 'Sua sequência foi parada.');
+      expect(unnamed.headline(_en), 'Your sequence was stopped.');
     });
 
     test('an idle or running run is no card', () {

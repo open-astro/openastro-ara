@@ -107,8 +107,8 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
   /// The exposure field as seconds, or null when it is not a usable number
   /// (the daemon then falls back to the profile's plate-solve exposure).
   double? get _exposureSeconds {
-    final v = double.tryParse(_exposureCtrl.text.trim().replaceAll(',', '.'));
-    if (v == null || !v.isFinite || v < 0.01 || v > 60) return null;
+    final v = context.l10n.readNumber(_exposureCtrl.text);
+    if (v == null || v < 0.01 || v > 60) return null;
     return v;
   }
 

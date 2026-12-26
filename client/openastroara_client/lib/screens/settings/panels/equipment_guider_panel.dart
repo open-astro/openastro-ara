@@ -445,7 +445,7 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
           getCanonical: () =>
               now().ditherMainPx.toString(),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s);
             if (v != null) phd2N.setDitherMainPx(v);
           },
         ),
@@ -457,7 +457,7 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
           getCanonical: () =>
               now().settleArcsec.toString(),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s);
             if (v != null) phd2N.setSettleArcsec(v);
           },
         ),
@@ -572,7 +572,7 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
           getCanonical: () =>
               now().guidePixelSize.toString(),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s);
             if (v != null) phd2N.setGuidePixelSize(v);
           },
         ),
@@ -583,7 +583,7 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
           getCanonical: () =>
               now().raAggressiveness.toString(),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s);
             if (v != null) phd2N.setRaAggressiveness(v);
           },
         ),
@@ -594,7 +594,7 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
           getCanonical: () =>
               now().decAggressiveness.toString(),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s);
             if (v != null) phd2N.setDecAggressiveness(v);
           },
         ),
@@ -605,7 +605,7 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
           getCanonical: () =>
               now().minimumMove.toString(),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s);
             if (v != null) phd2N.setMinimumMove(v);
           },
         ),
@@ -616,7 +616,7 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
           getCanonical: () =>
               now().decMinimumMove.toString(),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s);
             if (v != null) phd2N.setDecMinimumMove(v);
           },
         ),
@@ -831,7 +831,7 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
         Padding(
           padding: const EdgeInsets.only(top: 4, bottom: 4),
           child: Text(
-            kNoGuideCameraWarning,
+            context.l10n.guiderNoCameraWarning,
             key: const ValueKey('guider_no_camera'),
             style: Theme.of(context)
                 .textTheme

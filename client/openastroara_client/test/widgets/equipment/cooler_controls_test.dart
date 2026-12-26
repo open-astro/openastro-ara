@@ -224,6 +224,20 @@ void main() {
         contains('command:cooler:enabled=true:target=-7.5:fan=null'));
   });
 
+  testWidgets('custom target takes a decimal comma, in both sizes of the card',
+      (tester) async {
+    for (final compact in [false, true]) {
+      final api = await _pump(tester, _status(), compact: compact);
+      await tester.enterText(find.byType(TextField), '-7,5');
+      expect(find.text('-7,5'), findsOneWidget);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Set'));
+      await tester.pumpAndSettle();
+      expect(api.calls,
+          contains('command:cooler:enabled=true:target=-7.5:fan=null'));
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets(
       'compact (Imaging tab) shows only the target picker — no toggles or '
       'readouts', (tester) async {

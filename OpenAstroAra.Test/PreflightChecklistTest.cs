@@ -14,6 +14,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Server;
@@ -22,6 +23,7 @@ using OpenAstroAra.Server.Endpoints;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -270,6 +272,35 @@ namespace OpenAstroAra.Test {
             Assert.That(dto.Items.Single(i => i.Key == "equipment").Status, Is.EqualTo("unknown"));
             Assert.That(dto.Items.Single(i => i.Key == "cooler").Status, Is.EqualTo("unknown"));
             Assert.That(dto.Items.Single(i => i.Key == "mount").Status, Is.EqualTo("unknown"));
+        }
+
+        [Test]
+        public async Task A_run_with_two_rotated_targets_has_one_target_not_forecast() {
+            var profileDir = Directory.CreateTempSubdirectory("ara-preflight-").FullName;
+            try {
+                var sequencer = new Mock<ISequencerService>();
+                sequencer.Setup(s => s.GetRunStateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                    .Returns<Guid, CancellationToken>((id, _) => Task.FromResult<SequenceRunStateDto?>(new SequenceRunStateDto(
+                        SequenceId: id, RunId: Guid.NewGuid(), State: SequenceRunState.Running, CurrentInstructionIndex: 0,
+                        CurrentTargetName: "M 42", StartedUtc: DateTimeOffset.UnixEpoch, CompletedUtc: null,
+                        InstructionsCompleted: 0, InstructionsTotal: 2, CurrentInstructionDescription: null)));
+                var sequences = new FileSequenceService(profileDir, sequencer.Object);
+                const string target = """
+                    { "$type": "OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer", "Items": { "$values": [
+                        { "$type": "OpenAstroAra.Sequencer.SequenceItem.Platesolving.CenterAndRotate, OpenAstroAra.Sequencer" } ] } }
+                    """;
+                using var body = JsonDocument.Parse($$"""
+                    { "$type": "OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer",
+                      "Items": { "$values": [ {{target}}, {{target}} ] } }
+                    """);
+                await sequences.CreateAsync(new SequenceCreateRequestDto("Night", null, body.RootElement, null), null, CancellationToken.None);
+
+                var svc = new PreflightChecklistService(new InMemoryProfileStore(), sequences: sequences, sequencer: sequencer.Object, fileExists: _ => false);
+                var dto = await svc.BuildAsync(CancellationToken.None);
+                Assert.That(dto.UnforecastTargets, Is.EqualTo(1));
+            } finally {
+                Directory.Delete(profileDir, recursive: true);
+            }
         }
 
         private sealed class ThrowingCamera : ICameraService {

@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/sequence/condition_catalog.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
@@ -8,6 +11,7 @@ import 'package:openastroara/models/sequence/rig_capabilities.dart';
 import 'package:openastroara/models/sequence/trigger_catalog.dart';
 import 'package:openastroara/util/input_coordinates.dart';
 import 'package:openastroara/models/sequence/slew_target_body.dart';
+import 'package:openastroara/util/nina_import.dart';
 
 /// The cadence triggers: the target's one flip trigger (on its single loop, or
 /// on the Imaging group of a multi-filter plan) is pinned in its own group.
@@ -331,6 +335,70 @@ void main() {
       expect(names[names.length - 3], 'M 31');
       expect(types[types.length - 2], contains('.Camera.WarmCamera'));
       expect(types.last, contains('.Telescope.ParkScope'));
+    });
+
+    /// [session] ending in [closing], before its Warm Camera.
+    Map<String, dynamic> closedBy(List<Map<String, dynamic>> closing) {
+      final base = session();
+      return withChildren(base, [...childrenOf(base)]..insertAll(childrenOf(base).length - 1, closing));
+    }
+
+    Map<String, dynamic> container(String name, List<Map<String, dynamic>> steps) => withChildren(
+          instructionForType(sequentialContainerType)!.build()..['Name'] = name,
+          steps,
+        );
+    Map<String, dynamic> step(String type) => instructionForType(type)!.build();
+    List<Object?> names(Map<String, dynamic> root) =>
+        [for (final c in childrenOf(root)) if (isContainer(c)) c['Name']];
+
+    for (final name in ['End', 'Good night']) {
+      test('a target added to an imported NINA plan goes before its end area named $name', () {
+        final nina = jsonDecode(File('test/fixtures/nina/area_containers.json').readAsStringSync()) as Map<String, dynamic>;
+        final plan = ninaSequenceToUpload(nina).body;
+        final areas = childrenOf(plan)..last['Name'] = name;
+        final grown = appendTargetToRunBody(withChildren(plan, areas), block('M 31'));
+        expect(names(grown), ['Start', 'Targets', 'M 31', name]);
+      });
+    }
+
+    test('the flats, the darks and the turn to the panel in an end area do not make it a target', () {
+      final end = container('End', [
+        {r'$type': 'OpenAstroAra.Sequencer.SequenceItem.Telescope.SlewScopeToAltAz, OpenAstroAra.Sequencer'},
+        container('Morning', [step(flatPanelFlatsType), step(takeExposureType)..['ImageType'] = 'DARK']),
+        container('Close', [step(parkScopeType)]),
+      ]);
+      expect(names(appendTargetToRunBody(closedBy([end]), block('M 31'))), ['M 42', 'M 31', 'End']);
+    });
+
+    test('a block that images or goes to a target is no end block, though it warms the camera or parks', () {
+      final frames = container('Frames', [step(takeExposureType)..['ImageType'] = 'LIGHT', step(warmCameraType)]);
+      expect(names(appendTargetToRunBody(closedBy([frames]), block('M 31'))), ['M 42', 'Frames', 'M 31']);
+      for (final goTo in [slewScopeToRaDecType, centerAndRotateType]) {
+        final park = container('Go and park', [step(goTo), step(parkScopeType)]);
+        expect(names(appendTargetToRunBody(closedBy([park]), block('M 31'))), ['M 42', 'Go and park', 'M 31'], reason: goTo);
+      }
+    });
+
+    test('a target goes before the end-of-night Flats and the Calibration block, and two keep their order', () {
+      final calibration = container(kCalibrationBlockName, [step(takeExposureType)..['ImageType'] = 'DARK']);
+      final queue = closedBy([endFlatsBlock(['L'], RigCapabilities.everything), calibration]);
+      final two = appendTargetToRunBody(appendTargetToRunBody(queue, block('M 31')), block('M 33'));
+      expect(names(two), ['M 42', 'M 31', 'M 33', kEndFlatsBlockName, kCalibrationBlockName]);
+      expect(type(childrenOf(two).last), warmCameraType);
+    });
+
+    test('a target goes before a park step that the flats follow', () {
+      final queue = closedBy([step(parkScopeType), endFlatsBlock(['L'], RigCapabilities.everything)]);
+      final grown = childrenOf(appendTargetToRunBody(queue, block('M 31')));
+      expect(grown.indexWhere((c) => c['Name'] == 'M 31'), grown.indexWhere((c) => type(c) == parkScopeType) - 1);
+    });
+
+    test('the Calibration block goes after the Flats block, and the Flats block after the targets', () {
+      final flats = endFlatsBlock(['L'], RigCapabilities.everything);
+      final calibration = container(kCalibrationBlockName, [step(takeExposureType)..['ImageType'] = 'DARK']);
+      final queue = appendTargetToRunBody(appendTargetToRunBody(session(), flats), calibration);
+      expect(names(queue), ['M 42', kEndFlatsBlockName, kCalibrationBlockName]);
+      expect(type(childrenOf(queue).last), warmCameraType);
     });
 
     test('does not mutate the source body', () {

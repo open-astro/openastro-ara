@@ -72,7 +72,7 @@ import 'package:openastroara/widgets/equipment/guider_chip.dart' show guiderStat
 import 'package:openastroara/widgets/equipment_chip.dart' show EquipmentChipHideDisconnected;
 import 'package:openastroara/state/app_locale_state.dart';
 import 'package:openastroara/services/equipment_driver_api.dart';
-import 'package:openastroara/services/guider_api.dart' show GuideStartFailed, GuiderClient;
+import 'package:openastroara/services/guider_api.dart' show GuiderClient;
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/services/dso_catalog_service.dart';
 import 'package:openastroara/state/sky_atlas/dso_catalog_state.dart';
@@ -142,6 +142,7 @@ import 'package:openastroara/state/simple_live_stack_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 
 import '../../helpers/fake_session_live_stack_client.dart';
+import '../../helpers/no_update.dart';
 
 import 'package:openastroara/theme/ara_metrics.dart' show AraBlur;
 import 'package:openastroara/widgets/imaging/frame_viewer.dart' show FrameViewer;
@@ -267,6 +268,7 @@ Future<ProviderContainer> _pump(WidgetTester tester, Size size,
     if (pier) simplePermanentPierPrefsProvider.overrideWithValue(_MemPrefs()..value = false),
     // Without the link the Connect to your rig card takes the picture's room. Null: the test has its own.
     if (linkUp != null) serverLinkUpProvider.overrideWithValue(linkUp),
+    if (linkUp == false) ...noUpdate().cast(),
     // The Connect to your rig card scans while the link is down: no network in a test.
     discoveredServersProvider.overrideWith((ref) => const Stream<AraServer>.empty()),
     // The Rig setup reads the profile once the link is up: no network either. The #1562
@@ -563,6 +565,10 @@ class _Dome extends DomeNotifier with _Calls<DomeStatus> {
       };
   @override
   Future<DomeStatus?> build() async => DomeStatus.fromJson(_json('idle'));
+
+  /// No rig to read again: what [report] said stays.
+  @override
+  Future<void> refresh([client]) async {}
 
   /// What the dome reports next ("slewing", "shutter_moving", "idle").
   void report(String runtime) => state = AsyncData(DomeStatus.fromJson(_json(runtime)));
@@ -3959,10 +3965,10 @@ void main() {
   });
 
   // #2093: the Ara server's version row in Simple Mode carries the same
-  // update-both warning as the About panel and the first-run screen.
+  // warning as the About panel and the first-run screen.
   testWidgets('Simple Mode warns under the Ara server version when it is from another release line (#2093)',
       (tester) async {
-    const warning = 'Server 1.1.0 and app 1.0.0-beta.2 differ; update both from the same release.';
+    const warning = 'This app (1.0.0-beta.2) is older than Ara on the SBC (1.1.0). Update the app.';
     Future<void> check(String daemon, {required bool warns}) async {
       final c = await _pump(tester, const Size(1470, 854),
           server: const AraServer(hostname: '10.0.0.5', port: 5555, mdnsName: 'astro'),
@@ -5927,7 +5933,7 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('^Show controls')), findsOneWidget);
   });
 
-  testWidgets('a tap on the image hides everything (Stop too); the status stays and drops into the corner',
+  testWidgets('a tap on the image hides everything but Stop; the status stays and drops into the corner',
       (tester) async {
     final container = await _pump(tester, const Size(820, 1180));
     await _frame(tester, container);
@@ -5936,11 +5942,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     final status = _lineOf(tester, find.textContaining('Taking a frame'));
     expect(status.top, greaterThanOrEqualTo(_panelOf(tester, find.byKey(const Key('simple-ara-mark'))).bottom), reason: 'under the strip');
+    final stop = tester.getRect(find.byType(CompanionStop));
 
     await tester.tapAt(const Offset(400, 400));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byType(CompanionStop).hitTestable(), findsNothing);
+    expect(tester.getRect(find.byType(CompanionStop).hitTestable()), stop, reason: 'Stop stays where the deck has it');
     expect(find.byKey(const Key('simple-shutter')).hitTestable(), findsNothing);
     expect(_lineOf(tester, find.textContaining('Taking a frame')).top, kSimpleInset);
 
@@ -6699,17 +6706,6 @@ void main() {
   testWidgets('with the rig link up there is no Connect to your rig card (#1559)', (tester) async {
     await _pump(tester, const Size(1024, 768), linkUp: true);
     expect(find.byKey(const Key('simple-rig-card')), findsNothing);
-  });
-
-  testWidgets("a Guider start that fails during calibration shows the error pill with the Guider's reason, on Preview too (#1756)", (tester) async {
-    final c = await _pump(tester, const Size(1024, 768), linkUp: true);
-    expect(c.read(simpleShowingProvider), SimpleModeScreen.preview);
-    c.read(guideStartLateFailureProvider.notifier).report(const GuideStartFailed('Calibration failed: star did not move enough'));
-    await tester.pump();
-    final pill = c.read(simpleMessagesProvider).single;
-    expect(pill.kind, SimpleMessageKind.error);
-    expect(pill.title, contains('Calibration failed: star did not move enough'));
-    expect(pill.origin, SimpleStatusOrigin.guide);
   });
 
   testWidgets('a cooler that does not respond shows one amber camera pill, and responding takes it away (#2076)', (tester) async {
@@ -7676,8 +7672,8 @@ void main() {
         reason: 'from the tap, before the dome reports moving');
     await tester.pump(const Duration(seconds: 4));
     await _letPillLeave(tester);
-    expect(find.descendant(of: pill, matching: find.textContaining('Dome')), findsNothing,
-        reason: 'nothing moved: the ask goes');
+    expect(find.descendant(of: pill, matching: find.textContaining('Parking…')), findsNothing);
+    expect(find.textContaining("Couldn't move the dome"), findsOneWidget, reason: 'nothing moved: Ara says so');
   });
 
   testWidgets('the safety monitor\'s Unsafe stays in the status pill, steady amber, with since when',

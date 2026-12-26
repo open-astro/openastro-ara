@@ -16,6 +16,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Image.ImageAnalysis;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -79,7 +80,7 @@ public sealed partial class BahtinovFocusService : IBahtinovFocusService, IDispo
 
     private readonly IAnalysisFrameSource _frames;
     private readonly Func<BahtinovOptics?> _optics;
-    private readonly Func<string?> _busyReason;
+    private readonly Func<RunningRoutine?> _busy;
     private readonly Func<double?> _defaultExposure;
     private readonly ILogger<BahtinovFocusService> _logger;
     private readonly SemaphoreSlim _opLock = new(1, 1);
@@ -118,14 +119,14 @@ public sealed partial class BahtinovFocusService : IBahtinovFocusService, IDispo
 
     /// <param name="frames">The main camera (or the synthetic sky's mask star in development).</param>
     /// <param name="optics">The profile's working focal ratio and pixel size, or null when not set.</param>
-    /// <param name="busyReason">Why the camera is not free for a readout (an autofocus run, a sequence), or
-    /// null when it is.</param>
+    /// <param name="busy">The routine that has the camera (an autofocus run, a sequence), or null when it is free
+    /// for a readout.</param>
     public BahtinovFocusService(IAnalysisFrameSource frames, Func<BahtinovOptics?> optics,
-            Func<string?>? busyReason = null, ILogger<BahtinovFocusService>? logger = null,
+            Func<RunningRoutine?>? busy = null, ILogger<BahtinovFocusService>? logger = null,
             Func<double?>? defaultExposure = null) {
         _frames = frames ?? throw new ArgumentNullException(nameof(frames));
         _optics = optics ?? throw new ArgumentNullException(nameof(optics));
-        _busyReason = busyReason ?? (() => null);
+        _busy = busy ?? (() => null);
         _defaultExposure = defaultExposure ?? (() => null);
         _logger = logger ?? NullLogger<BahtinovFocusService>.Instance;
     }
@@ -201,10 +202,11 @@ public sealed partial class BahtinovFocusService : IBahtinovFocusService, IDispo
         try {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (IsActive) {
-                throw new InvalidOperationException("the Bahtinov readout is already running");
+                throw new RefusalException(RefusalCatalog.BahtinovFocusActive, "the Bahtinov readout is already running");
             }
-            if (_busyReason() is { } busy) {
-                throw new InvalidOperationException($"the camera is busy: {busy}");
+            if (_busy() is { } holder) {
+                throw new RefusalException(RefusalCatalog.AnotherRoutineRunning, $"the camera is busy: {holder.Name} is running",
+                    new Dictionary<string, object?> { ["routine"] = holder.Token });
             }
             lock (_gate) {
                 // Every start is a new session: a new star, a new sign convention, a new trend.

@@ -445,7 +445,7 @@ void main() {
       await handshakeWith(tester, '1.1.0');
       expect(find.text('Server version: 1.1.0'), findsOneWidget);
       expect(
-        find.text('Server 1.1.0 and app 1.0.0-beta.2 differ; update both from the same release.'),
+        find.text('This app (1.0.0-beta.2) is older than Ara on the SBC (1.1.0). Update the app.'),
         findsOneWidget,
       );
       expect(find.text('Continue'), findsOneWidget);
@@ -454,7 +454,7 @@ void main() {
 
     testWidgets('the warning is in Brazilian Portuguese too', (tester) async {
       await handshakeWith(tester, '2.0.0', locale: const Locale('pt', 'BR'));
-      expect(find.textContaining('O servidor 2.0.0 e o app 1.0.0-beta.2'), findsOneWidget);
+      expect(find.textContaining('Este app (1.0.0-beta.2) é mais antigo que o Ara no SBC (2.0.0).'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 

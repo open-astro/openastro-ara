@@ -173,6 +173,8 @@ public sealed class PlaceholderSequencerService : ISequencerService {
 
     public bool HasUnfinishedRun => _runs.Any(kv => !SequencerService.IsTerminal(kv.Value.State));
 
+    public bool StartBeginsNothing(Guid id) => HasUnfinishedRun;
+
     public Task<IReadOnlyList<Guid>> PauseActiveRunsAsync(CancellationToken ct) {
         var paused = new List<Guid>();
         foreach (var (id, run) in _runs) {

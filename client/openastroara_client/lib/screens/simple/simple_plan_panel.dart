@@ -78,8 +78,10 @@ import '../../widgets/sequencer/sub_length_notes.dart';
 import '../../widgets/emergency_stop_button.dart' show EmergencyStopHold;
 import '../../widgets/sequencer/run_completion_sheet.dart'
     show runFramesPerFilter;
+import '../../state/simple_plan_frame_state.dart';
 import '../../state/simple_preflight_state.dart';
-import 'simple_calibration.dart' show SimpleNightCalibration;
+import 'simple_calibration.dart'
+    show SimpleNightCalibration, SimpleNightFoot;
 import 'simple_device_windows.dart' show SimpleGainSlider;
 import 'simple_preview_panel.dart'
     show
@@ -709,6 +711,49 @@ Future<bool> simpleAskPolarAlign(WidgetRef ref) {
   return answer.future;
 }
 
+/// The object picked in the sky, with no plan yet, is one the shutter starts.
+bool _pickStarts(PlanetariumSelection? pick, {required bool typing}) =>
+    pick != null && !pick.belowHorizon && !typing;
+
+/// The plan waits for its first target to rise; says so itself when it is up.
+/// A timer stands still while the device sleeps, so none is longer than 10 s:
+/// each looks at the clock again.
+final simplePlanWaitsForRiseProvider = Provider.autoDispose<bool>((ref) {
+  final first = ref.watch(
+    simpleRunProvider.select((r) => r.targets.firstOrNull),
+  );
+  final now = ref.watch(clockProvider)();
+  if (first == null || !first.waiting(now)) return false;
+  final left = first.rise!.difference(now);
+  const look = Duration(seconds: 10);
+  final up = Timer(left < look ? left : look, ref.invalidateSelf);
+  ref.onDispose(up.cancel);
+  return true;
+});
+
+/// Before the first picture, what [SimpleRunShutter] starts. None while the
+/// plan runs, or waits for its target to rise; nor in Preflight, where focus
+/// and polar alignment come first.
+String? simplePlanHint(BuildContext context, WidgetRef ref) {
+  final l10n = context.l10n;
+  final run = ref.watch(simpleRunProvider);
+  final starts = _pickStarts(
+    ref.watch(planetariumSelectionProvider),
+    typing: ref.watch(simpleCoordinatesFormProvider) != null,
+  );
+  final info = ref.watch(sequenceRunStateProvider).value;
+  final words = ref.watch(simplePreflightProvider) == SimplePreflightStep.plan
+      ? null
+      : l10n.planTapShutter;
+  final waits = ref.watch(simplePlanWaitsForRiseProvider);
+  if (run.busy) return null;
+  return switch (simpleRunPhase(run, info)) {
+    SimpleRunPhase.none => starts ? words : l10n.planPickTargetFirst,
+    SimpleRunPhase.ready when !waits => words,
+    _ => null,
+  };
+}
+
 class SimpleRunShutter extends ConsumerStatefulWidget {
   const SimpleRunShutter({super.key});
 
@@ -717,20 +762,10 @@ class SimpleRunShutter extends ConsumerStatefulWidget {
 }
 
 class _SimpleRunShutterState extends ConsumerState<SimpleRunShutter> {
-  Timer? _riseTimer;
-
-  @override
-  void dispose() {
-    _riseTimer?.cancel();
-    super.dispose();
-  }
-
-  bool _pickable() {
-    final sel = ref.read(planetariumSelectionProvider);
-    return sel != null &&
-        !sel.belowHorizon &&
-        ref.read(simpleCoordinatesFormProvider) == null;
-  }
+  bool _pickable() => _pickStarts(
+    ref.read(planetariumSelectionProvider),
+    typing: ref.read(simpleCoordinatesFormProvider) != null,
+  );
 
   /// Starts once the polar alignment question, if any, says to.
   Future<void> _asked(Future<bool> Function() start) async {
@@ -742,7 +777,7 @@ class _SimpleRunShutterState extends ConsumerState<SimpleRunShutter> {
     return switch (p) {
       SimpleRunPhase.none when _pickable() => () => _asked(run.createAndStart),
       SimpleRunPhase.ready
-          when !ref.read(simpleRunProvider).waiting(DateTime.now()) =>
+          when !ref.read(simplePlanWaitsForRiseProvider) =>
         () => _asked(run.start),
       SimpleRunPhase.imaging => run.pause,
       // #2172 — a change of mind: step "after this frame" up to now.
@@ -771,17 +806,8 @@ class _SimpleRunShutterState extends ConsumerState<SimpleRunShutter> {
     ref.watch(simpleCoordinatesFormProvider);
     // A picked target with no plan yet starts like a ready plan; a plan
     // queued below the horizon waits for the rise.
-    final waiting =
-        phase == SimpleRunPhase.ready && run.waiting(DateTime.now());
-    if (waiting) {
-      _riseTimer ??= Timer(
-        run.targets.first.rise!.difference(DateTime.now()),
-        () {
-          _riseTimer = null;
-          if (mounted) setState(() {});
-        },
-      );
-    }
+    final waits = ref.watch(simplePlanWaitsForRiseProvider);
+    final waiting = phase == SimpleRunPhase.ready && waits;
     final idle = (phase == SimpleRunPhase.none && !_pickable()) || waiting;
     // Greyed out once a pause-now is on its way; a pause after the frame
     // can still be stepped up to now (#2172).
@@ -1123,26 +1149,24 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
     if (_rotating && (widget.editing != null || (info?.state?.isActive ?? false))) {
       _rotating = false;
     }
-    Widget whole(Widget child) => PhoneSheetBody(
-      children: [
-        PhoneGroup(
-          rows: [
-            PhoneCell(padding: const EdgeInsets.all(14), child: child),
-          ],
-        ),
-      ],
-    );
     return simpleRunPhase(run, info) == SimpleRunPhase.done
-        ? PhoneLook.sidewaysOf(context)
-              ? _NightDone(run: run, info: info!)
-              : whole(_NightDone(run: run, info: info!))
+        ? _NightDone(run: run, info: info!)
         : SheetStep(
             onClose: _closeForm,
             child: _rotating
-                ? whole(
-                    RotationAssistPanel(
-                      onClose: () => setState(() => _rotating = false),
-                    ),
+                ? PhoneSheetBody(
+                    children: [
+                      PhoneGroup(
+                        rows: [
+                          PhoneCell(
+                            padding: const EdgeInsets.all(14),
+                            child: RotationAssistPanel(
+                              onClose: () => setState(() => _rotating = false),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   )
                 : _plan(run),
           );
@@ -1767,17 +1791,16 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
           : off
           ? null
           : () async {
+              final plan = ref.read(simpleRunProvider.notifier);
               // Not while imaging: Start now only reorders.
               if (!imaging && !await simpleAskPolarAlign(ref)) {
                 return;
               }
-              if (!mounted) return;
-              final ok = await ref
-                  .read(simpleRunProvider.notifier)
-                  .createAndStart(
-                    startAt: imaging ? null : startAt,
-                  );
-              if (ok) widget.onCreated();
+              // Upright the question closed this sheet: it starts without it.
+              final ok = await plan.createAndStart(
+                startAt: imaging ? null : startAt,
+              );
+              if (ok && mounted) widget.onCreated();
             },
       child: Text(
         inPreflight
@@ -3019,7 +3042,10 @@ class _QueueList extends ConsumerWidget {
             SimpleMessageKind.result,
             l10n.planTargetRemoved(t.name),
             actions: [
-              SimpleMessageAction(l10n.planUndo, () => notifier.restore(t, i)),
+              // The Flats and the Calibration block can't be put back
+              // ([SimpleRunNotifier.restore]).
+              if (!t.calibration)
+                SimpleMessageAction(l10n.planUndo, () => notifier.restore(t, i)),
             ],
           );
     }
@@ -3234,12 +3260,7 @@ class _RunError extends ConsumerWidget {
       // A pre-flight refusal; a rig failure went out as a pill, and only the
       // storage hint stays here.
       if (run.error case final error?)
-        Text(
-          error,
-          style: kSimpleText.copyWith(color: AraColors.errorText),
-          maxLines: 4,
-          overflow: TextOverflow.ellipsis,
-        ),
+        Text(error, style: kSimpleText.copyWith(color: AraColors.errorText)),
       if (run.noStorage)
         TextButton(
           onPressed: () {
@@ -3374,11 +3395,9 @@ class _NightDone extends ConsumerWidget {
         if (info.completedUtc case final to?)
           SimpleNightCalibration(startUtc: from, endUtc: to),
     ];
-    Widget again([ButtonStyle? style]) => FilledButton(
-      key: const Key('simple-run-new-plan'),
-      style: style,
-      onPressed: ref.read(simpleRunProvider.notifier).newPlan,
-      child: Text(context.l10n.planNewPlan),
+    final foot = SimpleNightFoot(
+      startUtc: info.startedUtc,
+      endUtc: info.completedUtc,
     );
     if (PhoneLook.sidewaysOf(context)) {
       Widget card(List<Widget> lines) => PhoneGroup(
@@ -3409,19 +3428,29 @@ class _NightDone extends ConsumerWidget {
             children: [card(frames), if (calibration.isNotEmpty) card(calibration)],
           ),
         ],
-        foot: SideFoot(buttons: [again(SideFoot.main)]),
+        foot: foot,
       );
     }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s8,
-      children: [
-        ...said,
-        ...frames,
-        ...calibration,
-        SizedBox(width: double.infinity, child: again()),
+    final night = PhoneGroup(
+      rows: [
+        PhoneCell(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AraSpace.s8,
+            children: [...said, ...frames, ...calibration],
+          ),
+        ),
       ],
+    );
+    return LayoutBuilder(
+      // Large text on a very small phone leaves no room for the two buttons
+      // above each other (130): they scroll with the rows then. They come
+      // first, so a row that comes late doesn't move them.
+      builder: (context, room) => room.maxHeight < 130
+          ? PhoneSheetBody(children: [foot, night])
+          : PhoneSheetBody(foot: foot, children: [night]),
     );
   }
 }
@@ -3844,7 +3873,7 @@ class _SideRunState extends ConsumerState<_SideRun> {
     final paused = simpleRunPaused(info?.state);
     final mountStopped = ref.watch(simpleMountStoppedProvider);
     final limitReason = ref.watch(simpleMountLimitProvider);
-    final at = simpleRunAt(ref);
+    final at = ref.watch(simpleRunAtProvider);
     final steps = at.target?.steps ?? const <FilterPlanStep>[];
     final total = simplePlanTotal(steps);
     final step = steps.isEmpty ? null : steps[_current(steps, at.rows)];
@@ -4103,31 +4132,6 @@ class _SideRunState extends ConsumerState<_SideRun> {
   }
 }
 
-/// The target the running plan is on: its place in the queue, its frames done
-/// per row and in all. A run this app has no plan of: its frames alone.
-({SimpleTarget? target, int index, List<int> rows, int done}) simpleRunAt(
-  WidgetRef ref,
-) {
-  final run = ref.watch(simpleRunProvider);
-  final info = ref.watch(sequenceRunStateProvider).value;
-  final captured = info?.framesCaptured ?? 0;
-  if (info?.sequenceId != run.sequenceId || run.targets.isEmpty) {
-    return (target: null, index: 0, rows: const [], done: captured);
-  }
-  final (:rows, :current) = simpleProgress(
-    run.targets,
-    captured,
-    block: info?.currentBlockName,
-    done: ref.watch(simplePlanFramesProvider).value,
-  );
-  return (
-    target: run.targets[current],
-    index: current,
-    rows: rows[current],
-    done: rows[current].fold(0, (a, b) => a + b),
-  );
-}
-
 /// Plan's state beside its name, on a phone held sideways: "Running · guiding
 /// 0.62″" while it images, that the night's polar alignment is not done before.
 class SimplePlanAbout extends ConsumerWidget {
@@ -4361,7 +4365,7 @@ class _VerifyPositionState extends ConsumerState<_VerifyPosition> {
       if (api == null) {
         error = l10n.stopMountNoServer;
       } else {
-        lines = (await api.verifyPosition()).lines;
+        lines = (await api.verifyPosition()).lines(l10n);
       }
     } catch (e) {
       error = friendlyError(l10n, e, action: l10n.actionTakeVerification);

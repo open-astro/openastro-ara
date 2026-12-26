@@ -268,12 +268,12 @@ public partial class Program {
         // Phase 13.7 — placeholder IServerStateService for the §60.4 state
         // snapshot + §33.2.1 versions + §54 release notes. Restart exits the
         // daemon with code 75 and systemd's Restart=on-failure brings it back
-        // (§34.7); restart-on-idle does the same at once when no run is active, else once no run is on.
+        // (§34.7); restart-on-idle does the same once nothing holds it (RigBusy.HoldsRestart).
         builder.Services.AddSingleton<IDaemonRestarter, ExitDaemonRestarter>();
         builder.Services.AddSingleton<IServerStateService>(sp => new PlaceholderServerStateService(
             sp.GetService<IWsBroadcaster>(), sp.GetService<IDiagnosticsService>(), sp.GetService<INotificationService>(),
             sp.GetService<IGuiderService>(), sp.GetService<IEquipmentSelectionStore>(), sp.GetService<IAlpacaManagementClient>(),
-            sp.GetService<IProfileStore>(), sp.GetService<IDaemonRestarter>(), sp.GetService<RigOccupancy>()));
+            sp.GetService<IProfileStore>(), sp.GetService<IDaemonRestarter>(), sp.GetService<RigBusy>()));
         // §27 single-client policy — owns the controlling session slot, the takeover
         // dance (connection.request/response over WS), and holder liveness.
         builder.Services.AddSingleton<ClientSessionService>();
@@ -484,9 +484,8 @@ public partial class Program {
         builder.Services.AddSingleton<DomeService>();
         builder.Services.AddSingleton<IDomeService>(sp => sp.GetRequiredService<DomeService>());
         // §14e — third real device service (first with a control action: SetValue). One singleton
-        // backs BOTH the REST ISwitchService and the Sequencer's ISwitchMediator (§8.1), so the
-        // SetSwitchValue instruction drives the live device (mediator wiring is below; this replaces
-        // the HeadlessSwitchMediator stub).
+        // backs BOTH the REST ISwitchService and the Sequencer's ISwitchRole (ADR 0023), so the
+        // SetSwitchValue instruction drives the live device (the role is registered below).
         // #1065 — explicit factory: the fan-off interlock probes the camera's cooler state through
         // a Func<> (breaks the CameraService ↔ SwitchService construction cycle), which constructor
         // activation would not inject.
@@ -965,7 +964,9 @@ public partial class Program {
                 // rotate back to it. Func<>: registered later in this file.
                 rotator: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(),
                 // #1689 — a light waits for the dome to reach the scope while it follows the mount.
-                domeFollower: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>())));
+                domeFollower: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>(),
+                // #1545 — the plan's Dew Heater step drives the camera's heater switch (Func<>: as the fan).
+                dewHeater: () => sp.GetService<SwitchService>())));
         builder.Services.AddSingleton<ICameraService>(sp => sp.GetRequiredService<CameraService>());
         // §59 — the autofocus sweep's probe-capture seam rides the same singleton (same device
         // path + same in-flight capture gate as real captures; probes are never persisted).
@@ -1402,10 +1403,9 @@ public partial class Program {
         // so MoveRotatorMechanical drives the live Alpaca rotator.
         builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(
             sp => sp.GetRequiredService<RotatorService>());
-        // §14e — the real SwitchService backs ISwitchMediator too (replaces HeadlessSwitchMediator),
-        // so SetSwitchValue drives the live Alpaca switch hub (writable ports surfaced as
-        // IWritableSwitch wrappers with real min/max/step for Validate).
-        builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.ISwitchMediator>(
+        // #1545 / ADR 0023 — the Sequencer's switches are the real SwitchService, so SetSwitchValue
+        // drives the live Alpaca switches.
+        builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.ISwitchRole>(
             sp => sp.GetRequiredService<SwitchService>());
         // §14e — the real DomeService backs IDomeMediator too (replaces HeadlessDomeMediator), so the
         // Open/Close shutter, Park, FindHome and SlewAzimuth instructions drive the live Alpaca dome.
@@ -1453,7 +1453,7 @@ public partial class Program {
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFocuserMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ICameraMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(),
-                sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ISwitchMediator>(),
+                sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.ISwitchRole>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IDomeMediator>(),
                 domeFollower: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>(),
                 filterWheelMediator: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFilterWheelMediator>(),
@@ -1510,7 +1510,7 @@ public partial class Program {
                     ? new SyntheticBahtinovFrameSource(sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFocuserMediator>(), sky)
                     : sp.GetRequiredService<IAnalysisFrameSource>(),
                 () => BahtinovOpticsFor(sp.GetRequiredService<IProfileStore>()),
-                () => sp.GetRequiredService<RigOccupancy>().Holder(RigHolding.MainCamera) is { } holder ? $"{holder} is running" : null,
+                () => sp.GetRequiredService<RigOccupancy>().Running(RigHolding.MainCamera),
                 sp.GetRequiredService<ILogger<BahtinovFocusService>>(),
                 // The AF exposure stands in when a start leaves its own out.
                 defaultExposure: () => sp.GetRequiredService<IProfileStore>().GetAutofocusSettings().ExposureSeconds));

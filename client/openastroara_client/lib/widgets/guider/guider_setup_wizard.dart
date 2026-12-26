@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/guider_equipment_choices.dart';
 import '../../models/guider_status.dart';
 import '../../state/guider/guider_equipment_state.dart';
@@ -443,7 +444,7 @@ class _GuiderSetupWizardState extends ConsumerState<GuiderSetupWizard> {
             },
           ),
           if (draft.guiderCamera.trim().isEmpty)
-            Text(kNoGuideCameraWarning,
+            Text(context.l10n.guiderNoCameraWarning,
                 key: const ValueKey('wiz-no-guide-camera'),
                 style: Theme.of(context)
                     .textTheme
@@ -458,7 +459,7 @@ class _GuiderSetupWizardState extends ConsumerState<GuiderSetupWizard> {
               value: draft.guidePixelSize == 0 ? '' : '${draft.guidePixelSize}',
               hint: 'e.g. 2.9 for an ASI290MM Mini',
               onChanged: (s) {
-                final v = double.tryParse(s.trim());
+                final v = context.l10n.readNumber(s);
                 if (v != null && v >= 0) {
                   _pixelSizeFromDriver = false;
                   _edit((d) => d.copyWith(guidePixelSize: v));

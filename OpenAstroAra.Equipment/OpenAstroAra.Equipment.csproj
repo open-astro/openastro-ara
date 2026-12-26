@@ -48,9 +48,6 @@
   <ItemGroup>
     <PackageReference Include="ASCOM.Alpaca.Components" />
     <PackageReference Include="ASCOM.Alpaca.Device" />
-    <PackageReference Include="Castle.Core" />
-    <PackageReference Include="Castle.Core.AsyncInterceptor" />
-    <PackageReference Include="NJsonSchema" />
   </ItemGroup>
   <ItemGroup>
   </ItemGroup>

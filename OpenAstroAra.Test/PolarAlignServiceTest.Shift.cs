@@ -76,7 +76,7 @@ namespace OpenAstroAra.Test {
         /// <paramref name="photosAfter"/> photos more. <paramref name="before"/> runs on the service first.</summary>
         private static async Task<(PolarAlignService Svc, FakeGemMount Mount, WsRecorder Ws, ShakenCamera Camera, InMemoryProfileStore Store)> ShiftedRunAsync(
                 IPolarAlignmentLog? log = null, int photosAfter = 6, CapturingLogger? logger = null, Func<PolarAlignService, Task>? before = null) {
-            var mount = GemHere(-1.0, 10.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
+            var mount = GemHere(-1.0, 10.0, ClockFromNow()); // no real time: a busy machine stops a motor late
             var ws = new WsRecorder();
             var store = TenDegreeStore();
             var camera = new ShakenCamera(mount);
@@ -121,7 +121,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Knob_turns_alone_and_a_solver_that_gives_no_roll_raise_no_message() {
             foreach (var tellsRoll in new[] { true, false }) {
-                var mount = GemHere(-1.0, 10.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
+                var mount = GemHere(-1.0, 10.0, ClockFromNow()); // no real time: a busy machine stops a motor late
                 var ws = new WsRecorder();
                 var camera = new ShakenCamera(mount) { TellsRoll = tellsRoll };
                 using var svc = NewHereService(mount, ws, TenDegreeStore(), solver: camera);
@@ -274,7 +274,7 @@ namespace OpenAstroAra.Test {
             while (FullTurnEastFits(edge - 0.01)) {
                 edge -= 0.01;
             }
-            var mount = GemHere(edge + (0.5 / 15.0), 10.0, new ManualMountClock { AutoAdvance = true });
+            var mount = GemHere(edge + (0.5 / 15.0), 10.0, ClockFromNow());
             var ws = new WsRecorder();
             using var svc = NewHereService(mount, ws, store);
             await svc.StartFromAsync(PolarAlignStartModes.Here, null, CancellationToken.None).ConfigureAwait(false);
@@ -349,7 +349,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Measure_again_during_a_runs_first_measurement_is_refused_and_measures_nothing_more() {
             var logger = new CapturingLogger();
-            var mount = GemHere(-1.0, 10.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
+            var mount = GemHere(-1.0, 10.0, ClockFromNow()); // no real time: a busy machine stops a motor late
             var ws = new WsRecorder();
             using var svc = NewServiceOn(NewFake(), new ShakenCamera(mount), mount, ws, TenDegreeStore(), logger: logger);
             svc.AxisRateDegPerSec = 30.0;

@@ -1,6 +1,9 @@
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/state/profile_management_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/models/discovered_device.dart';
@@ -117,6 +120,7 @@ Future<_FakeFwApi> _pump(
   bool rig = true,
   bool policyLoadFails = false,
   FakeSectionRig? sectionRig,
+  Locale? locale,
 }) async {
   await _wideSurface(tester);
   final api = _FakeFwApi(status);
@@ -142,8 +146,11 @@ Future<_FakeFwApi> _pump(
         if (offsets != null)
           filterOffsetCalibrationProvider.overrideWith(() => offsets),
       ],
-      child: const MaterialApp(
-        home: Scaffold(body: EquipmentFilterWheelPanel()),
+      child: MaterialApp(
+        locale: locale,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const Scaffold(body: EquipmentFilterWheelPanel()),
       ),
     ),
   );
@@ -225,6 +232,21 @@ void main() {
     await tester.tap(start);
     await tester.pump();
     expect(offsets.calls, ['start [0, 1]']);
+  });
+
+  testWidgets("a refused offset calibration says why in the app's language (#1847)", (tester) async {
+    const locale = Locale('pt', 'BR');
+    final request = RequestOptions();
+    final refused = DioException(
+      requestOptions: request,
+      response: Response(requestOptions: request, statusCode: 409, data: const {
+        'title': 'No focuser is connected',
+        'reason': 'focuser-not-connected',
+        'detail': 'THE DAEMON SENTENCE',
+      }),
+    );
+    await _pump(tester, _status(), offsets: _Offsets(FilterOffsetLive(error: refused)), locale: locale);
+    expect(find.text(lookupAppLocalizations(locale).refusalFocuserNotConnected), findsOneWidget);
   });
 
   testWidgets('a finished offset calibration lists each filter and offers Save and Discard', (tester) async {

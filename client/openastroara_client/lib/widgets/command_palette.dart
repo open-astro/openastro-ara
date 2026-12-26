@@ -22,6 +22,7 @@ import '../state/settings/settings_search.dart';
 import '../state/sky_atlas/sky_atlas_state.dart';
 import '../state/sky_atlas/tonight_sky_state.dart';
 import '../theme/ara_colors.dart';
+import '../util/friendly_error.dart';
 import 'backup/backup_restore_modal.dart';
 import 'equipment/mount_home_question.dart';
 import 'equipment/ask_before_gear_moves.dart';
@@ -95,6 +96,7 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
       companion: companion,
       simple: simple,
       skyAlbum: companion ? null : l10n.albumTitle,
+      l10n: l10n,
       switchLook: companion
           ? null
           : simple
@@ -244,26 +246,27 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
       });
       return;
     }
+    final l10n = rootContext.l10n;
     switch (actionId) {
       case 'action.look':
         unawaited(switchLook(rootContext));
       case 'action.mount.park':
         // Item L — refused for an unverified mount: ask "Is the mount at Home?" here.
-        unawaited(_gearMove(rootContext, GearMove.parkMount, 'park the mount',
+        unawaited(_gearMove(rootContext, GearMove.parkMount, l10n.flipAlertActionPark,
             () => retryAfterHomeQuestion(rootContext, MountHomeAction.park,
                 () => container.read(mountProvider.notifier).park())));
       case 'action.mount.unpark':
-        _equipmentOp(rootContext, 'unpark the mount', () => container.read(mountProvider.notifier).unpark());
+        _equipmentOp(rootContext, l10n.polarActionUnpark, () => container.read(mountProvider.notifier).unpark());
       case 'action.mount.home':
-        unawaited(_gearMove(rootContext, GearMove.homeMount, 'find the mount\'s home',
+        unawaited(_gearMove(rootContext, GearMove.homeMount, l10n.polarActionHome,
             () => retryAfterHomeQuestion(rootContext, MountHomeAction.home,
                 () => container.read(mountProvider.notifier).findHome())));
       case 'action.mount.tracking_on':
-        _equipmentOp(rootContext, 'start tracking', () => container.read(mountProvider.notifier).setTracking(true));
+        _equipmentOp(rootContext, l10n.paletteActionStartTracking, () => container.read(mountProvider.notifier).setTracking(true));
       case 'action.mount.tracking_off':
-        _equipmentOp(rootContext, 'stop tracking', () => container.read(mountProvider.notifier).setTracking(false));
+        _equipmentOp(rootContext, l10n.flipAlertActionStopTracking, () => container.read(mountProvider.notifier).setTracking(false));
       case 'action.camera.cooler_off':
-        _equipmentOp(rootContext, 'switch the cooler off', () => container.read(cameraStatusProvider.notifier).setCooler(false));
+        _equipmentOp(rootContext, l10n.paletteActionCoolerOff, () => container.read(cameraStatusProvider.notifier).setCooler(false));
       case 'action.run.start':
         container.read(selectedTabIndexProvider.notifier).select(kRunTabIndex);
         if (!_runArmed(rootContext, container)) return;
@@ -355,15 +358,17 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
     }
   }
 
+  /// [what] completes "Couldn't …", in the app's language.
   static void _equipmentOp(BuildContext rootContext, String what, Future<bool> Function() op) {
-    final messenger = ScaffoldMessenger.maybeOf(rootContext); // grabbed before the await
+    final messenger = ScaffoldMessenger.maybeOf(rootContext); // both grabbed before the await
+    final l10n = rootContext.l10n;
     op().then((performed) {
       if (!performed) {
         // false covers both the fence (another command still in flight) and no device.
-        messenger?.showSnackBar(SnackBar(content: Text('Could not $what — the device is not connected, or busy with another command.')));
+        messenger?.showSnackBar(SnackBar(content: Text('${l10n.errorCouldnt(what)} — ${l10n.paletteDeviceNotReady}')));
       }
     }, onError: (Object e) {
-      messenger?.showSnackBar(SnackBar(content: Text('Could not $what: $e')));
+      messenger?.showSnackBar(SnackBar(content: Text(friendlyError(l10n, e, action: what))));
     });
   }
 

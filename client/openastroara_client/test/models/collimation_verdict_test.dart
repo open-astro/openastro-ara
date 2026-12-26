@@ -1,9 +1,12 @@
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/collimation_verdict.dart';
 import 'package:openastroara/widgets/focus/collimation_dial.dart';
 
 void main() {
   final at = DateTime.utc(2026, 10, 13, 2);
+  final en = lookupAppLocalizations(const Locale('en'));
 
   test('parses the WS payload; insufficient or malformed is no verdict', () {
     final v = CollimationVerdict.fromPayload(const {
@@ -65,27 +68,50 @@ void main() {
       atUtc: at,
     );
     expect(
-      v.headline,
+      v.headline(en),
       'Significant miscollimation — collimate before continuing',
     );
     expect(
-      v.detail,
+      v.detail(en),
       contains('18.0 % of the donut diameter toward 4 o\'clock in the image'),
     );
-    expect(v.detail, contains('from 1 donut star.'));
-    expect(collimationHintFor('sct', v.severity), contains('secondary mirror'));
+    expect(v.detail(en), contains('from 1 donut star.'));
+    expect(collimationHintFor(en, 'sct', v.severity), contains('secondary mirror'));
     expect(
-      collimationHintFor('newtonian', v.severity),
+      collimationHintFor(en, 'newtonian', v.severity),
       contains('primary and/or secondary'),
     );
     expect(
-      collimationHintFor('refractor', v.severity),
+      collimationHintFor(en, 'refractor', v.severity),
       contains('tilted camera'),
     );
     expect(
-      collimationHintFor('sct', CollimationSeverity.good),
+      collimationHintFor(en, 'sct', CollimationSeverity.good),
       'Nothing to do.',
     );
+  });
+
+  test('the verdict is in Brazilian Portuguese, clock hour and star count agreeing', () {
+    final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
+    CollimationVerdict verdict(CollimationSeverity s, double degrees, int stars) =>
+        CollimationVerdict(severity: s, offsetPercent: 18.04, directionDegrees: degrees, starsUsed: stars, atUtc: at);
+    expect(verdict(CollimationSeverity.good, 0, 1).headline(pt), 'A colimação parece boa');
+    expect(verdict(CollimationSeverity.slight, 0, 1).headline(pt), 'Leve descolimação detectada');
+    expect(verdict(CollimationSeverity.significant, 0, 1).headline(pt), 'Descolimação significativa — colime antes de continuar');
+    expect(
+      verdict(CollimationSeverity.slight, 300, 1).detail(pt),
+      'Centro da sombra da obstrução deslocado 18,0 % do diâmetro do donut na direção da 1 hora na imagem '
+      '(antes de qualquer espelhamento), medido em 1 estrela em donut.',
+    );
+    expect(
+      verdict(CollimationSeverity.slight, 30, 9).detail(pt),
+      allOf(contains('na direção das 4 horas'), endsWith('medido em 9 estrelas em donut.')),
+    );
+    expect(collimationHintFor(pt, 'rc', CollimationSeverity.slight), contains('o espelho secundário está inclinado'));
+    expect(collimationHintFor(pt, 'newtonian', CollimationSeverity.slight), startsWith('Em um newtoniano'));
+    expect(collimationHintFor(pt, 'refractor', CollimationSeverity.slight), startsWith('Um refrator'));
+    expect(collimationHintFor(pt, 'other', CollimationSeverity.slight), 'Consulte o procedimento de colimação do seu telescópio.');
+    expect(collimationHintFor(pt, 'rc', CollimationSeverity.good), 'Nada a fazer.');
   });
 
   test('the dial\'s soft scale keeps slight and significant offsets apart', () {

@@ -145,7 +145,10 @@ public sealed record SequenceRunStateDto(
     int PlanFramesDone = 0,
     // #1875 — the name of the plan entry whose block holds the running instruction; null when it is in
     // none (the run's own start and end steps). Unlike CurrentTargetName it names a target-less block (Flats).
-    string? CurrentBlockName = null);
+    string? CurrentBlockName = null,
+    // #1185 — flats that Ara started by itself after a night: they do not stand in the way of a plan that a person
+    // starts, which ends them first. False for every run that a person started.
+    bool GivesWay = false);
 
 /// <summary>#1875 — GET /api/v1/sequences/{id}/plan: the queued plan read off the rig. A read-only view of the
 /// sequence (ADR 0018), never a format: the entries in queue order, from the running tree while a run exists,

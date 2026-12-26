@@ -469,7 +469,9 @@ public sealed record SwitchDto(
     bool WaitingForDevice = false);
 
 /// <param name="Step">The device's <c>SwitchStep</c>; 0 = unknown (#1680).</param>
-public sealed record SwitchPortDto(int Id, string Name, double Value, double Min, double Max, bool CanWrite, double Step = 0);
+/// <param name="WritableIndex">The place of the port among the writable ports, as a Set Switch Value step counts them
+/// (its <c>SwitchIndex</c>); null = a read-only port, or a place that is not sure (#1545).</param>
+public sealed record SwitchPortDto(int Id, string Name, double Value, double Min, double Max, bool CanWrite, double Step = 0, int? WritableIndex = null);
 
 public sealed record SwitchValueRequestDto(int PortId, double Value);
 
@@ -797,7 +799,8 @@ public sealed record GuidingAssistantApplyResultDto(IReadOnlyList<string> Applie
 /// uncertainty is more than 2′ above <c>AlignErrorArcmin</c> (#1731). <c>AlignErrorArcmin</c> is the last
 /// Polar Align result in the 12 h before, for comparison. <c>AboveAlign</c> (#2072) is that second rule on its own:
 /// the two numbers disagree (Dec lost motion inflated the guiding figure, or the mount shifted or the alignment was
-/// wrong); null with no Polar Align result to compare. Hour angle / Dec are the mount's at the end.
+/// wrong); null with no Polar Align result to compare. Stored with the row (<c>pa_residuals.above_align</c>, #2103), so a
+/// listed row carries the verdict given live; null on a row stored before it. Hour angle / Dec are the mount's at the end.
 /// <c>AlignSigmaArcmin</c> (#2072) is that Polar Align result's own 1σ; with it, the two disagree when the value is
 /// above the result by more than twice their combined 1σ, √(<c>UncertaintyArcmin</c>² + <c>AlignSigmaArcmin</c>²)
 /// (without it, an older row, the fixed 2′ margin stands in for the result's error). Stored with the row

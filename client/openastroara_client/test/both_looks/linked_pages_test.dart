@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/features/feature_list.dart';
+import 'package:openastroara/state/app_locale_state.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
+import 'way_in.dart';
 
 const _check = '/api/v1/preflight/today';
 
@@ -39,6 +42,43 @@ void main() {
         await settle(tester);
       }
       await closeLook(tester, c);
+    });
+  }
+
+  for (final look in Look.values) {
+    testWidgets('${look.title}: the check before bed is in Brazilian Portuguese', (
+      tester,
+    ) async {
+      final shell = await showLook(
+        tester,
+        look,
+        FakeRig({
+          _check: {
+            'generated_utc': '2026-07-18T04:00:00Z',
+            'items': <Object>[],
+            'unattended_window_source': 'sun',
+            'all_good': true,
+          },
+        }),
+      );
+      final check = features.singleWhere((f) => f.name == 'Before you sleep check');
+      final way = switch (look) {
+        Look.simple => check.simple,
+        Look.phone => check.phone,
+        Look.full => check.full,
+      };
+      expect(await follow(tester, look, way as Way), isNull);
+      // The way in is written in English, so the language changes on the page.
+      shell.read(appLocaleProvider.notifier).set(const Locale('pt', 'BR'));
+      await settle(tester);
+      for (final line in [
+        'Sequência desta noite — verificação pré-voo',
+        'Horas sem supervisão: escuridão astronômica (o sol decide)',
+        'Aparelho do alarme: nenhum cliente conectado',
+      ]) {
+        expect(find.text(line), findsOneWidget);
+      }
+      await closeLook(tester, shell);
     });
   }
 }

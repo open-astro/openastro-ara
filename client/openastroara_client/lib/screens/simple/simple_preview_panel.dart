@@ -4,11 +4,7 @@ import 'dart:math' as math;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
-import 'package:flutter/services.dart'
-    show
-        FilteringTextInputFormatter,
-        LengthLimitingTextInputFormatter,
-        LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
@@ -36,19 +32,22 @@ import 'sideways_rows.dart' show WholeWords;
 import 'phone_sheet.dart';
 import 'simple_calibration.dart' show simpleCalibrationProgress;
 import 'simple_solve_panel.dart';
+import '../../state/simple_plan_frame_state.dart';
 import '../../state/simple_preflight_state.dart'
     show SimpleModeScreen, SimplePreflightStep, SimplePreflightStepLabel, simplePreflightProvider, simpleShowingProvider;
 import '../../models/sequence/sequence_summary.dart';
 import '../../state/stats/server_internal_state_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
+import '../../util/typed_number.dart';
 import '../../state/focus/autofocus_live_state.dart';
 import '../../state/focus/bahtinov_focus_state.dart';
 import '../../state/focus/filter_offset_calibration_state.dart';
 import '../../models/guide_focus.dart' show GuideFocusVerdict;
 import '../../state/focus/guide_focus_state.dart';
 import '../../state/polar_align/polar_align_state.dart';
-import '../../widgets/emergency_stop_button.dart' show EmergencyStopHold;
+import '../../widgets/emergency_stop_button.dart'
+    show EmergencyStopHold, emergencyStopInFlightProvider;
 import '../../widgets/equipment/guider_chip.dart' show guiderStatusLevel;
 import '../../widgets/focus/focusing_pane.dart' show MainFocusCard;
 import '../../widgets/focus/guide_focus_card.dart'
@@ -59,6 +58,7 @@ import '../../state/equipment/camera_state.dart';
 import '../../state/equipment/mount_home_state.dart';
 import '../../state/equipment/filter_wheel_state.dart';
 import '../../state/equipment/focuser_state.dart';
+import '../../state/equipment/dome_command_state.dart';
 import '../../state/equipment/dome_state.dart';
 import '../../state/equipment/dome_shutter_state.dart';
 import '../../state/equipment/flat_panel_state.dart';
@@ -89,8 +89,7 @@ import 'simple_device_windows.dart'
         SimpleGuideGainSlider,
         simpleCelsius,
         simpleClockTime,
-        simpleDomeAskLabel,
-        simpleDomeAskProvider,
+        simpleDomeMoveLabel,
         simpleWeatherBreaches,
         simpleMountMotionProvider,
         simpleSwitchSettingProvider;
@@ -1465,7 +1464,7 @@ class _SimpleCountFieldState extends State<SimpleCountField> {
   }
 
   void _typed(String t) {
-    final n = int.tryParse(t);
+    final n = context.l10n.readWhole(t);
     if (n != null && n >= widget.min) _set(n);
   }
 
@@ -1546,10 +1545,7 @@ class _SimpleCountFieldState extends State<SimpleCountField> {
     enabled: enabled,
     keyboardType: TextInputType.number,
     textInputAction: TextInputAction.done,
-    inputFormatters: [
-      FilteringTextInputFormatter.digitsOnly,
-      LengthLimitingTextInputFormatter('${widget.max}'.length),
-    ],
+    inputFormatters: NumberInput.count(widget.max),
     style: kSimpleText.copyWith(
       color: dim,
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -1781,7 +1777,9 @@ class _StatusPillState extends State<_StatusPill> {
     final graph = d.graph ? side?.onGraph : null;
     final open =
         graph ??
-        (widget.onOpen == null ? null : () => widget.onOpen!(d.origin));
+        (widget.onOpen == null || d.origin == SimpleStatusOrigin.emergencyStop
+            ? null
+            : () => widget.onOpen!(d.origin));
     final maxWidth = kSimpleMessagesMaxWidth;
     final pill = Semantics(
       container: true,
@@ -2052,8 +2050,10 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
     final run = ref.watch(sequenceRunStateProvider).value;
     // A scheduled plan waits on the rig: it says when it starts instead.
     final startAt = ref.watch(simpleRunProvider.select((r) => r.startAt));
+    final waitsToStart = startAt != null && startAt.isAfter(DateTime.now());
+    final planFrame = waitsToStart ? null : ref.watch(planFrameProvider);
     final l10n = context.l10n;
-    final step = startAt != null && startAt.isAfter(DateTime.now())
+    final step = waitsToStart
         ? l10n.previewStartsAt(
             '${startAt.hour.toString().padLeft(2, '0')}:'
             '${startAt.minute.toString().padLeft(2, '0')}',
@@ -2069,6 +2069,9 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
         // #1747: the meridian wait in the person's words, counting down.
         : run?.meridianWaitLeft != null
         ? l10n.previewWaitingForFlip(simpleCountdown(run!.meridianWaitLeft!))
+        // #1911: a light frame by its number, target and time left.
+        : planFrame != null
+        ? planFrameWords(l10n, planFrame)
         : run?.reasonText ?? run?.currentInstructionDescription;
     final flipWait = run?.meridianWaitLeft != null;
     // A pause asked here, until the run reports Paused (user, 2026-11-11).
@@ -2127,7 +2130,7 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
     final dome = ref.watch(domeProvider).value;
     final shutter = ref.watch(domeShutterProvider);
     // A dome move asked in its window, from the tap (as a park is).
-    final domeAsk = ref.watch(simpleDomeAskProvider);
+    final domeTo = ref.watch(domeCommandProvider.select((c) => c.inFlight));
     // The safety monitor reading Unsafe, still there after the alarm is
     // silenced (#1668).
     final safety = ref.watch(safetyMonitorProvider).value;
@@ -2202,6 +2205,17 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
     // a frame hid the guider). Each says it once when it changes, not each
     // second of a countdown, a calibration step or an RMS update.
     final pills = <_PillData>[
+      // Before all else: every other line is about to end (#1911).
+      if (ref.watch(emergencyStopInFlightProvider))
+        _PillData(
+          SimpleStatusOrigin.emergencyStop,
+          l10n.estopLabel,
+          l10n.estopUnderWay,
+          AraColors.accentInfo,
+          ring: true,
+          // The outcome is out: not a second longer.
+          holds: false,
+        ),
       if (stopping)
         _PillData(
           SimpleStatusOrigin.preview,
@@ -2315,15 +2329,31 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
               (paused && run.state != SequenceRunState.pausedAwaitingUser) ||
               ((flipWait || pausing) && planActive),
           working: planActive && !paused && !flipWait && !pausing,
+          // The frame's countdown is not read out each second (#1911).
+          spoken: planFrame == null || planCalibrating
+              ? null
+              : l10n.previewStatusSpoken(
+                  l10n.previewPlan,
+                  planFrameWords(l10n, planFrame, time: false),
+                ),
           live:
               !(planCalibrating &&
                   !pausing &&
                   guider.calibrationText(l10n) != null),
           // A step that reports none (an exposure) follows the camera's
-          // own frame; a paused plan shows no frame (#1755).
+          // own frame; a paused plan shows no frame (#1755). A light frame's
+          // bar goes with its time left (#1911).
           footProgress:
               run.currentInstructionProgress ??
-              (planActive && !paused && camExposing && camPct != null
+              (planFrame != null
+                  ? switch (planFrame.secondsLeft) {
+                      final left? => (1 - left / planFrame.seconds).clamp(
+                        0.0,
+                        1.0,
+                      ),
+                      null => null,
+                    }
+                  : planActive && !paused && camExposing && camPct != null
                   ? (camPct / 100).clamp(0.0, 1.0)
                   : null),
         ),
@@ -2446,8 +2476,8 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
       // The dome turning is working (blinking green); its shutter on its way
       // is a change between two states (blue ring), Opening… / Closing…
       // when Ara saw where it started.
-      if (dome != null && dome.isConnected && domeAsk != null)
-        switch (simpleDomeAskLabel(l10n, domeAsk)) {
+      if (dome != null && dome.isConnected && domeTo != null)
+        switch (simpleDomeMoveLabel(l10n, domeTo)) {
           (final text, true) => _PillData(
             SimpleStatusOrigin.dome,
             l10n.shellDome,
@@ -2831,10 +2861,13 @@ class _StatusPillStackState extends State<_StatusPillStack> {
   @override
   Widget build(BuildContext context) {
     final pills = [for (final d in widget.pills) _kept[d.origin]!];
+    final stopping =
+        pills.firstOrNull?.data.origin == SimpleStatusOrigin.emergencyStop;
     for (final (i, origin) in _order.indexed) {
       final kept = _kept[origin];
       if (kept != null && !kept.live) {
-        pills.insert(math.min(i, pills.length), kept);
+        // Under a stop on its way, which leads.
+        pills.insert(math.min(math.max(i, stopping ? 1 : 0), pills.length), kept);
       }
     }
     _order = [for (final k in pills) k.data.origin];
@@ -2844,8 +2877,10 @@ class _StatusPillStackState extends State<_StatusPillStack> {
       );
       return const SizedBox.shrink();
     }
-    // Sideways guiding ends the first line, for the height.
-    final guiding = (widget.side?.join ?? false) && pills.length > 1
+    // Sideways guiding ends the first line, for the height. A stop's words have
+    // it to themselves.
+    final guiding =
+        (widget.side?.join ?? false) && pills.length > 1 && !stopping
         ? pills.where((k) => k.live && k.data.graph).firstOrNull
         : null;
     pills.remove(guiding);

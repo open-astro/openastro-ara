@@ -282,8 +282,8 @@ public static class WsEventCatalog {
 
     // Phase 9 — server lifecycle + notifications + storage
     public static readonly WsEvent ServerRestartImminent = new("server.restart_imminent");
-    // #1865 — restart-on-idle asked while a run is active: server.restart_pending { reason, requested_utc };
-    // the restart follows (server.restart_imminent) when the run ends.
+    // #1865 — a restart-on-idle waits for work on the rig: server.restart_pending { reason, requested_utc }; the restart
+    // follows (server.restart_imminent) when that ends. Sent again when new work starts inside the 2 s notice (#1951).
     public static readonly WsEvent ServerRestartPending = new("server.restart_pending");
     // #1951 — a queued restart-on-idle was cancelled: server.restart_cancelled { reason, cancelled_utc }.
     public static readonly WsEvent ServerRestartCancelled = new("server.restart_cancelled");

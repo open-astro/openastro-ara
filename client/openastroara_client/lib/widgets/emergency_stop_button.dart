@@ -8,16 +8,21 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
+import '../models/server.dart';
 import '../services/server_api.dart';
 import '../state/equipment/camera_state.dart';
 import '../state/alarm/local_emergency_stop_state.dart';
 import '../theme/ara_colors.dart';
 import '../state/saved_server_state.dart';
+import '../state/server_state.dart' show sameRig;
 import '../util/friendly_error.dart';
 import '../state/simple_messages_state.dart';
 import '../state/ws/client_session_state.dart';
 import 'adaptive_dialog.dart';
 import 'adaptive_controls.dart';
+
+export '../state/alarm/local_emergency_stop_state.dart'
+    show emergencyStopInFlightProvider;
 
 /// §35.3 — the persistent big red button, always visible in the bottom
 /// status bar. Press and hold for 2 s ("Hold to confirm", a fill sweeping
@@ -325,38 +330,57 @@ class _EmergencyStopButtonState extends ConsumerState<EmergencyStopButton>
   }
 }
 
-/// A stop is on its way: one at a time, whichever control sent it.
-class _StopInFlight extends Notifier<bool> {
-  @override
-  bool build() => false;
-
-  void set(bool value) => state = value;
-}
-
-final emergencyStopInFlightProvider = NotifierProvider<_StopInFlight, bool>(
-  _StopInFlight.new,
-);
-
 /// The one Emergency Stop path (ADR 0009 rule 3): the status-bar button,
-/// Simple Mode's Stop and every shutter's 2 s hold all end here, and
-/// nothing else calls the daemon's emergency-stop route. It shows no
-/// plan-running question (ADR 0013 rule 2). [failuresFirst]: Simple Mode's
+/// Simple Mode's Stop, every shutter's 2 s hold and a failure's Send again all
+/// end here, and nothing else calls the daemon's emergency-stop route. It shows
+/// no plan-running question (ADR 0013 rule 2). [failuresFirst]: Simple Mode's
 /// message pill shows two lines, so a failed rung leads.
 Future<void> emergencyStopNow(
   BuildContext context, {
   bool failuresFirst = true,
+}) => _send(
+  ProviderScope.containerOf(context, listen: false),
+  userNotifier(context),
+  context.l10n,
+  failuresFirst: failuresFirst,
+);
+
+/// [emergencyStopNow] without its context, which is gone when Send again is
+/// pressed on another page. [again] is the rig a failed stop was for.
+Future<void> _send(
+  ProviderContainer container,
+  UserNotify notify,
+  AppLocalizations l10n, {
+  required bool failuresFirst,
+  AraServer? again,
 }) async {
-  final container = ProviderScope.containerOf(context, listen: false);
   if (container.read(emergencyStopInFlightProvider)) return;
-  final server = container.read(activeServerProvider);
-  final notify = userNotifier(context);
-  final l10n = context.l10n;
+  final active = container.read(activeServerProvider);
+  // Its newest address, but never another rig that is connected by now.
+  final server = again == null || (active != null && sameRig(again, active))
+      ? active
+      : again;
   if (server == null) {
     notify(l10n.estopNoServer, error: true, snackBarRed: false);
     return;
   }
-  container.read(emergencyStopInFlightProvider.notifier).set(true);
+  // The person has asked for this stop already: one press, no second hold.
+  final sendAgain = SimpleMessageAction(
+    l10n.estopSendAgain,
+    () => unawaited(
+      _send(
+        container,
+        notify,
+        l10n,
+        failuresFirst: failuresFirst,
+        again: server,
+      ),
+    ),
+  );
+  final inFlight = container.read(emergencyStopInFlightProvider.notifier);
+  inFlight.begin();
   container.read(localEmergencyStopProvider.notifier).pressed();
+  VoidCallback? clearFailure;
   try {
     final result = await container
         .read(serverApiFactoryProvider)(server)
@@ -365,28 +389,32 @@ Future<void> emergencyStopNow(
     if (container.read(cameraStatusProvider.exists)) {
       unawaited(container.read(cameraStatusProvider.notifier).refresh());
     }
+    final failed = result.failedRungs.isNotEmpty;
     // A rung that failed keeps its pill up until it is read.
-    notify(
+    final clear = notify(
       _summarize(l10n, result, failuresFirst: failuresFirst),
-      error: result.failedRungs.isNotEmpty,
+      error: failed,
       snackBarRed: false,
       snackBarDuration: const Duration(seconds: 10),
       // Red when a rung failed; else amber, done but the rig needs a look.
       // Either way it waits to be read (user, 2026-11-04).
       warning: true,
       sticky: true,
+      action: failed ? sendAgain : null,
     );
+    if (failed) clearFailure = clear;
   } catch (e) {
-    notify(
+    clearFailure = notify(
       l10n.estopFailed(friendlyError(l10n, e, action: l10n.estopActionReach)),
       error: true,
       snackBarRed: false,
       snackBarDuration: const Duration(seconds: 10),
       // The stop did NOT happen: it waits to be read (ALP-5016).
       sticky: true,
+      action: sendAgain,
     );
   } finally {
-    container.read(emergencyStopInFlightProvider.notifier).set(false);
+    inFlight.end(clearFailure);
   }
 }
 

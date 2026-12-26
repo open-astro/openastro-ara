@@ -112,5 +112,38 @@ void main() {
         await closeLook(tester, container);
       },
     );
+
+    // Upright a question closes the sheet it was asked from.
+    testWidgets(
+      "${look.title}: Start on Plan's sheet starts the plan once the question is answered with Start anyway",
+      (tester) async {
+        final rig = FakeRig();
+        final container = await showLook(tester, look, rig);
+        expect(
+          await follow(
+            tester,
+            look,
+            const Way(['section:plan'], shows: '#simple-run-pick-in-sky'),
+          ),
+          isNull,
+        );
+        container.read(planetariumSelectionProvider.notifier).set(_m42);
+        await settle(tester);
+        final start = find.byKey(const Key('simple-run-start'));
+        await tester.ensureVisible(start);
+        await tester.pump();
+        await tester.tap(start);
+        await settle(tester);
+        expect(
+          rig.told.where((p) => p.startsWith('/api/v1/sequences')),
+          isEmpty,
+          reason: 'it asks first',
+        );
+        await tester.tap(_button('Start anyway'));
+        await settle(tester);
+        expect(rig.told, contains('/api/v1/sequences'));
+        await closeLook(tester, container);
+      },
+    );
   }
 }

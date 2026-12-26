@@ -2,17 +2,20 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/l10n.dart';
 import '../status_indicator.dart' show StatusBlink;
 import '../../theme/ara_colors.dart';
 
 /// A rendered focus frame (JPEG from the daemon, auto-stretched with star
 /// rings). Fits the box; tap for a zoomable full-size view. [caption] sits in
-/// the corner (e.g. "at 14817 · HFR 1.42"); [badge] is the LIVE / BEST tag.
+/// the corner (e.g. "at 14817 · HFR 1.42"); [badge] is the LIVE / FOCUSED tag,
+/// which blinks while [live].
 class FocusFrameView extends StatelessWidget {
   final Uint8List? frame;
   final String? caption;
   final String? badge;
   final Color badgeColor;
+  final bool live;
   final String emptyText;
   final double height;
 
@@ -22,7 +25,8 @@ class FocusFrameView extends StatelessWidget {
     this.caption,
     this.badge,
     this.badgeColor = AraColors.accentConnected,
-    this.emptyText = 'No frame yet.',
+    this.live = false,
+    required this.emptyText,
     this.height = 220,
   });
 
@@ -63,9 +67,9 @@ class FocusFrameView extends StatelessWidget {
               Positioned(
                 top: 8,
                 left: 8,
-                // LIVE is the camera working: it blinks (DESIGN.md status rule).
+                // A live camera is at work: its tag blinks (DESIGN.md status rule).
                 child: StatusBlink(
-                  on: badge == 'LIVE',
+                  on: live,
                   child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
@@ -86,19 +90,28 @@ class FocusFrameView extends StatelessWidget {
             if (caption != null && jpeg != null)
               Positioned(
                 bottom: 6,
+                left: 8,
                 right: 8,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AraColors.bgPrimary.withValues(alpha: 0.7),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    caption!,
-                    style: Theme.of(context)
-                        .textTheme
-                        .labelSmall
-                        ?.copyWith(color: AraColors.textPrimary),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  heightFactor: 1,
+                  // Large text on a small picture gets smaller, not cut.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AraColors.bgPrimary.withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        caption!,
+                        style: Theme.of(context)
+                            .textTheme
+                            .labelSmall
+                            ?.copyWith(color: AraColors.textPrimary),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -127,7 +140,7 @@ class FocusFrameView extends StatelessWidget {
               top: 12,
               right: 12,
               child: IconButton.filledTonal(
-                tooltip: 'Close',
+                tooltip: ctx.l10n.rotateClose,
                 onPressed: () => Navigator.of(ctx).pop(),
                 icon: const Icon(Icons.close),
               ),

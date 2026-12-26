@@ -154,5 +154,73 @@ namespace OpenAstroAra.Test {
             Assert.That(stats.TargetCount, Is.EqualTo(2),
                 "one per target block; neither the root nor the Imaging loop counts");
         }
+
+        [Test]
+        public void Inspect_counts_a_center_and_rotate_container_as_a_target() {
+            // A target with a framing angle: the client writes Center and Rotate in place of the slew.
+            var body = Parse("""
+                {
+                    "$type": "OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer",
+                    "Items": { "$values": [
+                        {
+                            "$type": "OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer",
+                            "Name": "M 42",
+                            "Items": { "$values": [
+                                { "$type": "OpenAstroAra.Sequencer.SequenceItem.Platesolving.CenterAndRotate, OpenAstroAra.Sequencer" }
+                            ] }
+                        },
+                        {
+                            "$type": "OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer",
+                            "Name": "M 31",
+                            "Items": { "$values": [
+                                { "$type": "OpenAstroAra.Sequencer.SequenceItem.Platesolving.CenterAndRotate, OpenAstroAra.Sequencer" }
+                            ] }
+                        }
+                    ] }
+                }
+                """);
+            Assert.That(SequenceBodyInspector.Inspect(body).TargetCount, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void Inspect_counts_a_target_with_a_slew_and_a_center_and_rotate_once() {
+            // Autofocus without guiding: a blind slew, the focus, then Center and Rotate.
+            var body = Parse("""
+                {
+                    "$type": "OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer",
+                    "Name": "M 42",
+                    "Items": { "$values": [
+                        { "$type": "OpenAstroAra.Sequencer.SequenceItem.Telescope.SlewScopeToRaDec, OpenAstroAra.Sequencer" },
+                        { "$type": "OpenAstroAra.Sequencer.SequenceItem.Autofocus.RunAutofocus, OpenAstroAra.Sequencer" },
+                        { "$type": "OpenAstroAra.Sequencer.SequenceItem.Platesolving.CenterAndRotate, OpenAstroAra.Sequencer" }
+                    ] }
+                }
+                """);
+            Assert.That(SequenceBodyInspector.Inspect(body).TargetCount, Is.EqualTo(1));
+        }
+
+        [TestCase("Telescope.SlewScopeToRaDec")]
+        [TestCase("Platesolving.CenterAndRotate")]
+        public void Inspect_counts_a_deep_sky_target_with_its_go_to_in_an_inner_container_once(string goTo) {
+            // A common NINA target: its go-to sits in a "Target preparation" container of its own.
+            var body = Parse($$"""
+                {
+                    "$type": "OpenAstroAra.Sequencer.Container.DeepSkyObjectContainer, OpenAstroAra.Sequencer",
+                    "Name": "M 42",
+                    "Items": { "$values": [
+                        {
+                            "$type": "OpenAstroAra.Sequencer.Container.SequentialContainer, OpenAstroAra.Sequencer",
+                            "Name": "Target preparation",
+                            "Items": { "$values": [
+                                { "$type": "OpenAstroAra.Sequencer.SequenceItem.{{goTo}}, OpenAstroAra.Sequencer" }
+                            ] }
+                        }
+                    ] }
+                }
+                """);
+            var stats = SequenceBodyInspector.Inspect(body);
+            Assert.That(stats.TargetCount, Is.EqualTo(1));
+            Assert.That(stats.InstructionCount, Is.EqualTo(1));
+        }
     }
 }

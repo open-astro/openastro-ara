@@ -308,31 +308,10 @@ namespace OpenAstroAra.Test {
             await daemon.StartAsync(_m31, Request, null, None);
 
             Assert.That(await SoonAsync(() => Task.FromResult(!rig.Told.IsEmpty)), Is.True, "the person hears of it");
-            Assert.That(string.Join(", ", rig.Told.Select(n => n.Title)), Is.EqualTo("The flats did not start"));
+            await Task.Delay(100);
+            Assert.That(string.Join(", ", rig.Told.Select(n => n.Title)), Is.EqualTo("Flats canceled: another plan is running"), "once, and no word of a failure");
             Assert.That(await daemon.GetRunStateAsync(flats, None), Is.Null);
             await StopAsync(daemon, _m42);
-        }
-
-        [Test]
-        public async Task Flats_that_find_the_same_plan_started_again_do_not_call_it_another_one() {
-            var flats = Guid.NewGuid();
-            var rig = new Rig { CaptureDefault = "panel_at_end" }.With(_m31, "M 31", 0).With(flats, "Flats of tonight");
-            SequencerService? daemon = null;
-            rig.Calibration.Setup(c => c.GenerateMatchingFlatsAsync(It.IsAny<Guid>(), It.IsAny<MatchingFlatsRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .Returns(async () => {
-                    rig.With(_m31, "M 31"); // an hour this time
-                    await daemon!.StartAsync(_m31, Request, null, None);
-                    return Flats(flats);
-                });
-            daemon = rig.Daemon();
-
-            await daemon.StartAsync(_m31, Request, null, None);
-
-            Assert.That(await SoonAsync(() => Task.FromResult(!rig.Told.IsEmpty)), Is.True, "the person hears of it");
-            Assert.That(string.Join(", ", rig.Told.Select(n => n.Message)), Is.EqualTo(
-                "A plan was started right after your sequence completed, so the matching flats did not start. "
-                + "Their plan is saved: run it when the running plan is over."));
-            await StopAsync(daemon, _m31);
         }
 
         [Test]
@@ -342,7 +321,7 @@ namespace OpenAstroAra.Test {
             rig.Camera.Setup(c => c.FinishPendingSavesAsync()).Returns(saves.Task); // the last step never lets go
             var daemon = rig.Daemon();
             daemon.StoppedRunSavesWait = TimeSpan.FromHours(1);
-            daemon.AbortedRunWait = TimeSpan.FromSeconds(1);
+            daemon.LastStepLimit = TimeSpan.FromSeconds(1);
             await daemon.StartAsync(_m31, Request, null, None);
             await ReadsAsync(daemon, _m31, SequenceRunState.Running);
             await daemon.AbortAsync(_m31, null, None);
@@ -371,7 +350,7 @@ namespace OpenAstroAra.Test {
             rig.Camera.Setup(c => c.FinishPendingSavesAsync()).Returns(saves.Task);
             var daemon = rig.Daemon();
             daemon.StoppedRunSavesWait = TimeSpan.FromHours(1);
-            daemon.AbortedRunWait = TimeSpan.FromSeconds(1);
+            daemon.LastStepLimit = TimeSpan.FromSeconds(1);
             var occupancy = new RigOccupancy().RegisterSession(rig.Sessions, () => daemon);
             await daemon.StartAsync(_m31, Request, null, None);
             Assert.That(await SoonAsync(() => Task.FromResult(rig.Sessions.HasAny)), Is.True, "the run opens its session");
@@ -422,24 +401,174 @@ namespace OpenAstroAra.Test {
         public async Task The_start_route_names_the_running_plan_before_it_asks_for_the_mount_to_go_home() {
             // The mount's position turned unverified during the first run. "Press Home" would move the mount under it.
             var daemon = TwoPlans().Daemon();
+            await daemon.StartAsync(_m31, Request, null, None);
+
+            var refusal = await Assert.ThrowsAsync<RefusalException>(() => PressStartAsync(daemon, _m42));
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.AnotherPlanRunning));
+
+            await StopAsync(daemon, _m31);
+            refusal = await Assert.ThrowsAsync<RefusalException>(() => PressStartAsync(daemon, _m42));
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.MountPositionUnverified), "with the rig free the mount's own refusal is back");
+        }
+
+        private readonly Guid _flats = Guid.NewGuid();
+
+        /// <summary>A daemon whose night is over: Ara has started the flats for it by itself, and they run for an hour.</summary>
+        private async Task<(Rig Rig, SequencerService Daemon)> OwnFlatsRunAsync(string choice) {
+            var rig = TwoPlans().With(_flats, "Flats of tonight", 1, 3600);
+            rig.Calibration.Setup(c => c.GenerateMatchingFlatsAsync(It.IsAny<Guid>(), It.IsAny<MatchingFlatsRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Flats(_flats));
+            var daemon = rig.Daemon();
+            await daemon.ExecuteAutoFlatsAsync(Guid.NewGuid(), Guid.NewGuid(), choice);
+            await ReadsAsync(daemon, _flats, SequenceRunState.Running);
+            rig.Told.Clear(); // that they started
+            return (rig, daemon);
+        }
+
+        [TestCase("sky_at_twilight", false)]
+        [TestCase("sky_at_twilight", true)]
+        [TestCase("panel_at_end", false)]
+        [TestCase("panel_at_end", true)]
+        public async Task Flats_that_Ara_started_give_way_to_the_plan_of_a_person(string choice, bool paused) {
+            var (rig, daemon) = await OwnFlatsRunAsync(choice);
+            if (paused) {
+                await daemon.PauseAsync(_flats, afterFrame: true, null, None);
+                await ReadsAsync(daemon, _flats, SequenceRunState.Paused);
+            }
+
+            await daemon.StartAsync(_m42, Request, null, None);
+
+            await ReadsAsync(daemon, _m42, SequenceRunState.Running);
+            Assert.That((await daemon.GetRunStateAsync(_flats, None))!.State, Is.EqualTo(SequenceRunState.Stopped));
+            Assert.That(string.Join(", ", rig.Told.Select(n => n.RelatedEntityId)), Is.EqualTo("flats.sky_other_plan"));
+            await StopAsync(daemon, _m42);
+        }
+
+        [Test]
+        public async Task Only_flats_that_Ara_started_say_that_they_give_way() {
+            var (_, daemon) = await OwnFlatsRunAsync("panel_at_end");
+            var own = (await daemon.GetRunStateAsync(_flats, None))!.GivesWay;
+            await StopAsync(daemon, _flats);
+            await daemon.StartAsync(_flats, Request, null, None); // the same ones, started by a person
+
+            var persons = (await daemon.GetRunStateAsync(_flats, None))!.GivesWay;
+            await RefusedAsync(daemon, _m42);
+
+            Assert.That((own, persons), Is.EqualTo((true, false)));
+            await StopAsync(daemon, _flats);
+        }
+
+        [Test]
+        public async Task Of_flats_that_Ara_starts_and_a_plan_at_the_same_moment_the_plan_runs() {
+            for (var round = 0; round < 100; round++) {
+                var rig = TwoPlans().With(_flats, "Flats of tonight");
+                rig.Calibration.Setup(c => c.GenerateMatchingFlatsAsync(It.IsAny<Guid>(), It.IsAny<MatchingFlatsRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(Flats(_flats));
+                var daemon = rig.Daemon();
+                using var together = new Barrier(2);
+                await Task.WhenAll(
+                    Task.Run(() => { together.SignalAndWait(); return daemon.ExecuteAutoFlatsAsync(Guid.NewGuid(), Guid.NewGuid(), "panel_at_end"); }),
+                    Task.Run(() => { together.SignalAndWait(); return daemon.StartAsync(_m42, Request, null, None); }));
+                await ReadsAsync(daemon, _m42, SequenceRunState.Running);
+
+                var live = await daemon.UnfinishedRunIdsAsync(None);
+                await StopAsync(daemon, _m42);
+                await StopAsync(daemon, _flats);
+                Assert.That(live, Is.EqualTo(new[] { _m42 }), $"round {round}");
+            }
+        }
+
+        [Test]
+        public async Task Flats_that_wait_do_not_let_a_plan_start_on_an_unverified_mount() {
+            var (_, daemon) = await OwnFlatsRunAsync("sky_at_twilight");
+
+            var refusal = await Assert.ThrowsAsync<RefusalException>(() => PressStartAsync(daemon, _m42));
+
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.MountPositionUnverified));
+            Assert.That((await daemon.GetRunStateAsync(_flats, None))!.State, Is.EqualTo(SequenceRunState.Running), "nothing started, so the flats go on");
+            await StopAsync(daemon, _flats);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task A_plan_started_right_after_a_Stop_waits_for_the_last_step_and_says_so(bool theSamePlan) {
+            var rig = TwoPlans();
+            var saves = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            rig.Camera.Setup(c => c.FinishPendingSavesAsync()).Returns(saves.Task);
+            var daemon = rig.Daemon();
+            await daemon.StartAsync(_m31, Request, null, None);
+            await ReadsAsync(daemon, _m31, SequenceRunState.Running);
+            var next = theSamePlan ? _m31 : _m42;
+
+            await StopAsync(daemon, _m31);
+            Assert.That((await daemon.GetRunStateAsync(_m31, None))!.State, Is.EqualTo(SequenceRunState.Stopped), "Stop itself does not wait");
+            await daemon.StartAsync(next, Request, null, None);
+
+            Assert.That(await SoonAsync(async () => (await daemon.GetRunStateAsync(next, None))!.CurrentInstructionDescription is not null), Is.True);
+            await Task.Delay(200);
+            var waits = (await daemon.GetRunStateAsync(next, None))!;
+            Assert.That((waits.State, waits.CurrentInstructionDescription), Is.EqualTo((SequenceRunState.Starting, "Waiting for the last step of the stopped plan to end")));
+            saves.SetResult(0);
+            await ReadsAsync(daemon, next, SequenceRunState.Running);
+            await StopAsync(daemon, next);
+        }
+
+        [Test]
+        public async Task A_plan_gives_up_when_the_last_step_of_the_stopped_plan_does_not_end_and_says_why() {
+            var rig = TwoPlans();
+            var saves = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            rig.Camera.Setup(c => c.FinishPendingSavesAsync()).Returns(saves.Task);
+            var daemon = rig.Daemon();
+            daemon.RigWaitLimit = TimeSpan.FromMilliseconds(500);
+            await daemon.StartAsync(_m31, Request, null, None);
+            await ReadsAsync(daemon, _m31, SequenceRunState.Running);
+            await StopAsync(daemon, _m31);
+
+            await daemon.StartAsync(_m42, Request, null, None);
+
+            await ReadsAsync(daemon, _m42, SequenceRunState.Failed);
+            Assert.That((await daemon.GetRunStateAsync(_m42, None))!.ReasonText,
+                Is.EqualTo("The plan did not start: the last step of the stopped plan did not end in time. Wait a moment, then start the plan again."));
+            Assert.That(string.Join(", ", rig.Events.Where(e => e.Sequence == _m42.ToString()).Select(e => e.Type)), Does.Not.Contain("sequence.started"), "no step of it has run");
+            saves.SetResult(0);
+        }
+
+        [Test]
+        public async Task A_stopped_plan_whose_last_step_never_ends_is_not_waited_for_for_ever() {
+            var rig = TwoPlans();
+            var saves = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            rig.Camera.Setup(c => c.FinishPendingSavesAsync()).Returns(saves.Task);
+            var daemon = rig.Daemon();
+            daemon.StoppedRunSavesWait = TimeSpan.FromHours(1);
+            daemon.LastStepLimit = TimeSpan.FromSeconds(1);
+            await daemon.StartAsync(_m31, Request, null, None);
+            Assert.That(await SoonAsync(() => Task.FromResult(rig.Sessions.HasAny)), Is.True, "the run opens its session");
+            await StopAsync(daemon, _m31);
+            Assert.That(rig.Sessions.HasAny, Is.True, "its last step still holds the mount");
+
+            Assert.That(await SoonAsync(() => Task.FromResult(!rig.Told.IsEmpty)), Is.True, "the person hears of it");
+            Assert.That((rig.Told.Single().Title, rig.Sessions.HasAny), Is.EqualTo(("A plan did not stop as it should", false)));
+            daemon.RigWaitLimit = TimeSpan.FromMilliseconds(200);
+            await daemon.StartAsync(_m42, Request, null, None);
+            await ReadsAsync(daemon, _m42, SequenceRunState.Running);
+            saves.SetResult(0);
+            await Task.Delay(300);
+            Assert.That(rig.Events.Count(e => e.Sequence == _m31.ToString() && e.Type == "sequence.stopped"), Is.EqualTo(1), "reported as over once");
+            await StopAsync(daemon, _m42);
+        }
+
+        /// <summary>The start route, on a mount whose position is unverified, for a plan that moves it.</summary>
+        private static async Task PressStartAsync(SequencerService daemon, Guid id) {
             var mount = new Mock<ITelescopeService>();
             mount.Setup(m => m.PositionUnverifiedRefusalAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(TelescopeService.PositionUnverifiedRefusal("at_home_on_connect", canFindHome: true));
             var sequencer = new Mock<ISequencerService>();
-            sequencer.SetupGet(s => s.HasUnfinishedRun).Returns(() => daemon.HasUnfinishedRun);
+            sequencer.Setup(s => s.StartBeginsNothing(It.IsAny<Guid>())).Returns((Guid id) => daemon.StartBeginsNothing(id));
             sequencer.Setup(s => s.PlanMovesMountAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
             sequencer.Setup(s => s.StartAsync(It.IsAny<Guid>(), It.IsAny<SequenceStartRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .Returns((Guid id, SequenceStartRequestDto r, string? key, CancellationToken ct) => daemon.StartAsync(id, r, key, ct));
-            Task<Microsoft.AspNetCore.Http.IResult> Press(Guid id) => SequenceEndpoints.StartSequenceAsync(id, Request, null, sequencer.Object,
+            await SequenceEndpoints.StartSequenceAsync(id, Request, null, sequencer.Object,
                 new Mock<IBahtinovFocusService>().Object, new Mock<ICameraService>().Object, None, telescope: mount.Object);
-            await daemon.StartAsync(_m31, Request, null, None);
-
-            var refusal = await Assert.ThrowsAsync<RefusalException>(() => Press(_m42));
-            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.AnotherPlanRunning));
-
-            await StopAsync(daemon, _m31);
-            refusal = await Assert.ThrowsAsync<RefusalException>(() => Press(_m42));
-            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.MountPositionUnverified), "with the rig free the mount's own refusal is back");
         }
     }
 }

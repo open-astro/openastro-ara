@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/l10n.dart';
 import '../../state/wizard_state.dart';
 import '../../theme/ara_colors.dart';
+import '../../util/typed_number.dart';
 
 /// Shared chrome + field widgets for the real §37 wizard screens. Every
 /// gear screen renders inside [WizardScreenScaffold] so the stage header,
@@ -22,11 +23,16 @@ class WizardScreenScaffold extends ConsumerWidget {
   /// line — keeps screens self-explanatory without a tooltip).
   final String? intro;
 
+  /// Hears of each number field of the step whose text cannot be read, and
+  /// when that is over, so that the step can wait for it.
+  final void Function(Object field, bool bad)? onUnreadable;
+
   const WizardScreenScaffold({
     super.key,
     required this.step,
     required this.children,
     this.intro,
+    this.onUnreadable,
   });
 
   @override
@@ -111,6 +117,10 @@ class _SkippedBanner extends StatelessWidget {
   }
 }
 
+/// The most lines of a note or an error under a field: enough for the longest
+/// one with large letters on a phone. Past it Flutter cuts the text with "…".
+const kWizardNoteLines = 16;
+
 /// A labelled text field bound to the draft. Writes back on every change so
 /// the draft is always current when the user navigates away or hits Save &
 /// Exit — wizard screens never rely on an explicit "apply" step.
@@ -136,6 +146,11 @@ class WizardTextField extends StatefulWidget {
   /// [onChanged].
   final VoidCallback? onCleared;
 
+  /// Told when the text of a number field becomes unreadable (true) and when
+  /// it no longer is, or the field goes away (false). Without it the
+  /// [WizardScreenScaffold] around the field is told.
+  final void Function(Object field, bool bad)? onUnreadable;
+
   const WizardTextField({
     super.key,
     required this.label,
@@ -149,6 +164,7 @@ class WizardTextField extends StatefulWidget {
     this.keyboardType,
     this.inputFormatters,
     this.onCleared,
+    this.onUnreadable,
   });
 
   @override
@@ -165,9 +181,42 @@ class _WizardTextFieldState extends State<WizardTextField> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _hold =
+        widget.onUnreadable ??
+        context
+            .findAncestorWidgetOfExactType<WizardScreenScaffold>()
+            ?.onUnreadable;
+  }
+
+  @override
   void dispose() {
+    _report(false);
     _controller.dispose();
     super.dispose();
+  }
+
+  /// Told while the text is no number. The draft keeps its last good number
+  /// meanwhile, which must not be saved in place of what the field shows.
+  void Function(Object field, bool bad)? _hold;
+  bool _bad = false;
+
+  void _report(bool bad) {
+    if (bad != _bad) _hold?.call(this, bad);
+    _bad = bad;
+  }
+
+  NumberFormatter? get _number =>
+      widget.inputFormatters?.whereType<NumberFormatter>().firstOrNull;
+
+  /// Why nothing is taken of the text in a number field.
+  String? _unreadable() {
+    final number = _number, l10n = context.l10n, text = _controller.text;
+    if (number == null || text.trim().isEmpty || number.reads(l10n, text)) {
+      return null;
+    }
+    return number.whole ? l10n.numberNotWhole : l10n.numberUnreadable;
   }
 
   @override
@@ -179,14 +228,18 @@ class _WizardTextFieldState extends State<WizardTextField> {
         obscureText: widget.obscureText,
         keyboardType: widget.keyboardType,
         inputFormatters: widget.inputFormatters,
-        onChanged: widget.onChanged,
+        onChanged: (text) {
+          if (_number != null) setState(() => _report(_unreadable() != null));
+          widget.onChanged(text);
+        },
         style: const TextStyle(color: AraColors.textPrimary),
         decoration: InputDecoration(
           labelText: widget.required ? '${widget.label} *' : widget.label,
           hintText: widget.hint,
           helperText: widget.helperText,
-          errorText: widget.errorText,
-          helperMaxLines: 3,
+          errorText: _unreadable() ?? widget.errorText,
+          helperMaxLines: kWizardNoteLines,
+          errorMaxLines: kWizardNoteLines,
           filled: true,
           fillColor: AraColors.bgInput,
           border: const OutlineInputBorder(),
@@ -324,22 +377,5 @@ class WizardSectionHeader extends StatelessWidget {
   }
 }
 
-/// Input formatters shared by the numeric fields.
-class WizardInput {
-  WizardInput._();
-
-  /// Signed decimals (latitude, slope, temperatures).
-  static final List<TextInputFormatter> signedDecimal = [
-    FilteringTextInputFormatter.allow(RegExp(r'[0-9.\-]')),
-  ];
-
-  /// Unsigned decimals (focal length, aperture, pixel size).
-  static final List<TextInputFormatter> unsignedDecimal = [
-    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-  ];
-
-  /// Unsigned integers (gain, offset, steps).
-  static final List<TextInputFormatter> unsignedInt = [
-    FilteringTextInputFormatter.digitsOnly,
-  ];
-}
+/// The characters the numeric fields take.
+typedef WizardInput = NumberInput;

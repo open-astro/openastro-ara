@@ -136,7 +136,7 @@ class _SessionPlanDialogState extends ConsumerState<SessionPlanDialog> {
       );
     } catch (e, st) {
       debugPrint('[session-plan] create-run failed: $e\n$st');
-      showImagingRunFeedback(messenger, targetName: o.name, failed: true);
+      showImagingRunFeedback(messenger, targetName: o.name, error: e);
       return false;
     }
     if (result?.cancelled ?? false) return false;

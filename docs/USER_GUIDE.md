@@ -554,8 +554,15 @@ Ara assumes you're asleep while it works:
   Calibration**). Answer "Panel flats at end" and, when the run completes, ARA generates a
   matching-flats sequence from tonight's session — each filter at tonight's exact focus, gain,
   and offset — and starts it immediately (light your panel when notified); "Sky flats at
-  twilight" generates a **sky-flat** sequence and starts it too — it opens by waiting for dawn
-  twilight, so you can leave it parked on the wait and it fires itself when the sky is right.
+  twilight" generates a **sky-flat** sequence and starts it too — it opens by waiting for the next
+  dawn and goes on by itself when the sky is right. The telescope moves then, so the mount
+  must not be parked (see **Twilight sky flats** below). When the run ends after sunrise it is too
+  late: Ara starts nothing, does not move the telescope, and says so. Start the flats from
+  Calibration in the evening instead. The same holds when these flats paused at dawn and you press
+  Resume after sunrise. Another plan also cancels them, because both use the telescope and the camera:
+  one that you start while they wait, or one that still runs when the night ends. Ara says so. When the
+  telescope still turns for the flats, Ara stops it before your plan begins; it never stops a move that you
+  made. If that takes more than 30 seconds, your plan does not start and says why.
   Tick "remember my choice" to stop the prompt. You can always capture matching flats later from
   the Image Library instead.
 - **Bias again**: with matching bias on file, the flats window leaves Bias unticked. Tick it to shoot
@@ -569,12 +576,19 @@ Ara assumes you're asleep while it works:
   hand-built plans (manual EL panels work too — the probe measures whatever light is there).
 - **Twilight sky flats**: prefer the sky to a panel? The **Sky Flats** step captures against the
   dawn sky. The generated sky sequence waits for the sun to reach the altitude you set (about
-  −9° / nautical twilight by default), slews to a blank patch of sky, then re-probes the sky
-  before **every** frame because twilight brightness drifts minute to minute — and stops honestly
+  −9° / nautical twilight by default, −1° at most), turns the telescope to a blank patch of sky, stops
+  tracking, then re-probes the sky before **every** frame because twilight brightness drifts minute to minute — and stops honestly
   if the sky climbs above or falls below the usable brightness window before the set finishes.
   Set the target ADU, frames per filter, the sky patch (azimuth/altitude), the stop-above/below
   bounds, and the wait-for sun altitude under **Settings → Session → Calibration**; the step is
-  also in the sequence editor's Calibration category for hand-built plans.
+  also in the sequence editor's Calibration category for hand-built plans. Wherever you choose sky
+  flats, Ara says that the telescope will move and where it will point. Ara does not unpark the
+  mount for them. When the mount is parked, or cannot reach that part of the sky, the run pauses
+  and says why, and takes no flats until you press Resume. Guiding and tracking stop when the
+  run starts, so the mount rests while it waits. When you start them from Calibration by day, the run
+  waits for the sun to set before it cools the camera or moves the telescope. Ara never turns the
+  telescope for sky flats while the sun is up: press Resume after sunrise, and the run pauses again
+  until you press it at twilight.
 - **Emergency stop**: the red **Emergency Stop** button is on every page, in both looks: on the
   status bar at the bottom of Standard, in the bar of Simple Mode and of its pages, and at the bottom of Standard's
   pages that cover the status bar (the Image Library, Stats, Calibration, the set-up wizard). The safety alarm
@@ -584,6 +598,8 @@ Ara assumes you're asleep while it works:
   polar alignment cannot start another turn meanwhile. It then makes the daemon abort the running sequence, stop the mount where it is (it never parks), halt the rotator (it stops where it is), abort
   the in-flight exposure, stop the guide-camera focus loop, the Bahtinov readout, a running autofocus and polar alignment, stop guiding, stop the mount and the Polar Aligner again if a polar alignment was running, switch the flat panel light off, and switch the camera's cooler off — then reports honestly what each step did (an unreachable mount is called out loudly so you go check,
   never papered over). A panicked double-press is ignored while the first stop is running.
+  If the stop did not reach the rig, or a step failed, the message has a **Send again** button: one press sends one
+  more stop.
 - **Audible alarm**: when anything above reports UNSAFE, the app shows a red alarm over every page at
   once and, after a short silent delay (default 5 s — silence it from the screen before it ever
   rings), loops an alarm tone at full volume until you silence it or conditions clear. Press
@@ -843,12 +859,44 @@ only opens a window: nothing happens before you press **Shut down** in it.
   computer any more then, so wait longer if one of its lights still flickers. If the rig answers again,
   the window says that it did not shut down.
 
-**Restart instead** in the same window does the same, but restarts the computer. Ara connects again by
-itself after a minute or two and says that the rig is back. After five minutes without it, Ara says
-what to check.
+When the power may go, the window also reminds you to put the cover on the telescope and to switch the
+mount off.
+
+**Keep the computer on** in the same window ends the night in the same way, but the rig's computer
+stays on, for example to copy the night's pictures. The window then reads **End the night**, and so does
+its button. The mount choice, the warm-up, Cancel and Emergency Stop are the same. At the end the window
+says "The rig is done for the night" and what is left to do: cover the telescope and switch the mount
+off. The computer still runs, so shut it down with Ara's power button before you cut its power. If the
+mount is not at rest, the rig stops there and says why, as with a shutdown. If Ara loses contact on the
+way, the rig goes on, and the window says how it ended when Ara has contact again.
+
+If a part of the rig's software is missing, Ara cannot shut its computer down, and the power button
+offers no **Shut down**. You can still end the night with it, but do not cut the computer's power while
+it runs. Update the rig's software, or install it again: then the button can shut the computer down.
+
+**Restart instead** in the same window does the same as a shutdown, but restarts the computer. Ara
+connects again by itself after a minute or two and says that the rig is back. After five minutes
+without it, Ara says what to check.
 
 With no rig connected the button is off. A rig with older software cannot be shut down with it: it
 would move the mount without asking you, so Ara says that the rig needs an update.
+
+### Updating the software on the rig
+
+**Settings, Software & updates** shows the versions of the app, Ara Server with Ara Solver, Ara Guider
+and AlpacaBridge. A small dot on the settings gear says that something newer is there. **Update now**
+updates everything on the rig's computer (the SBC) in one go: it saves your settings, installs the new
+versions and tests that they answer. If they do not, the old versions and your settings come back by
+themselves where possible, and the page says so.
+
+- An update does not start while the rig works or the mount tracks. Ara says why, and never stops
+  anything for it.
+- Leave the SBC switched on. You may close the page or the app: the update goes on. Every other device
+  that uses the rig says that the SBC is being updated instead of warning you of a lost rig.
+- An SBC with an older AlpacaBridge updates that first, and then the rest by itself. AlpacaBridge's own
+  update has no way back to the old version.
+- Without internet at a dark site nothing changes: the page shows what is installed, and Ara works.
+- The app itself is not updated here. If it is older than Ara on the SBC, it says so.
 
 ## 8. Image library and stats
 
@@ -876,6 +924,17 @@ recommended action. Diagnostics mode (notify-only vs auto-correct) is a profile 
 
 For bugs: **Help → Report a bug** builds a zip (logs + profile + diagnostics) ready to attach to a
 GitHub issue. See `CONTRIBUTING.md`.
+
+If Ara on the rig hangs, restart it from the app: Settings → **Logs & bug report** → *Server maintenance*
+(in Simple Mode, press **All settings** first). This restarts Ara Server, not the rig's computer.
+
+- **Restart now…** asks first. It does not wait: a running plan or exposure stops.
+- **Restart when idle** restarts at once if nothing runs. If something runs, the restart waits for its end:
+  a plan (also a paused one), polar alignment, centering, an exposure, guiding, a slew, an update or other
+  work. The card then reads *Restarts when the rig is idle*, also when another device asked for it, and
+  **Cancel** takes the restart back. A mount that only tracks does not hold the restart. Guiding that you
+  left on does, and so do a picture that the disk never finishes saving and a connected mount that does not
+  say whether it moves. Stop the guiding, check the disk or the mount, or press **Restart now…**.
 
 ## 10. Backups
 
@@ -912,6 +971,7 @@ resumes where it left off, and transfers pause while an exposure is downloading 
 | pick tonight's target | Planning → Tonight's Sky |
 | define the night | Sequencer (or import your NINA sequence) |
 | shut down or restart the rig's computer | the power button, right of the gear, in both looks |
+| restart Ara on the rig, or cancel a restart that waits | Settings → Logs & bug report, behind All settings in Simple Mode |
 | check on it from bed | Monitor (phone works — same app) |
 | see why the pill is amber | tap the health pill |
 | morning report | Notifications + the Stats tab |

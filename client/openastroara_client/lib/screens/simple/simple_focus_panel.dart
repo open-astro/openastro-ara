@@ -233,6 +233,9 @@ final simpleBahtinovExposureProvider =
 typedef SimpleFocusAction = ({
   bool running,
   String label,
+
+  /// Before the first picture, what a tap on the shutter starts.
+  String hint,
   String? whyOff,
   VoidCallback? onPressed,
 });
@@ -255,6 +258,7 @@ SimpleFocusAction simpleFocusAction(BuildContext context, WidgetRef ref) {
     return (
       running: running,
       label: running ? l10n.focusOffsetsCancel : l10n.focusOffsetsStart,
+      hint: l10n.focusTapShutterOffsets,
       whyOff: offsets.busy ? null : blocker ?? l10n.shellMainCameraBusy,
       onPressed: offsets.busy || (!running && (blocker != null || cameraBusy))
           ? null
@@ -271,6 +275,7 @@ SimpleFocusAction simpleFocusAction(BuildContext context, WidgetRef ref) {
     return (
       running: active,
       label: active ? l10n.focusStopBahtinov : l10n.focusStartBahtinov,
+      hint: l10n.focusTapShutterBahtinov,
       whyOff: bahtinov.busy ? null : l10n.shellMainCameraBusy,
       onPressed: bahtinov.busy || (!active && cameraBusy)
           ? null
@@ -290,6 +295,7 @@ SimpleFocusAction simpleFocusAction(BuildContext context, WidgetRef ref) {
   return (
     running: running,
     label: running ? l10n.focusCancelAutofocus : l10n.focusAutofocus,
+    hint: l10n.focusTapShutter,
     onPressed: live.busy || !(running || connected) || (!running && cameraBusy)
         ? null
         : running
@@ -323,6 +329,7 @@ SimpleFocusAction simpleGuideLiveAction(BuildContext context, WidgetRef ref) {
   return (
     running: active,
     label: active ? l10n.focusStopGuide : l10n.focusStartGuide,
+    hint: l10n.focusTapShutterGuide,
     whyOff: guide.busy
         ? null
         : gated
@@ -498,7 +505,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
     // the why).
     final weak = MainFocusCard.weakFitText(l10n, run) == null
         ? null
-        : l10n.focusWeakFitShort(fit!.rSquared.toStringAsFixed(2));
+        : l10n.focusWeakFitShort(l10n.decimal(fit!.rSquared, 2));
     final ended = run.isComplete || run.isFailed;
     final starsShown = ref.watch(simpleFocusStarsShownProvider);
     final error = live.error != null
@@ -610,17 +617,17 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
                         (best == null ? '—' : '$best', l10n.focusBestPosition),
                         ('${run.finalStars ?? '—'}', l10n.focusStars),
                         (
-                          fit == null ? '—' : fit.rSquared.toStringAsFixed(2),
+                          fit == null ? '—' : l10n.decimal(fit.rSquared, 2),
                           l10n.focusFitR2,
                         ),
                       ]
                     : [
-                        (hfr?.toStringAsFixed(2) ?? '—', l10n.previewHfr),
+                        (hfr == null ? '—' : l10n.decimal(hfr, 2), l10n.previewHfr),
                         ('${focuser?.position ?? '—'}', l10n.deviceFocuser),
                         (
                           focuser?.temperature == null
                               ? '—'
-                              : simpleCelsius(focuser!.temperature!),
+                              : l10n.decimalSign(simpleCelsius(focuser!.temperature!)),
                           l10n.deviceTemperature,
                         ),
                       ],
@@ -842,18 +849,18 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
               (best == null ? '—' : '$best', l10n.focusBestPosition, null),
               ('${run.finalStars ?? '—'}', l10n.focusStars, null),
               (
-                run.fit?.rSquared.toStringAsFixed(2) ?? '—',
+                run.fit == null ? '—' : l10n.decimal(run.fit!.rSquared, 2),
                 l10n.focusFitR2,
                 null,
               ),
             ]
           : [
-              (hfr?.toStringAsFixed(2) ?? '—', l10n.previewHfr, null),
+              (hfr == null ? '—' : l10n.decimal(hfr, 2), l10n.previewHfr, null),
               ('${focuser?.position ?? '—'}', l10n.deviceFocuser, null),
               (
                 focuser?.temperature == null
                     ? '—'
-                    : simpleCelsius(focuser!.temperature!),
+                    : l10n.decimalSign(simpleCelsius(focuser!.temperature!)),
                 l10n.deviceTemperature,
                 null,
               ),
@@ -1325,7 +1332,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
               'skipped' => l10n.focusOffsetsRowSkipped,
               _ => l10n.focusOffsetsRowPending,
             };
-            final r2 = f.rSquared?.toStringAsFixed(2) ?? '—';
+            final r2 = f.rSquared == null ? '—' : l10n.decimal(f.rSquared!, 2);
             final previous = simpleSigned(f.previousOffset);
             return Semantics(
               key: Key('simple-offsets-row-${f.position}'),
@@ -1448,7 +1455,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
           spacing: AraSpace.s8,
           children: [
             Text(
-              formatOffset(steady.offsetPx!.abs()),
+              formatOffset(l10n, steady.offsetPx!.abs()),
               style: kSimpleText.copyWith(
                 fontSize: 40,
                 fontWeight: FontWeight.w300,

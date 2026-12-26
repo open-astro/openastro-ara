@@ -2,8 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
+import '../../models/sequence/imaging_run_body.dart' show isLightFrame;
 import '../../models/sequence/nina_dom.dart';
-import '../../models/sequence/run_start_body.dart' show isLightExposure;
 import '../../state/planning/suggested_sub.dart';
 import '../../state/sequencer/sequence_editor_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
@@ -28,7 +28,7 @@ List<PlacedSub> _lightFrames(
       final at = [...path, i];
       walk(child, at);
       final taken = child['ExposureTime'];
-      if (!isLightExposure(child) || taken is! num) continue;
+      if (!isLightFrame(child) || taken is! num) continue;
       final target = targetPositionForExposure(body, at);
       final filter = filterNameForExposure(body, at) ?? '';
       found.add((

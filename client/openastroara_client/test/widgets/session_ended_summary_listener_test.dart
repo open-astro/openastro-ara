@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/services/notifications_api.dart';
@@ -54,6 +56,7 @@ void main() {
     WidgetTester tester,
     SessionSummary? s, {
     bool quiet = false,
+    Locale? locale,
   }) async {
     final notifier = _Seeded(s);
     final container = ProviderContainer(
@@ -67,6 +70,9 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
+          locale: locale,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
             body: SessionEndedSummaryListener(quiet: quiet, child: const Text('shell')),
           ),
@@ -93,6 +99,38 @@ void main() {
       expect(find.text('Review details'), findsOneWidget);
     },
   );
+
+  testWidgets("the morning card has the app's words for a notice it knows, in both looks", (tester) async {
+    final s = SessionSummary(
+      sequenceId: 'seq-1',
+      runId: 'r1',
+      sequenceName: 'M81 night',
+      state: SequenceRunState.completed,
+      framesCaptured: 47,
+      incidents: [
+        AraNotification(
+          id: 'n1',
+          postedUtc: DateTime.utc(2026, 10, 13, 13),
+          severity: NotificationSeverity.warning,
+          category: NotificationCategory.sequence,
+          title: "The rig's title",
+          message: "The rig's words.",
+          read: false,
+          dismissed: false,
+          relatedEntityType: 'condition',
+          relatedEntityId: 'flats.sky_too_late',
+        ),
+      ],
+    );
+    await pump(tester, s);
+    expect(find.textContaining('Too late for twilight flats this morning'), findsOneWidget);
+    expect(find.textContaining('the telescope did not move'), findsOneWidget);
+    expect(find.textContaining("The rig's"), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    final (container, _) = await pump(tester, s, quiet: true);
+    expect(container.read(simpleMessagesProvider).single.detail, contains('Too late for twilight flats this morning'));
+  });
 
   testWidgets(
     '#1138 Got it acknowledges the run; Open the run selects it and jumps to Run',
@@ -178,6 +216,56 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
     expect(notifier.acked, ['r1']);
+  });
+
+  // The night's own times are shown in the clock of the computer the test runs on.
+  String hhmm(DateTime utc) {
+    final t = utc.toLocal();
+    return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  }
+
+  final pausedInPortuguese =
+      'M81 night (M81) pausou e está à sua espera; o Ara cuidou do setup às ${hhmm(summary.endedUtc!)}. '
+      'Retome ou pare.';
+
+  testWidgets('the morning card is in Brazilian Portuguese', (tester) async {
+    const pt = Locale('pt', 'BR');
+    List<String?> words() => [
+      for (final t in tester.widgetList<Text>(find.descendant(of: find.byType(AlertDialog), matching: find.byType(Text))))
+        t.data,
+    ];
+    await pump(tester, summary, locale: pt);
+    expect(words(), [
+      'Sessão pausada — o setup precisa de você',
+      pausedInPortuguese,
+      '47 quadros capturados',
+      'O que aconteceu',
+      // The rig's own words stay as they came.
+      '${hhmm(summary.endedUtc!)} · Unattended shutdown executed',
+      'the equipment was put to bed: Cooler warmed. Mount parked.',
+      'Ver detalhes',
+      'Abrir a execução',
+      'Entendi',
+    ]);
+
+    await tester.pumpWidget(const SizedBox());
+    await pump(tester, failed, locale: pt);
+    expect(words(), [
+      'A sessão terminou com erros',
+      'M81 night (M81) terminou com erros às ${hhmm(failed.endedUtc!)}. $why',
+      'Nenhum quadro capturado',
+      'Nenhum aviso foi emitido durante a execução.',
+      'Abrir a execução',
+      'Entendi',
+    ]);
+  });
+
+  testWidgets('in Simple Mode the morning message is in Brazilian Portuguese', (tester) async {
+    final (container, _) = await pump(tester, summary, quiet: true, locale: const Locale('pt', 'BR'));
+    final m = container.read(simpleMessagesProvider).single;
+    expect(m.title, 'Sessão pausada — o setup precisa de você');
+    expect(m.detail, '$pausedInPortuguese\n47 quadros capturados\nUnattended shutdown executed');
+    expect(m.actions.map((a) => a.label), ['Ver', 'OK']);
   });
 
   testWidgets('#1138 nothing to say → no dialog', (tester) async {

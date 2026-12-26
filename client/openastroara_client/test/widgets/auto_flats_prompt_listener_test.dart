@@ -188,6 +188,38 @@ void main() {
       expect(client.lastChoice, 'later');
     });
 
+    testWidgets('the question says that sky flats start by themselves and move the telescope', (tester) async {
+      final (conn, _) = await pumpListener(tester);
+
+      emitPrompt(conn);
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        find.textContaining('When the run ends after sunrise, it is too late for sky flats and Ara does not take them. Otherwise they start by themselves at the next dawn. The telescope moves then.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('in a small window with large text the whole question can be read', (tester) async {
+      tester.view
+        ..physicalSize = const Size(800, 600)
+        ..devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final (conn, _) = await pumpListener(tester);
+
+      emitPrompt(conn);
+      await tester.pumpAndSettle();
+      final remember = find.text('Remember my choice (stop asking)');
+      await tester.ensureVisible(remember);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull, reason: 'nothing is cut off');
+      expect(remember.hitTestable(), findsOneWidget);
+    });
+
     testWidgets('"Not tonight" posts later without remember', (tester) async {
       final (conn, client) = await pumpListener(tester);
 
