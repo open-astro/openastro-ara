@@ -9,6 +9,7 @@ import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/settings/panel_save_registry.dart';
 import 'package:openastroara/state/settings/safety_policies_state.dart';
 import 'package:openastroara/widgets/help_icon.dart';
+import 'package:openastroara/widgets/settings/editable_field.dart';
 
 import '../../../support/fake_section_rig.dart';
 import '../../../support/safety_section.dart';
@@ -123,10 +124,37 @@ void main() {
       await pumpOnRig(tester, const SessionCalibrationPanel());
       expect(
         find.textContaining(
-          'Sky flats start by themselves at morning twilight. The telescope moves then: it points 75° up, toward the east.',
+          'Sky flats start by themselves at the next twilight: in the morning, or in the evening when the run ends after sunrise. '
+          'The telescope moves then: it points 75° up, toward the east.',
         ),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'Calibration: the wait for the sun goes no higher than one degree under the horizon',
+    (tester) async {
+      await pumpOnRig(tester, const SessionCalibrationPanel());
+      final row = find.widgetWithText(
+        EditableNumberRow,
+        'Wait for sun altitude (deg)',
+      );
+      final field = find.descendant(of: row, matching: find.byType(TextField));
+
+      for (final (typed, kept) in [('0', -9.0), ('5', -9.0), ('-1', -1.0)]) {
+        await tester.enterText(field, typed);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump();
+        expect(
+          containerOf(
+            tester,
+            SessionCalibrationPanel,
+          ).read(safetyPoliciesProvider).value!.skyFlatSunAltitude,
+          kept,
+          reason: 'typed $typed',
+        );
+      }
     },
   );
 

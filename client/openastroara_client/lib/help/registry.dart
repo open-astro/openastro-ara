@@ -87,7 +87,8 @@ const Map<String, Help> helpRegistry = {
         'start" shows a prompt when you start a run (answering with "remember my choice" '
         'updates this setting); "Panel flats at end" starts the flats automatically when the '
         'run completes and sends a notification to light your panel; "Sky flats at twilight" '
-        'starts the flats by itself at morning twilight: the telescope moves to the sky '
+        'starts the flats by itself at the next twilight, in the morning, or in the evening '
+        'when the run ends after sunrise: the telescope moves to the sky '
         'position set below, so unpark a parked mount first (Ara does not); "Never" '
         'stays quiet. Aborted or stopped runs never trigger flats — only a run that completes '
         'on its own.',
@@ -234,7 +235,9 @@ const Map<String, Help> helpRegistry = {
         'altitude below the horizon, so you can start the run early and let it park on the '
         'wait until twilight arrives. Around -9 degrees (nautical twilight) the sky is dim '
         'enough that stars are gone yet bright enough to reach the target within the exposure '
-        'bounds. Dawn flats fire as the sun rises up through the same altitude.',
+        'bounds. Dawn flats fire as the sun rises up through the same altitude. The highest '
+        'value is -1, just before sunrise: Ara does not turn the telescope for sky flats '
+        'while the sun is up.',
     relatedSettings: ['session.calibration.sky_flat_target_adu'],
     keywords: ['sky flats', 'twilight', 'sun', 'altitude', 'nautical', 'wait'],
   ),

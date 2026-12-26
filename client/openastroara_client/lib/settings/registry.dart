@@ -1292,7 +1292,7 @@ const List<Setting> settingsRegistry = [
     id: 'session.calibration.capture_default',
     tier: SettingTier.advanced,
     label: 'Capture calibration after a sequence',
-    description: 'The sequence-start behaviour for end-of-night calibration: ask each run (the app prompts), automatically capture panel flats when the run ends, take sky flats at morning twilight (the telescope moves), or never. The matching flats replay the night\'s own focus, gain, and offset per filter.',
+    description: 'The sequence-start behaviour for end-of-night calibration: ask each run (the app prompts), automatically capture panel flats when the run ends, take sky flats at the next twilight (the telescope moves; in the evening when the run ends after sunrise), or never. The matching flats replay the night\'s own focus, gain, and offset per filter.',
     keywords: [
       'calibration',
       'flats',
@@ -1476,7 +1476,7 @@ const List<Setting> settingsRegistry = [
     id: 'session.calibration.sky_flat_sun_altitude',
     tier: SettingTier.advanced,
     label: 'Sky flat wait-for sun altitude (deg)',
-    description: 'The sun altitude the generated sky-flat sequence waits for before it starts. Around -9 degrees (nautical twilight) the sky is dim enough for stars yet bright enough to reach the target within the exposure bounds. Negative is below the horizon.',
+    description: 'The sun altitude the generated sky-flat sequence waits for before it starts. Around -9 degrees (nautical twilight) the sky is dim enough for stars yet bright enough to reach the target within the exposure bounds. Negative is below the horizon. The highest value is -1.',
     keywords: [
       'sky flats',
       'twilight',
@@ -1488,7 +1488,7 @@ const List<Setting> settingsRegistry = [
       'wait',
     ],
     path: ['Settings', 'Your night', 'Calibration'],
-    type: SettingType.doubleRange(min: -90, max: 90),
+    type: SettingType.doubleRange(min: -90, max: -1),
     defaultValue: null,
     profilePath: 'safety.sky_flat_sun_altitude',
   ),

@@ -5469,11 +5469,11 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get calibrationAfterRunQuestion =>
-      'When this sequence completes, Ara can take matching flats from tonight\'s session: every filter at tonight\'s focus, gain and offset. Panel flats start by themselves at the end (light your panel when notified). Sky flats start by themselves at morning twilight.';
+      'When this sequence completes, Ara can take matching flats from tonight\'s session: every filter at tonight\'s focus, gain and offset. Panel flats start by themselves at the end (light your panel when notified). Sky flats start by themselves at the next twilight: in the morning, or in the evening when the run ends after sunrise.';
 
   @override
   String get calibrationAfterRunAbout =>
-      'When a sequence completes, Ara can take matching flats from that night\'s own session: every filter at the night\'s focus, gain and offset. \"Ask\" asks once at each sequence start. Panel flats start by themselves when the run ends (light your panel when notified). Sky flats start by themselves at morning twilight.';
+      'When a sequence completes, Ara can take matching flats from that night\'s own session: every filter at the night\'s focus, gain and offset. \"Ask\" asks once at each sequence start. Panel flats start by themselves when the run ends (light your panel when notified). Sky flats start by themselves at the next twilight: in the morning, or in the evening when the run ends after sunrise.';
 
   @override
   String get calibrationLightPrompt =>
@@ -16818,11 +16818,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get calibrationAfterRunQuestion =>
-      'Quando esta sequência terminar, o Ara pode fazer flats correspondentes da sessão desta noite: cada filtro com o foco, o ganho e o offset desta noite. Os flats de painel começam sozinhos no fim (acenda o painel quando for avisado). Os flats de céu começam sozinhos no crepúsculo da manhã.';
+      'Quando esta sequência terminar, o Ara pode fazer flats correspondentes da sessão desta noite: cada filtro com o foco, o ganho e o offset desta noite. Os flats de painel começam sozinhos no fim (acenda o painel quando for avisado). Os flats de céu começam sozinhos no próximo crepúsculo: ao amanhecer, ou ao anoitecer se a sequência terminar depois do nascer do sol.';
 
   @override
   String get calibrationAfterRunAbout =>
-      'Quando uma sequência termina, o Ara pode fazer flats correspondentes da própria sessão daquela noite: cada filtro com o foco, o ganho e o offset da noite. \"Ask\" pergunta uma vez no início de cada sequência. Os flats de painel começam sozinhos quando a sequência termina (acenda o painel quando for avisado). Os flats de céu começam sozinhos no crepúsculo da manhã.';
+      'Quando uma sequência termina, o Ara pode fazer flats correspondentes da própria sessão daquela noite: cada filtro com o foco, o ganho e o offset da noite. \"Ask\" pergunta uma vez no início de cada sequência. Os flats de painel começam sozinhos quando a sequência termina (acenda o painel quando for avisado). Os flats de céu começam sozinhos no próximo crepúsculo: ao amanhecer, ou ao anoitecer se a sequência terminar depois do nascer do sol.';
 
   @override
   String get calibrationLightPrompt =>

@@ -137,6 +137,7 @@ class _AutoFlatsPromptDialogState
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: const Text('Capture calibration frames tonight?'),
       content: Column(
         mainAxisSize: MainAxisSize.min,

@@ -9267,13 +9267,13 @@ abstract class AppLocalizations {
   /// Standard's question at the start of a run, 'Capture calibration frames tonight?'. calibrationSkyMoves follows it
   ///
   /// In en, this message translates to:
-  /// **'When this sequence completes, Ara can take matching flats from tonight\'s session: every filter at tonight\'s focus, gain and offset. Panel flats start by themselves at the end (light your panel when notified). Sky flats start by themselves at morning twilight.'**
+  /// **'When this sequence completes, Ara can take matching flats from tonight\'s session: every filter at tonight\'s focus, gain and offset. Panel flats start by themselves at the end (light your panel when notified). Sky flats start by themselves at the next twilight: in the morning, or in the evening when the run ends after sunrise.'**
   String get calibrationAfterRunQuestion;
 
   /// Settings, Calibration: what the setting 'Capture calibration after a sequence' does. calibrationSkyMoves follows it
   ///
   /// In en, this message translates to:
-  /// **'When a sequence completes, Ara can take matching flats from that night\'s own session: every filter at the night\'s focus, gain and offset. \"Ask\" asks once at each sequence start. Panel flats start by themselves when the run ends (light your panel when notified). Sky flats start by themselves at morning twilight.'**
+  /// **'When a sequence completes, Ara can take matching flats from that night\'s own session: every filter at the night\'s focus, gain and offset. \"Ask\" asks once at each sequence start. Panel flats start by themselves when the run ends (light your panel when notified). Sky flats start by themselves at the next twilight: in the morning, or in the evening when the run ends after sunrise.'**
   String get calibrationAfterRunAbout;
 
   /// The calibration run's first step with no flat panel: the question its pill asks before the flats

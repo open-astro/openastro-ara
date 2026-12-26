@@ -533,8 +533,9 @@ Ara assumes you're asleep while it works:
   Calibration**). Answer "Panel flats at end" and, when the run completes, ARA generates a
   matching-flats sequence from tonight's session — each filter at tonight's exact focus, gain,
   and offset — and starts it immediately (light your panel when notified); "Sky flats at
-  twilight" generates a **sky-flat** sequence and starts it too — it opens by waiting for dawn
-  twilight and goes on by itself when the sky is right. The telescope moves then, so the mount
+  twilight" generates a **sky-flat** sequence and starts it too — it opens by waiting for the next
+  twilight (dawn, or dusk when the run ends after sunrise) and goes on by itself when the sky is
+  right. The telescope moves then, so the mount
   must not be parked (see **Twilight sky flats** below).
   Tick "remember my choice" to stop the prompt. You can always capture matching flats later from
   the Image Library instead.
@@ -549,7 +550,7 @@ Ara assumes you're asleep while it works:
   hand-built plans (manual EL panels work too — the probe measures whatever light is there).
 - **Twilight sky flats**: prefer the sky to a panel? The **Sky Flats** step captures against the
   dawn sky. The generated sky sequence waits for the sun to reach the altitude you set (about
-  −9° / nautical twilight by default), turns the telescope to a blank patch of sky, stops
+  −9° / nautical twilight by default, −1° at most), turns the telescope to a blank patch of sky, stops
   tracking, then re-probes the sky before **every** frame because twilight brightness drifts minute to minute — and stops honestly
   if the sky climbs above or falls below the usable brightness window before the set finishes.
   Set the target ADU, frames per filter, the sky patch (azimuth/altitude), the stop-above/below
