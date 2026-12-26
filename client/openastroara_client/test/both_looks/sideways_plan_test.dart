@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +10,7 @@ import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/screens/simple/phone_sheet.dart';
 import 'package:openastroara/screens/simple/simple_plan_panel.dart';
 import 'package:openastroara/screens/simple/simple_plan_sideways.dart';
+import 'package:openastroara/state/calibration/calibration_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/simple_calibration_state.dart';
 import 'package:openastroara/state/simple_preflight_state.dart';
@@ -152,9 +155,9 @@ SequenceRunStateInfo _imaging(SequenceRunState state) => SequenceRunStateInfo(
 );
 
 /// The night of [_imaging] in the rig's library, with or without its flats.
-Map<String, Object?> _flats({required bool onFile}) {
+Map<String, Object?> _night({required bool onFile}) {
   final now = DateTime.now().toUtc();
-  final night = {
+  return {
     'id': 'night',
     'target_name': 'Orion Nebula',
     'session_start_utc': now
@@ -171,13 +174,26 @@ Map<String, Object?> _flats({required bool onFile}) {
       },
     ],
   };
-  return {
-    ..._filters,
-    '/api/v1/calibration/sessions': {
-      'items': [night],
-      'has_more': false,
-    },
-  };
+}
+
+/// A rig with that night.
+Map<String, Object?> _flats({required bool onFile}) => {
+  ..._filters,
+  '/api/v1/calibration/sessions': {
+    'items': [_night(onFile: onFile)],
+    'has_more': false,
+  },
+};
+
+/// The rig's nights, known once [answer] is: the first [fails] reads fail.
+class _LateNights extends CalibrationSessionsNotifier {
+  _LateNights(this.answer, this.fails);
+  final Future<List<CalibrationSession>?> answer;
+  final Iterator<void> fails;
+
+  @override
+  Future<List<CalibrationSession>?> build() async =>
+      fails.moveNext() ? throw TimeoutException('no answer') : await answer;
 }
 
 /// Simple's own calibration run, as Take flats leaves it.
@@ -190,9 +206,16 @@ class _FlatsRunState extends SimpleCalibrationRunStateNotifier {
   @override
   Future<SequenceRunStateInfo?> build() async => null;
 
-  void set(SequenceRunState run) => state = AsyncData(
-    SequenceRunStateInfo(sequenceId: 'flats', state: run, framesCaptured: 9),
-  );
+  /// It started after the plan's end, or [before] it.
+  void set(SequenceRunState run, {Duration before = Duration.zero}) =>
+      state = AsyncData(
+        SequenceRunStateInfo(
+          sequenceId: 'flats',
+          state: run,
+          startedUtc: DateTime.now().toUtc().subtract(before),
+          framesCaptured: 9,
+        ),
+      );
 }
 
 /// Notes what it is asked to shoot, and shoots nothing.
@@ -672,18 +695,50 @@ void main() {
         );
         expect(_key('simple-run-new-plan'), findsOneWidget);
         expect(_key('simple-calibration'), findsOneWidget);
+        expect(
+          _key('simple-calibration-take-flats'),
+          onFile ? findsNothing : findsOneWidget,
+        );
         expect(_mainButtons(tester), [main]);
         await closeLook(tester, shell);
       });
     }
+
+    testWidgets('on a phone $held Night done offers Take flats after the calibration run of an earlier plan', (tester) async {
+      final flats = _FlatsRunState();
+      final shell = await _open(
+        tester,
+        size: size,
+        queue: _queue(started: true),
+        run: SequenceRunState.completed,
+        pick: false,
+        rig: _flats(onFile: false),
+        overrides: [
+          simpleCalibrationProvider.overrideWith(_FlatsRun.new),
+          simpleCalibrationRunStateProvider.overrideWith(() => flats),
+        ],
+      );
+      for (final run in [SequenceRunState.completed, SequenceRunState.stopped]) {
+        flats.set(run, before: const Duration(days: 1));
+        await settle(tester);
+        expect(find.text('Flats missing'), findsOneWidget, reason: run.name);
+        expect(find.text('Stopped · 9 of 25'), findsNothing, reason: run.name);
+        expect(_mainButtons(tester), [
+          'simple-calibration-take-flats',
+        ], reason: run.name);
+      }
+      await closeLook(tester, shell);
+    });
   }
 
   for (final (what, size, filters, text) in const [
-    ('seven filters', Size(844, 390), 7, 1.0),
-    ('one filter and text twice as large', Size(844, 390), 1, 2.0),
-    ('seven filters and text twice as large', Size(667, 375), 7, 2.0),
+    ('sideways, seven filters', Size(844, 390), 7, 1.0),
+    ('sideways, one filter and text twice as large', Size(844, 390), 1, 2.0),
+    ('sideways, seven filters and text twice as large', Size(667, 375), 7, 2.0),
+    ('upright, seven filters', Size(360, 640), 7, 1.0),
+    ('upright, seven filters and text twice as large', Size(390, 844), 7, 2.0),
   ]) {
-    testWidgets('on a phone sideways Night done keeps Take flats in view, $what', (tester) async {
+    testWidgets('on a phone Night done keeps Take flats in view, $what', (tester) async {
       tester.platformDispatcher.textScaleFactorTestValue = text;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       final flats = _FlatsAsked();
@@ -701,11 +756,12 @@ void main() {
       final take = _key('simple-calibration-take-flats');
       expect(take, findsOneWidget);
       expect(take.hitTestable(), findsOneWidget);
-      expect(
-        tester.getRect(_key('simple-run-new-plan').hitTestable()).right,
-        lessThan(tester.getRect(take).left),
-        reason: 'the main button is the last one',
-      );
+      final plan = tester.getRect(_key('simple-run-new-plan').hitTestable());
+      if (size.width < size.height && text > 1.3) {
+        expect(tester.getRect(take).bottom, lessThan(plan.top));
+      } else {
+        expect(plan.right, lessThan(tester.getRect(take).left));
+      }
       expect(_mainButtons(tester), ['simple-calibration-take-flats']);
       _expectWholeWords(tester);
       await tester.tap(take);
@@ -713,6 +769,46 @@ void main() {
       expect(flats.asked, [
         ('night', (flats: true, darks: false, bias: false)),
       ]);
+      await closeLook(tester, shell);
+    });
+  }
+
+  for (final (what, size, text, fails) in const [
+    ('sideways', Size(844, 390), 1.0, 0),
+    ('sideways with text twice as large', Size(844, 390), 2.0, 0),
+    ('sideways after a read that failed', Size(844, 390), 1.0, 1),
+    ('upright', Size(375, 667), 1.0, 0),
+    ('upright with large text', Size(390, 844), 1.5, 0),
+  ]) {
+    testWidgets('on a phone $what New plan stays under the finger when the rig says late that flats are missing', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = text;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final flats = _FlatsAsked();
+      final nights = Completer<List<CalibrationSession>?>();
+      final failing = List.filled(fails, null).iterator;
+      final shell = await _open(
+        tester,
+        size: size,
+        queue: _doneWith(7),
+        run: SequenceRunState.completed,
+        pick: false,
+        overrides: [
+          simpleCalibrationProvider.overrideWith(() => flats),
+          calibrationSessionsProvider.overrideWith(
+            () => _LateNights(nights.future, failing),
+          ),
+        ],
+      );
+      final at = tester.getRect(_key('simple-run-new-plan').hitTestable());
+      expect(_mainButtons(tester), ['simple-run-new-plan']);
+      nights.complete([CalibrationSession.fromJson(_night(onFile: false))]);
+      await settle(tester);
+      expect(find.text('Flats missing'), findsOneWidget);
+      expect(_mainButtons(tester), ['simple-calibration-take-flats']);
+      await tester.tapAt(at.centerRight - const Offset(10, 0));
+      await settle(tester);
+      expect(flats.asked, isEmpty);
+      expect(shell.read(simpleRunProvider).sequenceId, isNull);
       await closeLook(tester, shell);
     });
   }

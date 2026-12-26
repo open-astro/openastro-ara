@@ -80,7 +80,7 @@ import '../../widgets/sequencer/run_completion_sheet.dart'
     show runFramesPerFilter;
 import '../../state/simple_preflight_state.dart';
 import 'simple_calibration.dart'
-    show SimpleNightCalibration, simpleNightTakeFlats;
+    show SimpleNightCalibration, SimpleNightFoot;
 import 'simple_device_windows.dart' show SimpleGainSlider;
 import 'simple_preview_panel.dart'
     show
@@ -1124,26 +1124,24 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
     if (_rotating && (widget.editing != null || (info?.state?.isActive ?? false))) {
       _rotating = false;
     }
-    Widget whole(Widget child) => PhoneSheetBody(
-      children: [
-        PhoneGroup(
-          rows: [
-            PhoneCell(padding: const EdgeInsets.all(14), child: child),
-          ],
-        ),
-      ],
-    );
     return simpleRunPhase(run, info) == SimpleRunPhase.done
-        ? PhoneLook.sidewaysOf(context)
-              ? _NightDone(run: run, info: info!)
-              : whole(_NightDone(run: run, info: info!))
+        ? _NightDone(run: run, info: info!)
         : SheetStep(
             onClose: _closeForm,
             child: _rotating
-                ? whole(
-                    RotationAssistPanel(
-                      onClose: () => setState(() => _rotating = false),
-                    ),
+                ? PhoneSheetBody(
+                    children: [
+                      PhoneGroup(
+                        rows: [
+                          PhoneCell(
+                            padding: const EdgeInsets.all(14),
+                            child: RotationAssistPanel(
+                              onClose: () => setState(() => _rotating = false),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   )
                 : _plan(run),
           );
@@ -3370,28 +3368,16 @@ class _NightDone extends ConsumerWidget {
           ),
       ],
     ];
-    final sideways = PhoneLook.sidewaysOf(context);
     final calibration = <Widget>[
       if (info.startedUtc case final from?)
         if (info.completedUtc case final to?)
-          SimpleNightCalibration(
-            startUtc: from,
-            endUtc: to,
-            flatsInFoot: sideways,
-          ),
+          SimpleNightCalibration(startUtc: from, endUtc: to),
     ];
-    // One main button: Take flats while there are flats to take.
-    final takeFlats = switch ((info.startedUtc, info.completedUtc)) {
-      (final from?, final to?) => simpleNightTakeFlats(ref, from, to),
-      _ => null,
-    };
-    Widget again(ButtonStyle main, ButtonStyle quiet) => FilledButton(
-      key: const Key('simple-run-new-plan'),
-      style: takeFlats == null ? main : quiet,
-      onPressed: ref.read(simpleRunProvider.notifier).newPlan,
-      child: Text(context.l10n.planNewPlan),
+    final foot = SimpleNightFoot(
+      startUtc: info.startedUtc,
+      endUtc: info.completedUtc,
     );
-    if (sideways) {
+    if (PhoneLook.sidewaysOf(context)) {
       Widget card(List<Widget> lines) => PhoneGroup(
         rows: [
           PhoneCell(
@@ -3420,32 +3406,24 @@ class _NightDone extends ConsumerWidget {
             children: [card(frames), if (calibration.isNotEmpty) card(calibration)],
           ),
         ],
-        // The rows over it scroll, so the main button is here.
-        foot: SideFoot(
-          buttons: [
-            again(SideFoot.main, SideFoot.quiet),
-            if (takeFlats != null)
-              FilledButton(
-                key: const Key('simple-calibration-take-flats'),
-                style: SideFoot.main,
-                onPressed: takeFlats,
-                child: Text(context.l10n.calibrationTakeFlats),
-              ),
-          ],
-        ),
+        foot: foot,
       );
     }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s8,
+    return PhoneSheetBody(
+      foot: foot,
       children: [
-        ...said,
-        ...frames,
-        ...calibration,
-        SizedBox(
-          width: double.infinity,
-          child: again(PhoneFoot.main, PhoneFoot.quiet),
+        PhoneGroup(
+          rows: [
+            PhoneCell(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: AraSpace.s8,
+                children: [...said, ...frames, ...calibration],
+              ),
+            ),
+          ],
         ),
       ],
     );

@@ -326,7 +326,10 @@ Future<(ProviderContainer, _Calibration, _Seq, _Run)> _pump(
       home: Scaffold(
         body: SizedBox(
           width: 400,
-          child: child ?? SimpleNightCalibration(startUtc: _night.start, endUtc: _night.end),
+          child: child ?? Column(children: [
+            SimpleNightCalibration(startUtc: _night.start, endUtc: _night.end),
+            SimpleNightFoot(startUtc: _night.start, endUtc: _night.end),
+          ]),
         ),
       ),
     ),
@@ -407,7 +410,7 @@ void main() {
     testWidgets('everything on file says so and offers nothing', (tester) async {
       await _pump(tester, [_session(flats: true, darks: true, bias: true)]);
       expect(find.text('Flats on file'), findsOneWidget);
-      expect(find.byType(FilledButton), findsNothing);
+      expect(find.byKey(const Key('simple-calibration-take-flats')), findsNothing);
       expect(find.byType(OutlinedButton), findsNothing);
     });
 
