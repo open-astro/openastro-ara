@@ -198,7 +198,6 @@ namespace OpenAstroAra.Test {
 
             public async ValueTask DisposeAsync() {
                 await _cts.CancelAsync().ConfigureAwait(false);
-                try { _listener.Stop(); } catch (ObjectDisposedException) { }
                 OpenAstroAra.TestHarness.Net.LoopbackListener.Close(_listener);
                 try {
                     await _loop.ConfigureAwait(false);

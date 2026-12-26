@@ -66,14 +66,13 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public void A_LoopbackListener_keeps_its_port_from_a_stop_until_it_is_closed() {
+        public void A_TestHarness_LoopbackListener_that_was_stopped_first_does_not_bind_its_port_again_to_close() {
             var (listener, port) = LoopbackListener.Bind();
-
             listener.Stop();
-            var held = IsHeld(port);
-            LoopbackListener.Close(listener);
+            using var stranger = new TcpListener(IPAddress.Loopback, port);
+            stranger.Start(); // the port is somebody else's by now
 
-            Assert.That(held, Is.True, "a close binds the port once more: it must not be another fixture's by then");
+            Assert.DoesNotThrow(() => LoopbackListener.Close(listener));
         }
 
         // An open connection on a port keeps the system from giving it to anybody who asks for a free one.

@@ -194,7 +194,6 @@ public sealed class ScriptedAlpacaDevice : IAsyncDisposable {
 
     public async ValueTask DisposeAsync() {
         await _cts.CancelAsync().ConfigureAwait(false);
-        try { _listener.Stop(); } catch (ObjectDisposedException) { }
         LoopbackListener.Close(_listener);
         try {
             await _loop.ConfigureAwait(false);

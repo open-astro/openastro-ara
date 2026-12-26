@@ -433,11 +433,7 @@ public sealed class AlpacaFaultProxy : IAsyncDisposable {
     /// <inheritdoc />
     public async ValueTask DisposeAsync() {
         await _cts.CancelAsync().ConfigureAwait(false);
-        try {
-            _listener.Stop();
-        } catch (ObjectDisposedException) {
-            // Already disposed.
-        }
+        LoopbackListener.Close(_listener);
         try {
             await _acceptLoop.ConfigureAwait(false);
         } catch (OperationCanceledException) {
@@ -452,7 +448,6 @@ public sealed class AlpacaFaultProxy : IAsyncDisposable {
         await Task.WhenAll(_inFlight.Keys)
             .ContinueWith(static _ => { }, TaskScheduler.Default)
             .ConfigureAwait(false);
-        LoopbackListener.Close(_listener);
         _client.Dispose();
         _handler.Dispose();
         _cts.Dispose();

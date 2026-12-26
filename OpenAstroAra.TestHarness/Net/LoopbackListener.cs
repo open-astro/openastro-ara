@@ -13,7 +13,6 @@
 #endregion "copyright"
 
 using System;
-using System.Collections.Concurrent;
 using System.Net;
 
 namespace OpenAstroAra.TestHarness.Net;
@@ -23,22 +22,13 @@ namespace OpenAstroAra.TestHarness.Net;
 /// bench's loopback HTTP servers (the Alpaca fault proxy, test stubs).
 /// </summary>
 /// <remarks>
-/// <see cref="HttpListener"/> cannot bind port 0, so the port must be chosen first, and
-/// <see cref="HttpListener.Close"/> binds the port once more after <see cref="HttpListener.Stop"/>
-/// let it go. A <see cref="HeldPort"/> keeps the port this listener's from before the first
-/// bind until after the last one: nobody can be given it, and this listener never binds a
-/// port that another fixture holds. A bind can still collide with a child process that another
-/// test starts at that moment (it has a copy of every open socket until its program runs), so
+/// <see cref="HttpListener"/> cannot bind port 0, so the port must be chosen first. A <see cref="HeldPort"/> keeps it this
+/// listener's until the listener is up: nobody can be given it in between. The start can still collide with a child
+/// process that another test starts at that moment (it has a copy of every open socket until its program runs), so
 /// <see cref="Bind"/> then takes a fresh port, a bounded number of times.
 /// </remarks>
 public static class LoopbackListener {
     private const int MaxAttempts = 8;
-    // EADDRINUSE as the managed HttpListener reports it (raw errno); any other teardown failure
-    // still fails the test.
-    private const int EaddrinuseMacOs = 48;
-    private const int EaddrinuseLinux = 98;
-
-    private static readonly ConcurrentDictionary<HttpListener, HeldPort> Held = new();
 
     /// <summary>
     /// Returns a started <see cref="HttpListener"/> bound to <c>http://127.0.0.1:{port}/</c>
@@ -46,36 +36,31 @@ public static class LoopbackListener {
     /// </summary>
     public static (HttpListener Listener, int Port) Bind() {
         for (var attempt = 1; ; attempt++) {
-            var port = new HeldPort();
+            using var port = new HeldPort();
             var listener = new HttpListener();
             listener.Prefixes.Add($"http://127.0.0.1:{port.Port}/");
             try {
                 listener.Start();
-                Held[listener] = port;
                 return (listener, port.Port);
             } catch (HttpListenerException) when (attempt < MaxAttempts) {
-                listener.Close();
-                port.Dispose();
+                Close(listener);
+                listener.Close(); // ended already: this only tells the analyzer so
             }
         }
     }
 
     /// <summary>
-    /// Closes a listener at teardown and lets its port go. On macOS and Linux (the managed
-    /// <see cref="HttpListener"/>) <see cref="HttpListener.Stop"/> already released the endpoint, and
-    /// <see cref="HttpListener.Close"/> releases it again by looking it up, which re-binds the port. The
-    /// listener is finished either way, so an "Address already in use" there is not the test's failure.
+    /// Ends a listener: its port is free and its pending accept throws <see cref="ObjectDisposedException"/>. A fake calls
+    /// this alone, without <see cref="HttpListener.Stop"/> before it.
     /// </summary>
+    /// <remarks>
+    /// <see cref="HttpListener.Abort"/>, not <see cref="HttpListener.Close"/>: on macOS and Linux (the managed listener) a
+    /// Close of a listener that is not started, after a Stop or a failed Start, binds the port once more. It failed by
+    /// chance then: "Address already in use" when somebody else had the port, and an <see cref="ArgumentNullException"/>
+    /// from inside the runtime when a client dialed at that moment.
+    /// </remarks>
     public static void Close(HttpListener listener) {
         ArgumentNullException.ThrowIfNull(listener);
-        try {
-            listener.Close();
-        } catch (HttpListenerException ex) when (ex.ErrorCode is EaddrinuseMacOs or EaddrinuseLinux) {
-            // Nothing of ours is left bound.
-        } finally {
-            if (Held.TryRemove(listener, out var port)) {
-                port.Dispose();
-            }
-        }
+        listener.Abort();
     }
 }
