@@ -10,3 +10,7 @@
 
 ### Fixed (plans)
 - **The step count of a NINA plan is right in the Load dialog**: the lists that hold the steps counted as steps too, so a plan with 6 steps showed 11.
+
+### Fixed (guiding)
+- **Ara says at once that it may not restart the guider**: it knew within seconds, but said so after almost 4 minutes. It keeps looking for the guider meanwhile.
+- **"Not reconnected" goes away when the guider connects**: the notice that the guider failed to recover, or is not connected, stayed after a later connect worked.

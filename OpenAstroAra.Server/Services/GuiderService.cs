@@ -590,6 +590,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 }
             }
             if (ok) {
+                await TakeLinkFailureBackAsync().ConfigureAwait(false);
                 // #1362 — after the state is Connected and outside this try's failure path: the reconcile
                 // contains its own errors and can never turn a good connect into Error.
                 ReconcileTask = ReconcileGuideCameraAsync(guider, ct);
