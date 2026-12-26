@@ -551,7 +551,7 @@ void _same(
 }
 
 /// Of the buttons in the panel that [steps] open, [main] is blue and [quiet]
-/// is not, both ways.
+/// is not, both ways. [shutter]: upright the shutter does what [quiet] does.
 void _oneBlue(
   String what,
   String main,
@@ -559,6 +559,8 @@ void _oneBlue(
   Future<void> Function(_Walk w) steps, {
   Map<String, Object?> rig = const {},
   SimpleRun plan = const SimpleRun(),
+  List<Object> Function()? overrides,
+  bool shutter = false,
 }) {
   testWidgets(
     '$what has one blue button, the same one upright and sideways',
@@ -571,11 +573,11 @@ void _oneBlue(
           FakeRig({..._quiet, ...rig}),
           size: size,
           socket: link.call,
-          overrides: _plan(plan)(),
+          overrides: (overrides ?? _plan(plan))(),
         );
         final w = _Walk(tester, shell, link, sideways: size == _phone.$2);
         await steps(w);
-        w.look('the panel', [main, quiet]);
+        w.look('the panel', [main, if (!shutter || w.sideways) quiet]);
         final fills = {
           for (final id in [main, quiet, 'preflight-skip'])
             id: w.seen['the panel']![id]?.single.split(',').first,
@@ -1224,24 +1226,46 @@ void main() {
     }, rig: _calibration(filters));
   }
 
+  Future<void> focusLast(_Walk w) async {
+    await w.open('preflight');
+    while (w.shell.read(simplePreflightProvider) !=
+        SimplePreflightStep.focus) {
+      await w.tap('preflight-skip');
+    }
+    w.shell.read(_focused.notifier).done();
+    await settle(w.tester);
+  }
+
+  List<Object> onAPier() => [
+    ..._plan(_queue())(),
+    simplePermanentPierProvider.overrideWith(_Pier.new),
+    nightFocusStateProvider.overrideWith((ref) => ref.watch(_focused)),
+  ];
   _same(
     "Preflight's Focus as the last step",
     (w) async {
-      await w.open('preflight');
-      while (w.shell.read(simplePreflightProvider) !=
-          SimplePreflightStep.focus) {
-        await w.tap('preflight-skip');
-      }
-      w.shell.read(_focused.notifier).done();
-      await settle(w.tester);
+      await focusLast(w);
       w.look('Focus', ['simple-focus-preflight-done', 'preflight-skip']);
     },
     rig: _guider('guiding', ready: true),
-    overrides: () => [
-      ..._plan(_queue())(),
-      simplePermanentPierProvider.overrideWith(_Pier.new),
-      nightFocusStateProvider.overrideWith((ref) => ref.watch(_focused)),
-    ],
+    overrides: onAPier,
+  );
+  _oneBlue(
+    "Preflight's Focus as the last step",
+    'simple-focus-preflight-done',
+    'simple-focus-go',
+    focusLast,
+    rig: _guider('guiding', ready: true),
+    overrides: onAPier,
+    shutter: true,
+  );
+  _oneBlue(
+    "Preflight's Focus as the last step with a mask on",
+    'simple-bahtinov-finish',
+    'simple-focus-preflight-done',
+    focusLast,
+    rig: {..._guider('guiding', ready: true), ..._mask},
+    overrides: onAPier,
   );
   _same(
     "Calibration when the Guider's files can't be read",
@@ -1428,6 +1452,8 @@ void main() {
   _same('Best', (w) async {
     await tapInPhoneMenu(w.tester, 'companion-section-best');
     w.look('the list', []);
+    await w.tap('best-filter');
+    w.look('its filters', ['best-type-galaxy', 'best-direction-n']);
   }, overrides: () => [bestTonight]);
 
   // Plan is where the two colours stood side by side: green and blue upright,
@@ -1460,6 +1486,37 @@ void main() {
       await w.pick(_orion);
       await w.open(mode);
     }, plan: plan);
+  }
+
+  // Getting guiding ready comes first, where there is a spot to do it at.
+  for (final (name, rig, main, quiet) in [
+    (
+      '',
+      const <String, Object?>{},
+      'guiding-step-start',
+      'simple-guide-preflight-done',
+    ),
+    (
+      ' without a spot in the sky',
+      _tuning({'spot': null}),
+      'simple-guide-preflight-done',
+      'guiding-step-start',
+    ),
+  ]) {
+    _oneBlue(
+      "Preflight's Guide step$name",
+      main,
+      quiet,
+      (w) async {
+        await w.open('preflight');
+        while (w.shell.read(simplePreflightProvider) !=
+            SimplePreflightStep.guide) {
+          await w.tap('preflight-skip');
+        }
+      },
+      rig: rig,
+      plan: _queue(),
+    );
   }
 
   // Polar Align: the next step is the blue one, and what else is there is quiet.

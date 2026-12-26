@@ -282,6 +282,15 @@ class SimpleGuidePanel extends ConsumerWidget {
         pending == null &&
         !tuning &&
         simplePreflightNext(ref, after: SimplePreflightStep.guide) == null;
+    // Getting guiding ready is the next step while its Start can be pressed,
+    // and the main button: Done is a quiet one beside it.
+    final doneIsQuiet =
+        connected &&
+        ref.watch(
+          guidingTuneProvider.select(
+            (s) => s.loaded && !s.tune.readyTonight && s.tune.spot != null,
+          ),
+        );
     // Before it runs, once connected: what comes next, or what is wrong. The
     // Guiding step's own card says what that does.
     final line = connected && !active && pending == null
@@ -303,7 +312,9 @@ class SimpleGuidePanel extends ConsumerWidget {
         preflightDone: preflightDone
             ? FilledButton(
                 key: const Key('simple-guide-preflight-done'),
-                style: RoutineBody.mainStyle,
+                style: doneIsQuiet
+                    ? RoutineBody.quietStyle
+                    : RoutineBody.mainStyle,
                 onPressed: ref.read(simplePreflightProvider.notifier).next,
                 child: Text(l10n.preflightDoneStartImaging),
               )
@@ -323,6 +334,7 @@ class SimpleGuidePanel extends ConsumerWidget {
             if (preflightDone)
               FilledButton(
                 key: const Key('simple-guide-preflight-done'),
+                style: doneIsQuiet ? PhoneFoot.quietColors : null,
                 onPressed: ref.read(simplePreflightProvider.notifier).next,
                 child: Text(l10n.preflightDoneStartImaging),
               ),
