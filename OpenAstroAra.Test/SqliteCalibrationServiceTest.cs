@@ -15,6 +15,7 @@
 using Microsoft.Data.Sqlite;
 using NUnit.Framework;
 using OpenAstroAra.Core.Enums;
+using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Sequencer.Conditions;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
@@ -1016,7 +1017,8 @@ namespace OpenAstroAra.Test {
             // it, and neither should this test. The gate's shape is verified in the JSON directly.
             using var doc = System.Text.Json.JsonDocument.Parse(stored.Body.GetRawText());
             var bodyItems = doc.RootElement.GetProperty("Items").EnumerateArray().ToList();
-            var waitNode = bodyItems.Single(i => i.GetProperty("$type").GetString()!.Contains("WaitForSunAltitude", StringComparison.Ordinal));
+            // The first wait keeps the run still while the sun is up (its own test below); this one is the twilight gate.
+            var waitNode = bodyItems.Last(i => i.GetProperty("$type").GetString()!.Contains("WaitForSunAltitude", StringComparison.Ordinal));
             var waitData = waitNode.GetProperty("Data");
             Assert.That(waitData.GetProperty("Offset").GetDouble(), Is.EqualTo(-8), "the twilight sun altitude gate is enforced");
             Assert.That(waitData.GetProperty("Comparator").GetInt32(), Is.EqualTo((int)ComparisonOperator.LessThan),
@@ -1136,12 +1138,66 @@ namespace OpenAstroAra.Test {
             using var doc = System.Text.Json.JsonDocument.Parse(stored!.Body.GetRawText());
             var types = doc.RootElement.GetProperty("Items").EnumerateArray()
                 .Select(i => i.GetProperty("$type").GetString()!).ToList();
-            Assert.That(types[0], Does.Contain("CoolCamera"));
-            Assert.That(types[1], Does.Contain("WaitForSunAltitude"));
+            Assert.That(types[3], Does.Contain("CoolCamera"));
+            Assert.That(types[4], Does.Contain("WaitForSunAltitude"));
             var block = doc.RootElement.GetProperty("Items").EnumerateArray().Single(i => i.TryGetProperty("Items", out _));
             var rotate = block.GetProperty("Items").EnumerateArray()
                 .Single(i => i.GetProperty("$type").GetString()!.Contains("MoveRotatorMechanical", StringComparison.Ordinal));
             Assert.That(rotate.GetProperty("MechanicalPosition").GetDouble(), Is.EqualTo(90));
+        }
+
+        // #1185: the slew is real now. A run started by day used to pass the twilight wait at once (the sun is above it), so
+        // the telescope would have turned in daylight, and the camera would have been kept cold for hours.
+        [Test]
+        public async Task Sky_flats_started_by_day_wait_for_the_sun_to_set_before_they_cool_or_move() {
+            var items = await SkyFlatItemsAsync();
+
+            var wait = items.FindIndex(i => i.Type.Contains("WaitForSunAltitude", StringComparison.Ordinal));
+            var data = items[wait].Node.GetProperty("Data");
+            Assert.That(data.GetProperty("Comparator").GetInt32(), Is.EqualTo((int)ComparisonOperator.GreaterThan), "waits while the sun is higher");
+            Assert.That(data.GetProperty("Offset").GetDouble(), Is.Zero, "0 is the horizon itself");
+            Assert.That(items.FindIndex(i => i.Type.Contains("CoolCamera", StringComparison.Ordinal)), Is.EqualTo(wait + 1));
+            Assert.That(items.FindIndex(i => i.Type.Contains("SlewScopeToAltAz", StringComparison.Ordinal)), Is.GreaterThan(wait + 1));
+        }
+
+        // The go-to refuses while the sun is up, so a wait that ends after sunrise would lose the morning's flats.
+        [TestCase(-9, -9)]
+        [TestCase(-1, -1)]
+        [TestCase(-0.5, -1)]
+        [TestCase(0, -1)]
+        [TestCase(5, -1)]
+        public async Task The_sky_flats_wait_for_the_morning_ends_before_sunrise_whatever_the_setting(double setting, double waitsFor) {
+            var profile = new InMemoryProfileStore();
+            profile.PutSafetyPolicies(profile.GetSafetyPolicies() with { SkyFlatSunAltitude = setting });
+
+            var items = await SkyFlatItemsAsync(profile);
+
+            var data = items.Last(i => i.Type.Contains("WaitForSunAltitude", StringComparison.Ordinal)).Node.GetProperty("Data");
+            Assert.That(data.GetProperty("Offset").GetDouble(), Is.EqualTo(waitsFor));
+        }
+
+        // As NINA's flat wizard: the stars trail out of the flats, and a mount nobody watches does not track on to the meridian.
+        [Test]
+        public async Task Sky_flats_stop_guiding_and_tracking_before_they_wait_and_tracking_again_after_the_slew() {
+            var items = await SkyFlatItemsAsync();
+
+            Assert.That(items[0].Type, Does.Contain("StopGuiding"), "a guider with no star at twilight must not hold the flats");
+            Assert.That(items[1].Type, Does.Contain("SetTracking"), "the wait can be a whole day");
+            Assert.That(items[1].Node.GetProperty("TrackingMode").GetInt32(), Is.EqualTo((int)TrackingMode.Stopped));
+            Assert.That(items[2].Type, Does.Contain("WaitForSunAltitude"));
+            var slew = items.FindIndex(i => i.Type.Contains("SlewScopeToAltAz", StringComparison.Ordinal));
+            Assert.That(items[slew + 1].Type, Does.Contain("SetTracking"));
+            Assert.That(items[slew + 1].Node.GetProperty("TrackingMode").GetInt32(), Is.EqualTo((int)TrackingMode.Stopped));
+            Assert.That(items.FindIndex(i => i.Node.TryGetProperty("Items", out _)), Is.EqualTo(slew + 2), "the first set of flats");
+        }
+
+        private async Task<List<(string Type, System.Text.Json.JsonElement Node)>> SkyFlatItemsAsync(IProfileStore? profile = null) {
+            var store = new FileSequenceService(_dir);
+            await InsertFrameAsync(Session, "light", "Ha", 300, 100, "M42", coolerSetpointC: -20);
+            var plan = await new SqliteCalibrationService(_db, store, profile).GenerateMatchingFlatsAsync(
+                Session, new MatchingFlatsRequestDto(null, null, GenerateOnly: false, Flavor: "sky"), idempotencyKey: null, CancellationToken.None);
+            var stored = await store.GetAsync(plan.GeneratedSequenceId!.Value, CancellationToken.None);
+            return stored!.Body.GetProperty("Items").EnumerateArray().Select(i => (i.GetProperty("$type").GetString()!, i.Clone())).ToList();
         }
 
         [Test]

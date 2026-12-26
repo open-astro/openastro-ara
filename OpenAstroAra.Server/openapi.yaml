@@ -275,6 +275,7 @@ paths:
     post:
       tags:
         - Equipment
+      description: 'The 409 problem carries the `reason` `guide-camera-in-use` (ADR 0022): the device is the connected guider''s own camera. `force=true` connects it all the same.'
       parameters:
         - name: Idempotency-Key
           in: header
@@ -291,8 +292,24 @@ paths:
               $ref: '#/components/schemas/ConnectRequestDto'
         required: true
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/camera/disconnect:
     post:
       tags:
@@ -978,6 +995,7 @@ paths:
     post:
       tags:
         - Equipment
+      description: 'A 409 problem carries a stable `reason` (ADR 0022): `filter-wheel-not-connected`, or `manual-wheel-no-filters` when the manual filter wheel has no filters.'
       parameters:
         - name: Idempotency-Key
           in: header
@@ -990,12 +1008,29 @@ paths:
               $ref: '#/components/schemas/FilterChangeRequestDto'
         required: true
       responses:
-        '200':
-          description: OK
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationAcceptedDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/equipment/filterwheel/installed:
     post:
       tags:
         - Equipment
+      description: 'A 409 problem carries a stable `reason` (ADR 0022): `not-manual-filter-wheel` when the manual filter wheel is not the selected one, `filter-wheel-not-connected` or `manual-wheel-no-filters`.'
       requestBody:
         content:
           application/json:
@@ -1021,6 +1056,7 @@ paths:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `not-manual-filter-wheel` (ADR 0022).
       responses:
         '204':
           description: No Content
@@ -1083,6 +1119,7 @@ paths:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `offset-calibration-not-running` (ADR 0022).
       operationId: CancelFilterOffsetCalibration
       responses:
         '204':
@@ -1097,6 +1134,7 @@ paths:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `offset-calibration-no-results` (ADR 0022).
       operationId: SaveFilterOffsetCalibration
       responses:
         '204':
@@ -1111,6 +1149,7 @@ paths:
     post:
       tags:
         - Equipment
+      description: The 409 problem carries the `reason` `offset-calibration-no-results` (ADR 0022).
       operationId: DiscardFilterOffsetCalibration
       responses:
         '204':
@@ -2975,6 +3014,7 @@ paths:
     post:
       tags:
         - Autofocus
+      description: The 409 problem carries the `reason` `autofocus-not-running` (ADR 0022).
       operationId: CancelAutofocus
       responses:
         '202':
@@ -16707,6 +16747,12 @@ components:
         - offset-calibration-manual-wheel
         - offset-calibration-relative-focuser
         - offset-calibration-no-filter
+        - offset-calibration-not-running
+        - offset-calibration-no-results
+        - autofocus-not-running
+        - not-manual-filter-wheel
+        - manual-wheel-no-filters
+        - guide-camera-in-use
       type: string
       description: 'The cause of a refusal: the `reason` extension of a 409 or 422 problem. See ADR 0022.'
     ReleaseNotesDto:

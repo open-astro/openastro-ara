@@ -347,7 +347,7 @@ Delete unconditionally:
 - All `NINA/External/<vendor>/` folders containing bundled DLLs
 - `Accord.Imaging/` — audit first; if anything kept truly references it, vendor only the specific source files needed and delete the rest. *(Audited and deleted in #1386: nothing referenced it; the three Accord.Math/Statistics calls were replaced by System.Numerics, a twelve-line interpolation and Box-Muller.)*
 
-For each deleted equipment device class, **leave the abstraction interface** (`ICamera`, `ITelescope`, `IFocuser`, `IFilterWheel`, `IRotator`, `IFlatPanel`, `ISwitch`, `IWeatherData`, `IDome`, `ISafetyMonitor`, `IGuider`) intact in `OpenAstroAra.Equipment` — only concrete implementations are deleted. *(Superseded for `ICamera`, `ITelescope`, `IFocuser`, `IFilterWheel`, `IRotator`, `IWeatherData` and `ISafetyMonitor`: nothing used them, and #1546 deleted them.)*
+For each deleted equipment device class, **leave the abstraction interface** (`ICamera`, `ITelescope`, `IFocuser`, `IFilterWheel`, `IRotator`, `IFlatPanel`, `ISwitch`, `IWeatherData`, `IDome`, `ISafetyMonitor`, `IGuider`) intact in `OpenAstroAra.Equipment` — only concrete implementations are deleted. *(Superseded for `ICamera`, `ITelescope`, `IFocuser`, `IFilterWheel`, `IRotator`, `IWeatherData` and `ISafetyMonitor`: nothing used them, and #1546 deleted them. Also for `IFlatPanel` (in the code `IFlatDevice`), deleted under #1545.)*
 
 Update `OpenAstroAra.sln` to remove deleted project references.
 
@@ -7297,7 +7297,7 @@ Inherits NINA's existing implementation; ARA preserves verbatim.
 
 When user picks sky flats:
 
-- Sequencer waits until morning astronomical twilight starts (or evening if running backwards)
+- Sequencer waits until morning astronomical twilight starts (or evening if running backwards). Sky flats that Ara starts by itself after a night are for the next dawn only; flats that a person starts may still wait for the evening
 - Slews to zenith (or user-configured sky-flat target — typically east in evening, west in morning to avoid the brightening/darkening direction)
 - For each filter:
   - Auto-exposure to target ADU (sky brightness changes rapidly during twilight, so exposure time must adapt frame-to-frame)

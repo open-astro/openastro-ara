@@ -39,6 +39,7 @@ import 'package:openastroara/state/software_state.dart' show RigAway, rigAwayPro
 import 'package:openastroara/state/stats/guiding_rms_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/widgets/imaging/histogram_strip.dart';
+import '../support/frame_events.dart';
 import '../support/settings_values.dart';
 
 // The Monitor state module (#1724): rig, run and frame set through fakes, and
@@ -1011,11 +1012,28 @@ void main() {
       addTearDown(ws.close);
       final r = await _rig(run: _running(), events: ws.stream);
       final rms = r.c.read(guidingRmsProvider.notifier) as _Rms;
-      ws.add(WsEvent(type: 'frame.complete', ts: DateTime.utc(2026, 11, 11), seq: 1, payload: const {'frame_id': 'f1'}));
+      ws.add(WsEvent(type: 'frame.complete', ts: DateTime.utc(2026, 11, 11), seq: 1, payload: frameComplete('f1')));
       await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
       expect(r.read().lastFrame.frames.single.id, 'f1');
       expect(rms.refreshes, 1, reason: 'otherwise the RMS graph freezes at the series read when Monitor opened');
+    });
+
+    test("a frame's analysis fills it in, a malformed frame event adds nothing", () async {
+      final ws = StreamController<WsEvent>();
+      addTearDown(ws.close);
+      final r = await _rig(run: _running(), events: ws.stream);
+      for (final (type, payload) in [
+        ('frame.complete', {'frame_id': 'no-session'}),
+        ('frame.analyzed', {...frameAnalyzed('f1'), 'star_count': 'many'}),
+        ('frame.analyzed', frameAnalyzed('f1')),
+      ]) {
+        ws.add(WsEvent(type: type, ts: DateTime.utc(2026, 11, 11), seq: 1, payload: payload));
+      }
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(r.read().lastFrame.frames.map((f) => f.id), ['f1']);
+      expect((r.c.read(guidingRmsProvider.notifier) as _Rms).refreshes, 1);
     });
 
     test("the session start stays the run's first frames after the oldest are dropped", () async {

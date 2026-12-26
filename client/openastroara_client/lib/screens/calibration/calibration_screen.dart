@@ -20,6 +20,7 @@ import '../../util/sky_tonight.dart' show nextTwilight;
 import '../../theme/ara_colors.dart';
 import '../../widgets/library/load_more_button.dart';
 import '../../util/friendly_error.dart';
+import '../../util/sky_flats_note.dart';
 import '../../l10n/l10n.dart';
 import '../../widgets/adaptive_controls.dart';
 
@@ -829,6 +830,8 @@ class _MatchingFlatsDialogState extends ConsumerState<MatchingFlatsDialog> {
                 ? l.calibrationLightPanelNote
                 : l.calibrationLightScreenNote,
             ?twilight,
+            if (light == SimpleFlatLight.sky)
+              skyFlatsMove(l, ref.watch(safetyPoliciesProvider).value),
           ].join(' '),
           key: const Key('flats-light-note'),
           style: dim,
