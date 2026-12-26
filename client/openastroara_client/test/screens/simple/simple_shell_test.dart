@@ -6644,7 +6644,7 @@ void main() {
       }
       final card = find.byKey(const Key('simple-rig-card'));
       final buttons = find.descendant(of: card, matching: find.byWidgetPredicate((w) => w is ButtonStyleButton));
-      expect(buttons, findsNWidgets(upright ? 5 : 4), reason: 'Reconnect, two Connects, Add by address, and × upright');
+      expect(buttons, findsNWidgets(upright ? 6 : 5), reason: 'Reconnect, two Connects, Set up a new SBC, Add by address, and × upright');
       for (final e in buttons.evaluate().toList()) {
         // The card scrolls when its list outgrows the room.
         await tester.ensureVisible(find.byWidget(e.widget));
