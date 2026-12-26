@@ -47,6 +47,7 @@ namespace OpenAstroAra.Test {
         private static readonly string[] CloseThenStop = ["close", "dome stop"];
         private static readonly string[] ParkOnly = ["park"];
         private static readonly string[] ParkUnparkResume = ["park", "unpark", "resume"];
+        private static readonly string[] ParkParkClose = ["park", "park", "close"];
         private static readonly string[] ParkUnparkPark = ["park", "unpark", "park"];
 
         private static Task AWhileAsync() => DomeRigForSafety.AWhileAsync();
@@ -152,6 +153,57 @@ namespace OpenAstroAra.Test {
 
             Assert.That(rig.DomeCommands, Is.Empty);
             Assert.That(rig.Commands, Is.EqualTo(ParkUnparkResume), "the dome is open, so the plan goes on by itself");
+        }
+
+        // A poll comes every 10 s, and a reaction can take longer: it stops guiding and the routines before it parks.
+        [Test]
+        public async Task Safe_while_the_reaction_still_runs_leaves_the_dome_open_and_the_next_rain_closes_it([Values] bool autoResume) {
+            rig.AutoResume = autoResume;
+            var theMountAnswers = await rig.UnsafeWithASlowParkAsync();
+            await rig.WeatherAsync(safe: true);
+            await AWhileAsync();
+            await theMountAnswers();
+            if (autoResume) {
+                await rig.ToldAsync(Resumed);
+            }
+            await AWhileAsync();
+
+            Assert.That(rig.Commands, Is.EqualTo(autoResume ? ParkUnparkResume : ParkOnly), "the dome stays open in good weather");
+            Assert.That(rig.Safety.IsHoldingRig, Is.False);
+
+            await rig.CloseForTheWeatherAsync();
+            Assert.That(rig.DomeCommands, Is.EqualTo(CloseOnly));
+        }
+
+        [Test]
+        public async Task Safe_for_a_moment_while_the_reaction_still_runs_keeps_neither_the_dome_open_nor_the_plan_forgotten() {
+            rig.AutoResume = false;
+            var theMountAnswers = await rig.UnsafeWithASlowParkAsync();
+            await rig.WeatherAsync(safe: true);
+            await rig.WeatherAsync(safe: false);
+            await theMountAnswers();
+            await rig.ToldAsync(SafetyReactionService.DomeClosedTitle);
+            Assert.That(rig.Log, Is.EqualTo(ParkThenClose));
+
+            await rig.WeatherAsync(safe: true);
+            await rig.ToldAsync(SafetyReactionService.OpenTheDomeTitle);
+            Assert.That(Told(SafetyReactionService.OpenTheDomeTitle).Message, Does.Contain("then press Resume"), "the plan still waits for the person");
+        }
+
+        [Test]
+        public async Task Rain_right_after_a_safe_reading_does_not_wait_for_an_automatic_resume() {
+            await rig.CloseForTheWeatherAsync();
+            rig.Shutter = ShutterState.ShutterOpen;
+            rig.Safety.ResumeDelayFromMinutes = _ => TimeSpan.FromMinutes(30);
+            var sent = new TaskCompletionSource();
+            rig.SafeIsSent = () => sent.Task;
+            var safe = rig.WeatherAsync(safe: true);
+            var theMountAnswers = await rig.UnsafeWithASlowParkAsync();
+            sent.SetResult(); // the safe reading arms its countdown only now
+            await safe;
+            await theMountAnswers();
+
+            await DomeRigForSafety.UntilAsync(() => rig.DomeCommands.Count == 2, "the dome to close again");
         }
 
         [Test]
@@ -262,6 +314,19 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Log.Skip(before), Is.Empty);
         }
 
+        // The reaction starts anew with the daemon, as on a rig without a dome: it parks, and then the dome closes.
+        [Test]
+        public async Task After_a_restart_of_the_daemon_in_bad_weather_the_reaction_runs_again() {
+            rig.ReadsUntilParked = int.MaxValue;
+            await rig.WeatherAsync(safe: false);
+            rig.Restart();
+            Assert.That(rig.DomeCommands, Is.Empty);
+            rig.ReadsUntilParked = 1;
+
+            await rig.CloseForTheWeatherAsync();
+            Assert.That(rig.Commands, Is.EqualTo(ParkParkClose));
+        }
+
         [Test]
         public async Task A_restart_of_the_daemon_ends_a_closing_that_waits() {
             rig.ReadsUntilParked = int.MaxValue;
@@ -340,7 +405,7 @@ namespace OpenAstroAra.Test {
             await AWhileAsync();
 
             Assert.That(rig.Commands.Skip(before), Is.Empty, "the mount stays parked, and the plan paused");
-            Assert.That(Told(SafetyReactionService.OpenTheDomeTitle).Message, Does.Contain(line).And.Contain("Ara never opens the dome"));
+            Assert.That(Told(SafetyReactionService.OpenTheDomeTitle).Message, Does.Contain(line).And.Contain("Ara never opens the dome").And.Not.Contain("parked"), "Ara does not know here where the mount is");
             Assert.That(rig.Safety.IsHoldingRig, Is.False, "the plan is the person's now");
             rig.Sequencer.Verify(s => s.MarkPausedBehindDomeAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(rig.Run)), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
         }
@@ -416,6 +481,36 @@ namespace OpenAstroAra.Test {
             rig.Shutter = ShutterState.ShutterOpen; // the person opens it, and it rains again
             await rig.WeatherAsync(safe: false);
             await DomeRigForSafety.UntilAsync(() => rig.DomeCommands.Count == 2, "the dome to close again");
+        }
+
+        [Test]
+        public async Task A_monitor_that_misses_a_poll_while_the_automatic_resume_counts_down_does_not_silence_Ara() {
+            await rig.CloseForTheWeatherAsync();
+            rig.Safety.ResumeDelayFromMinutes = _ => TimeSpan.FromMinutes(30);
+            await rig.WeatherAsync(safe: true);
+            await rig.WeatherAsync(safe: null);
+            await AWhileAsync();
+            rig.Safety.ResumeDelayFromMinutes = _ => TimeSpan.Zero;
+            await rig.WeatherAsync(safe: true);
+
+            await rig.ToldAsync(SafetyReactionService.OpenTheDomeTitle);
+        }
+
+        [Test]
+        public async Task A_shower_while_a_shutter_still_closes_does_not_lose_the_automatic_resume() {
+            var motor = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            rig.Moving = () => motor.Task;
+            await rig.WeatherAsync(safe: false);
+            await DomeRigForSafety.UntilAsync(() => rig.Shutter == ShutterState.ShutterClosing, "the shutter to move");
+            await rig.WeatherAsync(safe: true);
+            await AWhileAsync(); // the countdown is over, and waits for the shutter
+            await rig.WeatherAsync(safe: false);
+            await AWhileAsync();
+            await rig.WeatherAsync(safe: true);
+
+            rig.Shutter = ShutterState.ShutterOpen; // it never closed, and the person opened it again
+            motor.SetException(new InvalidOperationException("the motor is blocked"));
+            await rig.ToldAsync(Resumed);
         }
 
         // The person did not press Resume between two showers: the plan still waits, and the reaction finds it again.

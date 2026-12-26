@@ -16,11 +16,13 @@ using OpenAstroAra.Equipment.Equipment.MyDome;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -63,6 +65,8 @@ namespace OpenAstroAra.Test {
         /// <summary>What the mount waits for before it answers a park.</summary>
         public Func<Task> ParkAnswers { get; set; } = () => Task.CompletedTask;
         public Action OnUnpark { get; set; } = () => { };
+        /// <summary>What the word "safe again" to the apps waits for.</summary>
+        public Func<Task> SafeIsSent { get; set; } = () => Task.CompletedTask;
         /// <summary>Who stopped the mount after the park was asked for.</summary>
         public volatile string? MountStoppedBy;
 
@@ -180,8 +184,15 @@ namespace OpenAstroAra.Test {
                     }
                 })
                 .Returns(Task.CompletedTask);
+            var apps = new Mock<IWsBroadcaster>();
+            apps.Setup(a => a.PublishAsync(It.IsAny<WsEvent>(), It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
+                .Returns(async (WsEvent sent, JsonElement _, CancellationToken _) => {
+                    if (sent == WsEventCatalog.SafetySafe) {
+                        await SafeIsSent();
+                    }
+                });
             Safety = new SafetyReactionService(_monitor.Object, station ?? _station.Object, profiles: _profiles.Object, sequencerResolver: sequencer ?? (() => Sequencer.Object),
-                telescope: telescope ?? Telescope.Object, notifications: notifications.Object, centeringResolver: centering, goingDown: Host,
+                telescope: telescope ?? Telescope.Object, notifications: notifications.Object, ws: apps.Object, centeringResolver: centering, goingDown: Host,
                 dome: dome ?? (() => _dome.Object), emergencyStops: () => Interlocked.Read(ref _emergencyStops),
                 shutdownLadderRuns: () => LadderRuns) {
                 ResumeDelayFromMinutes = _ => TimeSpan.FromMilliseconds(30),
@@ -256,6 +267,21 @@ namespace OpenAstroAra.Test {
         public async Task CloseForTheWeatherAsync() {
             await WeatherAsync(safe: false);
             await ToldAsync(SafetyReactionService.DomeClosedTitle);
+        }
+
+        /// <summary>Unsafe, with a mount that does not answer the park yet: the reaction is still at work. The result lets the
+        /// mount answer and waits for the reaction's end.</summary>
+        public async Task<Func<Task>> UnsafeWithASlowParkAsync() {
+            var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            ParkAnswers = () => answer.Task;
+            var parks = Commands.Count(c => c == "park");
+            var reaction = WeatherAsync(safe: false);
+            await UntilAsync(() => Commands.Count(c => c == "park") > parks, "the park");
+            return () => {
+                ParkAnswers = () => Task.CompletedTask;
+                answer.SetResult();
+                return reaction;
+            };
         }
 
         public Task ToldAsync(string title) => UntilAsync(() => Notices.Any(n => n.Title == title), "the notice \"" + title + "\"");

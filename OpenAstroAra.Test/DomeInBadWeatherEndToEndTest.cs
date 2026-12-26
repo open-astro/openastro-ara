@@ -200,6 +200,18 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_Resume_in_the_rain_behind_a_closed_dome_does_not_ask_to_open_it() {
+            await StartAsync();
+            await ItRainsAsync();
+
+            var refused = await RefusedAsync();
+            Assert.That((refused.Cause, refused.Message), Is.EqualTo((RefusalCatalog.DomeNotOpen, "It is still unsafe. When it is safe again, open the dome and press Resume.")));
+            Assert.That(refused.Parameters!["dome"], Is.EqualTo("still_unsafe"));
+            NothingMoved("it rains");
+            Assert.That(await StateAsync(), Is.EqualTo(SequenceRunState.Paused));
+        }
+
+        [Test]
         public async Task A_dome_the_person_disconnected_is_theirs_and_does_not_hold_their_Resume() {
             await StartAsync();
             await ItRainsAsync();

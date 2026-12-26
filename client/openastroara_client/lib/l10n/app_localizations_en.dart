@@ -9288,6 +9288,7 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.selectLogic(dome, {
       'closed': 'The dome is closed. Open it, then press Resume.',
       'not_seen': 'Ara cannot see whether the dome is open. Open it fully and connect it again, then press Resume.',
+      'still_unsafe': 'It is still unsafe. When it is safe again, open the dome and press Resume.',
       'other': 'The dome is not fully open. Open it fully, then press Resume.',
     });
     return '$_temp0';

@@ -9288,6 +9288,7 @@ class AppLocalizationsPt extends AppLocalizations {
     String _temp0 = intl.Intl.selectLogic(dome, {
       'closed': 'The dome is closed. Open it, then press Resume.',
       'not_seen': 'Ara cannot see whether the dome is open. Open it fully and connect it again, then press Resume.',
+      'still_unsafe': 'It is still unsafe. When it is safe again, open the dome and press Resume.',
       'other': 'The dome is not fully open. Open it fully, then press Resume.',
     });
     return '$_temp0';
@@ -22998,6 +22999,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     String _temp0 = intl.Intl.selectLogic(dome, {
       'closed': 'A cúpula está fechada. Abra-a e toque em Retomar.',
       'not_seen': 'O Ara não consegue ver se a cúpula está aberta. Abra-a por completo, conecte-a de novo e toque em Retomar.',
+      'still_unsafe': 'Ainda está inseguro. Quando ficar seguro de novo, abra a cúpula e toque em Retomar.',
       'other': 'A cúpula não está totalmente aberta. Abra-a por completo e toque em Retomar.',
     });
     return '$_temp0';

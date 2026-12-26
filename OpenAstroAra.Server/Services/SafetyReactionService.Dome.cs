@@ -107,6 +107,7 @@ public sealed partial class SafetyReactionService {
             }
             var wait = new CancellationTokenSource();
             // The last closing, and an automatic resume this weather ended: it may still bring the mount back to its park.
+            // The bad weather cancelled it, so it waits for no closing itself.
             var before = Task.WhenAll(_closing, _resumeWorker ?? Task.CompletedTask);
             _closingWaits = wait;
             _closing = Task.Run(() => CloseTheDomeAsync(before, wait, park, why, emergencyStops), CancellationToken.None);
@@ -290,6 +291,7 @@ public sealed partial class SafetyReactionService {
 
     internal const string DomeClosedLine = "The dome is closed. Open it, then press Resume.";
     internal const string DomeNotFullyOpenLine = "The dome is not fully open. Open it fully, then press Resume.";
+    internal const string StillUnsafeLine = "It is still unsafe. When it is safe again, open the dome and press Resume.";
     internal const string DomeNotSeenLine = "Ara cannot see whether the dome is open. Open it fully and connect it again, then press Resume.";
 
     /// <summary>Why a run the weather paused behind a dome cannot go on now, or null: the dome reads fully open, or the
@@ -324,17 +326,16 @@ public sealed partial class SafetyReactionService {
     /// waits for the park ends: the plan may move the mount from here on. <c>Unsafe</c>: conditions read unsafe now, so the
     /// mount is not brought out of its park.</summary>
     internal (string? Line, bool Unsafe) ThePersonResumes() {
-        if (DomeInTheWay() is { } line) {
-            return (line, false);
-        }
+        var line = DomeInTheWay();
         bool ended, unsafeNow;
         lock (_lock) {
-            if (_shutterCloses) {
-                return (DomeNotFullyOpenLine, false);
+            unsafeNow = _lastSafe == false || (_unsafeReactionLatched && _lastSafe != true);
+            line ??= _shutterCloses ? DomeNotFullyOpenLine : null;
+            if (line is not null) {
+                return (unsafeNow ? StillUnsafeLine : line, unsafeNow); // nobody opens a dome in the rain because Ara said so
             }
             ended = _closingWaits is not null;
             EndTheWaitingClosingLocked();
-            unsafeNow = _lastSafe == false || (_unsafeReactionLatched && _lastSafe != true);
         }
         if (ended) {
             _ = NotifyQuietlyAsync(NotificationSeverity.Warning, DomeStillOpenTitle,
@@ -354,13 +355,13 @@ public sealed partial class SafetyReactionService {
         ids = await StillPausedForTheWeatherAsync(ids).ConfigureAwait(false);
         if (ids.Count == 0) {
             await NotifyQuietlyAsync(NotificationSeverity.Info, OpenTheDomeTitle,
-                "It is safe again. No plan waits. The mount stays parked, and Ara never opens the dome: open it yourself when you need it.", NotificationConditions.Unsafe).ConfigureAwait(false);
+                "It is safe again. No plan waits. Ara never opens the dome: open it yourself when you need it.", NotificationConditions.Unsafe).ConfigureAwait(false);
             return;
         }
         await MarkBehindTheDomeAsync(ids).ConfigureAwait(false);
         LogDomeHoldsResume(line);
         await NotifyQuietlyAsync(NotificationSeverity.Warning, OpenTheDomeTitle,
-            $"It is safe again. {line} The plan stays paused and the mount stays parked until then. Ara never opens the dome.", NotificationConditions.Unsafe).ConfigureAwait(false);
+            $"It is safe again. {line} The plan stays paused and Ara does not move the mount until then. Ara never opens the dome.", NotificationConditions.Unsafe).ConfigureAwait(false);
     }
 
     // The automatic resume finds the dome no longer open after the mount left its park: back to the park, and the person decides.

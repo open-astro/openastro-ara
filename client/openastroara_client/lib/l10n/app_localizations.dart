@@ -15197,10 +15197,10 @@ abstract class AppLocalizations {
   /// **'The Bahtinov readout is running. Finish it and take the mask off, then try again.'**
   String get refusalBahtinovFocusActive;
 
-  /// Refusal (dome-not-open): Resume of a plan that bad weather paused, while the dome does not read fully open; dome is what the rig reads
+  /// Refusal (dome-not-open): Resume of a plan that bad weather paused, while the dome does not read fully open; dome is what the rig reads, or still_unsafe while the weather is still bad
   ///
   /// In en, this message translates to:
-  /// **'{dome, select, closed{The dome is closed. Open it, then press Resume.} not_seen{Ara cannot see whether the dome is open. Open it fully and connect it again, then press Resume.} other{The dome is not fully open. Open it fully, then press Resume.}}'**
+  /// **'{dome, select, closed{The dome is closed. Open it, then press Resume.} not_seen{Ara cannot see whether the dome is open. Open it fully and connect it again, then press Resume.} still_unsafe{It is still unsafe. When it is safe again, open the dome and press Resume.} other{The dome is not fully open. Open it fully, then press Resume.}}'**
   String refusalDomeNotOpen(String dome);
 
   /// Settings, Unattended running: under Auto-resume when safe

@@ -261,15 +261,22 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 _ => (monitorSafe ?? true) && (weatherSafe ?? true),
             };
 
+            // #1901 — only "Pause + park + close dome" knows a dome.
+            var dome = nowSafe == false && ParseAction(tickPolicy?.OnUnsafe) is UnsafeAction.PauseAndPark ? ReadDome() : DomeReads.None;
             Transition transition;
             lock (_lock) {
                 if (_disposed) {
                     return;
                 }
                 transition = ClassifyTransition(_lastSafe, nowSafe);
-                if (transition == Transition.None && nowSafe == true && _unsafeReactionLatched && _behindDome) {
-                    // Unsafe, then no reading, then safe: the person still has to hear that the dome can be opened.
+                if (transition == Transition.None && nowSafe == true && _behindDome
+                        && (_unsafeReactionLatched || (_lastSafe is null && _pausedRunIds.Count > 0))) {
+                    // Unsafe, or an automatic resume that counted down, then no reading, then safe: the person still has to
+                    // hear that the dome can be opened.
                     transition = Transition.BecameSafe;
+                }
+                if (transition == Transition.BecameSafe && _reacting && _behindDome) {
+                    transition = Transition.None; // the reaction in hand ends first, and turns to it then
                 }
                 _lastSafe = nowSafe;
                 if (nowSafe == true) {
@@ -297,16 +304,30 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     } else {
                         _reacting = true;
                         _unsafeReactionLatched = true;
+                        _behindDome = dome is not (DomeReads.None or DomeReads.NoShutter);
                     }
                 }
             }
 
             switch (transition) {
                 case Transition.BecameUnsafe:
+                    Action? closeTheDome = null;
+                    var safeMeanwhile = false;
                     try {
-                        await ReactToUnsafeAsync(dto, breaches, monitorSafe == false).ConfigureAwait(false);
+                        closeTheDome = await ReactToUnsafeAsync(dto, breaches, monitorSafe == false, tickPolicy, dome).ConfigureAwait(false);
                     } finally {
-                        lock (_lock) { _reacting = false; }
+                        lock (_lock) {
+                            _reacting = false;
+                            safeMeanwhile = _behindDome && _lastSafe == true;
+                            if (safeMeanwhile) {
+                                _unsafeReactionLatched = false; // the next bad weather gets its reaction
+                            } else {
+                                closeTheDome?.Invoke(); // beside the reaction, and its words come after the reaction's
+                            }
+                        }
+                    }
+                    if (safeMeanwhile) {
+                        await OnBecameSafeAsync().ConfigureAwait(false);
                     }
                     break;
                 case Transition.BecameSafe:
@@ -351,9 +372,10 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
     // breaches/monitorUnsafe ride in as the FIRING tick's own locals — an
     // overlapping slow tick must not be able to re-attribute the reasons
     // (round-2 review race).
-    private async Task ReactToUnsafeAsync(SafetyMonitorDto? monitor, IReadOnlyList<string> breaches, bool monitorUnsafe) {
+    // Returns the closing of the dome, for the caller to start, or null: there is none to close.
+    private async Task<Action?> ReactToUnsafeAsync(SafetyMonitorDto? monitor, IReadOnlyList<string> breaches, bool monitorUnsafe,
+            SafetyPoliciesDto? policy, DomeReads dome) {
         var emergencyStops = EmergencyStopCount();
-        var policy = ReadPolicies();
         var action = ParseAction(policy?.OnUnsafe);
         if (policy is not null && ParseActionIsFallback(policy.OnUnsafe)) {
             LogUnknownActionToken(policy.OnUnsafe);
@@ -376,10 +398,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
         var pausedRuns = 0;
         var abortedRuns = 0;
         var waitingRuns = 0;
-        // #1901 — only "Pause + park + close dome" knows a dome.
-        var dome = action is UnsafeAction.PauseAndPark ? ReadDome() : DomeReads.None;
         var behindDome = dome is not (DomeReads.None or DomeReads.NoShutter);
-        lock (_lock) { _behindDome = behindDome; }
         if (action is UnsafeAction.PauseAndPark) {
             IReadOnlyCollection<Guid> ids = await PauseActiveRunsAsync().ConfigureAwait(false);
             pausedRuns = ids.Count;
@@ -454,7 +473,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             message += " Weather thresholds also breached: " + string.Join("; ", breaches) + ".";
         }
         await NotifyQuietlyAsync(severity, title, message, NotificationConditions.Unsafe).ConfigureAwait(false);
-        closeTheDome?.Invoke(); // beside the reaction, and its words come after the ones above
+        return closeTheDome;
     }
 
     private static bool ParseActionIsFallback(string? token) =>
@@ -484,8 +503,8 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
 
         var delay = ResumeDelayFromMinutes(policy!.ResumeDelayMin);
         lock (_lock) {
-            if (_disposed || _resumeCountdown is not null) {
-                return;
+            if (_disposed || _resumeCountdown is not null || (_behindDome && _lastSafe != true)) {
+                return; // it can rain again while the lines above run: a closing would wait for this countdown
             }
             // Task.Run + stored worker (the §58.12 CountdownAsync launch pattern):
             // the countdown owns cts and disposes it in its finally.
@@ -502,18 +521,19 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
         try {
             try {
                 await Task.Delay(delay, cts.Token).ConfigureAwait(false);
+                Task closing;
+                lock (_lock) {
+                    if (_disposed || _lastSafe != true) {
+                        return;
+                    }
+                    closing = _closing;
+                }
+                // A shutter that closes finishes closing. A countdown that rain ended does not wait: the next closing waits for it.
+                await closing.WaitAsync(cts.Token).ConfigureAwait(false);
             } catch (OperationCanceledException) {
                 LogResumeCancelled();
                 return;
             }
-            Task closing;
-            lock (_lock) {
-                if (_disposed || _lastSafe != true) {
-                    return;
-                }
-                closing = _closing;
-            }
-            await closing.ConfigureAwait(false); // a shutter that closes finishes closing
             List<Guid> ids;
             lock (_lock) {
                 if (_disposed || _lastSafe != true) {

@@ -67,6 +67,7 @@ public sealed partial class SequencerService {
             ["dome"] = line switch {
                 SafetyReactionService.DomeClosedLine => "closed",
                 SafetyReactionService.DomeNotSeenLine => "not_seen",
+                SafetyReactionService.StillUnsafeLine => "still_unsafe",
                 _ => "not_fully_open",
             },
         });

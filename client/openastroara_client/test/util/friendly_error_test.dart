@@ -34,6 +34,8 @@ void main() {
           'A cúpula não está totalmente aberta. Abra-a por completo e toque em Retomar.'),
       ('not_seen', 'Ara cannot see whether the dome is open. Open it fully and connect it again, then press Resume.',
           'O Ara não consegue ver se a cúpula está aberta. Abra-a por completo, conecte-a de novo e toque em Retomar.'),
+      ('still_unsafe', 'It is still unsafe. When it is safe again, open the dome and press Resume.',
+          'Ainda está inseguro. Quando ficar seguro de novo, abra a cúpula e toque em Retomar.'),
     ]) {
       final request = RequestOptions(path: '/api/v1/sequences/s/resume');
       final e = DioException(
