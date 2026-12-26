@@ -162,6 +162,10 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
 
   final _reconnect = <EquipmentDeviceType, Future<bool> Function()>{};
 
+  /// The guider is read now and then while [RigPromptKind.guideStartFailed] is
+  /// open: a plan that starts guiding pushes nothing.
+  ProviderSubscription<void>? _guiderReads;
+
   /// [RigPromptKind.mountHomeOnConnect] was raised on this connection.
   bool _homeAsked = false;
 
@@ -189,13 +193,16 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
       (_, _) => _onWheel(ref.read(filterWheelProvider)),
     );
     ref.listen(wsEventsProvider, (_, next) {
-      final event = next.value;
+      // Not `value`: a link made anew still carries the last event.
+      final event = next.asData?.value;
       if (event?.type == WsEventTypes.filterWheelManualSwap) {
         _onSwapEvent(event!.payload);
       }
     });
     ref.listen(guideStartLateFailureProvider, (_, f) => _onGuideStart(f));
     ref.listen(guiderStatusProvider, _onGuider);
+    _guiderReads = null;
+    listenSelf((_, now) => _readGuider(now));
     _watchDevice(EquipmentDeviceType.camera, cameraStatusProvider);
     _watchDevice(EquipmentDeviceType.mount, mountProvider);
     _watchDevice(EquipmentDeviceType.focuser, focuserProvider);
@@ -360,6 +367,15 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
       _raise(
         RigPrompt(RigPromptKind.guideStartFailed, rigWords: failed.reason),
       );
+    }
+  }
+
+  void _readGuider(List<RigPrompt> open) {
+    if (open.any((p) => p.kind == RigPromptKind.guideStartFailed)) {
+      _guiderReads ??= ref.listen(guiderPollProvider, (_, _) {});
+    } else {
+      _guiderReads?.close();
+      _guiderReads = null;
     }
   }
 

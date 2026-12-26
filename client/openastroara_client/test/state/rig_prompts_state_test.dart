@@ -258,6 +258,16 @@ SequenceRunStateInfo _waits(
   reasonCode: code,
 );
 
+/// Which link to the rig the app is on: another one makes the stream of events
+/// anew, as Connect to the same rig does.
+class _Link extends Notifier<int> {
+  @override
+  int build() => 0;
+  void again() => state++;
+}
+
+final _linkProvider = NotifierProvider<_Link, int>(_Link.new);
+
 void main() {
   late _Diagnostics diagnostics;
   late _Camera camera;
@@ -302,7 +312,10 @@ void main() {
         else
           filterWheelApiProvider.overrideWithValue(wheelRig),
         guiderStatusProvider.overrideWith(() => guider),
-        wsEventsProvider.overrideWith((ref) => events.stream),
+        wsEventsProvider.overrideWith((ref) {
+          ref.watch(_linkProvider);
+          return events.stream;
+        }),
       ],
     );
     addTearDown(c.dispose);
@@ -761,6 +774,36 @@ void main() {
       expect(prompts(), [swapToHa]);
       expect(told, isEmpty, reason: 'and the question never left the screen');
     });
+
+    test('the last event is not heard again when the link is made anew', () async {
+      final rig = _WheelRig(_Wheel.waits(null));
+      await start(wheelRig: rig);
+      Future<void> newLink() async {
+        c.read(_linkProvider.notifier).again();
+        await pumpEventQueue();
+      }
+
+      rig.says = _Wheel.waits(1);
+      swapEvent(1, name: 'Ha', current: 'L');
+      await pumpEventQueue();
+      expect(prompts(), [swapToHa]);
+      rig.says = _Wheel.waits(null, current: 1); // it is in: read, not heard
+      await poll();
+      await pumpEventQueue();
+      expect(prompts(), isEmpty);
+      await newLink();
+      expect(prompts(), isEmpty, reason: 'that swap is over');
+
+      swapEvent(null, current: 'Ha');
+      await pumpEventQueue();
+      rig.says = _Wheel.waits(0, current: 1); // asked for: read, not heard
+      await poll();
+      await pumpEventQueue();
+      final asked = prompts().single;
+      expect(asked.slot, 0);
+      await newLink();
+      expect(prompts(), [asked], reason: 'the old "over" was of the last swap');
+    });
   });
 
   group('a guider start that failed after calibration began', () {
@@ -808,6 +851,25 @@ void main() {
         await pumpEventQueue();
         expect(kinds(), [RigPromptKind.guideStartFailed]);
         close(prompts().single);
+      }
+    });
+
+    test('has the guider read again for as long as it is told', () async {
+      await start();
+      guider.now(GuiderRuntimeState.calibrating);
+      await pumpEventQueue();
+      expect(c.exists(guiderPollProvider), isFalse);
+      for (final over in [
+        () => close(prompts().single),
+        () => guider.now(GuiderRuntimeState.guiding),
+      ]) {
+        fails('star lost');
+        await pumpEventQueue();
+        expect(c.exists(guiderPollProvider), isTrue);
+        over();
+        await pumpEventQueue();
+        expect(prompts(), isEmpty);
+        expect(c.exists(guiderPollProvider), isFalse);
       }
     });
 

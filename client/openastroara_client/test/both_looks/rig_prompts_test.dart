@@ -189,6 +189,29 @@ void main() {
     await closeLook(tester, shell);
   });
 
+  testWidgets('Full: a late guider failure goes on the Setup tab when the rig guides again', (tester) async {
+    const guiderPath = '/api/v1/equipment/guider';
+    Map<String, Object?> guider(String runtime) => {
+      'device_id': 'g',
+      'state': 'connected',
+      'name': 'Guider',
+      'runtime': {'state': runtime},
+    };
+    final rig = FakeRig({guiderPath: guider('calibrating')});
+    final shell = await showLook(tester, Look.full, rig, tab: 1);
+    expect(shell.read(visitedTabsProvider), {1}, reason: 'nothing else reads the guider');
+    shell.read(guideStartLateFailureProvider.notifier).report(failed);
+    rig.answers[guiderPath] = guider('stopped');
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+    expect(notStarted, findsOneWidget);
+    rig.answers[guiderPath] = guider('guiding'); // the plan started it
+    await tester.pump(const Duration(seconds: 11));
+    await settle(tester);
+    expect(notStarted, findsNothing);
+    await closeLook(tester, shell);
+  });
+
   testWidgets('Full: a guider start that failed late is told once on the Live tab too', (tester) async {
     final shell = await showLook(tester, Look.full, FakeRig(), tab: 3);
     expect(find.byKey(const Key('guide-toggle-button')), findsOneWidget);
