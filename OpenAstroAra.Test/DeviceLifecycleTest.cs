@@ -170,7 +170,6 @@ namespace OpenAstroAra.Test {
             var most = TimeSpan.FromSeconds(2);
             var soon = TimeSpan.FromSeconds(10);
             int device = 0, shown = 0, lost = 0;
-            var over = false;
             using var l = new DeviceLifecycle<FakeDeviceAdapter>(this, DeviceType.Rotator, "rotator", _ => new FakeDeviceAdapter(),
                 _ => { var value = Volatile.Read(ref device); return new DeviceRead(null, CommitLocked: () => Volatile.Write(ref shown, value)); },
                 resetSessionLocked: () => { }, DeviceHealthTracker.DefaultThreshold, NullLogger.Instance, events: null, _faults);
@@ -179,30 +178,35 @@ namespace OpenAstroAra.Test {
             await WaitForAsync(() => l.HasCleanReadSinceConnect, "the seed read");
 
             using var meet = new Barrier(2);
-            void Meet() {
-                if (!meet.SignalAndWait(3 * soon)) { // longer than a lost round takes, so that the round is what the test names
-                    throw new TimeoutException("the other thread did not come");
-                }
-            }
+            using var over = new CancellationTokenSource();
             var regular = Task.Factory.StartNew(() => {
-                for (Meet(); !Volatile.Read(ref over); Meet()) {
-                    l.Refresh();
+                try {
+                    while (true) {
+                        meet.SignalAndWait(over.Token);
+                        l.Refresh();
+                    }
+                } catch (OperationCanceledException) {
+                    // the last round was played
                 }
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             var command = Task.Factory.StartNew(() => {
-                var clock = Stopwatch.StartNew();
-                for (var round = 1; round <= rounds && clock.Elapsed < most && lost == 0; round++) {
-                    Meet();
-                    Thread.SpinWait(round % 64);
-                    Volatile.Write(ref device, round);
-                    l.RequestRefresh();
-                    // The refresh that was there first may be the one that reads it, on its own thread.
-                    if (!SpinWait.SpinUntil(() => Volatile.Read(ref shown) == round, soon)) {
-                        lost = round;
+                try {
+                    var clock = Stopwatch.StartNew();
+                    for (var round = 1; round <= rounds && clock.Elapsed < most && lost == 0; round++) {
+                        if (!meet.SignalAndWait(soon)) {
+                            throw new TimeoutException("the regular refresh did not come");
+                        }
+                        Thread.SpinWait(round % 64);
+                        Volatile.Write(ref device, round);
+                        l.RequestRefresh();
+                        // The refresh that was there first may be the one that reads it, on its own thread.
+                        if (!SpinWait.SpinUntil(() => Volatile.Read(ref shown) == round, soon)) {
+                            lost = round;
+                        }
                     }
+                } finally {
+                    over.Cancel();
                 }
-                Volatile.Write(ref over, true);
-                Meet();
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             await Task.WhenAll(regular, command);
 
