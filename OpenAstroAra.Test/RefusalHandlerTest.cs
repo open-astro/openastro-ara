@@ -37,7 +37,7 @@ namespace OpenAstroAra.Test {
 
         // Every declared cause (slice 1 pointing, then GoTo, then End Night, then the unverified mount, then Polar Align's start, #2048, and its sweep bound, #2089, then the mount clock, #2071): token, status, parameter names. A row changed here is a wire change.
         private static readonly object[] Causes = {
-            new object[] { "no-camera", 409, Array.Empty<string>() },
+            new object[] { "no-camera", 409, new[] { "missing" } },
             new object[] { "camera-busy", 409, Array.Empty<string>() },
             new object[] { "gate-stuck", 409, Array.Empty<string>() },
             new object[] { "center-in-progress", 409, new[] { "job_id" } },
@@ -64,6 +64,17 @@ namespace OpenAstroAra.Test {
             new object[] { "host-busy", 409, Array.Empty<string>() },
             new object[] { "rotator-out-of-range", 409, new[] { "target_deg", "min_deg", "max_deg" } },
             new object[] { "rotator-angle-unreadable", 409, Array.Empty<string>() },
+            new object[] { "storage-full", 409, new[] { "free_gb" } },
+            new object[] { "bahtinov-focus-active", 409, Array.Empty<string>() },
+            new object[] { "no-target-in-hand", 409, Array.Empty<string>() },
+            new object[] { "frame-catalog-unavailable", 409, Array.Empty<string>() },
+            new object[] { "offset-calibration-active", 409, Array.Empty<string>() },
+            new object[] { "another-routine-running", 409, new[] { "routine" } },
+            new object[] { "focuser-not-connected", 409, new[] { "missing" } },
+            new object[] { "filter-wheel-not-connected", 409, new[] { "missing" } },
+            new object[] { "offset-calibration-manual-wheel", 409, Array.Empty<string>() },
+            new object[] { "offset-calibration-relative-focuser", 409, Array.Empty<string>() },
+            new object[] { "offset-calibration-no-filter", 409, Array.Empty<string>() },
         };
 
         private static readonly string[] BothOptics = { "focal_length", "pixel_size" };

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/preflight_checklist.dart';
 import '../../theme/ara_colors.dart';
 import '../help_icon.dart';
@@ -14,6 +15,7 @@ class PreflightChecklistCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = context.l10n;
     final dim = theme.textTheme.bodySmall?.copyWith(
       color: AraColors.textSecondary,
     );
@@ -25,7 +27,7 @@ class PreflightChecklistCard extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                "Tonight's sequence — pre-flight check",
+                l10n.preSleepCardTitle,
                 style: theme.textTheme.titleMedium,
               ),
             ),
@@ -61,17 +63,14 @@ class PreflightChecklistCard extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 10),
-        Text(
-          'Planned meridian flips tonight:',
-          style: theme.textTheme.bodyMedium,
-        ),
+        Text(l10n.preSleepFlips, style: theme.textTheme.bodyMedium),
         if (checklist.flips.isEmpty)
           Padding(
             padding: const EdgeInsets.only(left: 12, top: 2),
             child: Text(
               checklist.unforecastTargets > 0
-                  ? 'None for the active target before dawn.'
-                  : 'None forecast — nothing is running, or the active target has already crossed.',
+                  ? l10n.preSleepFlipsNoneActive
+                  : l10n.preSleepFlipsNone,
               style: dim,
             ),
           ),
@@ -79,7 +78,12 @@ class PreflightChecklistCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(left: 12, top: 2),
             child: Text(
-              '• ${_hhmm(f.atUtc.toLocal())} — ${f.target} (alt ${f.altitudeDeg.round()}° at flip, ${_standing(f.standing)})',
+              l10n.preSleepFlip(
+                _hhmm(f.atUtc.toLocal()),
+                f.target,
+                f.altitudeDeg.round(),
+                f.standing,
+              ),
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: switch (f.standing) {
                   'below_floor' => AraColors.accentError,
@@ -93,16 +97,17 @@ class PreflightChecklistCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(left: 12, top: 2),
             child: Text(
-              checklist.unforecastTargets == 1
-                  ? '1 more target in the sequence is not forecast (only the active target is).'
-                  : '${checklist.unforecastTargets} more targets in the sequence are not forecast (only the active target is).',
+              l10n.preSleepUnforecast(checklist.unforecastTargets),
               style: dim,
             ),
           ),
         const SizedBox(height: 10),
-        Text(checklist.unattendedLine, style: theme.textTheme.bodyMedium),
         Text(
-          checklist.alarmLine,
+          checklist.unattendedLine(l10n),
+          style: theme.textTheme.bodyMedium,
+        ),
+        Text(
+          checklist.alarmLine(l10n),
           style: theme.textTheme.bodyMedium?.copyWith(
             color: checklist.alarmDevice != null && !checklist.alarmSoundEnabled
                 ? AraColors.accentBusy
@@ -111,7 +116,7 @@ class PreflightChecklistCard extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          'Checked at ${_hhmm(checklist.generatedUtc.toLocal())}. The solver is checked for presence, not test-solved; the slew rate is not verified.',
+          l10n.preSleepCheckedAt(_hhmm(checklist.generatedUtc.toLocal())),
           style: dim,
         ),
       ],
@@ -120,12 +125,6 @@ class PreflightChecklistCard extends StatelessWidget {
 
   static String _hhmm(DateTime t) =>
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-
-  static String _standing(String s) => switch (s) {
-    'below_floor' => 'BELOW the hard floor — the flip will be refused',
-    'soft_warning' => 'below the soft warning, above the hard floor',
-    _ => 'OK',
-  };
 }
 
 class _StatusGlyph extends StatelessWidget {
@@ -171,6 +170,7 @@ class PreflightChecklistDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return AlertDialog(
       title: Row(
         children: [
@@ -183,7 +183,7 @@ class PreflightChecklistDialog extends StatelessWidget {
                 : AraColors.accentInfo,
           ),
           const SizedBox(width: 8),
-          const Expanded(child: Text('Before you sleep')),
+          Expanded(child: Text(l10n.preSleepTitle)),
         ],
       ),
       content: ConstrainedBox(
@@ -193,13 +193,11 @@ class PreflightChecklistDialog extends StatelessWidget {
         ),
       ),
       actions: [
-        TextButton(onPressed: onAdjust, child: const Text('Adjust')),
+        TextButton(onPressed: onAdjust, child: Text(l10n.preSleepAdjust)),
         FilledButton(
           onPressed: onAllGood,
           child: Text(
-            checklist.hasFailure
-                ? 'I know — let me go to bed'
-                : 'All good — let me go to bed',
+            checklist.hasFailure ? l10n.preSleepBedAnyway : l10n.preSleepBed,
           ),
         ),
       ],

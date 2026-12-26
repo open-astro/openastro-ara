@@ -32,6 +32,8 @@ import 'package:openastroara/state/server_state.dart'
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart' show clockProvider;
+import 'package:openastroara/state/software_state.dart'
+    show UpdateCheckLog, updateCheckLogProvider;
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 
@@ -96,6 +98,12 @@ class _Places extends LastPlaceStore {
   Future<void> save(Map<String, Object?> now) async => places
     ..clear()
     ..addAll(now);
+}
+
+/// The app looked for updates today: by itself it sends the rig's SBC nothing.
+class _LookedToday extends UpdateCheckLog {
+  @override
+  Future<bool> mayLook(String sbc, DateTime now) async => false;
 }
 
 /// The alarm rings without a loudspeaker.
@@ -260,6 +268,7 @@ Future<ProviderContainer> showLook(
       bundledCatalogProvider.overrideWith((ref) async => _objects),
       selectedTabIndexProvider.overrideWith(() => _StartOnTab(tab)),
       lastPlaceStoreProvider.overrideWithValue(_Places(places ?? {})),
+      updateCheckLogProvider.overrideWithValue(_LookedToday()),
       if (clock != null) clockProvider.overrideWithValue(clock),
       if (!rigSetup)
         rigSetupDismissedPrefsProvider.overrideWith((ref, key) => _Prefs(true)),

@@ -325,9 +325,11 @@ and [DEPLOY.md](DEPLOY.md#build-the-package-yourself) to make the server package
 Use the app and the daemon of the **same release**. The app reads the
 daemon's version when it connects. When the major or minor number differs (for
 example app `1.1.0`, daemon `1.0.2`), the About panel and the first-run screen
-show a warning that blocks nothing: "Server 1.0.2 and app 1.1.0 differ; update
-both from the same release." A different patch number (`1.0.1` with `1.0.2`)
-gets no warning.
+say which side is older and what to update, and block nothing: "Ara on the SBC
+(1.0.2) is older than this app (1.1.0). Update the SBC in Settings, under
+Software & updates." A different patch number (`1.0.1` with `1.0.2`) gets no
+warning. A build numbered `0.0.x` is a test build: the app then only says that
+the two differ. A version that is not an Ara version gets no warning.
 
 ## Dev and CI builds
 

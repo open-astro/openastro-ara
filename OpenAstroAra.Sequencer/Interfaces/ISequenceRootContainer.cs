@@ -28,7 +28,8 @@ namespace OpenAstroAra.Sequencer.Container {
 
         void RemoveRunningItem(ISequenceItem item);
 
-        void SkipCurrentRunningItems();
+        /// <summary>Skips every step that runs now. Returns how many that were: 0 between two steps and before the first.</summary>
+        int SkipCurrentRunningItems();
 
         IReadOnlyCollection<ISequenceItem> GetCurrentRunningItems();
 

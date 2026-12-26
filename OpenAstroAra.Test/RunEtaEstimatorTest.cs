@@ -99,7 +99,7 @@ namespace OpenAstroAra.Test {
             Assert.That(RunEtaEstimator.EstimateTotalSeconds(root), Is.EqualTo(RunEtaEstimator.NominalInstructionSeconds));
             // The real instructions carry the contract.
             Assert.That(new OpenAstroAra.Sequencer.SequenceItem.Camera.SetReadoutMode(null!), Is.InstanceOf<IEstimatesOwnDuration>());
-            Assert.That(new OpenAstroAra.Sequencer.SequenceItem.Camera.SetUSBLimit(null!), Is.InstanceOf<IEstimatesOwnDuration>());
+            Assert.That(new OpenAstroAra.Sequencer.SequenceItem.Camera.SetUSBLimit(), Is.InstanceOf<IEstimatesOwnDuration>());
             Assert.That(new WaitForTimeSpan(), Is.InstanceOf<IEstimatesOwnDuration>());
         }
 

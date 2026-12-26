@@ -65,8 +65,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
         }
 
         public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            cameraMediator.SetDewHeater(OnOff);
-            return Task.CompletedTask;
+            return cameraMediator.SetDewHeater(OnOff, token);
         }
 
         public bool Validate() {

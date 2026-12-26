@@ -249,6 +249,11 @@ class ServerDiscoveryService {
   /// Proof that unicast to the LAN works, whatever runs on that host.
   static const _refusedErrnos = {61, 111, 10061, 1225};
 
+  /// Whether [error] says that the computer is there and nobody listens.
+  static bool isRefused(Object? error) =>
+      error is SocketException &&
+      _refusedErrnos.contains(error.osError?.errorCode);
+
   /// ENETUNREACH (51 macOS/iOS, 101 Linux/Android, 10051 Windows): a unicast
   /// connect to a host on our own subnet that can't even be routed is the OS
   /// refusing it. Counted for the sweep only — an mDNS send can fail this way
@@ -261,8 +266,8 @@ class ServerDiscoveryService {
   @visibleForTesting
   static ({bool answered, bool blocked}) probeErrorOutcome(Object error) {
     if (error is SocketException) {
+      if (isRefused(error)) return (answered: true, blocked: false);
       final errno = error.osError?.errorCode;
-      if (_refusedErrnos.contains(errno)) return (answered: true, blocked: false);
       if (_isBlockedSend(error) || _sweepOnlyBlockedErrnos.contains(errno)) {
         return (answered: false, blocked: true);
       }
@@ -519,7 +524,6 @@ class ServerDiscoveryService {
   /// Whether an Alpaca server's description is that of our own AlpacaBridge,
   /// not of another maker's server on the same port: our maker's name, and the
   /// clock setting that only AlpacaBridge describes.
-  @visibleForTesting
   static bool isOurBridge(Object? description) =>
       description is Map &&
       description['Manufacturer'] == 'OpenAstro.net' &&

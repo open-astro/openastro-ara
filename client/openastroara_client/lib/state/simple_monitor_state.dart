@@ -11,6 +11,7 @@ import '../models/stats/guiding_rms.dart';
 import '../services/storage_space_api.dart';
 import '../util/sky_tonight.dart';
 import '../widgets/imaging/histogram_strip.dart' show frameHistogramProvider;
+import 'alarm/local_emergency_stop_state.dart' show emergencyStopInFlightProvider;
 import 'equipment/camera_state.dart';
 import 'equipment/focuser_state.dart';
 import 'equipment/mount_state.dart';
@@ -22,9 +23,10 @@ import 'guider/guider_state.dart';
 import 'sequencer/sequence_list_state.dart';
 import 'settings/safety_policies_state.dart';
 import 'settings/site_settings_state.dart';
-import 'shutdown_state.dart';
+import 'software_state.dart' show RigAway, rigAwayProvider;
 import 'simple_calibration_state.dart' show simpleCalibrationProvider;
 import 'simple_messages_state.dart';
+import 'simple_plan_frame_state.dart';
 import 'simple_run_state.dart';
 import 'sky_atlas/tonight_sky_state.dart' show clockProvider, skyClockProvider;
 import 'stats/guiding_rms_state.dart';
@@ -54,10 +56,14 @@ enum MonitorStatus {
 
 /// The top line's condition, the first that applies in this order (#1724).
 enum MonitorVerdictKind {
+  // An Emergency Stop sent from this app is on its way (#1911).
+  stopping,
   linkLost,
   // The link is gone because someone shut the rig down or restarted it.
   rigShutsDown,
   rigRestarts,
+  // The link is gone because the SBC gets new software.
+  rigUpdates,
   // Emergency Stop's outcome, or an error: Monitor draws no pills (#1724
   // re-audit), so the top line says it.
   message,
@@ -674,16 +680,23 @@ class MonitorState extends Notifier<MonitorSnapshot> {
       return MonitorSnapshot(
         asOf: last.asOf,
         frozenSince: since,
-        verdict: failed != null
+        verdict: ref.watch(emergencyStopInFlightProvider)
+            ? _stopping
+            : failed != null
             ? monitorMessageVerdict(failed)
-            : ref.watch(rigLeavesProvider)
-            ? MonitorVerdict(
-                ref.watch(shutdownProvider.select((s) => s.restart))
-                    ? MonitorVerdictKind.rigRestarts
-                    : MonitorVerdictKind.rigShutsDown,
-                MonitorStatus.changing,
-              )
-            : MonitorVerdict(MonitorVerdictKind.linkLost, MonitorStatus.fault, at: since),
+            : switch (ref.watch(rigAwayProvider)) {
+                null => MonitorVerdict(MonitorVerdictKind.linkLost, MonitorStatus.fault, at: since),
+                // Not known yet whether anything is wrong.
+                RigAway.asks => last.verdict,
+                final away => MonitorVerdict(
+                    switch (away) {
+                      RigAway.restarts => MonitorVerdictKind.rigRestarts,
+                      RigAway.updates => MonitorVerdictKind.rigUpdates,
+                      _ => MonitorVerdictKind.rigShutsDown,
+                    },
+                    MonitorStatus.changing,
+                  ),
+              },
         now: last.now,
         upNext: last.upNext,
         target: last.target,
@@ -739,7 +752,6 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     final cur = targets.isEmpty ? -1 : at.current;
     final target = cur < 0 ? null : targets[cur];
     final done = cur < 0 ? const <int>[] : progress[cur];
-    final step = target == null ? -1 : _currentStep(target, done);
     double leftOn(int i) => [
           for (var r = 0; r < targets[i].steps.length; r++)
             (targets[i].steps[r].frameCount - progress[i][r]) * targets[i].steps[r].exposureSeconds,
@@ -748,13 +760,14 @@ class MonitorState extends Notifier<MonitorSnapshot> {
           for (var r = 0; r < targets[i].steps.length; r++) progress[i][r] * targets[i].steps[r].exposureSeconds,
         ].fold(0.0, (a, b) => a + b);
 
-    // The frame in hand, from the camera's own progress (#1755).
-    final exposing = active && !paused && !awaitingUser && cam != null && cam.runtimeState == 'exposing';
-    final sub = step < 0 ? null : target!.steps[step].exposureSeconds;
-    final pct = cam?.exposureProgressPct;
-    final frameEndsAt = exposing && sub != null && pct != null
-        ? now.add(Duration(milliseconds: (sub * (1 - pct.clamp(0, 100) / 100) * 1000).round()))
-        : null;
+    // The frame in hand and when it ends (#1755, #1911).
+    final imaging = active && !paused && !awaitingUser;
+    final inHand = target == null ? null : simpleFrameInHand(target, done, info?.currentInstructionDescription);
+    final step = inHand?.step ?? -1;
+    final sub = inHand?.seconds;
+    final end = imaging && sub != null ? ref.watch(lightFrameEndProvider(sub)) : null;
+    final frameEndsAt = end != null && end.isAfter(now) ? end : null;
+    final exposing = imaging && (frameEndsAt != null || cam?.runtimeState == 'exposing');
 
     // Gear: a tile for what the profile has (the daemon reports a device
     // only when its slot is filled), red when it has dropped.
@@ -822,7 +835,9 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         free < framesLeft * lastDims.width! * lastDims.height! * 2;
     final cooler = coolerOff != null && now.difference(coolerOff) >= kMonitorCoolerHold;
 
-    final verdict = failed != null
+    final verdict = ref.watch(emergencyStopInFlightProvider)
+        ? _stopping
+        : failed != null
         ? monitorMessageVerdict(failed)
         : droppedDevice != null
         ? MonitorVerdict(MonitorVerdictKind.deviceDropped, MonitorStatus.fault, device: droppedDevice)
@@ -897,7 +912,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
       frameSeconds: frameEndsAt == null ? null : sub,
       countdownTo: waitLeft != null ? now.add(Duration(seconds: waitLeft)) : startAt,
       instruction: info?.currentInstructionDescription,
-      frame: target == null ? null : done.fold<int>(0, (a, b) => a + b) + (active ? 1 : 0),
+      frame: target == null ? null : active ? inHand?.frame : done.fold<int>(0, (a, b) => a + b),
       frames: target == null ? null : simplePlanTotal(target.steps),
       targetSecondsLeft: cur < 0 ? null : leftOn(cur),
       filters: filters,
@@ -912,7 +927,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     if (active && target != null) {
       final nextFrame = done.fold<int>(0, (a, b) => a + b) + 2;
       if (nextFrame <= simplePlanTotal(target.steps)) {
-        final nextStep = _currentStep(target, [
+        final nextStep = simpleCurrentStep(target, [
           for (var r = 0; r < done.length; r++) r == step ? done[r] + 1 : done[r],
         ]);
         if (nextStep >= 0) {
@@ -1135,6 +1150,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
 
 final monitorProvider = NotifierProvider.autoDispose<MonitorState, MonitorSnapshot>(MonitorState.new);
 
+const _stopping = MonitorVerdict(MonitorVerdictKind.stopping, MonitorStatus.changing);
+
 /// A sticky failure: a stop that failed a rung or never reached the rig.
 bool monitorFailedSticky(SimpleMessage m) => m.sticky && m.kind == SimpleMessageKind.error && !m.fromRig;
 
@@ -1170,13 +1187,4 @@ List<double> _rmsPerFrame(
       : all.length > frames
       ? all.sublist(all.length - frames)
       : all;
-}
-
-/// The row of [t]'s plan the next frame comes from: the first not yet full.
-int _currentStep(SimpleTarget t, List<int> done) {
-  if (t.steps.isEmpty) return -1;
-  for (var r = 0; r < t.steps.length; r++) {
-    if (done[r] < t.steps[r].frameCount) return r;
-  }
-  return math.max(0, t.steps.length - 1);
 }
