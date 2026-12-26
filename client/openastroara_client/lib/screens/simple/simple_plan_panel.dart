@@ -78,6 +78,7 @@ import '../../widgets/sequencer/sub_length_notes.dart';
 import '../../widgets/emergency_stop_button.dart' show EmergencyStopHold;
 import '../../widgets/sequencer/run_completion_sheet.dart'
     show runFramesPerFilter;
+import '../../state/simple_plan_frame_state.dart';
 import '../../state/simple_preflight_state.dart';
 import 'simple_calibration.dart' show SimpleNightCalibration;
 import 'simple_device_windows.dart' show SimpleGainSlider;
@@ -3863,7 +3864,7 @@ class _SideRunState extends ConsumerState<_SideRun> {
     final paused = simpleRunPaused(info?.state);
     final mountStopped = ref.watch(simpleMountStoppedProvider);
     final limitReason = ref.watch(simpleMountLimitProvider);
-    final at = simpleRunAt(ref);
+    final at = ref.watch(simpleRunAtProvider);
     final steps = at.target?.steps ?? const <FilterPlanStep>[];
     final total = simplePlanTotal(steps);
     final step = steps.isEmpty ? null : steps[_current(steps, at.rows)];
@@ -4120,31 +4121,6 @@ class _SideRunState extends ConsumerState<_SideRun> {
       ),
     );
   }
-}
-
-/// The target the running plan is on: its place in the queue, its frames done
-/// per row and in all. A run this app has no plan of: its frames alone.
-({SimpleTarget? target, int index, List<int> rows, int done}) simpleRunAt(
-  WidgetRef ref,
-) {
-  final run = ref.watch(simpleRunProvider);
-  final info = ref.watch(sequenceRunStateProvider).value;
-  final captured = info?.framesCaptured ?? 0;
-  if (info?.sequenceId != run.sequenceId || run.targets.isEmpty) {
-    return (target: null, index: 0, rows: const [], done: captured);
-  }
-  final (:rows, :current) = simpleProgress(
-    run.targets,
-    captured,
-    block: info?.currentBlockName,
-    done: ref.watch(simplePlanFramesProvider).value,
-  );
-  return (
-    target: run.targets[current],
-    index: current,
-    rows: rows[current],
-    done: rows[current].fold(0, (a, b) => a + b),
-  );
 }
 
 /// Plan's state beside its name, on a phone held sideways: "Running · guiding

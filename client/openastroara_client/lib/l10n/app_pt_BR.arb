@@ -736,6 +736,8 @@
   "estopConfirm": "PARADA DE EMERGÊNCIA",
   "estopNoServer": "Nenhum servidor conectado — nada para parar.",
   "estopFailed": "FALHA NA PARADA DE EMERGÊNCIA — {error} Verifique seu setup manualmente.",
+  "estopSendAgain": "Enviar de novo",
+  "estopUnderWay": "Parando a montagem e a câmera…",
   "estopActionReach": "contatar o setup",
   "estopAlreadyRunning": "Uma parada de emergência já está em andamento — nenhum segundo comando enviado.",
   "estopRunsAborted": "{count, plural, =1{1 sequência abortada} other{{count} sequências abortadas}}",

@@ -4470,6 +4470,18 @@ abstract class AppLocalizations {
   /// **'EMERGENCY STOP FAILED — {error} Check your rig manually.'**
   String estopFailed(String error);
 
+  /// Button of an Emergency Stop message when the stop never reached the rig or a step failed: sends one more Emergency Stop
+  ///
+  /// In en, this message translates to:
+  /// **'Send again'**
+  String get estopSendAgain;
+
+  /// After 'Emergency Stop' in Simple's status card, and under it on Monitor's top line, while the rig carries the stop out
+  ///
+  /// In en, this message translates to:
+  /// **'Stopping the mount and the camera…'**
+  String get estopUnderWay;
+
   /// Emergency Stop: error message tail after "Couldn't " when the rig can't be reached; lower-case, no period
   ///
   /// In en, this message translates to:

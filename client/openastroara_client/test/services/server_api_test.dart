@@ -86,11 +86,13 @@ void main() {
     expect(await hangsUp.use(), RigUse.unclear);
   });
 
-  // #2066 — the ladder's worst case is 17 rungs (EmergencyStopService's RungTimeout comment).
-  test('Emergency Stop waits longer than the ladder can take: 17 rungs at 10 s each', () async {
+  // #1911 — the daemon's worst case: 13 rungs and 12 routines, 10 s each
+  // (EmergencyStopService's RungTimeout comment). Giving up before it would
+  // say "failed" of a stop that is still at work.
+  test('Emergency Stop waits longer than the daemon can take: 250 s', () async {
     final adapter = _CannedAdapter(200, const <String, dynamic>{});
     await apiWith(adapter).emergencyStop();
-    expect(adapter.lastRequest!.receiveTimeout, greaterThan(const Duration(seconds: 170)));
+    expect(adapter.lastRequest!.receiveTimeout, greaterThan(const Duration(seconds: 250)));
   });
 
   group('ServerApi §27 connect/disconnect', () {

@@ -2621,6 +2621,12 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get estopSendAgain => 'Send again';
+
+  @override
+  String get estopUnderWay => 'Stopping the mount and the camera…';
+
+  @override
   String get estopActionReach => 'reach the rig';
 
   @override
@@ -14825,6 +14831,12 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String estopFailed(String error) {
     return 'FALHA NA PARADA DE EMERGÊNCIA — $error Verifique seu setup manualmente.';
   }
+
+  @override
+  String get estopSendAgain => 'Enviar de novo';
+
+  @override
+  String get estopUnderWay => 'Parando a montagem e a câmera…';
 
   @override
   String get estopActionReach => 'contatar o setup';

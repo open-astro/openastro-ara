@@ -43,6 +43,8 @@ import '../../services/storage_space_api.dart' show storageSpaceProvider;
 import '../../services/equipment_driver_api.dart';
 import '../../services/dso_catalog_service.dart' 
     show PlanningDso, designationKey, suggestionDesignation;
+import '../../state/alarm/local_emergency_stop_state.dart'
+    show emergencyStopInFlightProvider;
 import '../../state/app_shell_state.dart';
 import '../../state/last_place_state.dart';
 import '../../state/launch_gate_state.dart';
@@ -1913,6 +1915,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // leaves one line, which the messages fold into; a window takes the line
     // too, and they wait under it. Opened, they go over either.
     final messages = ref.watch(simpleMessagesProvider);
+    final emergencyStop = ref.watch(emergencyStopInFlightProvider);
     // So have search, a mode's settings and the rig card.
     final typingTop = typing ? edge : null;
     final typingBottom = typing ? rowBottom : null;
@@ -2002,6 +2005,26 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       lineHidden: side ? sideFull && sideTitle == null : takesLine,
     );
     final messagesFolded = folds && !messagesOpen;
+    // A stop on its way is said whole: in the panel's header or on the line of
+    // its own where it fits, else over the panel (#1911).
+    final stopOver =
+        emergencyStop &&
+        (sideFull || sideLine) &&
+        !((sideTitle != null || sideLine) &&
+            simpleMessagesWholeWidth(context, [
+                  SimpleMessage(
+                    id: 0,
+                    kind: SimpleMessageKind.result,
+                    title:
+                        '${context.l10n.estopLabel}  '
+                        '${context.l10n.estopUnderWay}',
+                  ),
+                ]) <=
+                math.min(
+                  kSimpleMessagesMaxWidth,
+                  sideLine ? sideRoom : _headerRoom,
+                ));
+    final cardOver = messagesOpen || stopOver;
     final sideRow = 44 * simpleRailScale(context);
     // Not in a panel's way, nor the graph's.
     final sideHistogram =
@@ -2036,7 +2059,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     final statusHeight = _statusSide == side ? _statusHeight : 0.0;
     final popoverTop = side
         ? railTop +
-              (sideLine && messages.isNotEmpty ? sideRow + _kBannerGap : 0)
+              (sideLine && (messages.isNotEmpty || emergencyStop)
+                  ? sideRow + _kBannerGap
+                  : 0)
         : (folds &&
                 simplePreflightRow &&
                 (messages.isNotEmpty || statusHeight > 0)
@@ -2196,13 +2221,16 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       bottom: rowBottom,
       child: SimpleRigBar(focusNode: _rigBarConnect, onOpen: _openRigCard),
     );
-    // Sideways the full picture has no status line.
+    // Sideways the full picture has no status line, but for a stop on its way.
     final statusHidden = side && (sideFull || sideLine || !panels);
     final inHeader =
-        sideTitle != null && !messagesOpen && messages.isNotEmpty;
+        sideTitle != null &&
+        !cardOver &&
+        (messages.isNotEmpty || emergencyStop);
     final hidePills =
-        (statusHidden && messages.isEmpty) ||
-        (sideFull && !messagesOpen && !inHeader);
+        !emergencyStop &&
+        ((statusHidden && messages.isEmpty) ||
+            (sideFull && !messagesOpen && !inHeader));
     final pillsLeft = side ? sideSpace?.left ?? 0.0 : column;
     // Opened while the on-screen keyboard is up, they take the top of what it
     // leaves, and scroll there.
@@ -2235,9 +2263,12 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       key: _messagesKey,
       onOpen: _openFromPill,
       onFirstHeight: _setStatusHeight,
-      maxHeight: messagesOpen ? double.infinity : messagesRoom,
+      maxHeight: cardOver ? double.infinity : messagesRoom,
       folded: messagesFolded && !side,
-      header: messagesFolded && side && messages.isNotEmpty,
+      header:
+          messagesFolded &&
+          side &&
+          (messages.isNotEmpty || emergencyStop),
       statusHidden: statusHidden,
       side: !side
           ? null
@@ -2518,7 +2549,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                         // The message pills, top-left under the strip (under the
                         // Preflight strip when it shows); they stay in the
                         // immersive view.
-                        messagesOpen ? emptyPillSlot : messagePills,
+                        cardOver ? emptyPillSlot : messagePills,
                         PhoneHeaderSlot(
                           on: side,
                           message: inHeader ? statusCard : null,
@@ -3130,7 +3161,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                         else if (noRig && typing && !(opened && panels))
                           rigCard,
                         // Above an open window or panel once opened.
-                        messagesOpen ? messagePills : emptyPillSlot,
+                        cardOver ? messagePills : emptyPillSlot,
                         // The full picture says how to bring the controls back,
                         // but not over a rig's address that is typed.
                         if (!panels && !typing)

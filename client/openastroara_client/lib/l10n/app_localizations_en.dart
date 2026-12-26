@@ -2621,6 +2621,12 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get estopSendAgain => 'Send again';
+
+  @override
+  String get estopUnderWay => 'Stopping the mount and the camera…';
+
+  @override
   String get estopActionReach => 'reach the rig';
 
   @override

@@ -42,10 +42,11 @@ Future<ProviderContainer> _phone(
   FakeRig? rig,
   RigLink? link,
   bool rigSetup = false,
+  Look look = Look.phone,
 }) async {
   final shell = await showLook(
     tester,
-    Look.phone,
+    look,
     rig ?? FakeRig(),
     size: size,
     rigSetup: rigSetup,
@@ -395,6 +396,96 @@ void main() {
     expect(_key('simple-bell').hitTestable(), findsOneWidget);
     await closeLook(tester, shell);
   });
+
+  // #1911 — the button says STOP is held; these words say that it is on its way.
+  for (final (size, text) in [for (final s in _phones) (s, 1.0), (_side, 2.0)]) {
+    final where = '${_at(size)}${text == 1 ? '' : ' at text ${text}x'}';
+    testWidgets('sideways ($where) a stop on its way is said whole over every mode', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = text;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final shell = await _phone(tester, size: size);
+      final stops = shell.read(emergencyStopInFlightProvider.notifier);
+      final said = find.textContaining('Stopping the mount and the camera').hitTestable();
+      for (final waiting in [false, true]) {
+        if (waiting) _warn(shell);
+        await settle(tester);
+        for (final name in ['the graph', 'plan', 'guide', 'preflight', 'focus', 'polarAlign', 'the menu']) {
+          final reason = '$name${waiting ? ' and a message that waits' : ''}';
+          switch (name) {
+            case 'the graph':
+              if (_close.evaluate().isNotEmpty) await _tap(tester, _close);
+              await _tap(tester, find.textContaining('Guiding'));
+            case 'the menu':
+              await openPhoneMenu(tester);
+            default:
+              await _open(tester, shell, name);
+          }
+          stops.begin();
+          await settle(tester);
+          expect(tester.takeException(), isNull, reason: reason);
+          expect(said, findsOneWidget, reason: reason);
+          _whole(tester, said, reason);
+          expect(_stop, findsOneWidget, reason: reason);
+          if (name != 'the menu') expect(_close, findsWidgets, reason: reason);
+          if (name == 'the graph' && text == 1) {
+            final graph = tester.getRect(find.text('Frames shown').hitTestable());
+            expect(tester.getRect(said).bottom, lessThan(graph.top), reason: reason);
+            expect(tester.getRect(said).bottom, lessThanOrEqualTo(tester.getRect(_close).top), reason: reason);
+          }
+          stops.end();
+          await settle(tester);
+          expect(said, findsNothing, reason: reason);
+          if (name == 'the menu') await _tap(tester, _key('companion-menu-button'));
+        }
+      }
+      await closeLook(tester, shell);
+    });
+  }
+
+  for (final (look, size) in const [(Look.phone, _side), (Look.simple, Size(1280, 900))]) {
+    testWidgets('sideways (${_at(size)}) the full picture says that a stop is on its way', (tester) async {
+      final shell = await _phone(tester, size: size, look: look);
+      await _tap(tester, _key('simple-frame'));
+      expect(_key('simple-bell').hitTestable(), findsNothing);
+      final stops = shell.read(emergencyStopInFlightProvider.notifier)..begin();
+      await settle(tester);
+      final said = find.textContaining('Stopping the mount and the camera').hitTestable();
+      expect(said, findsOneWidget);
+      expect(find.textContaining('Guiding').hitTestable(), findsNothing, reason: 'nothing else comes with it');
+      stops.end();
+      await settle(tester);
+      expect(said, findsNothing);
+      await closeLook(tester, shell);
+    });
+  }
+
+  for (final size in [_phones.first, _side]) {
+    testWidgets("sideways (${_at(size)}) at text 2.0x a failed stop's words have the card's width, Send again under them", (tester) async {
+      final platform = tester.platformDispatcher
+        ..textScaleFactorTestValue = 2
+        ..localesTestValue = const [Locale('pt', 'BR')];
+      addTearDown(platform.clearTextScaleFactorTestValue);
+      addTearDown(platform.clearLocalesTestValue);
+      final shell = await _phone(tester, size: size);
+      var sent = 0;
+      shell.read(simpleMessagesProvider.notifier).show(
+        SimpleMessageKind.error,
+        'VERIFIQUE O SETUP: FALHA AO PARAR A MONTAGEM — verifique manualmente.',
+        sticky: true,
+        actions: [SimpleMessageAction('Enviar de novo', () => sent++)],
+      );
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      final words = tester.getRect(find.textContaining('FALHA AO PARAR'));
+      final again = find.text('Enviar de novo');
+      expect(words.width, greaterThan(200));
+      expect(tester.getRect(again).top, greaterThanOrEqualTo(words.bottom));
+      await tester.ensureVisible(again);
+      await _tap(tester, again);
+      expect(sent, 1);
+      await closeLook(tester, shell);
+    });
+  }
 
   testWidgets('sideways the shutdown window stands beside the bar, with one STOP in reach in its own place', (tester) async {
     for (final size in _phones) {

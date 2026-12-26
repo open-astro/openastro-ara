@@ -304,10 +304,10 @@ class _TopLine extends ConsumerWidget {
             if (message != null)
               Padding(
                 padding: const EdgeInsets.only(top: AraSpace.s8, bottom: AraSpace.s8),
-                child: TextButton(
-                  key: const Key('simple-monitor-dismiss'),
-                  onPressed: () => ref.read(simpleMessagesProvider.notifier).dismiss(message.id),
-                  child: Text(l10n.pillsDismiss),
+                child: Wrap(
+                  spacing: AraSpace.s8,
+                  runSpacing: AraSpace.s8,
+                  children: _messageActions(ref, l10n, message),
                 ),
               ),
             // A question's answers: the only controls besides Stop, Night
@@ -441,12 +441,7 @@ class _TopLine extends ConsumerWidget {
     );
     final actions = [
       if (v.kind == MonitorVerdictKind.message && v.message != null)
-        TextButton(
-          key: const Key('simple-monitor-dismiss'),
-          onPressed: () =>
-              ref.read(simpleMessagesProvider.notifier).dismiss(v.message!.id),
-          child: Text(l10n.pillsDismiss),
-        ),
+        ..._messageActions(ref, l10n, v.message!),
       // The same actions as its pill, which Monitor doesn't draw.
       if (v.kind == MonitorVerdictKind.question && v.question != null)
         for (final (i, a) in v.question!.actions.indexed)
@@ -462,11 +457,23 @@ class _TopLine extends ConsumerWidget {
             child: Text(a.label),
           ),
     ];
-    final answers = Wrap(
-      spacing: AraSpace.s8,
-      runSpacing: AraSpace.s8,
-      children: actions,
-    );
+    // A message's own two share one row: a second one would leave its words no
+    // height on a small phone at large text (#1911).
+    final answers = v.kind == MonitorVerdictKind.message
+        ? FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: AraSpace.s8,
+              children: actions,
+            ),
+          )
+        : Wrap(
+            spacing: AraSpace.s8,
+            runSpacing: AraSpace.s8,
+            children: actions,
+          );
     // One short answer stands beside the words; more go under them.
     final beside = !large && actions.length == 1;
     return Column(
@@ -1056,6 +1063,32 @@ class _Tile extends StatelessWidget {
   }
 }
 
+/// A message's Dismiss and, for a stop that failed, its Send again (#1911).
+List<Widget> _messageActions(
+  WidgetRef ref,
+  AppLocalizations l10n,
+  SimpleMessage message,
+) {
+  void dismiss() =>
+      ref.read(simpleMessagesProvider.notifier).dismiss(message.id);
+  return [
+    TextButton(
+      key: const Key('simple-monitor-dismiss'),
+      onPressed: dismiss,
+      child: Text(l10n.pillsDismiss),
+    ),
+    if (monitorFailedSticky(message))
+      for (final action in message.actions)
+        FilledButton(
+          onPressed: () {
+            dismiss();
+            action.onPressed();
+          },
+          child: Text(action.label),
+        ),
+  ];
+}
+
 /// The top line's words: the headline and the reason under it.
 (String, String?) monitorVerdictText(AppLocalizations l10n, MonitorSnapshot s, DateTime clock) {
   final v = s.verdict;
@@ -1069,6 +1102,7 @@ class _Tile extends StatelessWidget {
       };
   String c(double v) => '${v.toStringAsFixed(1)} °C';
   return switch (v.kind) {
+    MonitorVerdictKind.stopping => (l10n.estopLabel, l10n.estopUnderWay),
     MonitorVerdictKind.linkLost => (
         l10n.monitorLinkLost(_age(clock.difference(v.at ?? clock))),
         l10n.monitorLinkLostReason,

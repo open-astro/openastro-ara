@@ -19,6 +19,7 @@ import 'package:openastroara/models/ws_event.dart';
 import 'package:openastroara/screens/simple/simple_monitor_screen.dart' show monitorVerdictText;
 import 'package:openastroara/services/storage_space_api.dart';
 import 'package:openastroara/services/tonight_sky_api.dart';
+import 'package:openastroara/state/alarm/local_emergency_stop_state.dart';
 import 'package:openastroara/state/equipment/camera_state.dart';
 import 'package:openastroara/state/focus/autofocus_live_state.dart';
 import 'package:openastroara/state/equipment/focuser_state.dart';
@@ -329,6 +330,62 @@ Future<_Rig> _rig({
 }
 
 void main() {
+  test('a frame that the rig shortened counts down its own length on Monitor too (#1911)', () async {
+    final rig = await _rig(
+      run: const SequenceRunStateInfo(
+        sequenceId: 'seq-1',
+        runId: 'r1',
+        state: SequenceRunState.running,
+        framesCaptured: 1,
+        currentInstructionDescription: 'Exposure 60 s LIGHT — 2/3',
+      ),
+      plan: const SimpleRun(sequenceId: 'seq-1', started: true, targets: [_ic434]),
+      cam: _cam(runtime: 'exposing', pct: 50),
+    );
+    final now = rig.read().now;
+    expect((now.frame, now.frameSeconds), (2, 60));
+    expect(now.frameEndsAt!.difference(rig.now), const Duration(seconds: 30));
+  });
+
+  test("Monitor's countdown goes on between two reads of the camera (#1911)", () async {
+    final rig = await _rig(
+      run: _running(),
+      plan: const SimpleRun(sequenceId: 'seq-1', started: true, targets: [_ic434]),
+      cam: _cam(runtime: 'exposing', pct: 50),
+    );
+    final end = rig.now.add(const Duration(seconds: 150));
+    expect(rig.read().now.frameEndsAt, end);
+    rig.advance(const Duration(seconds: 100));
+    expect(rig.read().now.frameEndsAt, end, reason: '50 s are left, not 150');
+    // Over, and nothing new from the camera: no time below zero.
+    rig.advance(const Duration(seconds: 51));
+    expect(rig.read().now.frameEndsAt, isNull);
+    expect(rig.read().now.word, MonitorNowWord.exposing);
+  });
+
+  test('a stop on its way leads the top line, with the link up or lost (#1911)', () async {
+    final rig = await _rig(run: _running(), safe: false);
+    expect(rig.read().verdict.kind, MonitorVerdictKind.unsafe);
+    rig.c.read(emergencyStopInFlightProvider.notifier).begin();
+    final verdict = rig.read().verdict;
+    expect((verdict.kind, verdict.status), (MonitorVerdictKind.stopping, MonitorStatus.changing));
+    rig.c.read(_link.notifier).set(false);
+    rig.advance(const Duration(seconds: 30));
+    expect(rig.read().frozenSince, isNotNull);
+    expect(rig.read().verdict.kind, MonitorVerdictKind.stopping);
+    rig.c.read(emergencyStopInFlightProvider.notifier).end();
+    expect(rig.read().verdict.kind, MonitorVerdictKind.linkLost);
+  });
+
+  test('the last frame is in and the run not over: no frame past the plan (#1911)', () async {
+    final rig = await _rig(
+      run: _running(frames: 3),
+      plan: const SimpleRun(sequenceId: 'seq-1', started: true, targets: [_ic434]),
+    );
+    final now = rig.read().now;
+    expect((now.frame, now.frames), (3, 3));
+  });
+
   test('Monitor shows the current twilight span and a target curve from dusk to dawn', () async {
     final rig = await _rig(
       run: _running(),

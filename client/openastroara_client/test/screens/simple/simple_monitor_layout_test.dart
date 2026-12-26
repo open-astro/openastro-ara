@@ -959,6 +959,95 @@ void main() {
     },
   );
 
+  // #1911 — Monitor draws no message pills, so its top line has their action.
+  for (final (where, size, framed) in const [
+    ('a wide window', Size(1288, 780), false),
+    ('a phone held upright', Size(390, 844), true),
+    ('a phone held sideways', Size(844, 390), true),
+  ]) {
+    testWidgets("$where: a failed stop's outcome offers Send again beside Dismiss", (
+      tester,
+    ) async {
+      var sent = 0;
+      await _pump(
+        tester,
+        _snap(
+          verdict: MonitorVerdict(
+            MonitorVerdictKind.message,
+            MonitorStatus.fault,
+            message: SimpleMessage(
+              id: 1,
+              kind: SimpleMessageKind.error,
+              title: 'CHECK THE RIG: MOUNT STOP FAILED',
+              sticky: true,
+              actions: [SimpleMessageAction('Send again', () => sent++)],
+            ),
+          ),
+        ),
+        size: size,
+        framed: framed,
+      );
+      expect(tester.takeException(), isNull);
+      expect(_k('dismiss').hitTestable(), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Send again'));
+      expect(sent, 1);
+    });
+  }
+
+  testWidgets("a small phone held sideways at 2x text: a failed stop's words keep a line over its two buttons", (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _pump(
+      tester,
+      _snap(
+        verdict: MonitorVerdict(
+          MonitorVerdictKind.message,
+          MonitorStatus.fault,
+          message: SimpleMessage(
+            id: 1,
+            kind: SimpleMessageKind.error,
+            title: 'VERIFIQUE O SETUP: FALHA AO PARAR A MONTAGEM',
+            sticky: true,
+            actions: [SimpleMessageAction('Enviar de novo', () {})],
+          ),
+        ),
+      ),
+      size: const Size(568, 320),
+      framed: true,
+      locale: const Locale('pt', 'BR'),
+    );
+    expect(tester.takeException(), isNull);
+    final words = find.ancestor(
+      of: _k('verdict'),
+      matching: find.byType(SingleChildScrollView),
+    );
+    final line = tester
+        .renderObject<RenderParagraph>(_k('verdict'))
+        .getFullHeightForCaret(const TextPosition(offset: 0));
+    expect(tester.getSize(words.first).height, greaterThanOrEqualTo(line));
+    expect(_k('dismiss').hitTestable(), findsOneWidget);
+    expect(
+      find.widgetWithText(FilledButton, 'Enviar de novo').hitTestable(),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a stop on its way reads as the top line', (tester) async {
+    await _pump(
+      tester,
+      _snap(
+        verdict: const MonitorVerdict(
+          MonitorVerdictKind.stopping,
+          MonitorStatus.changing,
+        ),
+      ),
+    );
+    expect(find.text('Emergency Stop'), findsWidgets);
+    expect(find.text('Stopping the mount and the camera…'), findsOneWidget);
+  });
+
   testWidgets('a wide window above 1.3x text leaves the title out', (
     tester,
   ) async {

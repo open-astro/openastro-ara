@@ -25,6 +25,9 @@ class ExposureActivity {
   /// (an autofocus probe) or `plate-solve` for the unpersisted captures.
   final String kind;
   final String? filterName;
+  /// The rig told of this start again after a lost link: it lies somewhere in
+  /// the time the link was down, and [startedAt] is only when the word came.
+  final bool replayed;
 
   const ExposureActivity({
     required this.frameId,
@@ -32,6 +35,7 @@ class ExposureActivity {
     required this.startedAt,
     required this.kind,
     this.filterName,
+    this.replayed = false,
   });
 
   Duration elapsed(DateTime now) {
@@ -75,11 +79,12 @@ class ExposureActivity {
       other.exposure == exposure &&
       other.startedAt == startedAt &&
       other.kind == kind &&
-      other.filterName == filterName;
+      other.filterName == filterName &&
+      other.replayed == replayed;
 
   @override
   int get hashCode =>
-      Object.hash(frameId, exposure, startedAt, kind, filterName);
+      Object.hash(frameId, exposure, startedAt, kind, filterName, replayed);
 }
 
 /// How long past the announced exposure the activity may linger with no
@@ -126,6 +131,7 @@ class ExposureActivityNotifier extends Notifier<ExposureActivity?> {
             startedAt: clock.now(),
             kind: p.kind.isNotEmpty ? p.kind : 'light',
             filterName: filter != null && filter.isNotEmpty ? filter : null,
+            replayed: event.replayed,
           ));
         case WsEventTypes.cameraExposureComplete:
           final String id;
