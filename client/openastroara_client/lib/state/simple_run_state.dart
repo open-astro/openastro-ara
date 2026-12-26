@@ -1454,6 +1454,12 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     }
   }
 
+  /// Whether the queue [id] itself runs, asked of the rig: the run followed
+  /// here can be another plan's (#1185). A change goes to the run then, else
+  /// into the stored plan.
+  Future<bool> _queueRuns(SequenceClient api, String id) async =>
+      (await api.getRunState(id))?.state?.isActive ?? false;
+
   // The named block (just appended, so last) goes before [before]'s: Start
   // now puts a target first, an edit puts it back. Live while it runs.
   Future<void> _moveBefore(String id, String name, String before) async {
@@ -1463,7 +1469,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final from = indexOfTargetBlock(body, name);
     final to = indexOfTargetBlock(body, before);
     if (from < 0 || to < 0 || from < to) return;
-    if (ref.read(sequenceRunStateProvider).value?.state?.isActive ?? false) {
+    if (await _queueRuns(api, id)) {
       await api.moveRunItem(id, [from], to);
       return;
     }
@@ -1584,9 +1590,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   // The named target block out of the sequence: live while it runs.
   Future<void> _removeBlock(SequenceClient api, String id, String name) async {
     final body = (await api.getSequenceDetail(id)).body;
-    final active =
-        ref.read(sequenceRunStateProvider).value?.state?.isActive ?? false;
-    if (active) {
+    if (await _queueRuns(api, id)) {
       final at = indexOfTargetBlock(body, name);
       if (at >= 0) await api.removeRunItem(id, [at]);
     } else if (removeTargetFromRunBody(body, name) case final next?) {
@@ -1709,7 +1713,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       final rig = await readRigCapabilities(ref.container);
       final block = endFlatsBlock(filters, rig);
       final body = (await api.getSequenceDetail(id)).body;
-      if (ref.read(sequenceRunStateProvider).value?.state?.isActive ?? false) {
+      if (await _queueRuns(api, id)) {
         await api.addRunItem(
           id,
           parentPath: const [],
@@ -1823,7 +1827,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     state = state.copyWith(busy: true);
     try {
       final body = (await api.getSequenceDetail(id)).body;
-      if (ref.read(sequenceRunStateProvider).value?.state?.isActive ?? false) {
+      if (await _queueRuns(api, id)) {
         await api.addRunItem(
           id,
           parentPath: const [],
@@ -1845,15 +1849,17 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   }
 
   /// Remove target [i] from the queue (one not started yet): live from a
-  /// running sequence, else from the stored body.
-  Future<void> remove(int i) async {
+  /// running sequence, else from the stored body. True once it is off the rig.
+  Future<bool> remove(int i) async {
     final api = ref.read(sequenceApiProvider);
     final id = state.sequenceId;
-    if (api == null || id == null || i >= state.targets.length) return;
+    if (api == null || id == null || i >= state.targets.length) return false;
     final name = state.targets[i].name;
+    var removed = false;
     try {
       final gone = state.targets[i];
       await _removeBlock(api, id, name);
+      removed = true;
       // By name: the list may have been read again meanwhile.
       state = state.copyWith(
         targets: [
@@ -1871,6 +1877,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     } catch (e) {
       _fail(_why(e, (l) => l.planActionRemove));
     }
+    return removed;
   }
 
   /// Create and start (or ▶ with a target picked and no plan yet); with a

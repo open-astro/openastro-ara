@@ -240,7 +240,7 @@ class _Seq implements SequenceClient {
   }
 
   @override
-  Future<SequenceRunStateInfo?> getRunState(String id) async => runState;
+  Future<SequenceRunStateInfo?> getRunState(String id) async => runState?.sequenceId == id ? runState : null;
   @override
   Future<SequencePage> list({int limit = 50, String? cursor}) async => const SequencePage(items: []);
   @override
@@ -3012,6 +3012,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(seq.targets('seq-1'), ['M31', 'M42', 'M45']);
       expect(c.read(simpleRunProvider).targets.map((t) => t.name), ['M31', 'M42', 'M45']);
+    });
+
+    testWidgets('a target the rig could not remove stays, and nothing says it was removed', (tester) async {
+      final (c, seq) = await queueOfThree(tester);
+      seq.updatesBeforeFail = 0;
+      await tester.drag(find.byKey(const Key('simple-run-edit-0')), const Offset(-400, 0));
+      await tester.pumpAndSettle();
+      final pill = c.read(simpleMessagesProvider).single;
+      expect(pill.kind, SimpleMessageKind.error);
+      expect(pill.actions, isEmpty, reason: 'no Undo: it would add the target twice');
+      expect(c.read(simpleRunProvider).targets.map((t) => t.name), ['M31', 'M42', 'M45']);
+      expect(seq.targets('seq-1'), ['M31', 'M42', 'M45']);
     });
 
     testWidgets('Undo still puts the target back after the queue panel has closed', (tester) async {

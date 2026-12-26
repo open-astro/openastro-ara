@@ -185,6 +185,59 @@ class _Rig implements SequenceClient {
     return 'op';
   }
 
+  /// The live edits sent. The rig takes them for a plan that runs only.
+  final live = <String>[];
+  SequenceDetail _live(
+    String edit,
+    String id,
+    void Function(List<Map<String, dynamic>> blocks) apply,
+  ) {
+    live.add('$edit $id');
+    if (!(runs[id]?.isActive ?? false)) {
+      final request = RequestOptions(path: '/api/v1/sequences/$id/run/items');
+      throw DioException.badResponse(
+        statusCode: 409,
+        requestOptions: request,
+        response: Response(
+          requestOptions: request,
+          statusCode: 409,
+          data: {'detail': 'Sequence $id: no active run for this sequence'},
+        ),
+      );
+    }
+    final blocks = childrenOf(bodies[id]!);
+    apply(blocks);
+    return SequenceDetail(
+      id: id,
+      body: bodies[id] = withChildren(bodies[id]!, blocks),
+    );
+  }
+
+  @override
+  Future<SequenceDetail> addRunItem(
+    String id, {
+    required List<int> parentPath,
+    int? index,
+    required Map<String, dynamic> item,
+  }) async => _live('add', id, (b) => b.insert(index ?? b.length, item));
+
+  @override
+  Future<SequenceDetail> removeRunItem(String id, List<int> path) async =>
+      _live('remove', id, (b) => b.removeAt(path.single));
+
+  @override
+  Future<SequenceDetail> moveRunItem(
+    String id,
+    List<int> path,
+    int newIndex,
+  ) async =>
+      _live('move', id, (b) => b.insert(newIndex, b.removeAt(path.single)));
+
+  /// The target blocks of a plan, in its order.
+  List<String> blocks(String id) => [
+    for (final b in queuedBlocksOf(bodies[id]!)) b.name,
+  ];
+
   @override
   void close() {}
   @override
@@ -851,6 +904,92 @@ void main() {
         contains('21:0'),
       );
     });
+
+    // The refused Start opens the plan that runs. The list here still waits, and
+    // its changes go into the plan the rig keeps, not to the one that runs.
+    group('and Start was refused, the waiting list', () {
+      Future<SimpleRunNotifier> refused({
+        SimpleTargetFlats flats = SimpleTargetFlats.none,
+      }) async {
+        await _queue(phone, _m31, _oiii, flats: flats);
+        await _queue(phone, _m42, _lrgb, flats: flats);
+        await otherRuns(open: false);
+        final list = phone.read(simpleRunProvider.notifier);
+        expect(await list.start(), isFalse, reason: 'precondition');
+        await pumpEventQueue();
+        expect(phone.read(selectedSequenceIdProvider), 'other');
+        return list;
+      }
+
+      List<String> shown() => [
+        for (final t in phone.read(simpleRunProvider).targets) t.name,
+      ];
+
+      void onRigToo(List<String> names) {
+        expect(shown(), names);
+        expect(rig.blocks('seq-1'), names);
+        expect(rig.live, isEmpty);
+        expect(pills(), [says], reason: 'nothing failed after the refusal');
+      }
+
+      test('lets a target go', () async {
+        final list = await refused();
+        expect(await list.remove(0), isTrue);
+        onRigToo(['M42']);
+      });
+
+      test('takes another order', () async {
+        final list = await refused();
+        expect(await list.reorder(1, 0), isTrue);
+        onRigToo(['M42', 'Andromeda Galaxy']);
+      });
+
+      test('takes new rows for a target', () async {
+        final list = await refused();
+        expect(await list.edit(0, _colour), isTrue);
+        onRigToo(['Andromeda Galaxy', 'M42']);
+        expect(_rows(phone.read(simpleRunProvider).targets.first), [('', 60, 200)]);
+      });
+
+      test('takes calibration frames', () async {
+        final list = await refused();
+        final block = {
+          ...instructionForType(sequentialContainerType)!.build(),
+          'Name': kCalibrationBlockName,
+        };
+        expect(await list.addCalibration(block), isTrue);
+        expect(shown(), ['Andromeda Galaxy', 'M42', kCalibrationBlockName]);
+        expect(indexOfTargetBlock(rig.bodies['seq-1']!, kCalibrationBlockName), greaterThan(0));
+        expect(rig.live, isEmpty);
+        expect(pills(), [says]);
+      });
+
+      test('keeps its end-of-night flats in step with its targets', () async {
+        final list = await refused(flats: SimpleTargetFlats.endOfNight);
+        expect(shown(), ['Andromeda Galaxy', 'M42', kEndFlatsBlockName], reason: 'precondition');
+        expect(await list.remove(0), isTrue);
+        onRigToo(['M42', kEndFlatsBlockName]);
+        expect(
+          [for (final s in phone.read(simpleRunProvider).targets.last.steps) s.filterName],
+          ['L', 'Ha'],
+        );
+      });
+    });
+  });
+
+  test('with another plan open, a change to the list that runs goes to the run', () async {
+    await _queue(phone, _m31, _oiii);
+    await _queue(phone, _m42, _lrgb);
+    rig.bodies['other'] = const {};
+    rig.runs['seq-1'] = SequenceRunState.running;
+    phone.read(selectedSequenceIdProvider.notifier).select('other');
+    await pumpEventQueue();
+
+    rig.writes = 0;
+    expect(await phone.read(simpleRunProvider.notifier).remove(1), isTrue);
+    expect(rig.live, ['remove seq-1']);
+    expect(rig.writes, 0, reason: 'the stored plan is not what runs');
+    expect(rig.blocks('seq-1'), ['Andromeda Galaxy']);
   });
 
   test('a change made here while the rig answers is kept', () async {

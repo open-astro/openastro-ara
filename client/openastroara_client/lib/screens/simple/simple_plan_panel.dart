@@ -2953,7 +2953,7 @@ class _QueueList extends ConsumerWidget {
       final l10n = context.l10n;
       // Read before the await: this row may be gone when it returns.
       final container = ProviderScope.containerOf(context, listen: false);
-      await notifier.remove(i);
+      if (!await notifier.remove(i)) return; // the rig said why
       if (container.read(simpleRunProvider).sequenceId == null) return;
       container
           .read(simpleMessagesProvider.notifier)
