@@ -8551,6 +8551,12 @@
       }
     }
   },
+  "wizardActionSaveProfile": "save the profile",
+  "@wizardActionSaveProfile": {"description": "Follows errorCouldnt: Couldn't save the profile"},
+  "wizardSaveFailed": "Couldn't save the profile. Please try again.",
+  "@wizardSaveFailed": {"description": "Setup wizard: Save failed for a reason the app does not know"},
+  "wizardSaveLocallyFailed": "Couldn't save the profile on this device. Please try again.",
+  "@wizardSaveLocallyFailed": {"description": "Setup wizard: Save without a rig failed"},
   "wizardSaveProfile": "Save Profile",
   "@wizardSaveProfile": {
     "description": "Wizard: last-step button"

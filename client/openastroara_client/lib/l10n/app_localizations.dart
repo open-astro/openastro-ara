@@ -11904,6 +11904,24 @@ abstract class AppLocalizations {
   /// **'\"{name}\" is saved on this device. It will be applied to your rig the next time you connect.'**
   String wizardSavedLocally(String name);
 
+  /// Follows errorCouldnt: Couldn't save the profile
+  ///
+  /// In en, this message translates to:
+  /// **'save the profile'**
+  String get wizardActionSaveProfile;
+
+  /// Setup wizard: Save failed for a reason the app does not know
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the profile. Please try again.'**
+  String get wizardSaveFailed;
+
+  /// Setup wizard: Save without a rig failed
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the profile on this device. Please try again.'**
+  String get wizardSaveLocallyFailed;
+
   /// Wizard: last-step button
   ///
   /// In en, this message translates to:

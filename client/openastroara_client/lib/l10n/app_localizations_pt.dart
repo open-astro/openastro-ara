@@ -7193,6 +7193,17 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get wizardActionSaveProfile => 'save the profile';
+
+  @override
+  String get wizardSaveFailed =>
+      'Couldn\'t save the profile. Please try again.';
+
+  @override
+  String get wizardSaveLocallyFailed =>
+      'Couldn\'t save the profile on this device. Please try again.';
+
+  @override
   String get wizardSaveProfile => 'Save Profile';
 
   @override
@@ -20709,6 +20720,17 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String wizardSavedLocally(String name) {
     return '\"$name\" foi salvo neste dispositivo. Ele será aplicado ao seu setup na próxima vez que você se conectar.';
   }
+
+  @override
+  String get wizardActionSaveProfile => 'salvar o perfil';
+
+  @override
+  String get wizardSaveFailed =>
+      'Não foi possível salvar o perfil. Tente de novo.';
+
+  @override
+  String get wizardSaveLocallyFailed =>
+      'Não foi possível salvar o perfil neste dispositivo. Tente de novo.';
 
   @override
   String get wizardSaveProfile => 'Salvar perfil';

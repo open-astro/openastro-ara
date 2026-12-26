@@ -7193,6 +7193,17 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get wizardActionSaveProfile => 'save the profile';
+
+  @override
+  String get wizardSaveFailed =>
+      'Couldn\'t save the profile. Please try again.';
+
+  @override
+  String get wizardSaveLocallyFailed =>
+      'Couldn\'t save the profile on this device. Please try again.';
+
+  @override
   String get wizardSaveProfile => 'Save Profile';
 
   @override
