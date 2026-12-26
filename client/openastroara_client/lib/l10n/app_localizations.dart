@@ -7872,6 +7872,30 @@ abstract class AppLocalizations {
   /// **'Couldn\'t confirm the filter'**
   String get filterSwapCouldntConfirm;
 
+  /// Standard, Filter wheel page of a wheel changed by hand: label of the filter that is in
+  ///
+  /// In en, this message translates to:
+  /// **'Installed filter'**
+  String get manualWheelInstalled;
+
+  /// Standard, Filter wheel page of a wheel changed by hand
+  ///
+  /// In en, this message translates to:
+  /// **'No filters yet. Name them under Filters below.'**
+  String get manualWheelNoFilters;
+
+  /// Standard, Filter wheel page of a wheel changed by hand: nobody said which filter is in
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the filter that is in the train now.'**
+  String get manualWheelTap;
+
+  /// Standard, Filter wheel page of a wheel changed by hand
+  ///
+  /// In en, this message translates to:
+  /// **'Swapped by hand? Tap the filter that is in now.'**
+  String get manualWheelSwapped;
+
   /// Manual filter swap failure
   ///
   /// In en, this message translates to:

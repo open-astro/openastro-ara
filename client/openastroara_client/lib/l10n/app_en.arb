@@ -5620,6 +5620,14 @@
   "@filterSwapCouldntConfirm": {
     "description": "Manual filter swap failure"
   },
+  "manualWheelInstalled": "Installed filter",
+  "@manualWheelInstalled": {"description": "Standard, Filter wheel page of a wheel changed by hand: label of the filter that is in"},
+  "manualWheelNoFilters": "No filters yet. Name them under Filters below.",
+  "@manualWheelNoFilters": {"description": "Standard, Filter wheel page of a wheel changed by hand"},
+  "manualWheelTap": "Tap the filter that is in the train now.",
+  "@manualWheelTap": {"description": "Standard, Filter wheel page of a wheel changed by hand: nobody said which filter is in"},
+  "manualWheelSwapped": "Swapped by hand? Tap the filter that is in now.",
+  "@manualWheelSwapped": {"description": "Standard, Filter wheel page of a wheel changed by hand"},
   "filterSwapCouldntCancel": "Couldn't cancel the swap",
   "@filterSwapCouldntCancel": {
     "description": "Manual filter swap failure"

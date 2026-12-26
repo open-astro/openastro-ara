@@ -4705,6 +4705,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get filterSwapCouldntConfirm => 'Couldn\'t confirm the filter';
 
   @override
+  String get manualWheelInstalled => 'Installed filter';
+
+  @override
+  String get manualWheelNoFilters =>
+      'No filters yet. Name them under Filters below.';
+
+  @override
+  String get manualWheelTap => 'Tap the filter that is in the train now.';
+
+  @override
+  String get manualWheelSwapped =>
+      'Swapped by hand? Tap the filter that is in now.';
+
+  @override
   String get filterSwapCouldntCancel => 'Couldn\'t cancel the swap';
 
   @override
