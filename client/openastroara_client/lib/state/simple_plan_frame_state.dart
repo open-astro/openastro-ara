@@ -87,56 +87,79 @@ int simpleCurrentStep(SimpleTarget t, List<int> done) {
 /// When the light frame that the main camera takes ends, by this device's
 /// clock; null while none is known to run. The rig says when each one starts.
 /// An app that was opened, or connected again, in the middle of a frame did not
-/// hear that and goes by the camera's progress in a frame of [seconds]. The
-/// app reads that every 15 s, so it counts down to the end by itself.
+/// hear that in time and goes by the camera's progress in a frame of [seconds].
+/// The app reads that every 15 s, so it counts down to the end by itself.
 class LightFrameEnd extends Notifier<DateTime?> {
   LightFrameEnd(this.seconds);
 
   final double seconds;
 
-  /// The camera's progress in the frame that the state is about.
-  double _pct = 0;
+  /// When a shot last began or went: what the camera said before is about
+  /// another one.
+  DateTime? _since;
 
-  /// When the last shot went: what the camera said before is about that one.
-  DateTime? _shotWent;
+  /// The end of this shot by the camera's progress, and that progress.
+  DateTime? _byCamera;
+  double _pct = 0;
 
   @override
   DateTime? build() {
     // Heard, not watched: a rebuild lets go of the camera and takes it again,
     // and then the app reads it at once.
-    ref.listen(cameraStatusProvider, (_, _) => state = _end(state));
+    ref.listen(cameraStatusProvider, (_, _) => state = _end());
     ref.listen(exposureActivityProvider, (was, shot) {
-      if (was != null && shot == null) _shotWent = ref.read(clockProvider)();
-      state = _end(state);
+      // What is told again after a lost link is not of now: the camera's word
+      // is newer.
+      if (!(shot ?? was!).replayed) _since = ref.read(clockProvider)();
+      state = _end();
     });
-    return _end(null);
+    final shot = ref.read(exposureActivityProvider);
+    if (shot != null && !shot.replayed) _since = shot.startedAt;
+    return _end();
   }
 
-  DateTime? _end(DateTime? before) {
-    final now = ref.read(clockProvider)();
-    if (ref.read(exposureActivityProvider) case final shot?) {
-      _pct = 0;
-      final end = shot.startedAt.add(shot.exposure);
-      // Long over, and no word of the next: that start was missed.
-      if (end.add(const Duration(seconds: 10)).isAfter(now)) {
-        return shot.kind == 'light' ? end : null;
-      }
+  DateTime? _end() {
+    final shot = ref.read(exposureActivityProvider);
+    final end = shot?.startedAt.add(shot.exposure);
+    // Long over, and no word of the next: that start was missed.
+    if (end == null ||
+        !end
+            .add(const Duration(seconds: 10))
+            .isAfter(ref.read(clockProvider)())) {
+      return _cameraEnd(heard: false);
     }
+    if (shot!.kind != 'light') return null;
+    if (shot.replayed) return _cameraEnd(heard: false);
+    // A phone that slept hears a start late, and nothing says so: then the
+    // camera is further than that start makes it.
+    final byCamera = _cameraEnd(heard: true);
+    return byCamera != null && byCamera.isBefore(end) ? byCamera : end;
+  }
+
+  DateTime? _cameraEnd({required bool heard}) {
     final camera = ref.read(cameraStatusProvider).value;
     final pct = camera?.runtimeState == 'exposing'
         ? camera?.exposureProgressPct?.clamp(0, 100).toDouble()
         : null;
-    final read = ref.read(cameraStatusProvider.notifier).readAt ?? now;
-    if (pct == null || !read.isAfter(_shotWent ?? DateTime(0))) return null;
+    final read =
+        ref.read(cameraStatusProvider.notifier).readAt ??
+        ref.read(clockProvider)();
+    if (!read.isAfter(_since ?? DateTime(0)) || (pct == null && !heard)) {
+      return _byCamera = null;
+    }
+    // The camera reads out a shot whose start was heard: its end stays where it
+    // was until the rig says that it is done.
+    if (pct == null) return _byCamera;
     final end = read.add(
       Duration(milliseconds: (seconds * (1 - pct / 100) * 1000).round()),
     );
+    final before = _byCamera;
     final sameFrame = before != null && before.isAfter(read) && pct >= _pct;
     _pct = pct;
     // Cameras count whole percents (3 s of a 300 s frame), cut off: of all
     // reads of one frame the earliest end is the closest, and the time left
     // never goes up.
-    return sameFrame && before.isBefore(end) ? before : end;
+    return _byCamera = sameFrame && before.isBefore(end) ? before : end;
   }
 }
 
