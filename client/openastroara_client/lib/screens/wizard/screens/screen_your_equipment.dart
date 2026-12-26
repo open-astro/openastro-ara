@@ -944,7 +944,7 @@ class _DetailsDisclosure extends StatelessWidget {
       // 0.63× SCT reducer, a 0.5× guide-scope reducer, a 2× Barlow); it sets
       // the effective focal length, the field of view and so the star
       // database the rig needs. Shown always: the driver never reports it.
-      _ReducerField(draft: draft),
+      _ReducerField(draft: draft, onError: (bad) => onError('reducer', bad)),
       // Not while the rig is read: the fields start from its values.
       if (rig case AsyncValue(isLoading: false, :final value)) ...[
         MeridianFlipField(draft: draft, saved: value?.safety),
@@ -1040,8 +1040,11 @@ class _DetailsDisclosure extends StatelessWidget {
 /// sensor and pixel size come from its driver on the camera card; the focal
 /// length from the mount's). Owns the text controller; the draft is the state.
 class _ReducerField extends ConsumerStatefulWidget {
-  const _ReducerField({required this.draft});
+  const _ReducerField({required this.draft, required this.onError});
   final ProfileDraft draft;
+
+  /// Told while the text is no number, so that the step waits for it.
+  final ValueChanged<bool> onError;
 
   @override
   ConsumerState<_ReducerField> createState() => _ReducerFieldState();
@@ -1071,9 +1074,16 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
 
   // Out-of-range text stays visible in the field; say why the draft ignores it.
   String? _rangeError;
+  bool _bad = false;
+
+  void _report(bool bad) {
+    if (bad != _bad) widget.onError(bad);
+    _bad = bad;
+  }
 
   @override
   void dispose() {
+    _report(false);
     _ctl.dispose();
     super.dispose();
   }
@@ -1113,10 +1123,12 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
   void _typed(String text) {
     final l10n = context.l10n, v = l10n.readNumber(text);
     if (v != null || text.trim().isEmpty) return _set(v);
+    _report(true);
     setState(() => _rangeError = l10n.numberUnreadable);
   }
 
   void _set(double? v) {
+    _report(false);
     if (v != null && v > 0 && (v < _minFactor || v > _maxFactor)) {
       setState(() => _rangeError = context.l10n.wizardReducerRange(
           formatReducer(_minFactor),

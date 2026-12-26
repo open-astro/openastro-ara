@@ -144,6 +144,57 @@ void main() {
     expect(draft.site.sqmMagPerArcsec2, 21.35);
   });
 
+  testWidgets('an unreadable sky number holds the step until it is right or gone', (
+    tester,
+  ) async {
+    final container = await pump(
+      tester,
+      api: _FakeTimeSync(
+        const TimeSyncState(
+          synced: true,
+          source: 'gps-external',
+          location: TimeSyncLocation(lat: 1.0, lng: 2.0),
+        ),
+      ),
+    );
+    container.listen(wizardStepValidProvider, (_, _) {});
+    bool valid() => container.read(wizardStepValidProvider);
+    Future<void> type(Finder field, String text) async {
+      await tester.ensureVisible(field);
+      await tester.enterText(field, text);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> press(String label) async {
+      await tester.ensureVisible(find.text(label));
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    final bortle = find.byKey(const ValueKey('wiz-bortle-bortle'));
+    final sqm = find.byKey(const ValueKey('wiz-sqm-sqm'));
+    await type(find.widgetWithText(TextField, 'Latitude (°)'), '1,2,3');
+    await type(bortle, '4,5');
+    expect(valid(), isFalse);
+    // The page comes back with its good numbers, those of the sky too.
+    await press('Fill from GPS');
+    expect(find.textContaining('4,5'), findsNothing);
+    expect(valid(), isTrue);
+
+    await type(bortle, '4,5');
+    expect(valid(), isFalse);
+    await type(bortle, '4');
+    expect(valid(), isTrue);
+    await type(bortle, '4,5');
+    // The bad text goes away with its field.
+    await press('SQM reading');
+    expect(valid(), isTrue);
+    await type(sqm, '2,1,3');
+    expect(valid(), isFalse);
+    await type(sqm, '21,3');
+    expect(valid(), isTrue);
+  });
+
   // A remount (Next then Back) shows the draft's mode; an entry that passes
   // through an invalid value ("2" on the way to "21.5") nulls the draft, which
   // must not flip the field to the saved settings' mode.

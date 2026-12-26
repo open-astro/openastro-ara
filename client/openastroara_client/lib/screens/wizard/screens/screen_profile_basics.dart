@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lat_lng_to_timezone/lat_lng_to_timezone.dart' as tz_map;
@@ -87,7 +89,7 @@ class _ScreenProfileBasicsState extends ConsumerState<ScreenProfileBasics> {
           _tzUserEdited = false; // a fresh fix re-arms coordinate derivation
           _gpsFill++; // remount the fields so the fill is visible
           _badPlace.clear();
-          ref.read(wizardStepValidProvider.notifier).setValid(true);
+          _publishValid();
           _gpsStatus = l.wizardBasicsGpsFilled(result.sourceLabel);
         });
       } else {
@@ -248,6 +250,21 @@ class _ScreenProfileBasicsState extends ConsumerState<ScreenProfileBasics> {
   /// them.
   final _badPlace = <String>{};
 
+  /// The number fields, of the sky too, whose text cannot be read.
+  final _badFields = <Object>{};
+
+  // A field that goes away reports from its dispose, where no provider may
+  // change.
+  void _fieldError(Object field, bool bad) => scheduleMicrotask(() {
+    if (!mounted) return;
+    bad ? _badFields.add(field) : _badFields.remove(field);
+    _publishValid();
+  });
+
+  void _publishValid() => ref
+      .read(wizardStepValidProvider.notifier)
+      .setValid(_badPlace.isEmpty && _badFields.isEmpty);
+
   /// One number of the place, in the range Settings takes. Anything else is an
   /// error and leaves the draft without the number.
   Widget _placeField(
@@ -275,7 +292,7 @@ class _ScreenProfileBasicsState extends ConsumerState<ScreenProfileBasics> {
       final n = context.l10n.readNumber(v, thousands: max >= 1000);
       final good = n != null && n >= min && n <= max;
       good || v.trim().isEmpty ? _badPlace.remove(field) : _badPlace.add(field);
-      ref.read(wizardStepValidProvider.notifier).setValid(_badPlace.isEmpty);
+      _publishValid();
       onChanged(good ? n : null);
     }),
   );
@@ -284,6 +301,7 @@ class _ScreenProfileBasicsState extends ConsumerState<ScreenProfileBasics> {
   Widget build(BuildContext context) {
     return WizardScreenScaffold(
       step: 1,
+      onUnreadable: _fieldError,
       intro: _editing
           ? context.l10n.wizardEditBasicsIntro
           : context.l10n.wizardBasicsIntro,

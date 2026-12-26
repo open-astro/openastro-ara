@@ -774,12 +774,14 @@ void main() {
     }
   });
 
-  for (final (step, label, text) in [
-    (3, 'Backlash in (steps)', '12,5'),
-    (3, 'Backlash out (steps)', '6.0'),
-    (3, 'Focal length (mm)', '6,0,0'),
-    (4, 'Guide scope focal length (mm)', '240,5'),
-    (4, 'Settle time (s)', '1,5'),
+  for (final (step, label, text, good) in [
+    (1, 'Bortle class (1-9)', '4,5', '7'),
+    (3, 'Backlash in (steps)', '12,5', '77'),
+    (3, 'Backlash out (steps)', '6.0', '77'),
+    (3, 'Focal length (mm)', '6,0,0', '77'),
+    (3, 'Reducer or Barlow factor', '0,6,3', '0,7'),
+    (4, 'Guide scope focal length (mm)', '240,5', '77'),
+    (4, 'Settle time (s)', '1,5', '77'),
   ]) {
     testWidgets('($label) unreadable holds the step and keeps the saved number', (
       tester,
@@ -795,7 +797,7 @@ void main() {
       final edit = b.container.read(wizardControllerProvider).edit!;
       expect(edit.plan().changed, isEmpty);
 
-      await tester.enterText(_field(label), '77');
+      await tester.enterText(_field(label), good);
       await tester.pumpAndSettle();
       await press(tester, find.text('Back to review'));
       expect(find.text('Save changes'), findsOneWidget);

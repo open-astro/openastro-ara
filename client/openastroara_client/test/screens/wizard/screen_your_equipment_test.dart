@@ -406,6 +406,29 @@ void main() {
     expect(find.text('Enter a whole number.'), findsNothing);
   });
 
+  testWidgets('an unreadable reducer waits until it is right, picked or folded away', (
+    tester,
+  ) async {
+    final container = await pumpDetails(tester);
+    container.listen(wizardStepValidProvider, (_, _) {});
+    bool valid() => container.read(wizardStepValidProvider);
+    final telescope = container.read(wizardControllerProvider).draft.telescope;
+    await type(tester, 'mount-reducer', '0,63');
+    await type(tester, 'mount-reducer', '0,6,3');
+    expect((valid(), telescope.reducerFactor), (false, 0.63));
+    await tester.tap(find.byKey(const ValueKey('details-mount-reducer-0.8')));
+    await tester.pumpAndSettle();
+    expect((valid(), telescope.reducerFactor), (true, 0.8));
+
+    await type(tester, 'mount-reducer', '0,6,3');
+    expect(valid(), isFalse);
+    // The mount's card is the second of the three.
+    await tester.tap(find.text('Details').at(1));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('details-mount-reducer')), findsNothing);
+    expect((valid(), telescope.reducerFactor), (true, 0.8));
+  });
+
   testWidgets('an untouched reducer field is seeded from the cloned profile, and blank means an explicit 1× (§36.10)',
       (tester) async {
     // New wizard profiles clone the active profile: with a 0.8× reducer there,
