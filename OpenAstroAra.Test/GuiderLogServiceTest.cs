@@ -141,5 +141,22 @@ namespace OpenAstroAra.Test {
             Assert.That(_svc.List(), Is.Empty);
             Assert.That(_svc.Open(Newer), Is.Null);
         }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        [Platform(Exclude = "Win")]
+        public void A_link_put_in_place_of_a_listed_log_is_not_followed(bool toAnAbsolutePath) {
+            var log = Write(Newer, "newer");
+            File.WriteAllText(Path.Combine(_root, "secret.txt"), "secret");
+            var svc = new GuiderLogService(_dir) {
+                Listed = () => {
+                    File.Delete(log);
+                    File.CreateSymbolicLink(log, toAnAbsolutePath ? Path.Combine(_root, "secret.txt") : Path.Combine("..", "secret.txt"));
+                },
+            };
+
+            using var stream = svc.Open(Newer);
+            Assert.That(stream, Is.Null);
+        }
     }
 }

@@ -4,3 +4,6 @@
 
 ### Fixed (end of the night)
 - **The camera warm-up does not end while the sensor still moves**: some drivers report 0 % cooler power while the cooler still works, and Ara then switched it off too early. The sensor must now also stand still.
+
+### Fixed (guide logs)
+- **A link in place of a guide log is not followed**: a link that replaced a log after Ara listed it could make Ara send another file.
