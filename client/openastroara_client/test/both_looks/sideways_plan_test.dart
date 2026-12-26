@@ -15,6 +15,7 @@ import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 
+import '../support/fake_section_rig.dart' show rigDefaults;
 import 'fake_rig.dart';
 import 'looks.dart';
 import 'way_in.dart';
@@ -61,6 +62,28 @@ const _filters = {
       {'name': 'R', 'kind': 'r', 'bandwidth_nm': 100},
       {'name': 'G', 'kind': 'g', 'bandwidth_nm': 100},
     ],
+  },
+};
+
+/// With a telescope: a sub length can be worked out, for a typical camera.
+final _telescope = {
+  ..._filters,
+  '/api/v1/profile/optics': {
+    ...rigDefaults['optics']!,
+    'focal_length_mm': 447,
+    'pixel_size_um': 3.76,
+    'aperture_mm': 91,
+    'sensor_width_px': 6248,
+    'sensor_height_px': 4176,
+  },
+};
+
+/// And with the camera's own read noise.
+final _optics = {
+  ..._telescope,
+  '/api/v1/profile/camera-electronics': {
+    ...rigDefaults['camera-electronics']!,
+    'read_noise_e': 3.5,
   },
 };
 
@@ -149,6 +172,7 @@ Map<String, Object?> _flats({required bool onFile}) {
     ],
   };
   return {
+    ..._filters,
     '/api/v1/calibration/sessions': {
       'items': [night],
       'has_more': false,
@@ -244,13 +268,13 @@ Future<ProviderContainer> _open(
   PlanetariumSelection target = _orion,
   DateTime Function()? clock,
   String section = 'plan',
-  Map<String, Object?> rig = const {},
+  Map<String, Object?> rig = _filters,
   List<Object> overrides = const [],
 }) async {
   final shell = await showLook(
     tester,
     Look.phone,
-    FakeRig({..._filters, ...rig}),
+    FakeRig(rig),
     size: size,
     clock: clock,
     overrides: [
@@ -366,6 +390,133 @@ void main() {
         await tester.tap(_key('side-over-close'));
         await settle(tester);
       }
+      expect(tester.takeException(), isNull);
+      await closeLook(tester, shell);
+    });
+  }
+
+  testWidgets('on a phone sideways a sub that is too short is said in the foot, and Use all is with the filters (#1532)', (tester) async {
+    final shell = await _open(tester, clock: _evening, rig: _optics);
+    List<double> subs() => [
+      for (final r in shell.read(simpleRunPlanProvider)) r.exposureSeconds,
+    ];
+    final suggested = subs();
+    expect(suggested, [30, 50, 50], reason: 'L, R, G: not the 5 s default');
+    expect(_key('simple-run-sub-outside'), findsNothing);
+
+    shell.read(simpleRunPlanProvider.notifier).setExposure(1, 1);
+    await settle(tester);
+    expect(_key('simple-run-sub-outside').hitTestable(), findsOneWidget);
+    // The warning first.
+    expect(find.text('Subs too short · Sub length limited'), findsOneWidget);
+    _expectWholeWords(tester);
+    await _tap(tester, 'simple-run-filters');
+    expect(find.text('Suggested: R 50 s'), findsOneWidget);
+    expect(
+      tester.widget<Text>(_key('simple-run-sub-note-1')).data,
+      'R: 1 s is short for this sky and adds noise.',
+    );
+    await _tap(tester, 'simple-run-use-suggested');
+    expect(subs(), suggested);
+    await _tap(tester, 'side-over-done');
+    expect(_key('simple-run-sub-outside'), findsNothing);
+    await closeLook(tester, shell);
+  });
+
+  for (final size in const [Size(844, 390), Size(1280, 800)]) {
+    testWidgets('sideways (${_at(size)}) Plan says in the foot why its lengths are what they are (#1532)', (tester) async {
+      for (final (rig, foot, whole) in [
+        (
+          _filters,
+          'Default exposure: optics not set',
+          'L, R, G: 5 s is your default exposure. Set your telescope and '
+              'camera in Settings to get a recommended length.',
+        ),
+        (
+          _telescope,
+          'Typical camera: read noise not set · Sub length limited',
+          "Suggested lengths are for a typical camera. Set your camera's read "
+              'noise in Settings for better ones.',
+        ),
+        (
+          _optics,
+          "L: 30 s is Ara's shortest sub, and your sky needs less.",
+          "L: 30 s is Ara's shortest sub, and your sky needs less.",
+        ),
+      ]) {
+        final shell = await _open(tester, size: size, clock: _evening, rig: rig);
+        final said = find.descendant(
+          of: _key('simple-run-sub-said'),
+          matching: find.byType(Text),
+        );
+        expect(said.hitTestable(), findsOneWidget, reason: foot);
+        expect(tester.widget<Text>(said).data, foot);
+        _expectWholeWords(tester);
+        final rows = find.descendant(
+          of: find.byType(SideLayout),
+          matching: find.byType(Scrollable),
+        );
+        expect(
+          tester.state<ScrollableState>(rows.first).position.maxScrollExtent,
+          0,
+          reason: foot,
+        );
+        // The way to it in full.
+        await _tap(tester, 'simple-run-filters');
+        expect(find.text(whole), findsWidgets);
+        expect(tester.takeException(), isNull);
+        await closeLook(tester, shell);
+      }
+    });
+  }
+
+  testWidgets('on a phone sideways a sub is not called too short for a typical camera (#1532)', (tester) async {
+    final shell = await _open(tester, clock: _evening, rig: _telescope);
+    shell.read(simpleRunPlanProvider.notifier).setExposure(1, 1);
+    await settle(tester);
+    expect(_key('simple-run-sub-outside'), findsNothing);
+    expect(find.textContaining('Typical camera:').hitTestable(), findsOneWidget);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('sideways the reason is under the frames at larger text, and short beside three buttons (#1532)', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    var shell = await _open(tester);
+    expect(_key('simple-run-sub-said'), findsNothing);
+    expect(
+      tester.widget<Text>(_key('simple-run-sub-line-0')).data,
+      startsWith('L, R, G: 5 s is your default exposure.'),
+    );
+    await closeLook(tester, shell);
+
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+    tester.platformDispatcher.localesTestValue = [const Locale('pt', 'BR')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    shell = await _open(
+      tester,
+      size: const Size(667, 375),
+      section: 'preflight',
+      rig: _telescope,
+    );
+    expect(find.text('Câmera típica').hitTestable(), findsOneWidget);
+    _expectWholeWords(tester);
+    await closeLook(tester, shell);
+  });
+
+  for (final size in const [Size(844, 390), Size(667, 375), Size(1280, 800)]) {
+    testWidgets('sideways (${_at(size)}) an edit says too that its sub is too short (#1532)', (tester) async {
+      final shell = await _open(tester, size: size, queue: _queue(), rig: _optics);
+      await _tap(tester, 'simple-run-queue-open');
+      await _tap(tester, 'simple-run-queue-edit');
+      await _tap(tester, 'simple-run-edit-1');
+      expect(find.text('Edit Pleiades').hitTestable(), findsOneWidget);
+      expect(_key('simple-run-sub-outside'), findsNothing, reason: '120 s');
+      shell.read(simpleRunPlanProvider.notifier).setExposure(0, 1);
+      await settle(tester);
+      expect(_key('simple-run-sub-outside').hitTestable(), findsOneWidget);
+      expect(find.text('Edit Pleiades').hitTestable(), findsOneWidget);
+      _expectWholeWords(tester);
       expect(tester.takeException(), isNull);
       await closeLook(tester, shell);
     });

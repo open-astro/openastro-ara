@@ -314,12 +314,14 @@ class ClientErrorLog {
   /// ([LogRedaction]): the file is written by this app, beside the daemon's
   /// bundle, so the daemon's own stripping never sees it (#1144). Returns the number of bytes written. A log that has never
   /// been written to still exports its header, so the file is never empty
-  /// and a "no errors" export means exactly that.
+  /// and a "no errors" export means exactly that. [redactEverything] is for a
+  /// redacted bug report: user names in paths, private addresses and computer
+  /// names go too, as they do from the ZIP.
   ///
   /// Unlike [record], this THROWS on failure: the caller chose [path] and
   /// wants to know the file is not there. A failed export says nothing
   /// about the log itself, so [status] is left alone.
-  Future<int> exportTo(String path) async {
+  Future<int> exportTo(String path, {bool redactEverything = false}) async {
     var written = 0;
     Object? failure;
     StackTrace? failureStack;
@@ -344,7 +346,7 @@ class ClientErrorLog {
           var any = false;
           // One redactor for both files (§54.6); rotation happens at entry
           // boundaries, so a key block never straddles it in practice.
-          final redactor = LineRedactor();
+          final redactor = LineRedactor(everything: redactEverything);
           for (final f in [rotated, current]) {
             if (!await f.exists()) continue;
             any = true;

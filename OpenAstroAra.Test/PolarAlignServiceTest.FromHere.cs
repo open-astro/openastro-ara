@@ -35,7 +35,7 @@ namespace OpenAstroAra.Test {
     /// </summary>
     public partial class PolarAlignServiceTest {
 
-        private static readonly double[] TwoTurnsEastThenBackHere = { -10.0, -10.0, 10.0, 10.0 };
+        private static readonly double[] TwoTurnsEastThenBackHere = { -10.0, -10.0, 20.0 / 3.0, 20.0 / 3.0, 20.0 / 3.0 };
 
         private static readonly double[] ThreeRepeatsAndBack = { -10.0, -10.0, 10.0, 10.0, -10.0, -10.0, 10.0, 10.0 };
 

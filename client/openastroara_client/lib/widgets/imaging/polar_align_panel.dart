@@ -255,7 +255,12 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
     // Night mode's red filter keeps only luminance, so the zone hues (and
     // their tints) would be the dimmest things on screen. Draw them at full
     // brightness instead; the words (Excellent, Raise, …) carry the meaning.
-    final color = night ? AraColors.textPrimary : zoneColor(live.totalErrorArcmin);
+    // Numbers that count no more have no zone.
+    final color = live.shifted
+        ? AraColors.textSecondary
+        : night
+        ? AraColors.textPrimary
+        : zoneColor(live.totalErrorArcmin);
     _night = night;
     _short = AraBreakpoints.isShort(context);
 
@@ -539,11 +544,27 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
   Widget _adjustBody(PolarAlignLive live, Color color) {
     // #2072 inside the tolerance, but not with twice its 1σ: the screen says the
     // measurement cannot confirm it. Done never waits: it is the user's call.
-    final unconfirmed =
-        polarUnconfirmedText(context.l10n, live.totalErrorArcmin, live.totalSigmaArcmin, _toleranceArcmin);
+    final unconfirmed = live.shifted
+        ? null
+        : polarUnconfirmedText(context.l10n, live.totalErrorArcmin, live.totalSigmaArcmin, _toleranceArcmin);
     return FitColumn(
       children: [
-        if (polarInitialErrorText(context.l10n, live.initialErrorArcmin) case final warning?) ...[
+        if (live.shifted) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AraColors.accentBusy.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: PolarShiftNotice(
+              style: const TextStyle(fontSize: _textFont, height: 1.3),
+              beside: MediaQuery.sizeOf(context).width >= AraBreakpoints.sideBySide(context),
+              onMeasureAgain:
+                  _busy ? null : () => _run(context.l10n.polarActionMeasureAgain, (api) => api.measureAgain()),
+            ),
+          ),
+          SizedBox(height: _short ? 8 : 12),
+        ] else if (polarInitialErrorText(context.l10n, live.initialErrorArcmin) case final warning?) ...[
           _callout(
             warning,
             AraColors.accentBusy,
@@ -598,8 +619,10 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
               children: [
                 FitColumn(children: [
                   FitFill(child: _cameraCard(live)),
-                  const SizedBox(height: 12),
-                  _meaningCard(live, color),
+                  if (!live.shifted) ...[
+                    const SizedBox(height: 12),
+                    _meaningCard(live, color),
+                  ],
                 ]),
                 _alignmentCard(live, color, fill: true),
               ],
@@ -612,8 +635,10 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
               _cameraCard(live, imageHeight: 240),
               const SizedBox(height: 12),
               _alignmentCard(live, color),
-              const SizedBox(height: 12),
-              _meaningCard(live, color),
+              if (!live.shifted) ...[
+                const SizedBox(height: 12),
+                _meaningCard(live, color),
+              ],
             ],
           );
         })),
@@ -754,13 +779,16 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
               const SizedBox(height: 20),
               const Divider(height: 1, color: AraColors.frameDivider),
               const SizedBox(height: 18),
-              IntrinsicHeight(
-                child: Row(
-                  children: [
-                    Expanded(child: _axisStat('Altitude', live.altErrorArcmin, live.altSigmaArcmin, polarAltHint(context.l10n, live.altErrorArcmin), color)),
-                    const VerticalDivider(width: 1, color: AraColors.frameDivider),
-                    Expanded(child: _axisStat('Azimuth', live.azErrorArcmin, live.azSigmaArcmin, polarAzHint(context.l10n, live.azErrorArcmin, southern: _southern), color, note: _azimuthNote(live.azErrorArcmin))),
-                  ],
+              PolarStale(
+                live: live,
+                child: IntrinsicHeight(
+                  child: Row(
+                    children: [
+                      Expanded(child: _axisStat('Altitude', live.altErrorArcmin, live.altSigmaArcmin, polarAltHint(context.l10n, live.altErrorArcmin), color)),
+                      const VerticalDivider(width: 1, color: AraColors.frameDivider),
+                      Expanded(child: _axisStat('Azimuth', live.azErrorArcmin, live.azSigmaArcmin, polarAzHint(context.l10n, live.azErrorArcmin, southern: _southern), color, note: _azimuthNote(live.azErrorArcmin))),
+                    ],
+                  ),
                 ),
               ),
               if (_bolt.nudge case final nudge?) ...[
@@ -789,7 +817,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
   Widget _readoutStrip(PolarAlignLive live, Color color) {
     final total = live.totalErrorArcmin;
     // #2072 rated on the error plus twice its 1σ.
-    final rating = total == null ? null : polarErrorRating(polarRatedArcmin(total, live.totalSigmaArcmin));
+    final rating = total == null || live.shifted ? null : polarErrorRating(polarRatedArcmin(total, live.totalSigmaArcmin));
     final row = Row(
         key: const Key('polar-align-readout'),
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -835,7 +863,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Column(
         children: [
-          row,
+          PolarStale(live: live, child: row),
           if (_bolt.nudge case final nudge?) ...[
             const SizedBox(height: 8),
             _nudgeLine(nudge),
@@ -862,6 +890,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
               key: const Key('polar-align-readout-caution')),
         ],
         if (live.measurementNoisy &&
+            !live.shifted &&
             (live.phase == PolarAlignStates.adjusting || live.phase == PolarAlignStates.paused)) ...[
           const SizedBox(height: 12),
           _callout(context.l10n.polarNoisyMeasurement, AraColors.accentBusy, Icons.grain,

@@ -29,9 +29,16 @@ sealed class LocalOptimalSubOutcome {
 /// A fixable-configuration story — mirrors the daemon's 400 detail strings so
 /// the advisor's "Open optics / Open filter set" routing keeps working.
 class LocalOptimalSubUnavailable extends LocalOptimalSubOutcome {
+  /// What is missing, for a screen that says it in its own words.
+  final OptimalSubGap gap;
   final String message;
-  const LocalOptimalSubUnavailable(this.message);
+  const LocalOptimalSubUnavailable(this.gap, this.message);
 }
+
+/// What keeps the sub length from being worked out: the site, the optics or the
+/// filter set are not loaded, the filter is not in the filter set, or the
+/// imaging train has not all its numbers.
+enum OptimalSubGap { notLoaded, filter, optics }
 
 class LocalOptimalSubSuccess extends LocalOptimalSubOutcome {
   final api.OptimalSubResult result;
@@ -43,12 +50,13 @@ const double _maxReducerFactor = 10.0; // TonightSkyOverrides.MaxReducerFactor
 /// A section not loaded (null) reads as unset, never as a client default
 /// (ADR 0015): [electronics] as the unset sensor (the Tier-0 figures, tagged
 /// assumed), [optics] as the incomplete train; with no [site] there is no sky
-/// to plan against, so no figure.
+/// to plan against, and with no [filterSet] nothing known of a named filter, so
+/// no figure.
 LocalOptimalSubOutcome resolveOptimalSubLocal({
   required OpticsSettings? optics,
   required CameraElectronics? electronics,
   required SiteSettings? site,
-  required FilterSetSettings filterSet,
+  required FilterSetSettings? filterSet,
   String? filterName,
   double? raDeg,
   double? decDeg,
@@ -59,7 +67,7 @@ LocalOptimalSubOutcome resolveOptimalSubLocal({
   Map<String, double> skyCalibrationK = const {},
 }) {
   if (site == null) {
-    return const LocalOptimalSubUnavailable(
+    return const LocalOptimalSubUnavailable(OptimalSubGap.notLoaded,
         'The site is not loaded from your rig — connect to the rig, or plan '
         'from a cached profile.');
   }
@@ -70,12 +78,17 @@ LocalOptimalSubOutcome resolveOptimalSubLocal({
   var k = 1.0;
   final name = filterName?.trim();
   if (name != null && name.isNotEmpty) {
+    if (filterSet == null) {
+      return const LocalOptimalSubUnavailable(OptimalSubGap.notLoaded,
+          'The filter set is not loaded from your rig — connect to the rig, or '
+          'plan from a cached profile.');
+    }
     final match = filterSet.lookup(name);
     if (match == null) {
       final known = filterSet.filters.isNotEmpty
           ? filterSet.filters.map((f) => "'${f.name}'").join(', ')
           : '(none configured)';
-      return LocalOptimalSubUnavailable(
+      return LocalOptimalSubUnavailable(OptimalSubGap.filter,
           "Unknown filter '$name' — configured planning filters: $known. "
           'Add it in Settings → Filter set.');
     }
@@ -120,7 +133,8 @@ LocalOptimalSubOutcome resolveOptimalSubLocal({
       optics.focalLengthMm > 0 &&
       optics.pixelSizeUm.isFinite &&
       optics.pixelSizeUm > 0)) {
-    return const LocalOptimalSubUnavailable(
+    return LocalOptimalSubUnavailable(
+        optics == null ? OptimalSubGap.notLoaded : OptimalSubGap.optics,
         'The imaging train is incomplete — aperture, focal length and pixel '
         'size have no honest defaults. Set them up in Settings → Optics '
         '(including the aperture field).');
@@ -128,7 +142,7 @@ LocalOptimalSubOutcome resolveOptimalSubLocal({
   if (!(optics.reducerFactor.isFinite &&
       optics.reducerFactor > 0 &&
       optics.reducerFactor <= _maxReducerFactor)) {
-    return LocalOptimalSubUnavailable(
+    return LocalOptimalSubUnavailable(OptimalSubGap.optics,
         'The reducer factor (${optics.reducerFactor}) is out of range — set '
         'it in Settings → Optics to a value in (0, $_maxReducerFactor].');
   }

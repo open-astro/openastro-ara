@@ -448,6 +448,92 @@ void main() {
       expect(liveFromStatus(PolarAlignStatus.fromJson(const {'state': 'adjusting'})).readoutCaution, isNull);
     });
 
+    test('a shifted readout counts no more until Measure again starts the first stage afresh', () {
+      const before = PolarAlignLive(
+        phase: PolarAlignStates.adjusting,
+        stage: PolarAlignStages.align,
+        totalErrorArcmin: 2.3,
+        zone: 'green',
+        measuringPoint: 3,
+      );
+      expect(before.shifted, isFalse);
+      final shifted = foldPolarAlignEvent(
+        before,
+        _event(PolarAlignWsEvents.progress, {
+          'iteration': 14,
+          'stage': 'align',
+          'total_error_arcmin': 2.3,
+          'zone': null,
+          'readout_caution': 'mount_shifted',
+        }),
+      )!;
+      expect(shifted.shifted, isTrue);
+      expect(shifted.zone, isNull, reason: 'an earlier green does not stay');
+      expect(shifted.copyWith(phase: PolarAlignStates.paused).shifted, isTrue, reason: 'a photo that did not solve');
+
+      final again = foldPolarAlignEvent(
+        shifted,
+        _event(PolarAlignWsEvents.stage, {'stage': 'align', 'state': 'homing'}),
+      )!;
+      expect(again.shifted, isFalse);
+      expect(again.totalErrorArcmin, isNull, reason: 'the number that counts no more is gone');
+      expect(again.zone, isNull);
+      expect(again.measuringPoint, isNull, reason: 'the mount turns back before its first point');
+
+      final read = liveFromStatus(
+        PolarAlignStatus.fromJson(const {
+          'state': 'adjusting',
+          'stage': 'align',
+          'current_error_arcmin': 2.3,
+          'readout_caution': 'mount_shifted',
+        }),
+      );
+      expect(read.shifted, isTrue, reason: 'an app opened after it');
+    });
+
+    test("a spoiled run stays spoiled after its end, until a check or a new run", () {
+      const spoiled = PolarAlignLive(
+        phase: PolarAlignStates.adjusting,
+        stage: PolarAlignStages.align,
+        totalErrorArcmin: 2.3,
+        zone: 'green',
+        readoutCaution: PolarAlignReadoutCautions.mountShifted,
+      );
+      for (final end in [
+        _event(PolarAlignWsEvents.stopped),
+        _event(PolarAlignWsEvents.error, {'reason': 'internal_error'}),
+      ]) {
+        final ended = foldPolarAlignEvent(spoiled, end)!;
+        expect((ended.spoiled, ended.shifted), (true, false), reason: end.type);
+        expect(foldPolarAlignEvent(ended, _event(PolarAlignWsEvents.started, {'state': 'seeding'}))!.spoiled, isFalse);
+      }
+      const result = {'altitude_error_arcmin': 1.0, 'azimuth_error_arcmin': 2.0, 'total_error_arcmin': 2.2};
+      expect(
+        foldPolarAlignEvent(
+          spoiled,
+          _event(PolarAlignWsEvents.stage, {'stage': 'verify', 'state': 'homing', 'check_result': result}),
+        )!.spoiled,
+        isFalse,
+        reason: 'the event in which the check began was missed',
+      );
+      expect(foldPolarAlignEvent(spoiled, _event(PolarAlignWsEvents.checked, result))!.spoiled, isFalse);
+    });
+
+    test('the status says how many solves the check takes, and whether the mount turned cleanly', () {
+      const result = {'altitude_error_arcmin': 1.0, 'azimuth_error_arcmin': 2.0, 'total_error_arcmin': 2.2};
+      final four = liveFromStatus(PolarAlignStatus.fromJson(const {
+        'state': 'checking',
+        'stage': 'verify',
+        'check_solves_done': 3,
+        'check_solves_total': 4,
+      }));
+      expect((four.checkSolvesDone, four.checkSolvesTotal), (3, 4));
+      expect(liveFromStatus(PolarAlignStatus.fromJson(const {'state': 'checking'})).checkSolvesTotal, 3,
+          reason: 'an older rig');
+      expect(PolarAlignCheckResult.fromJson(const {...result, 'turn_not_clean': true}).turnNotClean, isTrue);
+      expect(PolarAlignCheckResult.fromJson(result).turnNotClean, isFalse);
+    });
+
     test('the status snapshot hydrates stage, solves and the check result', () {
       final live = liveFromStatus(PolarAlignStatus.fromJson(const {
         'state': 'checked',

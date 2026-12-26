@@ -1179,10 +1179,11 @@ const Map<String, Help> helpRegistry = {
     title: 'Polar alignment: Home, Start, adjust, Done',
     body:
         '* **Home** — every run starts from the mount\'s Home position (tube at the pole, counterweights down). On a mount that can find Home by itself, tap Home and wait until it gets there; on any other mount, put it in its home position yourself. A parked mount is unparked first.\n'
-        '* **Start Polar Alignment** — the camera solves a frame at each of three stops while the RA motor makes two turns of the profile\'s turn (10° for a new profile), the way the *Polar align turn direction* setting says (east in the north, west in the south unless you change it). The circle through the three points is where the mount\'s axis really points (a camera not square to the axis adds nothing false). Keep a hand on the mount\'s power switch the first time you run this on a mount.\n'
+        '* **Start Polar Alignment** — the camera solves a frame at each of three stops while the RA motor makes two turns, each half of the *Measurement spread* setting (60° in all by default), the way the *Polar align turn direction* setting says (east in the north, west in the south unless you change it). The circle through the three points is where the mount\'s axis really points (a camera not square to the axis adds nothing false). Keep a hand on the mount\'s power switch the first time you run this on a mount.\n'
         '* **Adjust** — every solve then shows your knob adjustments live. Lower/Raise and Move east/west name the knob to turn. Press Done whenever you are happy with it: nothing holds it back.\n'
-        '* **Done** — the mount goes Home, three more solves around two RA turns measure the result with nothing taken from the live readout, and the mount goes Home again. The result says how good the alignment really is. Adjust again starts a new run from Home.\n'
-        '* **Frames per point** — each of the three points averages several frames (3 by default). A point that stays scattered over 3″ after one retake marks the result *noisy*.\n'
+        '* **Measure again** — comes up when the photos show that more than the knobs moved: the mount slipped, the tripod leans or the camera turned in its holder. The numbers then go grey, because they no longer count. Nothing moves until you tap it: take your hands off the mount first. It goes back to where the run began and measures afresh. A shift too small to matter is not mentioned.\n'
+        '* **Done** — the mount goes Home, a new measurement over the same turn gives the result with nothing taken from the live readout, and the mount goes Home again. It takes a fourth point where there is time and room for it, so that a mount that does not turn cleanly shows: its ± grows, and the result says so. The result says how good the alignment really is. Adjust again starts a new run from Home.\n'
+        '* **Frames per point** — each point averages several frames (3 by default). A point that stays scattered over 3″ after one retake marks the result *noisy*.\n'
         '* Every measuring turn is the RA motor alone, never a GoTo or a Dec move, as NINA\'s three-point polar alignment. The mount\'s own limits still apply.\n'
         '* **Stop** stops the mount where it is, in every step and while it goes Home.\n'
         '* **Azimuth** is a true arc on the sky (cos alt applied). NINA shows the angle itself, about 1/cos(latitude) larger (1.5× at 48°); the Standard look shows NINA\'s figure beside Ara\'s.\n'
@@ -1864,8 +1865,8 @@ const Map<String, Help> helpRegistry = {
     key: 'imaging.defaults.exposure',
     title: 'Default exposure',
     body:
-        'The exposure length pre-filled for new captures and sequence rows. Just a starting point — every sequence can '
-        'override it. The exposure planner can compute an optimal length from your sky brightness and camera electronics.',
+        'The exposure length a plain capture starts at, and the fallback for plans. A plan takes the length recommended '
+        'for your telescope, camera, filter and sky. It uses this one when the Optics are not set, or when you pick Basic.',
   ),
   'imaging.defaults.frame_type': Help(
     key: 'imaging.defaults.frame_type',
@@ -2529,7 +2530,7 @@ const Map<String, Help> helpRegistry = {
     key: 'img.polar.turn_spread_deg',
     title: 'Measurement spread',
     body:
-        'How far the mount turns in RA, in all, while it measures the axis: from 20° to 90°, 60° by default. It turns twice, half of it each time, and no further. A wider spread measures the axis more accurately: three frames close together leave the axis poorly fixed. If the full spread could lift the counterweight above level, Ara turns less and says so. The mount turns with its RA motor, never a GoTo.',
+        'How far the mount turns in RA, in all, while it measures the axis: from 20° to 90°, 60° by default. It makes two turns of half of it. The check after Done makes three turns of a third where it takes a fourth point. Neither goes further than the spread. A wider spread measures the axis more accurately: three frames close together leave the axis poorly fixed. If the full spread could lift the counterweight above level, Ara turns less and says so. The mount turns with its RA motor, never a GoTo.',
     relatedSettings: ['img.polar.turn_spread_deg'],
   ),
   'img.polar.coarse_exposure_seconds': Help(
@@ -2562,7 +2563,7 @@ const Map<String, Help> helpRegistry = {
     key: 'img.polar.frames_per_point',
     title: 'Frames per point',
     body:
-        'A measurement solves three points around two RA turns. At each point Polar align takes this many frames with the mount still (1 to 5, 3 by default) and averages them, so one noisy solve does not move the axis. The scatter of the solves is in the log.\n\n'
+        'A measurement solves three points around two RA turns; the check after Done takes a fourth where there is time and room for it. At each point Polar align takes this many frames with the mount still (1 to 5, 3 by default) and averages them, so one noisy solve does not move the axis. The scatter of the solves is in the log.\n\n'
         'A point whose solves scatter more than 3″ is retaken once. If it is still scattered, the run goes on, but the readout or the result says the measurement is noisy: check focus and seeing, or take more frames per point.',
     relatedSettings: ['img.polar.frames_per_point'],
   ),
