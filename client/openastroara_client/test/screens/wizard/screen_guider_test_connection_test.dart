@@ -88,8 +88,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(api.lastPort, 4400, reason: 'blank field falls back to the default');
-    expect(find.textContaining('No OpenAstro Guider answered'), findsOneWidget);
-    expect(find.textContaining('Enable Server'), findsOneWidget);
+    // The guider has no screens of its own, so no menu to send the user to.
+    expect(
+      find.text('No OpenAstro Guider answered at localhost:4400 within 10 s. '
+          'Check that OpenAstro Guider is running on that machine.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('offline explains the server does the talking', (tester) async {
@@ -112,7 +116,7 @@ void main() {
 
     testWidgets('a guider that does not answer says so in Portuguese', (tester) async {
       await test(tester, _FakeGuider()..connectedAfter = false);
-      expect(find.text('Nenhum OpenAstro Guider respondeu em localhost:4400 em 10 s. Verifique se o OpenAstro Guider está em execução nessa máquina e se o servidor dele está ativado (Tools → Enable Server).'), findsOneWidget);
+      expect(find.text('Nenhum OpenAstro Guider respondeu em localhost:4400 em 10 s. Verifique se o OpenAstro Guider está em execução nessa máquina.'), findsOneWidget);
     });
 
     testWidgets('a guider that answers says so in Portuguese', (tester) async {

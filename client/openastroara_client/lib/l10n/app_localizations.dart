@@ -13644,10 +13644,10 @@ abstract class AppLocalizations {
   /// **'Connected to {name} at {address}.'**
   String wizardGuidingTestOk(String name, String address);
 
-  /// Wizard step 4 (guiding): answer of Test connection. Tools → Enable Server is a menu of the guider, which is in English
+  /// Wizard step 4 (guiding): answer of Test connection
   ///
   /// In en, this message translates to:
-  /// **'No OpenAstro Guider answered at {address} within 10 s. Check that OpenAstro Guider is running on that machine and its server is enabled (Tools → Enable Server).'**
+  /// **'No OpenAstro Guider answered at {address} within 10 s. Check that OpenAstro Guider is running on that machine.'**
   String wizardGuidingTestNoAnswer(String address);
 
   /// Wizard step 4 (guiding): after "Couldn't ": Test connection failed

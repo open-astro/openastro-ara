@@ -8288,7 +8288,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String wizardGuidingTestNoAnswer(String address) {
-    return 'No OpenAstro Guider answered at $address within 10 s. Check that OpenAstro Guider is running on that machine and its server is enabled (Tools → Enable Server).';
+    return 'No OpenAstro Guider answered at $address within 10 s. Check that OpenAstro Guider is running on that machine.';
   }
 
   @override

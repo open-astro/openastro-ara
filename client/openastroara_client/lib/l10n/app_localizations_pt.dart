@@ -8288,7 +8288,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String wizardGuidingTestNoAnswer(String address) {
-    return 'No OpenAstro Guider answered at $address within 10 s. Check that OpenAstro Guider is running on that machine and its server is enabled (Tools → Enable Server).';
+    return 'No OpenAstro Guider answered at $address within 10 s. Check that OpenAstro Guider is running on that machine.';
   }
 
   @override
@@ -21835,7 +21835,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String wizardGuidingTestNoAnswer(String address) {
-    return 'Nenhum OpenAstro Guider respondeu em $address em 10 s. Verifique se o OpenAstro Guider está em execução nessa máquina e se o servidor dele está ativado (Tools → Enable Server).';
+    return 'Nenhum OpenAstro Guider respondeu em $address em 10 s. Verifique se o OpenAstro Guider está em execução nessa máquina.';
   }
 
   @override

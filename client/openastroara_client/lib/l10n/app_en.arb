@@ -9899,9 +9899,9 @@
       }
     }
   },
-  "wizardGuidingTestNoAnswer": "No OpenAstro Guider answered at {address} within 10 s. Check that OpenAstro Guider is running on that machine and its server is enabled (Tools → Enable Server).",
+  "wizardGuidingTestNoAnswer": "No OpenAstro Guider answered at {address} within 10 s. Check that OpenAstro Guider is running on that machine.",
   "@wizardGuidingTestNoAnswer": {
-    "description": "Wizard step 4 (guiding): answer of Test connection. Tools → Enable Server is a menu of the guider, which is in English",
+    "description": "Wizard step 4 (guiding): answer of Test connection",
     "placeholders": {
       "address": {
         "type": "String"

@@ -2258,7 +2258,7 @@
   "wizardGuidingTest": "Testar conexão",
   "wizardGuidingTestNoRig": "Sem conexão com um servidor — é o servidor que fala com o OpenAstro Guider.",
   "wizardGuidingTestOk": "Conectado ao {name} em {address}.",
-  "wizardGuidingTestNoAnswer": "Nenhum OpenAstro Guider respondeu em {address} em 10 s. Verifique se o OpenAstro Guider está em execução nessa máquina e se o servidor dele está ativado (Tools → Enable Server).",
+  "wizardGuidingTestNoAnswer": "Nenhum OpenAstro Guider respondeu em {address} em 10 s. Verifique se o OpenAstro Guider está em execução nessa máquina.",
   "wizardGuidingActionReach": "falar com o OpenAstro Guider em {address}",
   "wizardGuidingPickCamera": "Escolha uma câmera de guiagem",
   "wizardGuidingKeep": "(manter {device})",
