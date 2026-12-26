@@ -438,8 +438,7 @@ void main() {
     });
 
     testWidgets('the guiding page fits a 390 px phone in Brazilian Portuguese', (tester) async {
-      // As tall as the page, so that every label is on the screen.
-      tester.view.physicalSize = const Size(390, 2400);
+      tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await show(tester, pt);
@@ -450,7 +449,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       // No label, note or button is cut with "…"; the closed menus do not count.
-      for (final e in find.byType(RichText).hitTestable().evaluate()) {
+      final menus = find
+          .descendant(of: find.byType(MenuItemButton), matching: find.byType(RichText))
+          .evaluate();
+      for (final e in find.byType(RichText).evaluate().toSet().difference(menus.toSet())) {
         final text = e.renderObject! as RenderParagraph;
         expect(text.didExceedMaxLines, isFalse, reason: text.text.toPlainText());
       }
