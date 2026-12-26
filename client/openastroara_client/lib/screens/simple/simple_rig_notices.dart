@@ -7,6 +7,7 @@ import '../../l10n/l10n.dart';
 import '../../services/notifications_api.dart';
 import '../../state/notifications/rig_notices_state.dart';
 import '../../state/simple_messages_state.dart';
+import '../../util/notice_words.dart';
 
 /// Simple Mode's face of the rig's notices: each open [RigNotice] is a pill that stays
 /// until it is closed, here or on another device. What is open, and when one
@@ -65,18 +66,18 @@ class _SimpleRigNoticesState extends ConsumerState<SimpleRigNotices> {
   int _post(RigNotice notice) {
     final l10n = context.l10n;
     final lead = notice.lead;
+    final words = noticeWords(l10n, lead);
     final several = notice.kind == RigNoticeKind.several;
     return _messages.show(
       lead.severity.index >= NotificationSeverity.error.index
           ? SimpleMessageKind.error
           : SimpleMessageKind.warning,
-      // The rig's own words (English until #1751).
-      several ? l10n.rigNoticesSeveral(notice.items.length) : lead.title,
+      several ? l10n.rigNoticesSeveral(notice.items.length) : words.title,
       detail: several
-          ? lead.title
-          : lead.message.isEmpty
+          ? words.title
+          : words.message.isEmpty
           ? null
-          : lead.message,
+          : words.message,
       origin: several ? null : _origin(lead),
       actions: [
         if (several)

@@ -1292,7 +1292,7 @@ const List<Setting> settingsRegistry = [
     id: 'session.calibration.capture_default',
     tier: SettingTier.advanced,
     label: 'Capture calibration after a sequence',
-    description: 'The sequence-start behaviour for end-of-night calibration: ask each run (the app prompts), automatically capture panel flats when the run ends, take sky flats at the next twilight (the telescope moves; in the evening when the run ends after sunrise), or never. The matching flats replay the night\'s own focus, gain, and offset per filter.',
+    description: 'The sequence-start behaviour for end-of-night calibration: ask each run (the app prompts), automatically capture panel flats when the run ends, take sky flats at the next dawn (the telescope moves; not when the run ends after sunrise), or never. The matching flats replay the night\'s own focus, gain, and offset per filter.',
     keywords: [
       'calibration',
       'flats',

@@ -5469,11 +5469,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get calibrationAfterRunQuestion =>
-      'When this sequence completes, Ara can take matching flats from tonight\'s session: every filter at tonight\'s focus, gain and offset. Panel flats start by themselves at the end (light your panel when notified). Sky flats start by themselves at the next twilight: in the morning, or in the evening when the run ends after sunrise.';
+      'When this sequence completes, Ara can take matching flats from tonight\'s session: every filter at tonight\'s focus, gain and offset. Panel flats start by themselves at the end (light your panel when notified). When the run ends after sunrise, it is too late for sky flats and Ara does not take them. Otherwise they start by themselves at the next dawn.';
 
   @override
   String get calibrationAfterRunAbout =>
-      'When a sequence completes, Ara can take matching flats from that night\'s own session: every filter at the night\'s focus, gain and offset. \"Ask\" asks once at each sequence start. Panel flats start by themselves when the run ends (light your panel when notified). Sky flats start by themselves at the next twilight: in the morning, or in the evening when the run ends after sunrise.';
+      'When a sequence completes, Ara can take matching flats from that night\'s own session: every filter at the night\'s focus, gain and offset. \"Ask\" asks once at each sequence start. Panel flats start by themselves when the run ends (light your panel when notified). When the run ends after sunrise, it is too late for sky flats and Ara does not take them. Otherwise they start by themselves at the next dawn.';
 
   @override
   String get calibrationLightPrompt =>
@@ -8580,6 +8580,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noticesCategoryAlarm => 'Alarm';
+
+  @override
+  String get noticeSkyFlatsTooLate =>
+      'Too late for twilight flats this morning';
+
+  @override
+  String get noticeSkyFlatsTooLateDetail =>
+      'The sun is up, so Ara did not take them and the telescope did not move. You can start them from Calibration in the evening.';
+
+  @override
+  String get noticeSkyFlatsNoDawn => 'No dawn for sky flats today';
+
+  @override
+  String get noticeSkyFlatsNoDawnDetail =>
+      'The sun stays too low here today, so Ara did not take them and the telescope did not move. You can take flats with a panel or screen from Calibration.';
 
   @override
   String get rigNoticesReview => 'Review';

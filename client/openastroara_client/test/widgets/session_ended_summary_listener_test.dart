@@ -94,6 +94,38 @@ void main() {
     },
   );
 
+  testWidgets("the morning card has the app's words for a notice it knows, in both looks", (tester) async {
+    final s = SessionSummary(
+      sequenceId: 'seq-1',
+      runId: 'r1',
+      sequenceName: 'M81 night',
+      state: SequenceRunState.completed,
+      framesCaptured: 47,
+      incidents: [
+        AraNotification(
+          id: 'n1',
+          postedUtc: DateTime.utc(2026, 10, 13, 13),
+          severity: NotificationSeverity.warning,
+          category: NotificationCategory.sequence,
+          title: "The rig's title",
+          message: "The rig's words.",
+          read: false,
+          dismissed: false,
+          relatedEntityType: 'condition',
+          relatedEntityId: 'flats.sky_too_late',
+        ),
+      ],
+    );
+    await pump(tester, s);
+    expect(find.textContaining('Too late for twilight flats this morning'), findsOneWidget);
+    expect(find.textContaining('the telescope did not move'), findsOneWidget);
+    expect(find.textContaining("The rig's"), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    final (container, _) = await pump(tester, s, quiet: true);
+    expect(container.read(simpleMessagesProvider).single.detail, contains('Too late for twilight flats this morning'));
+  });
+
   testWidgets(
     '#1138 Got it acknowledges the run; Open the run selects it and jumps to Run',
     (tester) async {

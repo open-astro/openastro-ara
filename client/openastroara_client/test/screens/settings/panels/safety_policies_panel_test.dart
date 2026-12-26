@@ -124,7 +124,7 @@ void main() {
       await pumpOnRig(tester, const SessionCalibrationPanel());
       expect(
         find.textContaining(
-          'Sky flats start by themselves at the next twilight: in the morning, or in the evening when the run ends after sunrise. '
+          'When the run ends after sunrise, it is too late for sky flats and Ara does not take them. Otherwise they start by themselves at the next dawn. '
           'The telescope moves then: it points 75° up, toward the east.',
         ),
         findsOneWidget,

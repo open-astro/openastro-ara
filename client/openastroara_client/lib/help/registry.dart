@@ -87,9 +87,10 @@ const Map<String, Help> helpRegistry = {
         'start" shows a prompt when you start a run (answering with "remember my choice" '
         'updates this setting); "Panel flats at end" starts the flats automatically when the '
         'run completes and sends a notification to light your panel; "Sky flats at twilight" '
-        'starts the flats by itself at the next twilight, in the morning, or in the evening '
-        'when the run ends after sunrise: the telescope moves to the sky '
-        'position set below, so unpark a parked mount first (Ara does not); "Never" '
+        'starts the flats by itself at the next dawn: the telescope moves to the sky '
+        'position set below, so unpark a parked mount first (Ara does not). When the run ends '
+        'after sunrise it is too late: Ara says so and moves nothing, and you can start the '
+        'flats from Calibration in the evening; "Never" '
         'stays quiet. Aborted or stopped runs never trigger flats — only a run that completes '
         'on its own.',
     relatedSettings: [],

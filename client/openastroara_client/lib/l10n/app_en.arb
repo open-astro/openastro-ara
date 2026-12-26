@@ -6725,11 +6725,11 @@
   "@calibrationSkyMovesUnread": {
     "description": "As calibrationSkyMoves, while the place in the settings is not read from the rig yet"
   },
-  "calibrationAfterRunQuestion": "When this sequence completes, Ara can take matching flats from tonight's session: every filter at tonight's focus, gain and offset. Panel flats start by themselves at the end (light your panel when notified). Sky flats start by themselves at the next twilight: in the morning, or in the evening when the run ends after sunrise.",
+  "calibrationAfterRunQuestion": "When this sequence completes, Ara can take matching flats from tonight's session: every filter at tonight's focus, gain and offset. Panel flats start by themselves at the end (light your panel when notified). When the run ends after sunrise, it is too late for sky flats and Ara does not take them. Otherwise they start by themselves at the next dawn.",
   "@calibrationAfterRunQuestion": {
     "description": "Standard's question at the start of a run, 'Capture calibration frames tonight?'. calibrationSkyMoves follows it"
   },
-  "calibrationAfterRunAbout": "When a sequence completes, Ara can take matching flats from that night's own session: every filter at the night's focus, gain and offset. \"Ask\" asks once at each sequence start. Panel flats start by themselves when the run ends (light your panel when notified). Sky flats start by themselves at the next twilight: in the morning, or in the evening when the run ends after sunrise.",
+  "calibrationAfterRunAbout": "When a sequence completes, Ara can take matching flats from that night's own session: every filter at the night's focus, gain and offset. \"Ask\" asks once at each sequence start. Panel flats start by themselves when the run ends (light your panel when notified). When the run ends after sunrise, it is too late for sky flats and Ara does not take them. Otherwise they start by themselves at the next dawn.",
   "@calibrationAfterRunAbout": {
     "description": "Settings, Calibration: what the setting 'Capture calibration after a sequence' does. calibrationSkyMoves follows it"
   },
@@ -10277,6 +10277,14 @@
   "@noticesCategorySafety": {"description": "Notifications list: what a notification is about"},
   "noticesCategoryAlarm": "Alarm",
   "@noticesCategoryAlarm": {"description": "Notifications list: what a notification is about"},
+  "noticeSkyFlatsTooLate": "Too late for twilight flats this morning",
+  "@noticeSkyFlatsTooLate": {"description": "Notification: the run ended after sunrise, or a paused sky-flats run was resumed then. Ara starts such flats by itself only at dawn"},
+  "noticeSkyFlatsTooLateDetail": "The sun is up, so Ara did not take them and the telescope did not move. You can start them from Calibration in the evening.",
+  "@noticeSkyFlatsTooLateDetail": {"description": "The text under noticeSkyFlatsTooLate"},
+  "noticeSkyFlatsNoDawn": "No dawn for sky flats today",
+  "@noticeSkyFlatsNoDawn": {"description": "Notification: in a polar night the sun does not get high enough for twilight flats within a day, so Ara did not start them"},
+  "noticeSkyFlatsNoDawnDetail": "The sun stays too low here today, so Ara did not take them and the telescope did not move. You can take flats with a panel or screen from Calibration.",
+  "@noticeSkyFlatsNoDawnDetail": {"description": "The text under noticeSkyFlatsNoDawn"},
   "rigNoticesReview": "Review",
   "@rigNoticesReview": {"description": "Button on a message: opens the list of the rig's notifications"},
   "surveyPictureCredit": "DSS2 color survey (CDS hips2fits)",
