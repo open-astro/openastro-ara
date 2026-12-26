@@ -94,12 +94,12 @@ class RunEventTickerNotifier extends Notifier<List<RunTickerEvent>> {
       }
       // #1264 — the Tracking Probe's rungs and verdict read like the
       // autofocus lines: one entry per rung, one for the chosen ceiling.
-      if (event.type == 'tracking_probe.rung_complete') {
+      if (event.type == WsEventTypes.trackingProbeRungComplete) {
         final rung = TrackingProbeRung.fromJson(event.payload);
         if (rung != null) _push(RunTickerKind.instruction, describeTrackingRung(rung));
         return;
       }
-      if (event.type == 'tracking_probe.completed') {
+      if (event.type == WsEventTypes.trackingProbeCompleted) {
         _push(
           RunTickerKind.instruction,
           describeTrackingCeiling(foldTrackingProbeEvent(null, event)!),
