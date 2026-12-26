@@ -526,6 +526,35 @@ namespace OpenAstroAra.Test {
 
         [Test]
         [CancelAfter(30_000)]
+        public async Task The_end_of_a_move_is_not_shown_on_a_new_connection(CancellationToken ct) {
+            using var focuser = new HoldableFocuser();
+            using var next = new HoldableFocuser();
+            var devices = new Queue<HoldableFocuser>([focuser, next]);
+            var refresh = new Hold();
+            focuser.PositionHold = refresh; // so that no refresh says anything
+            using var svc = new FocuserService { RefreshPeriod = NoTick, DeviceFactory = _ => devices.Dequeue() };
+            var request = new ConnectRequestDto(new DiscoveredDeviceDto("focuser-under-test", "Bench Focuser", DeviceType.Focuser, "127.0.0.1", "127.0.0.1", 1, 0, false));
+            await svc.ConnectAsync(request, idempotencyKey: null, ct);
+            await refresh.Taken.Task.WaitAsync(ct);
+            // The move is at rest, and its end reads the position when the user disconnects and connects again.
+            var end = new Hold();
+            focuser.OnMove = () => focuser.PositionHold = end;
+            var move = svc.MoveFocuser(1400, ct);
+            await end.Taken.Task.WaitAsync(ct);
+            await svc.DisconnectAsync(idempotencyKey: null, ct);
+            await svc.ConnectAsync(request, idempotencyKey: null, ct);
+            Assert.That((await PollAsync(svc, d => d.State == EquipmentConnectionState.Connected))?.State, Is.EqualTo(EquipmentConnectionState.Connected));
+
+            end.Release.SetResult();
+            await move;
+
+            Assert.That((await svc.GetAsync(ct))!.Runtime.Position, Is.Null, "nothing is read yet on the new connection");
+            refresh.Release.SetResult();
+            Assert.That((await PollAsync(svc, d => d.Runtime.Position == 1000))?.Runtime.Position, Is.EqualTo(1000));
+        }
+
+        [Test]
+        [CancelAfter(30_000)]
         public async Task The_capabilities_read_before_a_move_are_kept(CancellationToken ct) {
             using var focuser = new HoldableFocuser();
             var refresh = new Hold();
