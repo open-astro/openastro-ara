@@ -2867,10 +2867,13 @@ class _StatusPillStackState extends State<_StatusPillStack> {
   @override
   Widget build(BuildContext context) {
     final pills = [for (final d in widget.pills) _kept[d.origin]!];
+    final stopping =
+        pills.firstOrNull?.data.origin == SimpleStatusOrigin.emergencyStop;
     for (final (i, origin) in _order.indexed) {
       final kept = _kept[origin];
       if (kept != null && !kept.live) {
-        pills.insert(math.min(i, pills.length), kept);
+        // Under a stop on its way, which leads.
+        pills.insert(math.min(math.max(i, stopping ? 1 : 0), pills.length), kept);
       }
     }
     _order = [for (final k in pills) k.data.origin];
@@ -2880,8 +2883,10 @@ class _StatusPillStackState extends State<_StatusPillStack> {
       );
       return const SizedBox.shrink();
     }
-    // Sideways guiding ends the first line, for the height.
-    final guiding = (widget.side?.join ?? false) && pills.length > 1
+    // Sideways guiding ends the first line, for the height. A stop's words have
+    // it to themselves.
+    final guiding =
+        (widget.side?.join ?? false) && pills.length > 1 && !stopping
         ? pills.where((k) => k.live && k.data.graph).firstOrNull
         : null;
     pills.remove(guiding);

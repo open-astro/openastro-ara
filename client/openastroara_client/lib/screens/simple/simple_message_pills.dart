@@ -478,14 +478,17 @@ class _Pill extends ConsumerWidget {
     // underneath (#1745).
     // So does an error with a choice (the morning message: Review, OK).
     // So does a failed stop, whose words are long (#1911).
-    // Sideways a short one is one row, its detail under its title.
-    final row = side && _short(m);
+    final stopFailed = m.sticky && !m.fromRig && m.actions.isNotEmpty;
+    // Sideways a short one is one row, its detail under its title. Large text
+    // beside a button would break a failed stop's words.
+    final row =
+        side &&
+        _short(m) &&
+        !(inCard &&
+            stopFailed &&
+            MediaQuery.textScalerOf(context).scale(1) > 1.3);
     final stacked =
-        !row &&
-        (warning ||
-            question ||
-            m.actions.length > 1 ||
-            (m.sticky && m.actions.isNotEmpty));
+        !row && (warning || question || m.actions.length > 1 || stopFailed);
     final actionBelow = stacked && m.actions.isNotEmpty;
     // A warning's first line grows with the text size; its dot and × follow.
     final line = TextPainter(

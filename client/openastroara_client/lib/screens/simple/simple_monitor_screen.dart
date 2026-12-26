@@ -457,11 +457,23 @@ class _TopLine extends ConsumerWidget {
             child: Text(a.label),
           ),
     ];
-    final answers = Wrap(
-      spacing: AraSpace.s8,
-      runSpacing: AraSpace.s8,
-      children: actions,
-    );
+    // A message's own two share one row: a second one would leave its words no
+    // height on a small phone at large text (#1911).
+    final answers = v.kind == MonitorVerdictKind.message
+        ? FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: AraSpace.s8,
+              children: actions,
+            ),
+          )
+        : Wrap(
+            spacing: AraSpace.s8,
+            runSpacing: AraSpace.s8,
+            children: actions,
+          );
     // One short answer stands beside the words; more go under them.
     final beside = !large && actions.length == 1;
     return Column(

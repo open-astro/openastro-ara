@@ -994,6 +994,46 @@ void main() {
     });
   }
 
+  testWidgets("a small phone held sideways at 2x text: a failed stop's words keep a line over its two buttons", (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _pump(
+      tester,
+      _snap(
+        verdict: MonitorVerdict(
+          MonitorVerdictKind.message,
+          MonitorStatus.fault,
+          message: SimpleMessage(
+            id: 1,
+            kind: SimpleMessageKind.error,
+            title: 'VERIFIQUE O SETUP: FALHA AO PARAR A MONTAGEM',
+            sticky: true,
+            actions: [SimpleMessageAction('Enviar de novo', () {})],
+          ),
+        ),
+      ),
+      size: const Size(568, 320),
+      framed: true,
+      locale: const Locale('pt', 'BR'),
+    );
+    expect(tester.takeException(), isNull);
+    final words = find.ancestor(
+      of: _k('verdict'),
+      matching: find.byType(SingleChildScrollView),
+    );
+    final line = tester
+        .renderObject<RenderParagraph>(_k('verdict'))
+        .getFullHeightForCaret(const TextPosition(offset: 0));
+    expect(tester.getSize(words.first).height, greaterThanOrEqualTo(line));
+    expect(_k('dismiss').hitTestable(), findsOneWidget);
+    expect(
+      find.widgetWithText(FilledButton, 'Enviar de novo').hitTestable(),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('a stop on its way reads as the top line', (tester) async {
     await _pump(
       tester,
