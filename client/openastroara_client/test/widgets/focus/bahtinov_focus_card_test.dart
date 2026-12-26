@@ -1,9 +1,12 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
+import 'package:openastroara/models/autofocus_run.dart';
 import 'package:openastroara/models/bahtinov_focus.dart';
 import 'package:openastroara/models/equipment_device_status.dart';
 import 'package:openastroara/models/focuser_status.dart';
@@ -16,9 +19,13 @@ import 'package:openastroara/widgets/focus/bahtinov_focus_card.dart';
 import 'package:openastroara/widgets/focus/focusing_pane.dart';
 import 'package:openastroara/widgets/focus/guide_focus_card.dart' show TurnAdvice;
 
+import '../../support/screen_words.dart';
+
 class _StubAutofocus extends AutofocusLiveNotifier {
+  _StubAutofocus([this.initial = AutofocusLive.idle]);
+  final AutofocusLive initial;
   @override
-  AutofocusLive build() => AutofocusLive.idle;
+  AutofocusLive build() => initial;
   @override
   Future<void> refresh() async {}
 }
@@ -109,14 +116,21 @@ Widget _harness({
   List<String>? calls,
   double width = 1200,
   double height = 3200,
+  Locale locale = const Locale('en'),
+  AutofocusLive autofocus = AutofocusLive.idle,
 }) =>
     ProviderScope(
       overrides: [
-        autofocusLiveProvider.overrideWith(_StubAutofocus.new),
+        autofocusLiveProvider.overrideWith(() => _StubAutofocus(autofocus)),
         bahtinovFocusProvider.overrideWith(() => _StubBahtinov(bahtinov, calls ?? [])),
         focuserProvider.overrideWith(() => _StubFocuser(focuser)),
       ],
-      child: MaterialApp(home: Scaffold(body: SizedBox(width: width, height: height, child: const FocusingPane()))),
+      child: MaterialApp(
+        locale: locale,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: SizedBox(width: width, height: height, child: const FocusingPane())),
+      ),
     );
 
 final _en = lookupAppLocalizations(const Locale('en'));
@@ -370,6 +384,147 @@ void main() {
     await t.tap(find.text('Mask removed'));
     await t.pumpAndSettle();
     expect(find.text('No autofocus yet'), findsOneWidget);
+  });
+
+  group('in Brazilian Portuguese (#1751)', () {
+    const pt = Locale('pt', 'BR');
+    final picture = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==');
+    const overlay = BahtinovOverlay(cropSize: 256, intersectionX: 128, intersectionY: 128, lines: [
+      BahtinovLine(role: 'outer', x1: 0, y1: 10, x2: 256, y2: 240),
+      BahtinovLine(role: 'central', x1: 100, y1: 0, x2: 150, y2: 256),
+      BahtinovLine(role: 'outer', x1: 256, y1: 10, x2: 0, y2: 240),
+    ]);
+    // Everything under the method picker of the card.
+    List<String> card(WidgetTester t) {
+      final all = wordsIn(t, find.byType(FocusingPane));
+      return all.sublist(all.lastIndexOf('Foco automático') + 2);
+    }
+
+    testWidgets('the Bahtinov card is in Brazilian Portuguese, before a start, live and finished', (t) async {
+      await t.pumpWidget(_harness(locale: pt));
+      await t.pump();
+      const times = ['0,5 s', '1 s', '2 s', '4 s', '8 s'];
+      expect(card(t), [
+        'Coloque a máscara e toque em Iniciar',
+        'Focalizador manual · Máscara de Bahtinov',
+        ...times,
+        'Iniciar',
+        'Coloque a máscara e toque em Iniciar',
+        'Coloque a máscara de Bahtinov na frente do telescópio e aponte para uma estrela brilhante. '
+            'O Ara usa a estrela mais brilhante do quadro e mostra a que distância a espícula do meio está do centro do X.',
+      ]);
+
+      await t.pumpWidget(const SizedBox());
+      final reading = _running([1.2, 1.2, 1.2, -0.6, -0.6, -0.6], zoneUm: null);
+      await t.pumpWidget(_harness(
+          locale: pt, bahtinov: BahtinovFocusLive(status: reading, frame: picture, frameSeq: 6, overlay: overlay)));
+      await t.pump();
+      expect(card(t), [
+        'Volte · 0,60 px do foco',
+        'Focalizador manual · Máscara de Bahtinov · quadros de 1 s',
+        ...times,
+        'Concluir',
+        'Parar',
+        'Até você definir a óptica (Configurações → Imaging → Optics), em foco quer dizer a até 0,30 px.',
+        'AO VIVO',
+        'Espículas do X',
+        'Espícula do meio',
+        'quadro 6',
+        'quadros · faixa verde = zona de foco crítico',
+        'desvio (px)',
+        'DESVIO DA ESPÍCULA',
+        'px · em foco ≤ 0,30',
+        'Volte',
+        'Você passou do foco. Volte cerca de um terço do último movimento.',
+        'Melhor',
+        'Zona',
+        '≤0,30px',
+        'Pico',
+        'Quadros',
+      ]);
+      expect(find.text('−0,60'), findsOneWidget, reason: 'a decimal comma, as Brazil writes it');
+      expect(find.byTooltip('Pare primeiro o foco em andamento'), findsOneWidget);
+
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(_harness(
+          locale: pt, bahtinov: BahtinovFocusLive(status: _running([0.1], active: false), frame: picture, frameSeq: 1, finished: true)));
+      await t.pump();
+      expect(card(t), [
+        'Em foco · sem máscara',
+        'Focalizador manual · Máscara de Bahtinov',
+        ...times,
+        'Iniciar de novo',
+        'Focado com a máscara de Bahtinov, já sem a máscara. Trave o focalizador.',
+        'ÚLTIMO',
+        'quadro 1',
+        'O gráfico do desvio aparece depois dos primeiros quadros medidos.',
+        'DESVIO DA ESPÍCULA',
+        'px · em foco ≤ 0,30',
+        'Melhor',
+        'Zona',
+        '±13µm',
+        'Pico',
+        'Quadros',
+      ]);
+    });
+
+    testWidgets('the method picker cuts neither label on a phone-wide card in Brazilian Portuguese', (t) async {
+      await t.pumpWidget(_harness(locale: pt, width: 390, bahtinov: BahtinovFocusLive(status: _running([2.5]), frame: picture, frameSeq: 1)));
+      await t.pump();
+      final picker = find.byType(MainFocusMethodSelector);
+      final oneLine = t.getRect(find.text('1 s')).height;
+      for (final label in ['Foco automático', 'Máscara de Bahtinov']) {
+        final text = find.descendant(of: picker, matching: find.text(label));
+        expect(t.getRect(text).height, lessThanOrEqualTo(oneLine), reason: '$label on one line');
+      }
+    });
+
+    testWidgets('each Bahtinov notice is in Brazilian Portuguese', (t) async {
+      await t.pumpWidget(_harness(locale: pt, bahtinov: BahtinovFocusLive(status: _running([2.5], active: false), finished: true)));
+      await t.pump();
+      expect(find.text('A máscara foi retirada. A leitura não chegou à zona de foco — inicie de novo para conferir o foco.'), findsOneWidget);
+      expect(find.text('Aguardando o primeiro quadro…'), findsOneWidget);
+
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(_harness(
+          locale: pt, autofocus: const AutofocusLive(run: AutofocusRun(state: AutofocusRunStates.running, phase: 'coarse'))));
+      await t.pump();
+      expect(find.text('O foco automático está usando a câmera. Espere terminar ou cancele em Foco automático.'), findsOneWidget);
+    });
+
+    testWidgets('the question about the mask is in Brazilian Portuguese', (t) async {
+      await t.pumpWidget(_harness(
+          locale: pt, bahtinov: BahtinovFocusLive(status: _running([1.5], active: false), frame: picture, frameSeq: 1)));
+      await t.pump();
+      await t.tap(find.text('Concluir'));
+      await t.pumpAndSettle();
+      expect(wordsIn(t, find.byType(AlertDialog)), [
+        'Retire a máscara de Bahtinov',
+        'Tire a máscara da frente do telescópio antes de fotografar. Se ficar, ela põe espículas em todas as estrelas e rouba luz.',
+        'Ainda não',
+        'Máscara retirada',
+      ]);
+    });
+
+    for (final (width, height) in const [(1280 - 362, 640 - 104), (390, 3200)]) {
+      testWidgets('a live readout still fits a $width px card in Brazilian Portuguese', (t) async {
+        t.view.physicalSize = Size(width + 362, height + 104);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        await t.pumpWidget(_harness(
+          locale: pt,
+          width: width.toDouble(),
+          height: height.toDouble(),
+          bahtinov: BahtinovFocusLive(status: _running([1.2, 1.2, 1.2, -0.6, -0.6, -0.6]), frame: picture, frameSeq: 6, overlay: overlay),
+        ));
+        await t.pump();
+        expect(find.text('DESVIO DA ESPÍCULA'), findsOneWidget);
+        expect(t.takeException(), isNull);
+        final scroll = t.state<ScrollableState>(
+            find.descendant(of: find.byType(FitPane), matching: find.byType(Scrollable)).first);
+        expect(scroll.position.maxScrollExtent, 0);
+      });
+    }
   });
 }
 

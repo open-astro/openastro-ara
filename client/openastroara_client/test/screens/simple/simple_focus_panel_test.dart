@@ -142,6 +142,7 @@ Future<(_Focuser, _Live)> _pump(WidgetTester tester,
     AutofocusRun run = AutofocusRun.idle,
     Uint8List? frame,
     List<Override> extra = const [],
+    Locale locale = const Locale('en'),
     bool afLoaded = true}) async {
   final f = _Focuser(focuser);
   final l = _Live(AutofocusLive(run: run, frame: frame));
@@ -159,7 +160,12 @@ Future<(_Focuser, _Live)> _pump(WidgetTester tester,
   _tall(tester);
   await tester.pumpWidget(UncontrolledProviderScope(
     container: _c,
-    child: const MaterialApp(home: Scaffold(body: Center(child: SimpleFocusPanel()))),
+    child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: const Scaffold(body: Center(child: SimpleFocusPanel())),
+    ),
   ));
   await tester.pump();
   // The profile's autofocus section loads itself (SelfLoadingSection).
@@ -422,6 +428,17 @@ void main() {
     await show(AutofocusRun(state: AutofocusRunStates.running, phase: 'sweep', probes: [_probe(0, 3.1), _probe(1, 2.4)]));
     await tester.pump();
     expect(find.text(pt.focusChartPosition), findsOneWidget);
+  });
+
+  testWidgets('Focus writes its numbers with a decimal comma in pt-BR', (tester) async {
+    const pt = Locale('pt', 'BR');
+    const fit = AutofocusFit(algorithm: 'parabolic', rSquared: 0.97, bestPosition: 950, predictedHfr: 1.5, withinSampledRange: true, curve: []);
+    final done = AutofocusRun(
+        state: AutofocusRunStates.complete, finalPosition: 950, finalHfr: 1.42, finalStars: 41, fit: fit, probes: [_probe(0, 3.1), _probe(1, 1.4)]);
+    await _pump(tester, focuser: _focuser(), run: done, locale: pt);
+    expect(find.text('Em foco · HFR 1,42'), findsOneWidget);
+    expect(find.text('0,97'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'\d\.\d')), findsNothing);
   });
 
   group('a long focus error', () {

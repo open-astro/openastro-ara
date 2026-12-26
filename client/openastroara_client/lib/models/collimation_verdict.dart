@@ -1,3 +1,5 @@
+import '../l10n/l10n.dart';
+
 /// §59.10 / #1139 — the collimation health verdict the daemon derives from a
 /// completed autofocus sweep's donut stars (`autofocus.collimation_verdict`).
 /// Pure data plus the presentation maths the pane needs.
@@ -72,34 +74,24 @@ class CollimationVerdict {
   }
 
   /// One line for the headline.
-  String get headline => switch (severity) {
-    CollimationSeverity.good => 'Collimation looks good',
-    CollimationSeverity.slight => 'Slight miscollimation detected',
-    CollimationSeverity.significant =>
-      'Significant miscollimation — collimate before continuing',
+  String headline(AppLocalizations l) => switch (severity) {
+    CollimationSeverity.good => l.collimationGood,
+    CollimationSeverity.slight => l.collimationSlight,
+    CollimationSeverity.significant => l.collimationSignificant,
   };
 
   /// The measurement in words.
-  String get detail =>
-      'Obstruction-shadow centroid offset ${offsetPercent.toStringAsFixed(1)} % '
-      'of the donut diameter toward $clockHour o\'clock in the image '
-      '(before any mirror flip), from $starsUsed donut star${starsUsed == 1 ? '' : 's'}.';
+  String detail(AppLocalizations l) => l.collimationDetail(l.decimal(offsetPercent, 1), clockHour, starsUsed);
 }
 
 /// What a decentered donut usually means for this optical design (§59.10):
 /// a hint, never a screw-turning instruction.
-String collimationHintFor(String telescopeTypeWire, CollimationSeverity s) {
-  if (s == CollimationSeverity.good) return 'Nothing to do.';
+String collimationHintFor(AppLocalizations l, String telescopeTypeWire, CollimationSeverity s) {
+  if (s == CollimationSeverity.good) return l.collimationHintGood;
   return switch (telescopeTypeWire) {
-    'sct' || 'mak' || 'rc' =>
-      'On a Schmidt-Cassegrain, Maksutov or Ritchey-Chrétien this usually means the '
-          'secondary mirror is tilted. Consult your scope\'s collimation procedure.',
-    'newtonian' =>
-      'On a Newtonian this usually means primary and/or secondary tilt. Consult your '
-          'scope\'s collimation procedure.',
-    'refractor' =>
-      'A refractor rarely shows a decentered donut; check for a tilted camera or a '
-          'loose focuser before anything else.',
-    _ => 'Consult your scope\'s collimation procedure.',
+    'sct' || 'mak' || 'rc' => l.collimationHintFolded,
+    'newtonian' => l.collimationHintNewtonian,
+    'refractor' => l.collimationHintRefractor,
+    _ => l.collimationHintOther,
   };
 }

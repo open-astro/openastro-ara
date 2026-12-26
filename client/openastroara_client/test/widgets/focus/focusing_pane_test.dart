@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -7,11 +8,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/autofocus_run.dart';
 import 'package:openastroara/models/bahtinov_focus.dart';
 import 'package:openastroara/models/collimation_verdict.dart';
+import 'package:openastroara/models/equipment_device_status.dart';
+import 'package:openastroara/models/focuser_status.dart';
+import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/widgets/focus/collimation_dial.dart';
 import 'package:openastroara/models/guide_focus.dart';
+import 'package:openastroara/state/equipment/focuser_state.dart';
 import 'package:openastroara/state/focus/autofocus_live_state.dart';
 import 'package:openastroara/state/focus/bahtinov_focus_state.dart';
 import 'package:openastroara/state/focus/guide_focus_state.dart';
+import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/settings/phd2_settings_state.dart';
 import 'package:openastroara/theme/ara_colors.dart';
@@ -22,7 +28,10 @@ import 'package:openastroara/widgets/focus/guide_focus_card.dart';
 import 'package:openastroara/widgets/focus/focus_frame_view.dart';
 import 'package:openastroara/widgets/focus/v_curve_chart.dart';
 import 'package:openastroara/widgets/focus/focus_section.dart';
+import 'package:openastroara/widgets/status_indicator.dart';
 import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
+import '../../support/screen_words.dart';
 import '../../support/settings_values.dart';
 
 class _StubAutofocus extends AutofocusLiveNotifier {
@@ -68,7 +77,24 @@ class _OagPhd2 extends Phd2SettingsNotifier {
       source: SectionSource.rig);
 }
 
+class _Focuser extends FocuserNotifier {
+  @override
+  Future<FocuserStatus?> build() async => FocuserStatus(
+        deviceId: 'f1', name: 'EAF', connectionState: EquipmentConnectionState.connected, capabilities: null,
+        runtimeState: 'idle', position: 12000, temperature: 12.5, tempCompEnabled: false,
+      );
+}
+
+class _Guider extends GuiderStatusNotifier {
+  @override
+  Future<GuiderStatus?> build() async => GuiderStatus(
+        name: 'Guider', connectionState: GuiderConnectionState.connected, runtimeState: GuiderRuntimeState.stopped);
+}
+
+const _ptBr = Locale('pt', 'BR');
+
 Widget _harness({
+  Locale locale = const Locale('en'),
   AutofocusLive autofocus = AutofocusLive.idle,
   GuideFocusLive guide = GuideFocusLive.idle,
   bool oag = false,
@@ -83,7 +109,12 @@ Widget _harness({
         if (oag) phd2SettingsProvider.overrideWith(_OagPhd2.new),
         ...extra,
       ],
-      child: MaterialApp(home: Scaffold(body: SizedBox.fromSize(size: pane, child: const FocusingPane()))),
+      child: MaterialApp(
+        locale: locale,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: SizedBox.fromSize(size: pane, child: const FocusingPane())),
+      ),
     );
 
 const _completed = AutofocusRun(
@@ -363,7 +394,7 @@ void main() {
       state: 'complete', mode: 'smart', finalPosition: 29463, finalHfr: 0.98, finalStars: 285,
       fit: AutofocusFit(algorithm: 'calibration', rSquared: 1, bestPosition: 29463, predictedHfr: 0.96, withinSampledRange: true, curve: []),
     );
-    await t.pumpWidget(MaterialApp(home: Scaffold(body: StatRow(tiles: MainFocusCard.tilesFor(run)))));
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: StatRow(tiles: MainFocusCard.tilesFor(_en, run)))));
     final r2 = find.ancestor(of: find.text('Fit R²'), matching: find.byType(StatTile));
     expect(find.descendant(of: r2, matching: find.text('—')), findsOneWidget);
     expect(MainFocusCard.weakFitText(_en, run), isNull);
@@ -502,17 +533,17 @@ void main() {
 
   group('stepSizeText + Details', () {
     test('names the source in words', () {
-      expect(MainFocusCard.stepSizeText(const AutofocusRun(stepSize: 23, stepSizeSource: 'measured')), '23 · auto, from the last V-curve');
-      expect(MainFocusCard.stepSizeText(const AutofocusRun(stepSize: 23, stepSizeSource: 'cfz')), contains('focuser step size'));
-      expect(MainFocusCard.stepSizeText(const AutofocusRun(stepSize: 50, stepSizeSource: 'default')), contains('first sweep'));
-      expect(MainFocusCard.stepSizeText(const AutofocusRun(stepSize: 50, stepSizeSource: 'manual')), '50 · manual');
-      expect(MainFocusCard.stepSizeText(const AutofocusRun(stepSize: 50)), '50');
-      expect(MainFocusCard.stepSizeText(const AutofocusRun()), '—');
+      expect(MainFocusCard.stepSizeText(_en, const AutofocusRun(stepSize: 23, stepSizeSource: 'measured')), '23 · auto, from the last V-curve');
+      expect(MainFocusCard.stepSizeText(_en, const AutofocusRun(stepSize: 23, stepSizeSource: 'cfz')), contains('focuser step size'));
+      expect(MainFocusCard.stepSizeText(_en, const AutofocusRun(stepSize: 50, stepSizeSource: 'default')), contains('first sweep'));
+      expect(MainFocusCard.stepSizeText(_en, const AutofocusRun(stepSize: 50, stepSizeSource: 'manual')), '50 · manual');
+      expect(MainFocusCard.stepSizeText(_en, const AutofocusRun(stepSize: 50)), '50');
+      expect(MainFocusCard.stepSizeText(_en, const AutofocusRun()), '—');
     });
     test('Details carries the step size only once a sweep resolved one', () {
-      expect(MainFocusCard.detailsFor(_completed).map((r) => r.$1), isNot(contains('Step size')));
+      expect(MainFocusCard.detailsFor(_en, _completed).map((r) => r.$1), isNot(contains('Step size')));
       final sized = AutofocusRun(state: 'complete', stepSize: 23, stepSizeSource: 'measured', probes: _completed.probes);
-      final row = MainFocusCard.detailsFor(sized).firstWhere((r) => r.$1 == 'Step size');
+      final row = MainFocusCard.detailsFor(_en, sized).firstWhere((r) => r.$1 == 'Step size');
       expect(row.$2, '23 · auto, from the last V-curve');
     });
   });
@@ -612,5 +643,262 @@ void main() {
     expect(find.text('Collimation looks good'), findsOneWidget);
     expect(find.textContaining('collimation procedure'), findsNothing);
     expect(CollimationCard.colorFor(CollimationSeverity.good), AraColors.accentConnected);
+  });
+
+  group('in Brazilian Portuguese (#1751)', () {
+    final picture = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==');
+    List<String> page(WidgetTester t) => wordsIn(t, find.byType(FocusingPane));
+    // Not pumpAndSettle: a live tab's spinner animates forever.
+    Future<void> settle(WidgetTester t) async {
+      for (var i = 0; i < 10; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    testWidgets('the Smart Focus page is in Brazilian Portuguese', (t) async {
+      await _window(t, const Size(1500, 3300));
+      await t.pumpWidget(_harness(locale: _ptBr));
+      await settle(t);
+      expect(page(t), [
+        'Smart Focus',
+        'Primeiro o telescópio principal, depois a câmera de guiagem.',
+        'Telescópio principal',
+        'Câmera de guiagem',
+        'TELESCÓPIO PRINCIPAL',
+        'Foco automático',
+        'Máscara de Bahtinov',
+        'Ainda sem foco',
+        'Nenhum focalizador conectado',
+        'Executar foco automático',
+        'Nenhum foco automático ainda',
+        'Conecte um focalizador e execute o foco automático para ver a curva em V, as estatísticas e o campo em foco.',
+      ]);
+      expect(find.byTooltip('Configurações do foco automático'), findsOneWidget);
+    });
+
+    testWidgets('a finished autofocus run and its details are in Brazilian Portuguese', (t) async {
+      await _window(t, const Size(1500, 3300));
+      final verdict = CollimationVerdict(
+          severity: CollimationSeverity.slight, offsetPercent: 12, directionDegrees: 90, starsUsed: 14, atUtc: DateTime.utc(2026, 10, 13, 2));
+      const run = AutofocusRun(
+        state: AutofocusRunStates.complete, mode: 'classic', trigger: 'sequence', startPosition: 10000, finalPosition: 9850,
+        finalHfr: 1.42, finalStars: 41, filter: 'L', focuserTemperatureC: 12.5, totalSteps: 9, completedSteps: 9,
+        durationSeconds: 95, stepSize: 100, stepSizeSource: 'measured', framePosition: 9850, frameHfr: 1.42,
+        probes: [
+          AutofocusProbe(index: 1, phase: 'coarse', position: 10000, hfr: 6.1, stars: 0, kept: true),
+          AutofocusProbe(index: 2, phase: 'fine', position: 10250, hfr: 3.1, stars: 38, kept: true),
+          AutofocusProbe(index: 3, phase: 'fine', position: 9850, hfr: 1.45, stars: 41, kept: true),
+          AutofocusProbe(index: 4, phase: 'fine', position: 9450, hfr: 0, stars: 1, kept: false),
+        ],
+        fit: AutofocusFit(
+          algorithm: 'hyperbolic', rSquared: 0.98, bestPosition: 9851, predictedHfr: 1.44, withinSampledRange: false,
+          curve: [AutofocusCurvePoint(9450, 3.0), AutofocusCurvePoint(9850, 1.44), AutofocusCurvePoint(10250, 3.0)],
+        ),
+      );
+      await t.pumpWidget(_harness(
+        locale: _ptBr,
+        autofocus: AutofocusLive(run: run, frame: picture, focusedThisSession: true, collimation: verdict),
+        extra: [focuserProvider.overrideWith(_Focuser.new)],
+      ));
+      await settle(t);
+      await t.ensureVisible(find.text('Detalhes'));
+      await t.tap(find.text('Detalhes'));
+      await settle(t);
+      final card = page(t);
+      expect(card.sublist(card.indexOf('Máscara de Bahtinov') + 1), [
+        'Em foco · HFR 1,42',
+        'Focalizador em 12000 · 12,5 °C · EAF',
+        'Executar de novo',
+        'Parar',
+        'HFR no foco',
+        'px',
+        'Melhor posição',
+        'Estrelas',
+        'R² do ajuste',
+        'Leve descolimação detectada',
+        'Centro da sombra da obstrução deslocado 12,0 % do diâmetro do donut na direção das 6 horas na imagem '
+            '(antes de qualquer espelhamento), medido em 14 estrelas em donut.',
+        'Consulte o procedimento de colimação do seu telescópio.',
+        'Posição do focalizador',
+        'HFR (px)',
+        'EM FOCO',
+        'em 9850 · HFR 1,42',
+        'Detalhes',
+        'Pontos usados',
+        '2 de 3 (+1 de foco aproximado)',
+        'Tamanho do passo',
+        '100 · auto, pela última curva em V',
+        'Ajuste',
+        'hiperbólico · fora da varredura',
+        'HFR previsto',
+        'Posição inicial → final',
+        'Temperatura do focalizador',
+        '12,5 °C',
+        'Filtro',
+        'L',
+        'Modo · acionamento',
+        'clássico · sequência',
+        'Duração',
+        '1 min 35 s',
+      ]);
+      expect(find.text('0,980'), findsOneWidget, reason: 'a decimal comma, as Brazil writes it');
+    });
+
+    testWidgets('a running and a canceled autofocus are in Brazilian Portuguese', (t) async {
+      await _window(t, const Size(1500, 3300));
+      const running = AutofocusRun(
+        state: AutofocusRunStates.running, mode: 'smart', phase: 'smart', totalSteps: 5, completedSteps: 2, framePosition: 10150,
+        probes: [AutofocusProbe(index: 1, phase: 'smart', position: 10150, hfr: 1.95, stars: 42, kept: true)],
+      );
+      await t.pumpWidget(_harness(
+          locale: _ptBr, autofocus: AutofocusLive(run: running, frame: picture), extra: [focuserProvider.overrideWith(_Focuser.new)]));
+      await settle(t);
+      var card = page(t);
+      expect(card.sublist(card.indexOf('Máscara de Bahtinov') + 1), [
+        'Smart Focus — imagem 2 de 5',
+        'Focalizador em 12000 · 12,5 °C · EAF',
+        'Cancelar',
+        'HFR mais recente',
+        'px',
+        'Posição do ponto',
+        'Estrelas',
+        'Progresso',
+        'Posição do focalizador',
+        'HFR (px)',
+        'MEDIÇÃO',
+        'em 10150',
+        'Detalhes',
+      ]);
+      expect(find.byTooltip('Pare primeiro o foco em andamento'), findsOneWidget);
+
+      await t.pumpWidget(const SizedBox());
+      const cancelled = AutofocusRun(state: AutofocusRunStates.cancelled, restoredPosition: 10000);
+      await t.pumpWidget(_harness(locale: _ptBr, autofocus: const AutofocusLive(run: cancelled)));
+      await settle(t);
+      card = page(t);
+      expect(card.sublist(card.indexOf('Máscara de Bahtinov') + 1), [
+        'Cancelado',
+        'Nenhum focalizador conectado',
+        'Executar foco automático',
+        'O foco automático foi cancelado. O focalizador voltou para 10000.',
+        'Nada medido',
+        'Nenhum ponto teve estrelas suficientes para o gráfico. Confira o céu e a exposição, aproxime o foco à mão e execute de novo.',
+        'Detalhes',
+      ]);
+    });
+
+    testWidgets('the guide camera page is in Brazilian Portuguese, before a start and live', (t) async {
+      await _window(t, const Size(1500, 3300));
+      Future<List<String>> guideCard(Widget pane) async {
+        await t.pumpWidget(const SizedBox());
+        await t.pumpWidget(pane);
+        await settle(t);
+        await t.tap(find.text('Câmera de guiagem'));
+        await settle(t);
+        final all = page(t);
+        return all.sublist(all.indexOf('CÂMERA DE GUIAGEM') + 1);
+      }
+
+      expect(await guideCard(_harness(locale: _ptBr, oag: true, extra: [guiderStatusProvider.overrideWith(_Guider.new)])), [
+        'Aguardando o telescópio principal',
+        'Guia fora do eixo — compartilha o foco do telescópio principal. '
+            'Gire o focalizador helicoidal do OAG em movimentos pequenos e veja o número cair.',
+        '1 s', '2 s', '3 s', '5 s',
+        'Iniciar foco ao vivo',
+        'Foque o telescópio principal primeiro — um guia fora do eixo vê o mesmo plano focal, '
+            'então o HFR dele só vale depois que o principal estiver em foco.',
+        'Já está em foco',
+        'Assistente de Guiagem…',
+        'Nenhum foco ao vivo ainda',
+        'Inicie o foco ao vivo para ver a câmera de guiagem, o HFR e o gráfico enquanto você gira o focalizador.',
+      ]);
+
+      expect(await guideCard(_harness(locale: _ptBr, guide: GuideFocusLive(status: _guideLive, frame: picture))), [
+        'Ao vivo · HFR 2,31',
+        'Luneta guia — deslize a câmera no tubo, ou gire o focalizador, em movimentos pequenos e veja o número cair.',
+        '1 s', '2 s', '3 s', '5 s',
+        'Parar',
+        'AO VIVO',
+        'quadro 14',
+        'HFR',
+        'px · melhor até agora 2,10',
+        'Faça um movimento',
+        'Para dentro ou para fora, movimentos pequenos — e veja para onde o número vai.',
+        'Estrelas',
+        'Pico',
+        '21,0k',
+        'FWHM',
+        'Quadros',
+        'quadros',
+        'HFR (px)',
+      ]);
+      expect(t.widget<StatusBlink>(find.byType(StatusBlink)).on, isTrue, reason: 'the camera works, whatever the tag is called');
+    });
+
+    testWidgets('a stopped guide camera is in Brazilian Portuguese, its tag no longer blinking', (t) async {
+      await _window(t, const Size(1500, 3300));
+      final stopped = GuideFocusStatus(state: GuideFocusStates.stopped, seq: 14, latest: _guideLive.latest, recent: _guideLive.recent, expectedHfr: 2);
+      await t.pumpWidget(_harness(locale: _ptBr, guide: GuideFocusLive(status: stopped, frame: picture)));
+      await settle(t);
+      await t.tap(find.text('Câmera de guiagem'));
+      await settle(t);
+      expect(find.text('Iniciar de novo'), findsOneWidget);
+      expect(find.text('ÚLTIMO'), findsOneWidget);
+      expect(find.text('px · melhor até agora — · em foco ≤ 2,00'), findsOneWidget);
+      expect(t.widget<StatusBlink>(find.byType(StatusBlink)).on, isFalse);
+
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(_harness(locale: _ptBr, guide: const GuideFocusLive(status: _guideLive)));
+      await settle(t);
+      await t.tap(find.text('Câmera de guiagem'));
+      await settle(t);
+      expect(find.text('Aguardando o primeiro quadro de guiagem…'), findsOneWidget);
+    });
+
+    test('where the step size came from, the curve and what started the run read in Brazilian Portuguese', () {
+      final pt = lookupAppLocalizations(_ptBr);
+      String step(String source) => MainFocusCard.stepSizeText(pt, AutofocusRun(stepSize: 23, stepSizeSource: source));
+      expect([for (final s in ['measured', 'cfz', 'default', 'manual']) step(s)], [
+        '23 · auto, pela última curva em V',
+        '23 · auto, pelo passo do focalizador e pela óptica',
+        '23 · auto, primeira varredura com o valor do perfil',
+        '23 · manual',
+      ]);
+      Map<String, String> details(String algorithm, String mode, String trigger) => {
+            for (final (name, value) in MainFocusCard.detailsFor(
+                pt,
+                AutofocusRun(
+                  state: 'complete', mode: mode, trigger: trigger, probes: _completed.probes.sublist(1),
+                  fit: AutofocusFit(algorithm: algorithm, rSquared: 1, bestPosition: 1, predictedHfr: 1.44, withinSampledRange: true, curve: const []),
+                )))
+              name: value,
+          };
+      final offsets = details('parabolic', 'smart', 'offset calibration');
+      expect(offsets['Ajuste'], 'parabólico');
+      expect(offsets['Modo · acionamento'], 'smart · calibração de offsets');
+      expect(offsets['Pontos usados'], '4 de 5');
+      expect(offsets['HFR previsto'], '1,44');
+      final unknown = details('trendlines', 'classic', 'some_new_trigger');
+      expect(unknown['Ajuste'], 'trendlines', reason: 'a word the app does not know shows as the rig sent it');
+      expect(unknown['Modo · acionamento'], 'clássico · some_new_trigger');
+      expect(details('calibration', 'smart', 'manual')['Ajuste'], 'calibração');
+    });
+
+    for (final window in const [Size(1280, 640), Size(1366, 712)]) {
+      testWidgets('the focus pages still fit ${window.width.toInt()}×${window.height.toInt()} in Brazilian Portuguese', (t) async {
+        final pane = await _window(t, window);
+        await t.pumpWidget(_harness(
+            locale: _ptBr, autofocus: const AutofocusLive(run: _completed, focusedThisSession: true), guide: const GuideFocusLive(status: _guideLive), pane: pane));
+        await settle(t);
+        expect(find.text('Executar de novo'), findsOneWidget);
+        expect(_paneScroll(t), 0);
+        expect(t.getSize(find.byType(VCurveChart)).height, greaterThanOrEqualTo(160));
+        await t.tap(find.text('Câmera de guiagem'));
+        await settle(t);
+        expect(find.text('Faça um movimento'), findsOneWidget);
+        expect(_paneScroll(t), 0);
+        expect(t.takeException(), isNull);
+      });
+    }
   });
 }

@@ -69,14 +69,6 @@ lib/widgets/equipment/guider_chip.dart 1
 lib/widgets/equipment/guider_dialog.dart 7
 lib/widgets/equipment/manual_filter_wheel_body.dart 8
 lib/widgets/equipment/switch_device_body.dart 7
-lib/widgets/focus/bahtinov_focus_card.dart 31
-lib/widgets/focus/collimation_dial.dart 1
-lib/widgets/focus/focus_frame_view.dart 1
-lib/widgets/focus/focus_section.dart 1
-lib/widgets/focus/focusing_pane.dart 25
-lib/widgets/focus/guide_focus_card.dart 16
-lib/widgets/focus/hfr_trend_chart.dart 4
-lib/widgets/focus/v_curve_chart.dart 1
 lib/widgets/guider/guider_setup_wizard.dart 53
 lib/widgets/help_icon.dart 2
 lib/widgets/imaging/capture_progress_card.dart 5

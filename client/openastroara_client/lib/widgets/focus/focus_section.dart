@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/l10n.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../fit_pane.dart';
@@ -363,7 +364,7 @@ class DetailsDisclosure extends StatelessWidget {
           childrenPadding: const EdgeInsets.only(bottom: 4),
           dense: true,
           title: Text(
-            'Details',
+            context.l10n.stepDetails,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: AraColors.textSecondary,
             ),

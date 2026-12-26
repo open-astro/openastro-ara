@@ -59,6 +59,7 @@ class _FocusingPaneState extends ConsumerState<FocusingPane>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = context.l10n;
     final focused = ref.watch(
         autofocusLiveProvider.select((s) => s.focusedThisSession));
     final running = ref.watch(autofocusLiveProvider.select((s) => s.run.isRunning));
@@ -67,7 +68,7 @@ class _FocusingPaneState extends ConsumerState<FocusingPane>
     // A short window puts the title beside the tabs, drops the subtitle and
     // tightens the padding so the instruments keep their height.
     final short = AraBreakpoints.isShort(context);
-    final title = Text('Smart Focus', style: theme.textTheme.titleLarge);
+    final title = Text('Smart Focus', style: theme.textTheme.titleLarge); // l10n-ok
     final tabs = TabBar(
       controller: _tabs,
       isScrollable: true,
@@ -75,12 +76,12 @@ class _FocusingPaneState extends ConsumerState<FocusingPane>
       dividerColor: AraColors.border,
       tabs: [
         _StepTab(
-          label: 'Main telescope',
+          label: l10n.focusMainTelescope,
           done: focused,
           busy: running,
           height: short ? 40 : null,
         ),
-        _StepTab(label: 'Guide camera', busy: guideLive, done: guideFocused, height: short ? 40 : null),
+        _StepTab(label: l10n.focusGuideCamera, busy: guideLive, done: guideFocused, height: short ? 40 : null),
       ],
     );
     return Column(
@@ -98,7 +99,7 @@ class _FocusingPaneState extends ConsumerState<FocusingPane>
                     title,
                     const SizedBox(height: 4),
                     Text(
-                      'Main telescope first, then the guide camera.',
+                      l10n.focusMainThenGuide,
                       style: theme.textTheme.bodyMedium
                           ?.copyWith(color: AraColors.textSecondary),
                     ),
@@ -276,24 +277,25 @@ class MainFocusCard extends ConsumerWidget {
         manualFocus: focuserConnected ? ManualFocusControl(focuser: focuser!) : null,
       );
     }
+    final l10n = context.l10n;
     final run = live.run;
     final apiAvailable = ref.watch(autofocusApiProvider) != null;
     final measured = run.probes.any((p) => p.kept) || run.fit != null;
     final hasData = measured || live.frame != null;
-    const nothingMeasured = EmptyState(
+    final nothingMeasured = EmptyState(
       icon: Icons.center_focus_weak,
-      title: 'Nothing measured',
-      message: 'No probe found enough stars to plot. Check the sky and the exposure, rough-focus by hand, then run again.',
+      title: l10n.focusNothingMeasured,
+      message: l10n.focusNothingMeasuredDetail,
     );
 
     final subheadParts = <String>[
       if (focuser != null && focuserConnected) ...[
-        'Focuser at ${focuser.position ?? '—'}',
+        l10n.focusFocuserAt('${focuser.position ?? '—'}'),
         if (focuser.temperature != null && focuser.temperature!.isFinite)
-          '${focuser.temperature!.toStringAsFixed(1)} °C',
+          '${l10n.decimal(focuser.temperature!, 1)} °C',
         focuser.name,
       ] else
-        'No focuser connected',
+        l10n.focusNoFocuser,
     ];
 
     final action = run.isRunning
@@ -302,7 +304,7 @@ class MainFocusCard extends ConsumerWidget {
                 ? null
                 : () => ref.read(autofocusLiveProvider.notifier).cancel(),
             icon: const Icon(Icons.stop_rounded, size: 18),
-            label: const Text('Cancel'),
+            label: Text(l10n.planCancel),
           )
         : FilledButton.icon(
             onPressed: focuserConnected && apiAvailable && !live.busy
@@ -313,14 +315,13 @@ class MainFocusCard extends ConsumerWidget {
                     width: 14, height: 14,
                     child: AdaptiveProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.center_focus_strong, size: 18),
-            label: Text(run.isComplete ? 'Run again' : 'Run autofocus'),
+            label: Text(run.isComplete ? l10n.focusRunAgain : l10n.focusRunAutofocus),
           );
 
-    final l10n = context.l10n;
     final (headline, headlineColor) = headlineFor(l10n, run);
 
     return FocusSection(
-      title: 'Main telescope',
+      title: l10n.focusMainTelescope,
       helpKey: 'setup.focusing.main',
       titleTrailing: selector,
       headline: headline,
@@ -328,21 +329,21 @@ class MainFocusCard extends ConsumerWidget {
       subhead: subheadParts.join(' · '),
       action: action,
       secondaryAction: IconButton(
-        tooltip: 'Autofocus settings',
+        tooltip: l10n.focusAutofocusSettings,
         onPressed: () => openSettingsPanel(ref, 'img.autofocus'),
         icon: const Icon(Icons.tune, size: 20),
       ),
       child: FitColumn(
         children: [
           if (live.error != null) ...[
-            InlineNotice.error(failureReason(context.l10n, live.error!)),
+            InlineNotice.error(failureReason(l10n, live.error!)),
             const SizedBox(height: 16),
           ],
           if (run.isFailed) ...[
             InlineNotice.error(failureText(l10n, run)),
             const SizedBox(height: 16),
           ],
-          if (weakFitText(context.l10n, run) case final weak?) ...[
+          if (weakFitText(l10n, run) case final weak?) ...[
             InlineNotice.warning(weak),
             const SizedBox(height: 16),
           ],
@@ -352,8 +353,10 @@ class MainFocusCard extends ConsumerWidget {
           ],
           if (run.isCancelled) ...[
             InlineNotice.info(
-              'Autofocus was cancelled.'
-              '${run.restoredPosition != null ? ' The focuser is back at ${run.restoredPosition}.' : ''}',
+              [
+                l10n.focusAutofocusCancelled,
+                if (run.restoredPosition != null) l10n.focusCardBackAt('${run.restoredPosition}'),
+              ].join(' '),
             ),
             const SizedBox(height: 16),
           ],
@@ -374,15 +377,15 @@ class MainFocusCard extends ConsumerWidget {
                 ? nothingMeasured
                 : EmptyState(
                     icon: Icons.center_focus_weak,
-                    title: 'No autofocus yet',
+                    title: l10n.focusNoRunYet,
                     message: focuserConnected
-                        ? 'Run autofocus to see the V-curve, the statistics and the focused field.'
-                        : 'Connect a focuser, then run autofocus to see the V-curve, the statistics and the focused field.',
+                        ? l10n.focusNoRunYetDetail
+                        : l10n.focusNoRunYetConnect,
                   )),
             if (run.state != AutofocusRunStates.idle)
-              DetailsDisclosure(rows: detailsFor(run)),
+              DetailsDisclosure(rows: detailsFor(l10n, run)),
           ] else ...[
-            StatRow(tiles: tilesFor(run)),
+            StatRow(tiles: tilesFor(l10n, run)),
             // §59.10 / #1139 — the collimation verdict the sweep produced, as a
             // donut picture; obstructed scopes only, nothing until one lands.
             if (live.collimation case final verdict? when !run.isRunning) ...[
@@ -399,16 +402,18 @@ class MainFocusCard extends ConsumerWidget {
               Widget frame(double h) => FocusFrameView(
                 frame: live.frame,
                 height: h,
-                badge: run.isComplete ? 'FOCUSED' : run.isRunning ? 'PROBE' : null,
+                badge: run.isComplete ? l10n.focusBadgeFocused : run.isRunning ? l10n.focusBadgeProbe : null,
                 badgeColor: run.isComplete
                     ? AraColors.accentConnected
                     : AraColors.accentInfo,
                 caption: run.framePosition == null
                     ? null
-                    : 'at ${run.framePosition}${run.frameHfr != null && run.frameHfr! > 0 ? ' · HFR ${run.frameHfr!.toStringAsFixed(2)}' : ''}',
+                    : run.frameHfr != null && run.frameHfr! > 0
+                    ? l10n.focusFrameAtHfr('${run.framePosition}', l10n.decimal(run.frameHfr!, 2))
+                    : l10n.focusFrameAt('${run.framePosition}'),
                 emptyText: run.isRunning
                     ? l10n.focusFrameWaiting
-                    : 'No frame from this run.',
+                    : l10n.focusNoFrameFromRun,
               );
               if (width >= AraBreakpoints.sideBySide(context)) {
                 // The band takes the height the window leaves. The frame stays
@@ -445,7 +450,7 @@ class MainFocusCard extends ConsumerWidget {
               );
             })),
             const SizedBox(height: 8),
-            DetailsDisclosure(rows: detailsFor(run)),
+            DetailsDisclosure(rows: detailsFor(l10n, run)),
           ],
         ],
       ),
@@ -460,7 +465,7 @@ class MainFocusCard extends ConsumerWidget {
       case AutofocusRunStates.complete:
         final hfr = run.finalHfr;
         return (
-          hfr != null && hfr > 0 ? l.focusCardInFocusHfr(hfr.toStringAsFixed(2)) : l.focusCardInFocus,
+          hfr != null && hfr > 0 ? l.focusCardInFocusHfr(l.decimal(hfr, 2)) : l.focusCardInFocus,
           AraColors.accentConnected,
         );
       case AutofocusRunStates.failed:
@@ -487,7 +492,7 @@ class MainFocusCard extends ConsumerWidget {
     final sorted = [...kept]..sort((a, b) => a.position.compareTo(b.position));
     final edge = (sorted.first.hfr + sorted.last.hfr) / 2;
     final plateau = edge > minHfr * 2 && (sorted.first.hfr - sorted.last.hfr).abs() < edge * 0.3;
-    final r2 = fit.rSquared.toStringAsFixed(2);
+    final r2 = l.decimal(fit.rSquared, 2);
     if (!plateau) {
       return l.focusCardWeakFit(r2);
     }
@@ -499,14 +504,14 @@ class MainFocusCard extends ConsumerWidget {
 
   /// §59.8 — the step size row: the number, then where it came from, in words.
   /// Pure — unit-tested.
-  static String stepSizeText(AutofocusRun run) {
+  static String stepSizeText(AppLocalizations l, AutofocusRun run) {
     final size = run.stepSize;
     if (size == null) return '—';
     final source = switch (run.stepSizeSource) {
-      'measured' => 'auto, from the last V-curve',
-      'cfz' => 'auto, from the focuser step size and optics',
-      'default' => 'auto, first sweep at the profile value',
-      'manual' => 'manual',
+      'measured' => l.focusStepSizeMeasured,
+      'cfz' => l.focusStepSizeOptics,
+      'default' => l.focusStepSizeDefault,
+      'manual' => l.focusStepSizeManual,
       _ => null,
     };
     return source == null ? '$size' : '$size · $source';
@@ -545,8 +550,8 @@ class MainFocusCard extends ConsumerWidget {
       case AutofocusRunStates.complete:
         final hfr = run.finalHfr;
         return l.focusCardInFocusAt('${run.finalPosition}') +
-            (hfr != null && hfr > 0 ? ' — HFR ${hfr.toStringAsFixed(2)}' : '') +
-            (run.durationSeconds != null ? ' ${l.focusCardTook(durationText(run.durationSeconds!))}' : '');
+            (hfr != null && hfr > 0 ? ' — HFR ${l.decimal(hfr, 2)}' : '') +
+            (run.durationSeconds != null ? ' ${l.focusCardTook(durationText(l, run.durationSeconds!))}' : '');
       case AutofocusRunStates.failed:
         return l.focusCardFailedReason(run.reason ?? l.focusCardSeeLogs) + restored;
       case AutofocusRunStates.cancelled:
@@ -556,28 +561,28 @@ class MainFocusCard extends ConsumerWidget {
     }
   }
 
-  static String durationText(double seconds) {
+  static String durationText(AppLocalizations l, double seconds) {
     if (seconds < 90) return '${seconds.round()} s';
     final m = (seconds / 60).floor();
     final s = (seconds - m * 60).round();
-    return '${m}m ${s.toString().padLeft(2, '0')}s';
+    return l.focusDurationMinutes('$m', s.toString().padLeft(2, '0'));
   }
 
   /// The four stat tiles. While running they follow the latest probe; after a
   /// run they are the result. Pure — unit-tested.
-  static List<Widget> tilesFor(AutofocusRun run) {
+  static List<Widget> tilesFor(AppLocalizations l, AutofocusRun run) {
     final fit = run.fit;
     final kept = run.sweepProbes.where((p) => p.kept).toList(growable: false);
     final latest = kept.isEmpty ? null : kept.last;
     String n(double? v, [int d = 2]) =>
-        v == null || !v.isFinite || v <= 0 ? '—' : v.toStringAsFixed(d);
+        v == null || !v.isFinite || v <= 0 ? '—' : l.decimal(v, d);
     if (run.isRunning) {
       return [
-        StatTile(caption: 'Latest HFR', value: n(latest?.hfr), unit: 'px'),
-        StatTile(caption: 'Probe position', value: latest?.position.toString() ?? '—'),
-        StatTile(caption: 'Stars', value: latest?.stars.toString() ?? '—'),
+        StatTile(caption: l.focusLatestHfr, value: n(latest?.hfr), unit: 'px'),
+        StatTile(caption: l.focusProbePosition, value: latest?.position.toString() ?? '—'),
+        StatTile(caption: l.focusStars, value: latest?.stars.toString() ?? '—'),
         StatTile(
-          caption: 'Progress',
+          caption: l.focusProgress,
           value: run.totalSteps > 0 && run.phase != 'coarse' ? '${run.completedSteps} / ${run.totalSteps}' : '…',
         ),
       ];
@@ -585,48 +590,69 @@ class MainFocusCard extends ConsumerWidget {
     final measured = run.isComplete && run.finalHfr != null && run.finalHfr! > 0;
     return [
       StatTile(
-        caption: measured ? 'HFR at focus' : 'HFR at focus (predicted)',
+        caption: measured ? l.focusHfrAtFocus : l.focusHfrAtFocusPredicted,
         value: n(measured ? run.finalHfr : fit?.predictedHfr),
         unit: 'px',
         color: run.isComplete ? AraColors.accentConnected : null,
       ),
       StatTile(
-        caption: 'Best position',
+        caption: l.focusBestPosition,
         value: run.finalPosition?.toString() ??
             (fit != null && fit.bestPosition > 0 ? fit.bestPosition.round().toString() : '—'),
       ),
       StatTile(
-        caption: 'Stars',
+        caption: l.focusStars,
         value: run.finalStars?.toString() ?? (latest?.stars.toString() ?? '—'),
       ),
       // A Smart run confirmed by a bracket carries the calibration's curve, not a fit: no R² to show.
-      StatTile(caption: 'Fit R²', value: fit == null || fit.algorithm == 'calibration' ? '—' : n(fit.rSquared, 3)),
+      StatTile(caption: l.focusFitR2, value: fit == null || fit.algorithm == 'calibration' ? '—' : n(fit.rSquared, 3)),
     ];
   }
 
   /// The secondary facts behind Details. Pure — unit-tested.
-  static List<(String, String)> detailsFor(AutofocusRun run) {
+  static List<(String, String)> detailsFor(AppLocalizations l, AutofocusRun run) {
     final fit = run.fit;
     final sweep = run.sweepProbes;
     final kept = sweep.where((p) => p.kept).length;
-    String n(double? v, [int d = 2]) => v == null || !v.isFinite ? '—' : v.toStringAsFixed(d);
+    final coarse = run.coarseProbes.length;
+    String n(double? v, [int d = 2]) => v == null || !v.isFinite ? '—' : l.decimal(v, d);
     return [
-      ('Probes kept', sweep.isEmpty ? '—' : '$kept of ${sweep.length}${run.coarseProbes.isNotEmpty ? ' (+${run.coarseProbes.length} coarse)' : ''}'),
-      if (run.stepSize != null) ('Step size', stepSizeText(run)),
-      ('Fit', fit == null ? '—' : '${fit.algorithm}${fit.withinSampledRange ? '' : ' · outside the sweep'}'),
-      ('Predicted HFR', n(fit?.predictedHfr)),
-      ('Start → final', run.startPosition == null
+      (l.focusProbesKept, sweep.isEmpty
+          ? '—'
+          : coarse > 0
+              ? l.focusProbesKeptOfCoarse(kept, sweep.length, coarse)
+              : l.focusProbesKeptOf(kept, sweep.length)),
+      if (run.stepSize != null) (l.wizardReviewRowStepSize, stepSizeText(l, run)),
+      (l.focusFit, fit == null ? '—' : [_fitText(l, fit.algorithm), if (!fit.withinSampledRange) l.focusFitOutside].join(' · ')),
+      (l.focusPredictedHfr, n(fit?.predictedHfr)),
+      (l.focusStartToFinal, run.startPosition == null
           ? '—'
           : run.finalPosition == null
               ? '${run.startPosition}'
               : '${run.startPosition} → ${run.finalPosition} (${_signed(run.finalPosition! - run.startPosition!)})'),
-      ('Focuser temperature', run.focuserTemperatureC == null ? '—' : '${n(run.focuserTemperatureC, 1)} °C'),
-      ('Filter', run.filter == null || run.filter!.isEmpty ? '—' : run.filter!),
-      ('Mode · trigger', run.mode == null ? '—' : '${run.mode}${run.trigger != null ? ' · ${run.trigger}' : ''}'),
-      ('Duration', run.durationSeconds == null ? '—' : durationText(run.durationSeconds!)),
-      if (run.startedUtc != null) ('Started', _clock(run.startedUtc!.toLocal())),
+      (l.focusFocuserTemperature, run.focuserTemperatureC == null ? '—' : '${n(run.focuserTemperatureC, 1)} °C'),
+      (l.filterDropdownLabel, run.filter == null || run.filter!.isEmpty ? '—' : run.filter!),
+      (l.focusModeTrigger, run.mode == null ? '—' : [_modeText(l, run.mode!), if (run.trigger != null) _triggerText(l, run.trigger!)].join(' · ')),
+      (l.focusDuration, run.durationSeconds == null ? '—' : durationText(l, run.durationSeconds!)),
+      if (run.startedUtc != null) (l.focusStarted, _clock(run.startedUtc!.toLocal())),
     ];
   }
+
+  // The rig's words for a run. One the app doesn't know, or that reads the same everywhere ("smart", "manual"), shows as it came.
+  static String _fitText(AppLocalizations l, String algorithm) => switch (algorithm) {
+        'parabolic' => l.focusFitParabolic,
+        'hyperbolic' => l.focusFitHyperbolic,
+        'calibration' => l.focusFitCalibration,
+        _ => algorithm,
+      };
+
+  static String _modeText(AppLocalizations l, String mode) => mode == 'classic' ? l.focusModeClassic : mode;
+
+  static String _triggerText(AppLocalizations l, String trigger) => switch (trigger) {
+        'sequence' => l.focusTriggerSequence,
+        'offset calibration' => l.focusTriggerOffsets,
+        _ => trigger,
+      };
 
   static String _signed(int v) => v > 0 ? '+$v' : '$v';
 

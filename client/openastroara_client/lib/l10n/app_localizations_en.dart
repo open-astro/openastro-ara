@@ -2834,6 +2834,173 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get focusMainTelescope => 'Main telescope';
+
+  @override
+  String get focusGuideCamera => 'Guide camera';
+
+  @override
+  String get focusMainThenGuide =>
+      'Main telescope first, then the guide camera.';
+
+  @override
+  String get focusMethodBahtinov => 'Bahtinov mask';
+
+  @override
+  String get focusMethodLocked => 'Stop the running focus first';
+
+  @override
+  String get focusRunAutofocus => 'Run autofocus';
+
+  @override
+  String get focusRunAgain => 'Run again';
+
+  @override
+  String get focusStartAgain => 'Start again';
+
+  @override
+  String get focusAutofocusSettings => 'Autofocus settings';
+
+  @override
+  String get focusAutofocusCancelled => 'Autofocus was canceled.';
+
+  @override
+  String get focusNothingMeasured => 'Nothing measured';
+
+  @override
+  String get focusNothingMeasuredDetail =>
+      'No probe found enough stars to plot. Check the sky and the exposure, rough-focus by hand, then run again.';
+
+  @override
+  String get focusNoRunYet => 'No autofocus yet';
+
+  @override
+  String get focusNoRunYetDetail =>
+      'Run autofocus to see the V-curve, the statistics and the focused field.';
+
+  @override
+  String get focusNoRunYetConnect =>
+      'Connect a focuser, then run autofocus to see the V-curve, the statistics and the focused field.';
+
+  @override
+  String get focusBadgeFocused => 'FOCUSED';
+
+  @override
+  String get focusBadgeProbe => 'PROBE';
+
+  @override
+  String get focusBadgeLive => 'LIVE';
+
+  @override
+  String get focusBadgeLast => 'LAST';
+
+  @override
+  String focusFrameAt(String position) {
+    return 'at $position';
+  }
+
+  @override
+  String focusFrameAtHfr(String position, String hfr) {
+    return 'at $position · HFR $hfr';
+  }
+
+  @override
+  String focusFrameNumber(String number) {
+    return 'frame $number';
+  }
+
+  @override
+  String get focusNoFrameFromRun => 'No frame from this run.';
+
+  @override
+  String get focusLatestHfr => 'Latest HFR';
+
+  @override
+  String get focusProbePosition => 'Probe position';
+
+  @override
+  String get focusProgress => 'Progress';
+
+  @override
+  String get focusHfrAtFocus => 'HFR at focus';
+
+  @override
+  String get focusHfrAtFocusPredicted => 'HFR at focus (predicted)';
+
+  @override
+  String get focusProbesKept => 'Probes kept';
+
+  @override
+  String focusProbesKeptOf(int kept, int total) {
+    return '$kept of $total';
+  }
+
+  @override
+  String focusProbesKeptOfCoarse(int kept, int total, int coarse) {
+    return '$kept of $total (+$coarse coarse)';
+  }
+
+  @override
+  String get focusStepSizeMeasured => 'auto, from the last V-curve';
+
+  @override
+  String get focusStepSizeOptics =>
+      'auto, from the focuser step size and optics';
+
+  @override
+  String get focusStepSizeDefault => 'auto, first sweep at the profile value';
+
+  @override
+  String get focusStepSizeManual => 'manual';
+
+  @override
+  String get focusFit => 'Fit';
+
+  @override
+  String get focusFitParabolic => 'parabolic';
+
+  @override
+  String get focusFitHyperbolic => 'hyperbolic';
+
+  @override
+  String get focusFitCalibration => 'calibration';
+
+  @override
+  String get focusFitOutside => 'outside the sweep';
+
+  @override
+  String get focusPredictedHfr => 'Predicted HFR';
+
+  @override
+  String get focusStartToFinal => 'Start → final';
+
+  @override
+  String get focusFocuserTemperature => 'Focuser temperature';
+
+  @override
+  String get focusModeTrigger => 'Mode · trigger';
+
+  @override
+  String get focusModeClassic => 'classic';
+
+  @override
+  String get focusTriggerSequence => 'sequence';
+
+  @override
+  String get focusTriggerOffsets => 'offset calibration';
+
+  @override
+  String get focusDuration => 'Duration';
+
+  @override
+  String focusDurationMinutes(String minutes, String seconds) {
+    return '${minutes}m ${seconds}s';
+  }
+
+  @override
+  String get focusStarted => 'Started';
+
+  @override
   String get focusMeasuredStars => 'Measured stars';
 
   @override
@@ -3021,6 +3188,76 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bahtinovMaskRemoved => 'Mask removed';
 
   @override
+  String get bahtinovRemoveMask => 'Remove the Bahtinov mask';
+
+  @override
+  String get bahtinovManualFocuser => 'Manual focuser';
+
+  @override
+  String bahtinovFrameLength(String exposure) {
+    return '$exposure frames';
+  }
+
+  @override
+  String get bahtinovAutofocusRunning =>
+      'An autofocus run has the camera. Wait for it to finish, or cancel it on the Autofocus side.';
+
+  @override
+  String get bahtinovFinishedInFocus =>
+      'Focused with the Bahtinov mask, and the mask is off. Lock the focuser.';
+
+  @override
+  String get bahtinovFinishedNotInFocus =>
+      'The mask is off. The readout never reached the focus zone — start again to check focus.';
+
+  @override
+  String bahtinovZoneNoOptics(String px) {
+    return 'Until the optics are set (Settings → Imaging → Optics), in focus means within $px px.';
+  }
+
+  @override
+  String get bahtinovStartDetail =>
+      'Put the Bahtinov mask over the front of the telescope and point at a bright star. Ara uses the brightest star in the frame and shows how far the middle spike sits from the center of the X.';
+
+  @override
+  String bahtinovPeakAdu(String peak) {
+    return 'peak $peak';
+  }
+
+  @override
+  String get bahtinovSpikeOffset => 'SPIKE OFFSET';
+
+  @override
+  String bahtinovUmFromFocus(String um) {
+    return '≈ $um µm from focus';
+  }
+
+  @override
+  String get bahtinovBest => 'Best';
+
+  @override
+  String get bahtinovZone => 'Zone';
+
+  @override
+  String get bahtinovFrameWaiting => 'Waiting for the first frame…';
+
+  @override
+  String get bahtinovXSpikes => 'X spikes';
+
+  @override
+  String get bahtinovCenterSpike => 'Center spike';
+
+  @override
+  String get bahtinovTrendEmpty =>
+      'The offset trend appears after the first measured frames.';
+
+  @override
+  String get bahtinovTrendOffset => 'offset (px)';
+
+  @override
+  String get bahtinovTrendFrames => 'frames · green band = critical focus zone';
+
+  @override
   String get bahtinovExposure => 'Exposure';
 
   @override
@@ -3163,6 +3400,47 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get focusAlreadyInFocus => 'Already in focus';
+
+  @override
+  String get guideFocusStart => 'Start live focus';
+
+  @override
+  String get guideFocusScope =>
+      'Guide scope — slide the camera in its draw tube, or turn the focuser, in small moves and watch the number fall.';
+
+  @override
+  String get guideFocusOag =>
+      'Off-axis guider — it shares the main scope\'s focus. Turn the OAG\'s helical focuser in small moves and watch the number fall.';
+
+  @override
+  String get guideFocusMainFirst =>
+      'Focus the main telescope first — an off-axis guider sees the same focal plane, so its HFR only means something once the main scope is in focus.';
+
+  @override
+  String get guideFocusAssistant => 'Guiding Assistant…';
+
+  @override
+  String get guideFocusNoneYet => 'No live focus yet';
+
+  @override
+  String get guideFocusNoneYetDetail =>
+      'Start live focus to see the guide camera, its HFR and the trend while you turn the focuser.';
+
+  @override
+  String get guideFocusFrameWaiting => 'Waiting for the first guide frame…';
+
+  @override
+  String guideFocusBestSoFar(String hfr) {
+    return 'px · best so far $hfr';
+  }
+
+  @override
+  String focusInFocusWithin(String limit) {
+    return 'in focus ≤ $limit';
+  }
+
+  @override
+  String get focusPeak => 'Peak';
 
   @override
   String get focusFrames => 'Frames';
@@ -4444,6 +4722,72 @@ class AppLocalizationsEn extends AppLocalizations {
   String focusChartFocus(int position) {
     return 'focus $position';
   }
+
+  @override
+  String focusChartRimCore(String asymmetry) {
+    return 'rim/core $asymmetry';
+  }
+
+  @override
+  String get focusChartFrames => 'frames';
+
+  @override
+  String focusChartBest(String hfr) {
+    return 'best $hfr';
+  }
+
+  @override
+  String get guideFocusTrendEmpty =>
+      'The HFR trend appears after the first frames.';
+
+  @override
+  String get guideFocusTrendNoStars =>
+      'No stars measured yet — point at a star field or lengthen the exposure.';
+
+  @override
+  String get collimationGood => 'Collimation looks good';
+
+  @override
+  String get collimationSlight => 'Slight miscollimation detected';
+
+  @override
+  String get collimationSignificant =>
+      'Significant miscollimation — collimate before continuing';
+
+  @override
+  String collimationDetail(String offset, int hour, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count donut stars',
+      one: '1 donut star',
+    );
+    return 'Obstruction-shadow centroid offset $offset % of the donut diameter toward $hour o\'clock in the image (before any mirror flip), from $_temp0.';
+  }
+
+  @override
+  String collimationSemantics(String offset, int hour) {
+    return 'Donut with the shadow offset $offset percent toward $hour o\'clock';
+  }
+
+  @override
+  String get collimationHintGood => 'Nothing to do.';
+
+  @override
+  String get collimationHintFolded =>
+      'On a Schmidt-Cassegrain, Maksutov or Ritchey-Chrétien this usually means the secondary mirror is tilted. Consult your scope\'s collimation procedure.';
+
+  @override
+  String get collimationHintNewtonian =>
+      'On a Newtonian this usually means primary and/or secondary tilt. Consult your scope\'s collimation procedure.';
+
+  @override
+  String get collimationHintRefractor =>
+      'A refractor rarely shows a decentered donut; check for a tilted camera or a loose focuser before anything else.';
+
+  @override
+  String get collimationHintOther =>
+      'Consult your scope\'s collimation procedure.';
 
   @override
   String get simpleGuiderCalibrationFailed =>

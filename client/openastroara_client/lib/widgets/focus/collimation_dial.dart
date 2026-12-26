@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/collimation_verdict.dart';
 import '../../state/settings/autofocus_settings_state.dart';
 import '../../theme/ara_colors.dart';
@@ -27,6 +28,7 @@ class CollimationCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final l10n = context.l10n;
     final color = colorFor(verdict.severity);
     final scopeType = ref.watch(
       autofocusSettingsProvider.select(
@@ -34,7 +36,7 @@ class CollimationCard extends ConsumerWidget {
         (s) => telescopeTypeToWire(s.value?.telescopeType ?? TelescopeType.other),
       ),
     );
-    final hint = collimationHintFor(scopeType, verdict.severity);
+    final hint = collimationHintFor(l10n, scopeType, verdict.severity);
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -46,8 +48,7 @@ class CollimationCard extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Semantics(
-            label:
-                'Donut with the shadow offset ${verdict.offsetPercent.toStringAsFixed(1)} percent toward ${verdict.clockHour} o\'clock',
+            label: l10n.collimationSemantics(l10n.decimal(verdict.offsetPercent, 1), verdict.clockHour),
             child: CustomPaint(
               size: const Size(72, 72),
               painter: CollimationDialPainter(verdict: verdict, color: color),
@@ -62,7 +63,7 @@ class CollimationCard extends ConsumerWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        verdict.headline,
+                        verdict.headline(l10n),
                         style: theme.textTheme.titleSmall?.copyWith(
                           color: color,
                         ),
@@ -73,7 +74,7 @@ class CollimationCard extends ConsumerWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  verdict.detail,
+                  verdict.detail(l10n),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: AraColors.textSecondary,
                   ),

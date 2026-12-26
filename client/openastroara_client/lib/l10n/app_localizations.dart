@@ -4842,6 +4842,306 @@ abstract class AppLocalizations {
   /// **'Focuser at {position}'**
   String focusFocuserAt(String position);
 
+  /// Full UI Smart Focus: the first tab, and the title of its card
+  ///
+  /// In en, this message translates to:
+  /// **'Main telescope'**
+  String get focusMainTelescope;
+
+  /// Full UI Smart Focus: the second tab, and the title of its card
+  ///
+  /// In en, this message translates to:
+  /// **'Guide camera'**
+  String get focusGuideCamera;
+
+  /// Full UI Smart Focus: under the page title, the order of work
+  ///
+  /// In en, this message translates to:
+  /// **'Main telescope first, then the guide camera.'**
+  String get focusMainThenGuide;
+
+  /// Full UI Smart Focus: the way to focus beside Autofocus, in the picker and in the line under the headline
+  ///
+  /// In en, this message translates to:
+  /// **'Bahtinov mask'**
+  String get focusMethodBahtinov;
+
+  /// Full UI Smart Focus: tooltip of the Autofocus / Bahtinov mask picker while one of them runs
+  ///
+  /// In en, this message translates to:
+  /// **'Stop the running focus first'**
+  String get focusMethodLocked;
+
+  /// Full UI Smart Focus: button that starts a run
+  ///
+  /// In en, this message translates to:
+  /// **'Run autofocus'**
+  String get focusRunAutofocus;
+
+  /// Full UI Smart Focus: the same button after a finished run
+  ///
+  /// In en, this message translates to:
+  /// **'Run again'**
+  String get focusRunAgain;
+
+  /// Full UI Smart Focus, Bahtinov mask and guide camera: button that starts the readout once more
+  ///
+  /// In en, this message translates to:
+  /// **'Start again'**
+  String get focusStartAgain;
+
+  /// Full UI Smart Focus: tooltip of the button that opens the settings panel
+  ///
+  /// In en, this message translates to:
+  /// **'Autofocus settings'**
+  String get focusAutofocusSettings;
+
+  /// Full UI Smart Focus: notice after a canceled run; focusCardBackAt may follow it
+  ///
+  /// In en, this message translates to:
+  /// **'Autofocus was canceled.'**
+  String get focusAutofocusCancelled;
+
+  /// Full UI Smart Focus: title in place of the V-curve when no probe had enough stars
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing measured'**
+  String get focusNothingMeasured;
+
+  /// Full UI Smart Focus: what to do when no probe had enough stars
+  ///
+  /// In en, this message translates to:
+  /// **'No probe found enough stars to plot. Check the sky and the exposure, rough-focus by hand, then run again.'**
+  String get focusNothingMeasuredDetail;
+
+  /// Full UI Smart Focus: title of the empty card before the first run
+  ///
+  /// In en, this message translates to:
+  /// **'No autofocus yet'**
+  String get focusNoRunYet;
+
+  /// Full UI Smart Focus: the empty card, a focuser connected
+  ///
+  /// In en, this message translates to:
+  /// **'Run autofocus to see the V-curve, the statistics and the focused field.'**
+  String get focusNoRunYetDetail;
+
+  /// Full UI Smart Focus: the empty card, no focuser connected
+  ///
+  /// In en, this message translates to:
+  /// **'Connect a focuser, then run autofocus to see the V-curve, the statistics and the focused field.'**
+  String get focusNoRunYetConnect;
+
+  /// Full UI Smart Focus: tag on the picture taken at the final focus. One or two short words, capitals.
+  ///
+  /// In en, this message translates to:
+  /// **'FOCUSED'**
+  String get focusBadgeFocused;
+
+  /// Full UI Smart Focus: tag on a picture taken while autofocus still measures. One short word, capitals.
+  ///
+  /// In en, this message translates to:
+  /// **'PROBE'**
+  String get focusBadgeProbe;
+
+  /// Full UI Smart Focus, Bahtinov mask and guide camera: tag on the picture while the camera works. Capitals.
+  ///
+  /// In en, this message translates to:
+  /// **'LIVE'**
+  String get focusBadgeLive;
+
+  /// Full UI Smart Focus, Bahtinov mask and guide camera: tag on the last picture (quadro) after a stop. Capitals.
+  ///
+  /// In en, this message translates to:
+  /// **'LAST'**
+  String get focusBadgeLast;
+
+  /// Full UI Smart Focus: on the picture, the focuser position it was taken at
+  ///
+  /// In en, this message translates to:
+  /// **'at {position}'**
+  String focusFrameAt(String position);
+
+  /// Full UI Smart Focus: on the picture, the focuser position it was taken at and its star size
+  ///
+  /// In en, this message translates to:
+  /// **'at {position} · HFR {hfr}'**
+  String focusFrameAtHfr(String position, String hfr);
+
+  /// Full UI Smart Focus, Bahtinov mask and guide camera: on the picture, its number since the start
+  ///
+  /// In en, this message translates to:
+  /// **'frame {number}'**
+  String focusFrameNumber(String number);
+
+  /// Full UI Smart Focus: in place of the picture when a finished run left none
+  ///
+  /// In en, this message translates to:
+  /// **'No frame from this run.'**
+  String get focusNoFrameFromRun;
+
+  /// Full UI Smart Focus tile while autofocus runs: star size in the last probe
+  ///
+  /// In en, this message translates to:
+  /// **'Latest HFR'**
+  String get focusLatestHfr;
+
+  /// Full UI Smart Focus tile while autofocus runs: the focuser position of the last probe
+  ///
+  /// In en, this message translates to:
+  /// **'Probe position'**
+  String get focusProbePosition;
+
+  /// Full UI Smart Focus tile while autofocus runs: probes done of all
+  ///
+  /// In en, this message translates to:
+  /// **'Progress'**
+  String get focusProgress;
+
+  /// Full UI Smart Focus tile after a run: star size measured at the final position
+  ///
+  /// In en, this message translates to:
+  /// **'HFR at focus'**
+  String get focusHfrAtFocus;
+
+  /// Full UI Smart Focus tile after a run that did not measure it: star size read from the fitted curve
+  ///
+  /// In en, this message translates to:
+  /// **'HFR at focus (predicted)'**
+  String get focusHfrAtFocusPredicted;
+
+  /// Full UI Smart Focus, Details row: how many probes the curve uses
+  ///
+  /// In en, this message translates to:
+  /// **'Probes kept'**
+  String get focusProbesKept;
+
+  /// Full UI Smart Focus, Details row Probes kept: its value
+  ///
+  /// In en, this message translates to:
+  /// **'{kept} of {total}'**
+  String focusProbesKeptOf(int kept, int total);
+
+  /// Full UI Smart Focus, Details row Probes kept: its value; coarse counts the probes of the search for rough focus before the sweep
+  ///
+  /// In en, this message translates to:
+  /// **'{kept} of {total} (+{coarse} coarse)'**
+  String focusProbesKeptOfCoarse(int kept, int total, int coarse);
+
+  /// Full UI Smart Focus, Details row Step size: where the number came from
+  ///
+  /// In en, this message translates to:
+  /// **'auto, from the last V-curve'**
+  String get focusStepSizeMeasured;
+
+  /// Full UI Smart Focus, Details row Step size: where the number came from
+  ///
+  /// In en, this message translates to:
+  /// **'auto, from the focuser step size and optics'**
+  String get focusStepSizeOptics;
+
+  /// Full UI Smart Focus, Details row Step size: where the number came from
+  ///
+  /// In en, this message translates to:
+  /// **'auto, first sweep at the profile value'**
+  String get focusStepSizeDefault;
+
+  /// Full UI Smart Focus, Details row Step size: the number is the user's own
+  ///
+  /// In en, this message translates to:
+  /// **'manual'**
+  String get focusStepSizeManual;
+
+  /// Full UI Smart Focus, Details row: the kind of curve fitted to the probes
+  ///
+  /// In en, this message translates to:
+  /// **'Fit'**
+  String get focusFit;
+
+  /// Full UI Smart Focus, Details row Fit: its value
+  ///
+  /// In en, this message translates to:
+  /// **'parabolic'**
+  String get focusFitParabolic;
+
+  /// Full UI Smart Focus, Details row Fit: its value
+  ///
+  /// In en, this message translates to:
+  /// **'hyperbolic'**
+  String get focusFitHyperbolic;
+
+  /// Full UI Smart Focus, Details row Fit: its value, the curve measured by an earlier run
+  ///
+  /// In en, this message translates to:
+  /// **'calibration'**
+  String get focusFitCalibration;
+
+  /// Full UI Smart Focus, Details row Fit, after its value: the best position lies beyond the probes
+  ///
+  /// In en, this message translates to:
+  /// **'outside the sweep'**
+  String get focusFitOutside;
+
+  /// Full UI Smart Focus, Details row: star size at the lowest point of the fitted curve
+  ///
+  /// In en, this message translates to:
+  /// **'Predicted HFR'**
+  String get focusPredictedHfr;
+
+  /// Full UI Smart Focus, Details row: focuser position before and after the run
+  ///
+  /// In en, this message translates to:
+  /// **'Start → final'**
+  String get focusStartToFinal;
+
+  /// Full UI Smart Focus, Details row
+  ///
+  /// In en, this message translates to:
+  /// **'Focuser temperature'**
+  String get focusFocuserTemperature;
+
+  /// Full UI Smart Focus, Details row: how the run focused, and what started it
+  ///
+  /// In en, this message translates to:
+  /// **'Mode · trigger'**
+  String get focusModeTrigger;
+
+  /// Full UI Smart Focus, Details row Mode: a full sweep, not Smart Focus
+  ///
+  /// In en, this message translates to:
+  /// **'classic'**
+  String get focusModeClassic;
+
+  /// Full UI Smart Focus, Details row, what started the run: a running sequence
+  ///
+  /// In en, this message translates to:
+  /// **'sequence'**
+  String get focusTriggerSequence;
+
+  /// Full UI Smart Focus, Details row, what started the run: measuring the focus offsets of the filters
+  ///
+  /// In en, this message translates to:
+  /// **'offset calibration'**
+  String get focusTriggerOffsets;
+
+  /// Full UI Smart Focus, Details row: how long the run took
+  ///
+  /// In en, this message translates to:
+  /// **'Duration'**
+  String get focusDuration;
+
+  /// Focus panel, main telescope card (Simple Mode Focus and full UI): how long a run took, from 90 seconds up; seconds has two digits
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes}m {seconds}s'**
+  String focusDurationMinutes(String minutes, String seconds);
+
+  /// Full UI Smart Focus, Details row: the time the run began
+  ///
+  /// In en, this message translates to:
+  /// **'Started'**
+  String get focusStarted;
+
   /// Simple Focus panel row: show the focus run's frame with its measured stars circled, full screen
   ///
   /// In en, this message translates to:
@@ -5160,6 +5460,120 @@ abstract class AppLocalizations {
   /// **'Mask removed'**
   String get bahtinovMaskRemoved;
 
+  /// Full UI Smart Focus, Bahtinov mask: title of the window that asks to take the mask off
+  ///
+  /// In en, this message translates to:
+  /// **'Remove the Bahtinov mask'**
+  String get bahtinovRemoveMask;
+
+  /// Full UI Smart Focus, Bahtinov mask: under the headline, no focuser is connected, so it is turned by hand
+  ///
+  /// In en, this message translates to:
+  /// **'Manual focuser'**
+  String get bahtinovManualFocuser;
+
+  /// Full UI Smart Focus, Bahtinov mask: under the headline, the exposure of each frame ("2 s frames")
+  ///
+  /// In en, this message translates to:
+  /// **'{exposure} frames'**
+  String bahtinovFrameLength(String exposure);
+
+  /// Full UI Smart Focus, Bahtinov mask: why Start is off; Autofocus is the other choice of the picker
+  ///
+  /// In en, this message translates to:
+  /// **'An autofocus run has the camera. Wait for it to finish, or cancel it on the Autofocus side.'**
+  String get bahtinovAutofocusRunning;
+
+  /// Full UI Smart Focus, Bahtinov mask: notice after Finish, in focus
+  ///
+  /// In en, this message translates to:
+  /// **'Focused with the Bahtinov mask, and the mask is off. Lock the focuser.'**
+  String get bahtinovFinishedInFocus;
+
+  /// Full UI Smart Focus, Bahtinov mask: notice after Finish, not in focus
+  ///
+  /// In en, this message translates to:
+  /// **'The mask is off. The readout never reached the focus zone — start again to check focus.'**
+  String get bahtinovFinishedNotInFocus;
+
+  /// Full UI Smart Focus, Bahtinov mask: notice while the focal ratio is not known; one line on a laptop screen. Imaging and Optics are names in the Settings list, which are still English in every language.
+  ///
+  /// In en, this message translates to:
+  /// **'Until the optics are set (Settings → Imaging → Optics), in focus means within {px} px.'**
+  String bahtinovZoneNoOptics(String px);
+
+  /// Full UI Smart Focus, Bahtinov mask, before starting: what to do
+  ///
+  /// In en, this message translates to:
+  /// **'Put the Bahtinov mask over the front of the telescope and point at a bright star. Ara uses the brightest star in the frame and shows how far the middle spike sits from the center of the X.'**
+  String get bahtinovStartDetail;
+
+  /// Full UI Smart Focus, Bahtinov mask: on the picture, the brightest pixel of the star ("peak 21.0k")
+  ///
+  /// In en, this message translates to:
+  /// **'peak {peak}'**
+  String bahtinovPeakAdu(String peak);
+
+  /// Full UI Smart Focus, Bahtinov mask: over the big number, how far the middle spike sits from the center of the X. Capitals.
+  ///
+  /// In en, this message translates to:
+  /// **'SPIKE OFFSET'**
+  String get bahtinovSpikeOffset;
+
+  /// Full UI Smart Focus, Bahtinov mask: under the big number, the same distance at the camera
+  ///
+  /// In en, this message translates to:
+  /// **'≈ {um} µm from focus'**
+  String bahtinovUmFromFocus(String um);
+
+  /// Full UI Smart Focus, Bahtinov mask, under the number: the smallest offset (desvio) so far
+  ///
+  /// In en, this message translates to:
+  /// **'Best'**
+  String get bahtinovBest;
+
+  /// Full UI Smart Focus, Bahtinov mask, under the number: the size of the critical focus zone
+  ///
+  /// In en, this message translates to:
+  /// **'Zone'**
+  String get bahtinovZone;
+
+  /// Full UI Smart Focus, Bahtinov mask: in place of the picture until it arrives
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the first frame…'**
+  String get bahtinovFrameWaiting;
+
+  /// Full UI Smart Focus, Bahtinov mask: legend on the picture, the two spikes that cross
+  ///
+  /// In en, this message translates to:
+  /// **'X spikes'**
+  String get bahtinovXSpikes;
+
+  /// Full UI Smart Focus, Bahtinov mask: legend on the picture, the spike that moves with focus
+  ///
+  /// In en, this message translates to:
+  /// **'Center spike'**
+  String get bahtinovCenterSpike;
+
+  /// Full UI Smart Focus, Bahtinov mask: in place of the chart until two frames are measured
+  ///
+  /// In en, this message translates to:
+  /// **'The offset trend appears after the first measured frames.'**
+  String get bahtinovTrendEmpty;
+
+  /// Full UI Smart Focus, Bahtinov mask chart: left axis name
+  ///
+  /// In en, this message translates to:
+  /// **'offset (px)'**
+  String get bahtinovTrendOffset;
+
+  /// Full UI Smart Focus, Bahtinov mask chart: bottom axis name and what the band means
+  ///
+  /// In en, this message translates to:
+  /// **'frames · green band = critical focus zone'**
+  String get bahtinovTrendFrames;
+
   /// Simple Focus Manual: Bahtinov frame exposure
   ///
   /// In en, this message translates to:
@@ -5387,6 +5801,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Already in focus'**
   String get focusAlreadyInFocus;
+
+  /// Full UI Smart Focus, guide camera: button that starts the readout
+  ///
+  /// In en, this message translates to:
+  /// **'Start live focus'**
+  String get guideFocusStart;
+
+  /// Full UI Smart Focus, guide camera: under the headline, what to turn (guide scope)
+  ///
+  /// In en, this message translates to:
+  /// **'Guide scope — slide the camera in its draw tube, or turn the focuser, in small moves and watch the number fall.'**
+  String get guideFocusScope;
+
+  /// Full UI Smart Focus, guide camera: under the headline, what to turn (off-axis guider)
+  ///
+  /// In en, this message translates to:
+  /// **'Off-axis guider — it shares the main scope\'s focus. Turn the OAG\'s helical focuser in small moves and watch the number fall.'**
+  String get guideFocusOag;
+
+  /// Full UI Smart Focus, guide camera: why an off-axis guider waits
+  ///
+  /// In en, this message translates to:
+  /// **'Focus the main telescope first — an off-axis guider sees the same focal plane, so its HFR only means something once the main scope is in focus.'**
+  String get guideFocusMainFirst;
+
+  /// Full UI Smart Focus, guide camera: button that opens the Guiding Assistant
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding Assistant…'**
+  String get guideFocusAssistant;
+
+  /// Full UI Smart Focus, guide camera: title of the empty card before the first start
+  ///
+  /// In en, this message translates to:
+  /// **'No live focus yet'**
+  String get guideFocusNoneYet;
+
+  /// Full UI Smart Focus, guide camera: the empty card
+  ///
+  /// In en, this message translates to:
+  /// **'Start live focus to see the guide camera, its HFR and the trend while you turn the focuser.'**
+  String get guideFocusNoneYetDetail;
+
+  /// Full UI Smart Focus, guide camera: in place of the picture until it arrives
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the first guide frame…'**
+  String get guideFocusFrameWaiting;
+
+  /// Full UI Smart Focus, guide camera: under the big HFR number, its unit and the smallest value so far
+  ///
+  /// In en, this message translates to:
+  /// **'px · best so far {hfr}'**
+  String guideFocusBestSoFar(String hfr);
+
+  /// Full UI Smart Focus, Bahtinov mask and guide camera: under the big number, the value that counts as in focus
+  ///
+  /// In en, this message translates to:
+  /// **'in focus ≤ {limit}'**
+  String focusInFocusWithin(String limit);
+
+  /// Full UI Smart Focus, Bahtinov mask and guide camera, under the number: the brightest pixel
+  ///
+  /// In en, this message translates to:
+  /// **'Peak'**
+  String get focusPeak;
 
   /// Focus panel, guide camera: frames taken
   ///
@@ -7457,6 +7937,96 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'focus {position}'**
   String focusChartFocus(int position);
+
+  /// V-curve chart: in the tooltip of a probe, the light of its stars at the rim against the core; the sign says the side of focus
+  ///
+  /// In en, this message translates to:
+  /// **'rim/core {asymmetry}'**
+  String focusChartRimCore(String asymmetry);
+
+  /// Guide camera focus chart: bottom axis name
+  ///
+  /// In en, this message translates to:
+  /// **'frames'**
+  String get focusChartFrames;
+
+  /// Guide camera focus chart: marker at the smallest HFR so far
+  ///
+  /// In en, this message translates to:
+  /// **'best {hfr}'**
+  String focusChartBest(String hfr);
+
+  /// Guide camera focus chart: nothing measured yet
+  ///
+  /// In en, this message translates to:
+  /// **'The HFR trend appears after the first frames.'**
+  String get guideFocusTrendEmpty;
+
+  /// Guide camera focus chart: frames arrived without stars
+  ///
+  /// In en, this message translates to:
+  /// **'No stars measured yet — point at a star field or lengthen the exposure.'**
+  String get guideFocusTrendNoStars;
+
+  /// Collimation card after autofocus: headline
+  ///
+  /// In en, this message translates to:
+  /// **'Collimation looks good'**
+  String get collimationGood;
+
+  /// Collimation card after autofocus: headline
+  ///
+  /// In en, this message translates to:
+  /// **'Slight miscollimation detected'**
+  String get collimationSlight;
+
+  /// Collimation card after autofocus: headline
+  ///
+  /// In en, this message translates to:
+  /// **'Significant miscollimation — collimate before continuing'**
+  String get collimationSignificant;
+
+  /// Collimation card after autofocus: the measurement. A donut is an out-of-focus star with the dark shadow of the secondary mirror in it; hour is a clock position
+  ///
+  /// In en, this message translates to:
+  /// **'Obstruction-shadow centroid offset {offset} % of the donut diameter toward {hour} o\'clock in the image (before any mirror flip), from {count, plural, =1{1 donut star} other{{count} donut stars}}.'**
+  String collimationDetail(String offset, int hour, int count);
+
+  /// Collimation card after autofocus: spoken name of the drawing; hour is a clock position
+  ///
+  /// In en, this message translates to:
+  /// **'Donut with the shadow offset {offset} percent toward {hour} o\'clock'**
+  String collimationSemantics(String offset, int hour);
+
+  /// Collimation card after autofocus: advice
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to do.'**
+  String get collimationHintGood;
+
+  /// Collimation card after autofocus: advice for these telescopes
+  ///
+  /// In en, this message translates to:
+  /// **'On a Schmidt-Cassegrain, Maksutov or Ritchey-Chrétien this usually means the secondary mirror is tilted. Consult your scope\'s collimation procedure.'**
+  String get collimationHintFolded;
+
+  /// Collimation card after autofocus: advice for a Newtonian
+  ///
+  /// In en, this message translates to:
+  /// **'On a Newtonian this usually means primary and/or secondary tilt. Consult your scope\'s collimation procedure.'**
+  String get collimationHintNewtonian;
+
+  /// Collimation card after autofocus: advice for a refractor
+  ///
+  /// In en, this message translates to:
+  /// **'A refractor rarely shows a decentered donut; check for a tilted camera or a loose focuser before anything else.'**
+  String get collimationHintRefractor;
+
+  /// Collimation card after autofocus: advice for any other telescope
+  ///
+  /// In en, this message translates to:
+  /// **'Consult your scope\'s collimation procedure.'**
+  String get collimationHintOther;
 
   /// Simple Mode warning pill while the daemon's guider.calibration.failed diagnostic is open
   ///
