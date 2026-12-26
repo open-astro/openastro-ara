@@ -21,6 +21,9 @@ namespace OpenAstroAra.Astrometry {
     [JsonObject(MemberSerialization.OptIn)]
     public class ObserverInfo {
 
+        /// <summary>Whether this is a site: the unset default (0°, 0°) is not a place anyone observes from.</summary>
+        public static bool HasSite(double latitude, double longitude) => latitude != 0 || longitude != 0;
+
         /// <summary>
         /// Observers's latitude (degrees)
         /// </summary>

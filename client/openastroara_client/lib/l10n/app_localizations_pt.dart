@@ -6187,6 +6187,23 @@ class AppLocalizationsPt extends AppLocalizations {
       'The flats wait for twilight and use the sky.';
 
   @override
+  String calibrationSkyMoves(int altitude, String direction) {
+    return 'The telescope moves then: it points $altitude° up, toward the $direction. If the mount is parked, unpark it first.';
+  }
+
+  @override
+  String get calibrationSkyMovesUnread =>
+      'The telescope moves then. If the mount is parked, unpark it first.';
+
+  @override
+  String get calibrationAfterRunQuestion =>
+      'When this sequence completes, Ara can take matching flats from tonight\'s session: every filter at tonight\'s focus, gain and offset. Panel flats start by themselves at the end (light your panel when notified). When the run ends after sunrise, it is too late for sky flats and Ara does not take them. Otherwise they start by themselves at the next dawn.';
+
+  @override
+  String get calibrationAfterRunAbout =>
+      'When a sequence completes, Ara can take matching flats from that night\'s own session: every filter at the night\'s focus, gain and offset. \"Ask\" asks once at each sequence start. Panel flats start by themselves when the run ends (light your panel when notified). When the run ends after sunrise, it is too late for sky flats and Ara does not take them. Otherwise they start by themselves at the next dawn.';
+
+  @override
   String get calibrationLightPrompt =>
       'Put the screen or light box over the scope, then press Resume to take the flats.';
 
@@ -9801,6 +9818,29 @@ class AppLocalizationsPt extends AppLocalizations {
   String get noticesCategoryAlarm => 'Alarm';
 
   @override
+  String get noticeSkyFlatsTooLate =>
+      'Too late for twilight flats this morning';
+
+  @override
+  String get noticeSkyFlatsTooLateDetail =>
+      'The sun is up, so Ara did not take them and the telescope did not move. You can start them from Calibration in the evening.';
+
+  @override
+  String get noticeSkyFlatsNoDawn => 'No dawn for sky flats today';
+
+  @override
+  String get noticeSkyFlatsNoDawnDetail =>
+      'The sun stays too low here today, so Ara did not take them and the telescope did not move. You can take flats with a panel or screen from Calibration.';
+
+  @override
+  String get noticeSkyFlatsOtherPlan =>
+      'Twilight flats canceled: another plan is running';
+
+  @override
+  String get noticeSkyFlatsOtherPlanDetail =>
+      'You can start them from Calibration when the other plan is over.';
+
+  @override
   String get rigNoticesReview => 'Review';
 
   @override
@@ -10323,7 +10363,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get shutdownMountLost =>
-      'Ara has no contact with the mount now, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount is back. If the mount has no power, disconnect it in Ara first.';
+      'Ara has no contact with the mount now, so it cannot see that its tracking is off. Nothing can start here until the mount is back. If the mount has no power, disconnect it in Ara first.';
 
   @override
   String get shutdownWillWarm =>
@@ -10559,6 +10599,57 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get shutdownTipEnding =>
+      'Ending the night: press to see how far it is';
+
+  @override
+  String get shutdownKeepOnTitle => 'End the night';
+
+  @override
+  String get shutdownWillStayOn => 'The rig\'s computer stays on.';
+
+  @override
+  String get shutdownGoKeepOn => 'End the night';
+
+  @override
+  String get shutdownKeepOnInstead => 'Keep the computer on';
+
+  @override
+  String get shutdownEnding => 'Ending the night';
+
+  @override
+  String get shutdownCancelKeepOn => 'Cancel';
+
+  @override
+  String get shutdownLinkLostKeepOn =>
+      'Ara has no contact with the rig now. The rig goes on by itself, and its computer stays on. When Ara has contact again, this window says how it ended.';
+
+  @override
+  String get shutdownUnfinishedTitle => 'Not every step was done';
+
+  @override
+  String get shutdownAnewTitle => 'The rig started again';
+
+  @override
+  String get shutdownAnew =>
+      'Ara cannot see whether every step was done. Check the mount and the camera.';
+
+  @override
+  String get shutdownDoneTitle => 'The rig is done for the night';
+
+  @override
+  String get shutdownDone =>
+      'The rig\'s computer is still on. Before you cut its power, shut it down with Ara\'s power button.';
+
+  @override
+  String get shutdownDoneNoHelper =>
+      'The rig\'s computer is still on, and Ara cannot shut it down: a part of its software is missing. Do not cut its power while it runs. Update the rig\'s software, or install it again. Then you can shut the computer down with Ara\'s power button.';
+
+  @override
+  String get shutdownCover =>
+      'Put the cover on the telescope and switch the mount off.';
+
+  @override
   String equipmentWaiting(String device) {
     String _temp0 = intl.Intl.selectLogic(device, {
       'camera': 'Waiting for the camera',
@@ -10589,7 +10680,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get shutdownMountWaiting =>
-      'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.';
+      'Ara is still waiting for the mount, so it cannot see that its tracking is off. Nothing can start here until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.';
 
   @override
   String get solveFrameButton => 'Solve frame';
@@ -19194,6 +19285,23 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Os flats esperam o crepúsculo e usam o céu.';
 
   @override
+  String calibrationSkyMoves(int altitude, String direction) {
+    return 'O telescópio se move nessa hora: aponta a $altitude° de altura, para o $direction. Se a montagem estiver estacionada, desestacione-a antes.';
+  }
+
+  @override
+  String get calibrationSkyMovesUnread =>
+      'O telescópio se move nessa hora. Se a montagem estiver estacionada, desestacione-a antes.';
+
+  @override
+  String get calibrationAfterRunQuestion =>
+      'Quando esta sequência terminar, o Ara pode fazer flats correspondentes da sessão desta noite: cada filtro com o foco, o ganho e o offset desta noite. Os flats de painel começam sozinhos no fim (acenda o painel quando for avisado). Se a sequência terminar depois do nascer do sol, já é tarde para os flats de céu e o Ara não os faz. Caso contrário, eles começam sozinhos no próximo amanhecer.';
+
+  @override
+  String get calibrationAfterRunAbout =>
+      'Quando uma sequência termina, o Ara pode fazer flats correspondentes da própria sessão daquela noite: cada filtro com o foco, o ganho e o offset da noite. \"Ask\" pergunta uma vez no início de cada sequência. Os flats de painel começam sozinhos quando a sequência termina (acenda o painel quando for avisado). Se a sequência terminar depois do nascer do sol, já é tarde para os flats de céu e o Ara não os faz. Caso contrário, eles começam sozinhos no próximo amanhecer.';
+
+  @override
   String get calibrationLightPrompt =>
       'Coloque a tela ou caixa de luz sobre o telescópio e toque em Retomar para fazer os flats.';
 
@@ -22841,6 +22949,30 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get noticesCategoryAlarm => 'Alarme';
 
   @override
+  String get noticeSkyFlatsTooLate =>
+      'Tarde demais para os flats de crepúsculo desta manhã';
+
+  @override
+  String get noticeSkyFlatsTooLateDetail =>
+      'O sol já nasceu: o Ara não fez os flats e o telescópio não se moveu. Você pode começá-los em Calibração ao anoitecer.';
+
+  @override
+  String get noticeSkyFlatsNoDawn =>
+      'Hoje não há amanhecer para os flats de céu';
+
+  @override
+  String get noticeSkyFlatsNoDawnDetail =>
+      'O sol fica baixo demais aqui hoje: o Ara não fez os flats e o telescópio não se moveu. Você pode fazer flats com um painel ou uma tela em Calibração.';
+
+  @override
+  String get noticeSkyFlatsOtherPlan =>
+      'Flats de crepúsculo cancelados: outro plano está em execução';
+
+  @override
+  String get noticeSkyFlatsOtherPlanDetail =>
+      'Você pode começá-los em Calibração quando o outro plano terminar.';
+
+  @override
   String get rigNoticesReview => 'Ver';
 
   @override
@@ -23381,7 +23513,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get shutdownMountLost =>
-      'O Ara está sem contato com a montagem agora, então não vê se o rastreamento dela está desligado. O computador do setup continua ligado até a montagem voltar. Se a montagem estiver sem energia, desconecte-a no Ara primeiro.';
+      'O Ara está sem contato com a montagem agora, então não vê se o rastreamento dela está desligado. Nada pode ser iniciado aqui até a montagem voltar. Se a montagem estiver sem energia, desconecte-a no Ara primeiro.';
 
   @override
   String get shutdownWillWarm =>
@@ -23618,6 +23750,57 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
+  String get shutdownTipEnding =>
+      'Encerrando a noite: toque para ver o andamento';
+
+  @override
+  String get shutdownKeepOnTitle => 'Encerrar a noite';
+
+  @override
+  String get shutdownWillStayOn => 'O computador do setup continua ligado.';
+
+  @override
+  String get shutdownGoKeepOn => 'Encerrar a noite';
+
+  @override
+  String get shutdownKeepOnInstead => 'Manter o computador ligado';
+
+  @override
+  String get shutdownEnding => 'Encerrando a noite';
+
+  @override
+  String get shutdownCancelKeepOn => 'Cancelar';
+
+  @override
+  String get shutdownLinkLostKeepOn =>
+      'O Ara está sem contato com o setup agora. O setup continua sozinho, e o computador dele fica ligado. Quando o Ara tiver contato de novo, esta janela diz como terminou.';
+
+  @override
+  String get shutdownUnfinishedTitle => 'Nem todas as etapas foram feitas';
+
+  @override
+  String get shutdownAnewTitle => 'O setup iniciou de novo';
+
+  @override
+  String get shutdownAnew =>
+      'O Ara não vê se todas as etapas foram feitas. Verifique a montagem e a câmera.';
+
+  @override
+  String get shutdownDoneTitle => 'O setup encerrou a noite';
+
+  @override
+  String get shutdownDone =>
+      'O computador do setup ainda está ligado. Antes de cortar a energia dele, desligue-o com o botão de energia do Ara.';
+
+  @override
+  String get shutdownDoneNoHelper =>
+      'O computador do setup ainda está ligado, e o Ara não pode desligá-lo: falta uma parte do software dele. Não corte a energia dele enquanto ele estiver ligado. Atualize o software do setup ou instale-o de novo. Depois você pode desligar o computador com o botão de energia do Ara.';
+
+  @override
+  String get shutdownCover =>
+      'Coloque a tampa no telescópio e desligue a montagem.';
+
+  @override
   String equipmentWaiting(String device) {
     String _temp0 = intl.Intl.selectLogic(device, {
       'camera': 'Aguardando a câmera',
@@ -23648,7 +23831,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get shutdownMountWaiting =>
-      'O Ara ainda está aguardando a montagem, então não vê se o rastreamento dela está desligado. O computador do setup continua ligado até a montagem responder. Se ela não for responder, toque antes em “Parar de aguardar” na montagem, em Ajustes.';
+      'O Ara ainda está aguardando a montagem, então não vê se o rastreamento dela está desligado. Nada pode ser iniciado aqui até a montagem responder. Se ela não for responder, toque antes em “Parar de aguardar” na montagem, em Ajustes.';
 
   @override
   String get solveFrameButton => 'Resolver quadro';

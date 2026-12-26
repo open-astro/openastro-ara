@@ -5,15 +5,22 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/camera_status.dart';
 import 'package:openastroara/models/equipment_device_status.dart';
+import 'package:openastroara/models/filter_wheel_status.dart';
+import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/models/mount_status.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/models/switch_device.dart';
+import 'package:openastroara/models/ws_event.dart';
+import 'package:openastroara/services/equipment_device_api.dart';
+import 'package:openastroara/services/guider_api.dart' show GuideStartFailed;
 import 'package:openastroara/services/sequence_api.dart';
 import 'package:openastroara/services/ws_event_stream.dart';
 import 'package:openastroara/state/diagnostics/diagnostics_state.dart';
 import 'package:openastroara/state/equipment/camera_state.dart';
+import 'package:openastroara/state/equipment/filter_wheel_state.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/state/equipment/switch_state.dart';
+import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/plan_edit_lost_state.dart';
 import 'package:openastroara/state/rig_prompts_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
@@ -99,6 +106,97 @@ class _Mount extends MountNotifier {
   }
 }
 
+/// A wheel turned by hand, as the rig reports it, and the answers it got.
+class _Wheel extends FilterWheelNotifier {
+  _Wheel(this.first);
+  final FilterWheelStatus? first;
+  final calls = <String>[];
+
+  /// What the rig does with an answer; false: not sent.
+  Future<bool> Function() onAnswer = () async => true;
+
+  @override
+  Future<FilterWheelStatus?> build() async => first;
+
+  /// It holds [current] and waits for [pending].
+  static FilterWheelStatus waits(
+    int? pending, {
+    int? current = 0,
+    bool manual = true,
+    List<String> names = const ['L', 'Ha', ''],
+  }) => FilterWheelStatus(
+    deviceId: 'w',
+    name: 'Wheel',
+    connectionState: EquipmentConnectionState.connected,
+    runtimeState: pending == null ? 'idle' : 'awaiting_user',
+    currentSlot: current,
+    pendingSlot: pending,
+    manual: manual,
+    slots: [
+      for (final (i, name) in names.indexed)
+        FilterSlot(position: i, name: name, focusOffset: 0),
+    ],
+  );
+
+  void now(FilterWheelStatus? status) => state = AsyncData(status);
+  void unread() => state = AsyncError(StateError('no answer'), StackTrace.empty);
+
+  @override
+  Future<void> refresh([
+    EquipmentDeviceClient<FilterWheelStatus>? client,
+  ]) async => calls.add('refresh');
+  @override
+  Future<bool> reportInstalled(int position) {
+    calls.add('installed $position');
+    return onAnswer();
+  }
+
+  @override
+  Future<bool> cancelManualSwap() {
+    calls.add('cancel');
+    return onAnswer();
+  }
+}
+
+/// The rig behind the real wheel notifier: what a read of the wheel answers.
+class _WheelRig implements EquipmentDeviceClient<FilterWheelStatus> {
+  _WheelRig(this.says);
+  FilterWheelStatus? says;
+  bool answers = true;
+  int reads = 0;
+
+  /// Holds the next read; it answers what the rig said when it was asked.
+  Completer<void>? gate;
+
+  @override
+  Future<FilterWheelStatus?> getStatus() async {
+    reads++;
+    final then = says;
+    final wait = gate;
+    gate = null;
+    await wait?.future;
+    return answers ? then : throw StateError('no answer');
+  }
+
+  @override
+  void close() {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Guider extends GuiderStatusNotifier {
+  @override
+  Future<GuiderStatus?> build() async => null;
+  void now(GuiderRuntimeState runtime, {double? rms}) => state = AsyncData(
+    GuiderStatus(
+      name: 'Guider',
+      connectionState: GuiderConnectionState.connected,
+      runtimeState: runtime,
+      rmsTotal: rms,
+    ),
+  );
+}
+
 class _Run extends SequenceRunStateNotifier {
   @override
   Future<SequenceRunStateInfo?> build() async => null;
@@ -160,6 +258,16 @@ SequenceRunStateInfo _waits(
   reasonCode: code,
 );
 
+/// Which link to the rig the app is on: another one makes the stream of events
+/// anew, as Connect to the same rig does.
+class _Link extends Notifier<int> {
+  @override
+  int build() => 0;
+  void again() => state++;
+}
+
+final _linkProvider = NotifierProvider<_Link, int>(_Link.new);
+
 void main() {
   late _Diagnostics diagnostics;
   late _Camera camera;
@@ -167,11 +275,17 @@ void main() {
   late _Run run;
   late _Runs runs;
   late _Api api;
+  late _Wheel wheel;
+  late _Guider guider;
+  var guiderIsRead = false; // now and then
+  late StreamController<WsEvent> events;
   late ProviderContainer c;
 
   Future<void> start({
     Set<String> open = const {},
     Future<List<SwitchDevice>>? switches,
+    FilterWheelStatus? wheelSays,
+    _WheelRig? wheelRig,
   }) async {
     diagnostics = _Diagnostics(open);
     camera = _Camera();
@@ -179,6 +293,10 @@ void main() {
     run = _Run();
     runs = _Runs();
     api = _Api();
+    wheel = _Wheel(wheelSays);
+    guider = _Guider();
+    events = StreamController<WsEvent>.broadcast();
+    addTearDown(events.close);
     c = ProviderContainer(
       overrides: <Override>[
         diagnosticsStateProvider.overrideWith(() => diagnostics),
@@ -190,12 +308,42 @@ void main() {
         sequenceRunStateProvider.overrideWith(() => run),
         rigRunsProvider.overrideWith(() => runs),
         sequenceApiProvider.overrideWithValue(api),
+        if (wheelRig == null)
+          filterWheelProvider.overrideWith(() => wheel)
+        else
+          filterWheelApiProvider.overrideWithValue(wheelRig),
+        guiderStatusProvider.overrideWith(() => guider),
+        guiderPollProvider.overrideWith((ref) {
+          guiderIsRead = true;
+          ref.onDispose(() => guiderIsRead = false);
+        }),
+        wsEventsProvider.overrideWith((ref) {
+          ref.watch(_linkProvider);
+          return events.stream;
+        }),
       ],
     );
     addTearDown(c.dispose);
+    // Another part of the app has read the wheel by then.
+    await c.read(filterWheelProvider.future);
     c.listen(rigPromptsProvider, (_, _) {});
     await pumpEventQueue();
   }
+
+  /// The rig's word that a hand swap is asked for, or (null) over.
+  void swapEvent(int? pending, {String? name, String? current}) => events.add(
+    WsEvent(
+      type: 'equipment.filter_wheel.manual_swap',
+      ts: DateTime.utc(2026, 10, 7),
+      seq: 1,
+      payload: {
+        'device_type': 'filterwheel',
+        'pending_slot': pending,
+        'pending_name': name,
+        'current_name': current,
+      },
+    ),
+  );
 
   List<RigPrompt> prompts() => c.read(rigPromptsProvider);
   List<RigPromptKind> kinds() => [for (final p in prompts()) p.kind];
@@ -417,6 +565,326 @@ void main() {
       api.reads['other'] = _waits('other', says: 'Put the lens cap on.');
       await drop();
       expect(prompts().single.rigWords, 'Put the lens cap on.');
+    });
+  });
+
+  const swapToHa = RigPrompt(
+    RigPromptKind.filterSwap,
+    slot: 1,
+    target: 'Ha',
+    current: 'L',
+  );
+  RigPromptsNotifier module() => c.read(rigPromptsProvider.notifier);
+
+  group('a hand swap the wheel waits for', () {
+    test('is told when the app starts in the middle of it, and goes when it is resolved elsewhere', () async {
+      await start(wheelSays: _Wheel.waits(1));
+      expect(prompts(), [swapToHa]);
+      wheel.now(_Wheel.waits(null, current: 1));
+      await pumpEventQueue();
+      expect(prompts(), isEmpty);
+      wheel.now(_Wheel.waits(2, current: 1));
+      await pumpEventQueue();
+      expect(prompts(), [
+        const RigPrompt(RigPromptKind.filterSwap, slot: 2, current: 'Ha'),
+      ], reason: 'the rig gives slot 2 no name');
+      wheel.now(null);
+      await pumpEventQueue();
+      expect(prompts(), isEmpty, reason: 'the wheel is gone');
+    });
+
+    test('is told and taken back by the event, before the wheel is read again', () async {
+      await start(wheelSays: _Wheel.waits(null));
+      swapEvent(1, name: 'Ha', current: 'L');
+      await pumpEventQueue();
+      expect(prompts(), [swapToHa]);
+      swapEvent(null, current: 'Ha');
+      await pumpEventQueue();
+      expect(prompts(), isEmpty);
+    });
+
+    test('stays closed after Later, and the next swap asks again', () async {
+      await start(wheelSays: _Wheel.waits(1));
+      close(prompts().single);
+      swapEvent(1, name: 'Ha', current: 'L');
+      await pumpEventQueue();
+      expect(prompts(), isEmpty);
+      wheel.now(_Wheel.waits(1, current: 2));
+      await pumpEventQueue();
+      expect(prompts().single.slot, 1, reason: 'somebody put the wrong one in');
+      close(prompts().single);
+      wheel.now(_Wheel.waits(0, current: 2));
+      await pumpEventQueue();
+      expect(prompts().single.slot, 0, reason: 'another filter is wanted');
+      close(prompts().single);
+      // Cancelled on another device, and the plan tries again: the wheel is read
+      // only after both.
+      swapEvent(null);
+      swapEvent(0, name: 'L');
+      await pumpEventQueue();
+      expect(prompts().single.slot, 0, reason: 'the same filter, asked for anew');
+    });
+
+    test('a swap that changes while it is open is one prompt, with the new facts', () async {
+      await start(wheelSays: _Wheel.waits(1));
+      wheel.now(_Wheel.waits(1, current: 2));
+      await pumpEventQueue();
+      expect(prompts(), [
+        const RigPrompt(RigPromptKind.filterSwap, slot: 1, target: 'Ha'),
+      ]);
+    });
+
+    test('stays while the wheel cannot be read, and Later holds through it', () async {
+      await start(wheelSays: _Wheel.waits(1));
+      wheel.unread();
+      await pumpEventQueue();
+      expect(prompts(), [swapToHa]);
+      wheel.now(_Wheel.waits(1));
+      await pumpEventQueue();
+      expect(prompts(), [swapToHa]);
+      close(prompts().single);
+      wheel.unread();
+      await pumpEventQueue();
+      wheel.now(_Wheel.waits(1));
+      await pumpEventQueue();
+      expect(prompts(), isEmpty);
+      wheel.now(null);
+      swapEvent(1, name: 'Ha', current: 'L');
+      await pumpEventQueue();
+      wheel.unread();
+      await pumpEventQueue();
+      expect(prompts(), [swapToHa], reason: 'heard of, and never read');
+    });
+
+    test('is never asked for a wheel with a motor', () async {
+      await start(wheelSays: _Wheel.waits(1, manual: false));
+      expect(prompts(), isEmpty);
+    });
+
+    test('"it is in" and Cancel tell the rig, and the prompt goes with the swap', () async {
+      await start(wheelSays: _Wheel.waits(1));
+      wheel.onAnswer = () async {
+        wheel.now(_Wheel.waits(null, current: 1));
+        return true;
+      };
+      expect(await module().swapDone(prompts().single), isTrue);
+      expect(wheel.calls, ['installed 1']);
+      expect(prompts(), isEmpty);
+      wheel.now(_Wheel.waits(0, current: 1));
+      await pumpEventQueue();
+      wheel.calls.clear();
+      wheel.onAnswer = () async {
+        wheel.now(_Wheel.waits(null, current: 1));
+        return true;
+      };
+      expect(await module().cancelSwap(prompts().single), isTrue);
+      expect(wheel.calls, ['cancel']);
+      expect(prompts(), isEmpty);
+    });
+
+    test('an answer that was not sent keeps the prompt open', () async {
+      await start(wheelSays: _Wheel.waits(1));
+      for (final answer in [module().swapDone, module().cancelSwap]) {
+        // Simple closes its pill with the tap, before the answer is known.
+        for (final closed in [true, false]) {
+          wheel.onAnswer = () async => false;
+          if (closed) close(swapToHa);
+          expect(await answer(swapToHa), isFalse);
+          expect(prompts(), [swapToHa]);
+          wheel.onAnswer = () async => throw StateError('refused');
+          if (closed) close(swapToHa);
+          await expectLater(answer(swapToHa), throwsStateError);
+          expect(prompts(), [swapToHa]);
+        }
+      }
+    });
+
+    test('an answer the rig took but whose reply was lost: the wheel is read, and says so', () async {
+      await start(wheelSays: _Wheel.waits(1));
+      wheel.onAnswer = () async => throw StateError('no answer');
+      await expectLater(module().swapDone(swapToHa), throwsStateError);
+      expect(wheel.calls, ['installed 1', 'refresh']);
+    });
+
+    test('an answer does not bring back a swap that ended meanwhile', () async {
+      await start(wheelSays: _Wheel.waits(1));
+      wheel.onAnswer = () async {
+        wheel.now(_Wheel.waits(null, current: 1)); // confirmed on another device
+        throw StateError('refused');
+      };
+      await expectLater(module().swapDone(swapToHa), throwsStateError);
+      expect(prompts(), isEmpty);
+    });
+
+    test('a cancelled swap the plan asks for again at once is open again', () async {
+      await start(wheelSays: _Wheel.waits(1));
+      close(swapToHa);
+      // The read after it finds the retry: the wheel never looked idle.
+      expect(await module().cancelSwap(swapToHa), isTrue);
+      expect(prompts(), [swapToHa]);
+    });
+  });
+
+  // The module and the real wheel notifier: every read counts, also one that
+  // says the same as the read before the event.
+  group('a hand swap, when the event and the read of the wheel differ', () {
+    Future<void> poll() => c.read(filterWheelProvider.notifier).refresh();
+
+    test('a late word that the last swap is over does not take away the next one', () async {
+      final rig = _WheelRig(_Wheel.waits(2, current: 0));
+      await start(wheelRig: rig);
+      rig.says = _Wheel.waits(1); // the last filter is in, and the plan wants Ha
+      swapEvent(1, name: 'Ha', current: 'L');
+      await pumpEventQueue();
+      expect(prompts(), [swapToHa]);
+      swapEvent(null, current: 'L');
+      await pumpEventQueue();
+      expect(prompts(), [swapToHa], reason: 'the wheel still waits');
+      close(swapToHa);
+      await poll();
+      await pumpEventQueue();
+      expect(prompts(), isEmpty, reason: 'Later holds through the next reads');
+    });
+
+    test('one that was only heard of goes when the wheel, read again, waits for nothing', () async {
+      final rig = _WheelRig(_Wheel.waits(null));
+      await start(wheelRig: rig);
+      final reads = rig.reads;
+      rig.answers = false;
+      swapEvent(1, name: 'Ha', current: 'L');
+      await pumpEventQueue();
+      expect(rig.reads, reads + 1);
+      expect(prompts(), [swapToHa], reason: 'the read failed');
+      rig.answers = true; // it ended while the link was lost: no event
+      await poll();
+      await pumpEventQueue();
+      expect(prompts(), isEmpty);
+    });
+
+    test('a read from before the swap was asked for does not take it away', () async {
+      final rig = _WheelRig(_Wheel.waits(null));
+      await start(wheelRig: rig);
+      final reads = rig.reads;
+      final gate = rig.gate = Completer<void>();
+      final before = poll();
+      rig.says = _Wheel.waits(1);
+      swapEvent(1, name: 'Ha', current: 'L');
+      await pumpEventQueue();
+      final told = <List<RigPrompt>>[];
+      c.listen(rigPromptsProvider, (_, now) => told.add(now));
+      gate.complete();
+      await before;
+      await pumpEventQueue();
+      expect(rig.reads, reads + 2, reason: 'the event had it read once more');
+      expect(prompts(), [swapToHa]);
+      expect(told, isEmpty, reason: 'and the question never left the screen');
+    });
+
+    test('the last event is not heard again when the link is made anew', () async {
+      final rig = _WheelRig(_Wheel.waits(null));
+      await start(wheelRig: rig);
+      Future<void> newLink() async {
+        c.read(_linkProvider.notifier).again();
+        await pumpEventQueue();
+      }
+
+      rig.says = _Wheel.waits(1);
+      swapEvent(1, name: 'Ha', current: 'L');
+      await pumpEventQueue();
+      expect(prompts(), [swapToHa]);
+      rig.says = _Wheel.waits(null, current: 1); // it is in: read, not heard
+      await poll();
+      await pumpEventQueue();
+      expect(prompts(), isEmpty);
+      await newLink();
+      expect(prompts(), isEmpty, reason: 'that swap is over');
+
+      swapEvent(null, current: 'Ha');
+      await pumpEventQueue();
+      rig.says = _Wheel.waits(0, current: 1); // asked for: read, not heard
+      await poll();
+      await pumpEventQueue();
+      final asked = prompts().single;
+      expect(asked.slot, 0);
+      await newLink();
+      expect(prompts(), [asked], reason: 'the old "over" was of the last swap');
+    });
+  });
+
+  group('a guider start that failed after calibration began', () {
+    void fails(String? reason) => c
+        .read(guideStartLateFailureProvider.notifier)
+        .report(GuideStartFailed(reason));
+
+    test("is told once in the guider's words, and goes when guiding starts", () async {
+      await start();
+      guider.now(GuiderRuntimeState.calibrating);
+      await pumpEventQueue();
+      fails('star lost');
+      await pumpEventQueue();
+      expect(prompts(), [
+        const RigPrompt(RigPromptKind.guideStartFailed, rigWords: 'star lost'),
+      ]);
+      guider.now(GuiderRuntimeState.calibrating, rms: 1); // read before it failed
+      await pumpEventQueue();
+      expect(prompts(), hasLength(1));
+      guider.now(GuiderRuntimeState.stopped);
+      await pumpEventQueue();
+      expect(prompts(), hasLength(1));
+      guider.now(GuiderRuntimeState.guiding);
+      await pumpEventQueue();
+      expect(prompts(), isEmpty);
+    });
+
+    test('goes when the next start calibrates or settles', () async {
+      await start();
+      for (final next in [GuiderRuntimeState.calibrating, GuiderRuntimeState.settling]) {
+        guider.now(GuiderRuntimeState.stopped);
+        fails(null);
+        await pumpEventQueue();
+        expect(prompts(), [const RigPrompt(RigPromptKind.guideStartFailed)]);
+        guider.now(next);
+        await pumpEventQueue();
+        expect(prompts(), isEmpty, reason: next.name);
+      }
+    });
+
+    test('closed by hand, the next failure is told, also in the same words', () async {
+      await start();
+      for (var i = 0; i < 2; i++) {
+        fails('star lost');
+        await pumpEventQueue();
+        expect(kinds(), [RigPromptKind.guideStartFailed]);
+        close(prompts().single);
+      }
+    });
+
+    test('has the guider read again for as long as it is told', () async {
+      await start();
+      guider.now(GuiderRuntimeState.calibrating);
+      await pumpEventQueue();
+      expect(guiderIsRead, isFalse);
+      for (final over in [
+        () => close(prompts().single),
+        () => guider.now(GuiderRuntimeState.guiding),
+      ]) {
+        fails('star lost');
+        await pumpEventQueue();
+        expect(guiderIsRead, isTrue);
+        over();
+        await pumpEventQueue();
+        expect(prompts(), isEmpty);
+        expect(guiderIsRead, isFalse);
+      }
+    });
+
+    test('goes when a new start is asked for', () async {
+      await start();
+      fails('star lost');
+      await pumpEventQueue();
+      c.read(guideStartLateFailureProvider.notifier).clear();
+      await pumpEventQueue();
+      expect(prompts(), isEmpty);
     });
   });
 

@@ -565,7 +565,8 @@ class SafetyPoliciesNotifier extends SelfLoadingSection<SafetyPolicies> {
   }
 
   void setSkyFlatSunAltitude(double v) {
-    if (v < -90 || v > 90) return;
+    // Not up to sunrise: the rig does not turn the telescope for sky flats then.
+    if (v < -90 || v > -1) return;
     edit((c) => c.copyWith(skyFlatSunAltitude: v));
   }
 

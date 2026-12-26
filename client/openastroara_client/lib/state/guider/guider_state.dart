@@ -182,6 +182,7 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   /// [guideStartLateFailureProvider] instead (#1756).
   Future<void> startGuiding() => _guideAction((api) async {
         _dropLateStart();
+        ref.read(guideStartLateFailureProvider.notifier).clear();
         // Listening before the ask: a guider that refuses at once can answer
         // before the 202 does.
         final done = <Object?, Map<String, dynamic>>{};
