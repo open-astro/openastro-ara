@@ -31,7 +31,8 @@ namespace OpenAstroAra.Test {
     /// #1185 — the guider link drops again while the §63.3 recovery of the first drop is finishing: it has
     /// seen the guider back and is posting its "reconnected" notice. That drop used to start nothing, and the
     /// guider stayed in Error for the rest of the night. Driven against the bench <see cref="FakeGuider"/>;
-    /// the test holds the notice to keep the recovery at that point.
+    /// the test holds the notice to keep the recovery at that point. The other end of a recovery is here too: what
+    /// it does and says when its retry window is over.
     /// </summary>
     [TestFixture]
     [Category("IO")] // #1265 — real disk, loopback HTTP or a simulator: not part of the quick unit run
@@ -62,7 +63,7 @@ namespace OpenAstroAra.Test {
                     });
                 Service = new GuiderService(Profile,
                     new GuiderRecoveryCoordinator(supervisor.Object, Mock.Of<INotificationService>(), Mock.Of<IDiagnosticsService>(),
-                        NullLogger<GuiderRecoveryCoordinator>.Instance, [TimeSpan.Zero], static (_, _) => Task.CompletedTask, TimeSpan.FromSeconds(5)),
+                        NullLogger<GuiderRecoveryCoordinator>.Instance, [TimeSpan.Zero], static (_, _) => Task.CompletedTask, TimeSpan.FromSeconds(5), Host),
                     NullLogger<GuiderService>.Instance, supervisor.Object, notifications: notifications.Object) {
                     ReconnectAttemptInterval = TimeSpan.FromMilliseconds(100),
                     ReconnectGraceFromSeconds = _ => TimeSpan.FromSeconds(20),
@@ -70,6 +71,7 @@ namespace OpenAstroAra.Test {
             }
 
             public FakeGuider Fake { get; }
+            public HostGoingDown Host { get; } = new();
             public GuiderService Service { get; }
             public HeadlessProfileService Profile { get; } = new();
             public int Passes => Volatile.Read(ref _passes);
@@ -108,6 +110,7 @@ namespace OpenAstroAra.Test {
                 LetTheRecoveryFinish();
                 Service.Dispose();
                 await LoseTheGuiderForGoodAsync();
+                Host.Dispose();
             }
         }
 
@@ -184,6 +187,34 @@ namespace OpenAstroAra.Test {
             Assert.That(await WaitUntilAsync(() => rig.Posted(GaveUp) == 1), Is.True, "the recovery never gave up");
             await Task.Delay(1000);
             Assert.That(rig.Passes, Is.EqualTo(1), "it said it gave up, and then started again");
+        }
+
+        [Test]
+        public async Task A_guider_that_connects_after_the_last_look_at_it_is_not_reported_as_not_reconnected() {
+            await using var rig = new Rig();
+            rig.LetTheRecoveryFinish();
+            // The one attempt is slower than the window, and a shutdown that is called off later holds the
+            // recovery between its last look in the window and its verdict.
+            rig.Service.ReconnectGraceFromSeconds = _ => {
+                rig.Host.Commit();
+                return TimeSpan.FromMilliseconds(200);
+            };
+            await rig.ConnectAsync();
+            using var connects = new ManualResetEventSlim();
+            rig.Fake.OnRpc("get_version", _ => {
+                connects.Wait(TimeSpan.FromSeconds(10));
+                return 0;
+            });
+            await rig.DropAsync();
+            Assert.That(await WaitUntilAsync(() => rig.Host.Waiting > 0), Is.True, "the window never ended");
+            Assert.That(await rig.StateAsync(), Is.EqualTo(EquipmentConnectionState.Connecting));
+
+            connects.Set();
+            Assert.That(await WaitUntilAsync(() => rig.Connected), Is.True, "the attempt never connected");
+            rig.Host.CallOff();
+
+            Assert.That(await WaitUntilAsync(() => rig.Posted(Reconnected) + rig.Posted(GaveUp) > 0), Is.True, "the recovery never said how it ended");
+            Assert.That((rig.Posted(Reconnected), rig.Posted(GaveUp)), Is.EqualTo((1, 0)), "the guider is connected, and the user is told to connect it");
         }
 
         [Test]

@@ -213,25 +213,8 @@ public sealed partial class GuiderService {
                 // The connect runs 202-style in the background; poll its outcome
                 // until it settles (Connected or back to Error) or the grace expires.
                 while (DateTimeOffset.UtcNow < deadline && !token.IsCancellationRequested) {
-                    EquipmentConnectionState state;
-                    bool starStillLost;
-                    lock (_gate) {
-                        state = _state;
-                        starStillLost = _starLostFault is not null;
-                        _droppedDuringPass = null; // a drop up to here is this look's: up again, or tried again below
-                    }
+                    var state = await LookAtReconnectAsync(target, localUnitRestarted).ConfigureAwait(false);
                     if (state == EquipmentConnectionState.Connected) {
-                        LogReconnectSucceeded();
-                        // Info, as every other "recovered": it takes the loss back, nothing is left to act on.
-                        await NotifyQuietlyAsync(NotificationSeverity.Info, "Guider reconnected automatically",
-                            (localUnitRestarted
-                                ? "The guider process was recovered and ARA reconnected to it. "
-                                : $"The guider at {host}:{port} is reachable again and ARA reconnected to it. ")
-                            + "Guiding settings were re-pushed on connect. "
-                            // An open star-lost episode outlives the reconnect: its runs wait for the star.
-                            + (starStillLost
-                                ? "Runs the lost guide star paused resume once the star is back, or when you Resume them."
-                                : "Runs the guider loss paused resume on their own."), NotificationConditions.GuiderLink).ConfigureAwait(false);
                         return;
                     }
                     if (state is EquipmentConnectionState.Error or EquipmentConnectionState.Disconnected) {
@@ -244,8 +227,9 @@ public sealed partial class GuiderService {
 
             token.ThrowIfCancellationRequested();
             await _recovery.HoldWhileGoingDownAsync(token).ConfigureAwait(false);
-            lock (_gate) {
-                _droppedDuringPass = null; // the last attempt's own drop: this pass gives up on it, and says so
+            // The last attempt can have connected after the loop's last look at it: nothing to give up on then.
+            if (await LookAtReconnectAsync(target, localUnitRestarted).ConfigureAwait(false) == EquipmentConnectionState.Connected) {
+                return;
             }
             LogReconnectGaveUp(graceSeconds);
             await NotifyFaultQuietlyAsync(localUnitRestarted ? "Guider recovered but not reconnected" : "Guider not reconnected",
@@ -263,6 +247,31 @@ public sealed partial class GuiderService {
         } catch (Exception ex) {
             LogReconnectFailed(ex);
         }
+    }
+
+    // One look at what became of the reconnect. When the guider is back, the user is told so.
+    private async Task<EquipmentConnectionState> LookAtReconnectAsync(RecoveryTarget target, bool localUnitRestarted) {
+        EquipmentConnectionState state;
+        bool starStillLost;
+        lock (_gate) {
+            state = _state;
+            starStillLost = _starLostFault is not null;
+            _droppedDuringPass = null; // a drop up to here is this look's: up again, tried again, or given up on
+        }
+        if (state == EquipmentConnectionState.Connected) {
+            LogReconnectSucceeded();
+            // Info, as every other "recovered": it takes the loss back, nothing is left to act on.
+            await NotifyQuietlyAsync(NotificationSeverity.Info, "Guider reconnected automatically",
+                (localUnitRestarted
+                    ? "The guider process was recovered and ARA reconnected to it. "
+                    : $"The guider at {target.Host}:{target.Port} is reachable again and ARA reconnected to it. ")
+                + "Guiding settings were re-pushed on connect. "
+                // An open star-lost episode outlives the reconnect: its runs wait for the star.
+                + (starStillLost
+                    ? "Runs the lost guide star paused resume once the star is back, or when you Resume them."
+                    : "Runs the guider loss paused resume on their own."), NotificationConditions.GuiderLink).ConfigureAwait(false);
+        }
+        return state;
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
