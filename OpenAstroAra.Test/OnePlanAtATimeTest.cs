@@ -181,6 +181,8 @@ namespace OpenAstroAra.Test {
                 .Returns(() => Interlocked.Increment(ref reads) == 2 ? read.Task : Task.FromResult<SequenceDto?>(plan)); // 1: is it a calibration plan?
             var daemon = rig.Daemon();
             await daemon.StartAsync(_m31, Request, null, None);
+            // The read that waits is the run's own; the refusal reads the plan's name after it.
+            Assert.That(await SoonAsync(() => Task.FromResult(Volatile.Read(ref reads) == 2)), Is.True, "the run reads its plan");
 
             Assert.That((await RefusedAsync(daemon, _m42)).Parameters["running_state"], Is.EqualTo("starting"));
 
