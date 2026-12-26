@@ -318,6 +318,15 @@ Future<_Rig> _rig({
 }
 
 void main() {
+  test('the last frame is in and the run not over: no frame past the plan (#1911)', () async {
+    final rig = await _rig(
+      run: _running(frames: 3),
+      plan: const SimpleRun(sequenceId: 'seq-1', started: true, targets: [_ic434]),
+    );
+    final now = rig.read().now;
+    expect((now.frame, now.frames), (3, 3));
+  });
+
   test('Monitor shows the current twilight span and a target curve from dusk to dawn', () async {
     final rig = await _rig(
       run: _running(),

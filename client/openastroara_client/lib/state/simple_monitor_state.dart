@@ -25,6 +25,7 @@ import 'settings/site_settings_state.dart';
 import 'shutdown_state.dart';
 import 'simple_calibration_state.dart' show simpleCalibrationProvider;
 import 'simple_messages_state.dart';
+import 'simple_plan_frame_state.dart';
 import 'simple_run_state.dart';
 import 'sky_atlas/tonight_sky_state.dart' show clockProvider, skyClockProvider;
 import 'stats/guiding_rms_state.dart';
@@ -739,7 +740,6 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     final cur = targets.isEmpty ? -1 : at.current;
     final target = cur < 0 ? null : targets[cur];
     final done = cur < 0 ? const <int>[] : progress[cur];
-    final step = target == null ? -1 : _currentStep(target, done);
     double leftOn(int i) => [
           for (var r = 0; r < targets[i].steps.length; r++)
             (targets[i].steps[r].frameCount - progress[i][r]) * targets[i].steps[r].exposureSeconds,
@@ -750,11 +750,10 @@ class MonitorState extends Notifier<MonitorSnapshot> {
 
     // The frame in hand, from the camera's own progress (#1755).
     final exposing = active && !paused && !awaitingUser && cam != null && cam.runtimeState == 'exposing';
-    final sub = step < 0 ? null : target!.steps[step].exposureSeconds;
-    final pct = cam?.exposureProgressPct;
-    final frameEndsAt = exposing && sub != null && pct != null
-        ? now.add(Duration(milliseconds: (sub * (1 - pct.clamp(0, 100) / 100) * 1000).round()))
-        : null;
+    final inHand = target == null ? null : simpleFrameInHand(target, done, exposing ? cam : null);
+    final step = inHand?.step ?? -1;
+    final sub = inHand?.seconds;
+    final frameEndsAt = inHand?.left == null ? null : now.add(inHand!.left!);
 
     // Gear: a tile for what the profile has (the daemon reports a device
     // only when its slot is filled), red when it has dropped.
@@ -897,7 +896,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
       frameSeconds: frameEndsAt == null ? null : sub,
       countdownTo: waitLeft != null ? now.add(Duration(seconds: waitLeft)) : startAt,
       instruction: info?.currentInstructionDescription,
-      frame: target == null ? null : done.fold<int>(0, (a, b) => a + b) + (active ? 1 : 0),
+      frame: target == null ? null : active ? inHand?.frame : done.fold<int>(0, (a, b) => a + b),
       frames: target == null ? null : simplePlanTotal(target.steps),
       targetSecondsLeft: cur < 0 ? null : leftOn(cur),
       filters: filters,
@@ -912,7 +911,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     if (active && target != null) {
       final nextFrame = done.fold<int>(0, (a, b) => a + b) + 2;
       if (nextFrame <= simplePlanTotal(target.steps)) {
-        final nextStep = _currentStep(target, [
+        final nextStep = simpleCurrentStep(target, [
           for (var r = 0; r < done.length; r++) r == step ? done[r] + 1 : done[r],
         ]);
         if (nextStep >= 0) {
@@ -1170,13 +1169,4 @@ List<double> _rmsPerFrame(
       : all.length > frames
       ? all.sublist(all.length - frames)
       : all;
-}
-
-/// The row of [t]'s plan the next frame comes from: the first not yet full.
-int _currentStep(SimpleTarget t, List<int> done) {
-  if (t.steps.isEmpty) return -1;
-  for (var r = 0; r < t.steps.length; r++) {
-    if (done[r] < t.steps[r].frameCount) return r;
-  }
-  return math.max(0, t.steps.length - 1);
 }

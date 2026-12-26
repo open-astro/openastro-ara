@@ -36,6 +36,7 @@ import 'sideways_rows.dart' show WholeWords;
 import 'phone_sheet.dart';
 import 'simple_calibration.dart' show simpleCalibrationProgress;
 import 'simple_solve_panel.dart';
+import '../../state/simple_plan_frame_state.dart';
 import '../../state/simple_preflight_state.dart'
     show SimpleModeScreen, SimplePreflightStep, SimplePreflightStepLabel, simplePreflightProvider, simpleShowingProvider;
 import '../../models/sequence/sequence_summary.dart';
@@ -2052,8 +2053,10 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
     final run = ref.watch(sequenceRunStateProvider).value;
     // A scheduled plan waits on the rig: it says when it starts instead.
     final startAt = ref.watch(simpleRunProvider.select((r) => r.startAt));
+    final waitsToStart = startAt != null && startAt.isAfter(DateTime.now());
+    final planFrame = waitsToStart ? null : ref.watch(planFrameProvider);
     final l10n = context.l10n;
-    final step = startAt != null && startAt.isAfter(DateTime.now())
+    final step = waitsToStart
         ? l10n.previewStartsAt(
             '${startAt.hour.toString().padLeft(2, '0')}:'
             '${startAt.minute.toString().padLeft(2, '0')}',
@@ -2069,6 +2072,9 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
         // #1747: the meridian wait in the person's words, counting down.
         : run?.meridianWaitLeft != null
         ? l10n.previewWaitingForFlip(simpleCountdown(run!.meridianWaitLeft!))
+        // #1911: a light frame by its number, target and time left.
+        : planFrame != null
+        ? planFrameWords(l10n, planFrame)
         : run?.reasonText ?? run?.currentInstructionDescription;
     final flipWait = run?.meridianWaitLeft != null;
     // A pause asked here, until the run reports Paused (user, 2026-11-11).
@@ -2315,6 +2321,13 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
               (paused && run.state != SequenceRunState.pausedAwaitingUser) ||
               ((flipWait || pausing) && planActive),
           working: planActive && !paused && !flipWait && !pausing,
+          // The frame's countdown is not read out each second (#1911).
+          spoken: planFrame == null || planCalibrating
+              ? null
+              : l10n.previewStatusSpoken(
+                  l10n.previewPlan,
+                  planFrameWords(l10n, planFrame, time: false),
+                ),
           live:
               !(planCalibrating &&
                   !pausing &&
