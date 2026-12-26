@@ -314,6 +314,121 @@ void main() {
         findsOneWidget);
   });
 
+  /// The page with a camera, a mount and a focuser that report nothing, Details open.
+  Future<ProviderContainer> pumpDetails(
+    WidgetTester tester, {
+    Locale locale = const Locale('en'),
+  }) async {
+    tester.view.physicalSize = const Size(1000, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final container = await _pump(
+      tester,
+      byType: {
+        EquipmentDeviceType.camera: [
+          _device(EquipmentDeviceType.camera, 'cam-1', 'Camera'),
+        ],
+        EquipmentDeviceType.mount: [
+          _device(EquipmentDeviceType.mount, 'mnt-1', 'Mount'),
+        ],
+        EquipmentDeviceType.focuser: [
+          _device(EquipmentDeviceType.focuser, 'foc-1', 'Focuser'),
+        ],
+      },
+      mount: const MountProps(),
+      locale: locale,
+    );
+    for (final (i, _) in find.byType(ExpansionTile).evaluate().indexed) {
+      await tester.tap(find.byType(ExpansionTile).at(i));
+      await tester.pumpAndSettle();
+    }
+    return container;
+  }
+
+  Future<void> type(WidgetTester tester, String key, String text) async {
+    await tester.enterText(find.byKey(ValueKey('details-$key')), text);
+    await tester.pumpAndSettle();
+  }
+
+  String shown(WidgetTester tester, String key) => tester
+      .widget<EditableText>(
+        find.descendant(
+          of: find.byKey(ValueKey('details-$key')),
+          matching: find.byType(EditableText),
+        ),
+      )
+      .controller
+      .text;
+
+  for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
+    testWidgets('$locale: a wizard field takes a decimal comma', (tester) async {
+      final container = await pumpDetails(tester, locale: locale);
+      final draft = container.read(wizardControllerProvider).draft;
+      await type(tester, 'camera-pixel-size', '3,76');
+      expect(draft.camera.pixelSizeMicrons, 3.76);
+      expect(shown(tester, 'camera-pixel-size'), '3,76');
+      await type(tester, 'camera-cooling', '-7,5');
+      expect(draft.camera.coolingTargetC, -7.5);
+      await type(tester, 'mount-reducer', '0,63');
+      expect(draft.telescope.reducerFactor, 0.63);
+      // A pixel cannot be 3760 µm wide.
+      await type(tester, 'camera-pixel-size', '3,760');
+      expect(draft.camera.pixelSizeMicrons, 3.76);
+      await type(tester, 'focuser-step', '4,018');
+      expect(draft.focuser.stepSizeMicrons, 4.018);
+      // In English that is a thousand, as it was.
+      await type(tester, 'mount-fl', '1,000');
+      await type(tester, 'mount-aperture', '1,016');
+      expect(
+        (draft.telescope.focalLengthMm, draft.telescope.apertureMm),
+        locale.languageCode == 'en' ? (1000, 1016) : (1, 1.016),
+      );
+    });
+  }
+
+  testWidgets('a wizard field says when its text is no number, and joins no digits', (
+    tester,
+  ) async {
+    final container = await pumpDetails(tester);
+    final draft = container.read(wizardControllerProvider).draft;
+    await type(tester, 'camera-pixel-size', '3,7,6');
+    expect(find.text('Enter a number.'), findsOneWidget);
+    await type(tester, 'camera-pixel-size', '3,7');
+    expect(find.text('Enter a number.'), findsNothing);
+    for (final text in ['1,5', '1.5']) {
+      await type(tester, 'camera-gain', text);
+      expect(shown(tester, 'camera-gain'), text);
+      expect(draft.camera.defaultGain, isNull, reason: text);
+      expect(find.text('Enter a whole number.'), findsOneWidget);
+    }
+    await type(tester, 'camera-gain', '1,000');
+    expect(draft.camera.defaultGain, 1000);
+    expect(find.text('Enter a whole number.'), findsNothing);
+  });
+
+  testWidgets('an unreadable reducer waits until it is right, picked or folded away', (
+    tester,
+  ) async {
+    final container = await pumpDetails(tester);
+    container.listen(wizardStepValidProvider, (_, _) {});
+    bool valid() => container.read(wizardStepValidProvider);
+    final telescope = container.read(wizardControllerProvider).draft.telescope;
+    await type(tester, 'mount-reducer', '0,63');
+    await type(tester, 'mount-reducer', '0,6,3');
+    expect((valid(), telescope.reducerFactor), (false, 0.63));
+    await tester.tap(find.byKey(const ValueKey('details-mount-reducer-0.8')));
+    await tester.pumpAndSettle();
+    expect((valid(), telescope.reducerFactor), (true, 0.8));
+
+    await type(tester, 'mount-reducer', '0,6,3');
+    expect(valid(), isFalse);
+    // The mount's card is the second of the three.
+    await tester.tap(find.text('Details').at(1));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('details-mount-reducer')), findsNothing);
+    expect((valid(), telescope.reducerFactor), (true, 0.8));
+  });
+
   testWidgets('an untouched reducer field is seeded from the cloned profile, and blank means an explicit 1× (§36.10)',
       (tester) async {
     // New wizard profiles clone the active profile: with a 0.8× reducer there,

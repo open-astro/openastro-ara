@@ -172,6 +172,7 @@ const List<TriggerDef> triggerCatalog = [
         InstructionFieldType.number,
         defaultValue: 0.0,
         min: 0,
+        thousands: true,
       ),
       InstructionField(
         'EccentricityTolerance',
@@ -284,6 +285,7 @@ const List<TriggerDef> triggerCatalog = [
         InstructionFieldType.number,
         defaultValue: 30,
         min: 1,
+        thousands: true,
       ),
     ],
     runnerItems: [runAutofocusType],

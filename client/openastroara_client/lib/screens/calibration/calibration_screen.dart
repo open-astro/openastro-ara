@@ -481,7 +481,7 @@ class _MatchingFlatsDialogState extends ConsumerState<MatchingFlatsDialog> {
       setState(() => _error = 'Flats per filter must be a positive number.');
       return;
     }
-    final coolTo = double.tryParse(_coolTo.text.trim());
+    final coolTo = context.l10n.readNumber(_coolTo.text);
     if (_cool && coolTo == null) {
       setState(() => _error = 'Cooling temperature must be a number in °C.');
       return;
@@ -1042,32 +1042,16 @@ class _DarkBuildFormState extends ConsumerState<DarkBuildForm> {
     super.dispose();
   }
 
-  List<double>? _parseDoubles(String text) {
-    final parts = text
-        .split(',')
-        .map((p) => p.trim())
-        .where((p) => p.isNotEmpty)
-        .toList();
-    final values = <double>[];
-    for (final p in parts) {
-      final v = double.tryParse(p);
-      if (v == null) return null;
-      values.add(v);
-    }
-    return values;
-  }
-
   Future<void> _submit() async {
     final api = ref.read(calibrationApiProvider);
     if (api == null) return;
-    final exposures = _parseDoubles(_exposures.text);
-    final temps = _parseDoubles(_temps.text);
-    final gains = _parseDoubles(_gains.text);
+    final l10n = context.l10n;
+    final exposures = l10n.readNumbers(_exposures.text, thousands: true);
+    final temps = l10n.readNumbers(_temps.text);
+    final gains = l10n.readNumbers(_gains.text, whole: true);
     final frames = int.tryParse(_frames.text.trim());
     if (exposures == null || exposures.isEmpty) {
-      setState(
-        () => _error = 'Exposures: comma-separated seconds, e.g. 60, 300',
-      );
+      setState(() => _error = l10n.calibrationDarkExposuresBad);
       return;
     }
     if (gains == null || temps == null) {
@@ -1144,8 +1128,8 @@ class _DarkBuildFormState extends ConsumerState<DarkBuildForm> {
         const SizedBox(height: 8),
         TextField(
           controller: _exposures,
-          decoration: const InputDecoration(
-            labelText: 'Exposures (s, comma-separated)',
+          decoration: InputDecoration(
+            labelText: context.l10n.calibrationDarkExposures,
           ),
         ),
         const SizedBox(height: 8),
@@ -1159,8 +1143,8 @@ class _DarkBuildFormState extends ConsumerState<DarkBuildForm> {
         const SizedBox(height: 8),
         TextField(
           controller: _temps,
-          decoration: const InputDecoration(
-            labelText: 'Sensor temperatures (°C, comma-separated)',
+          decoration: InputDecoration(
+            labelText: context.l10n.calibrationDarkTemperatures,
             helperText: 'Empty = capture at ambient (no cooling step)',
           ),
         ),

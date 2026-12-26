@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../widgets/status_indicator.dart' show StatusBlink;
 
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../models/equipment_device_status.dart';
@@ -20,6 +19,7 @@ import '../../../widgets/equipment/equipment_connection_card.dart';
 import '../../../widgets/settings/auto_connect_row.dart';
 import '../../../widgets/settings/settings_row.dart';
 import '../../../util/friendly_error.dart';
+import '../../../util/typed_number.dart';
 import '../../../l10n/l10n.dart';
 import '../../../widgets/adaptive_controls.dart';
 
@@ -199,11 +199,7 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(
-                    RegExp(r'^[0-9]*\.?[0-9]*$'),
-                  ),
-                ],
+                inputFormatters: NumberInput.unsignedDecimal,
                 decoration: const InputDecoration(
                   isDense: true,
                   labelText: 'Angle (°)',
@@ -259,7 +255,7 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
 
   // Parse + range-check [0, 360); returns null (with a SnackBar) on bad input.
   double? _parseAngle(ScaffoldMessengerState messenger) {
-    final v = double.tryParse(_target.text.trim());
+    final v = context.l10n.readNumber(_target.text);
     if (v == null || v < 0 || v >= 360) {
       messenger.showSnackBar(
         const SnackBar(content: Text('Enter an angle in 0–360.')),

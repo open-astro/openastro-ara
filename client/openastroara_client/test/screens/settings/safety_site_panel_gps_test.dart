@@ -15,6 +15,7 @@ import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/time_sync_state.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/util/gps_site_fill.dart';
+import 'package:openastroara/widgets/settings/editable_field.dart';
 
 import '../../support/site_section.dart';
 
@@ -127,6 +128,26 @@ void main() {
     await tester.pump();
     return container;
   }
+
+  testWidgets('a place takes three decimals behind a comma', (tester) async {
+    final container = await pumpPanel(tester);
+    for (final (label, text) in [
+      ('Latitude (°)', '10,125'),
+      ('Longitude (°)', '-20,250'),
+      ('Elevation (m)', '1,500'),
+    ]) {
+      final field = find.descendant(
+        of: find.widgetWithText(EditableNumberRow, label),
+        matching: find.byType(EditableText),
+      );
+      await tester.ensureVisible(field);
+      await tester.enterText(field, text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+    }
+    final s = container.read(siteSettingsProvider).value!;
+    expect((s.latitudeDeg, s.longitudeDeg, s.elevationM), (10.125, -20.25, 1500));
+  });
 
   testWidgets('Mac fallback fills the fields in place and reports the source',
       (tester) async {

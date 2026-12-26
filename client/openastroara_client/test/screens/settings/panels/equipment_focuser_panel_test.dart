@@ -288,6 +288,18 @@ void main() {
     expect(api.calls, contains('command:move:2500'));
   });
 
+  testWidgets('Move refuses a target with a comma, it does not join the digits', (
+    tester,
+  ) async {
+    final api = await _pump(tester, _status(position: 1000));
+    await tester.enterText(find.byType(TextField), '12,5');
+    expect(find.text('12,5'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Move'));
+    await tester.pumpAndSettle();
+    expect(api.calls.where((c) => c.startsWith('command:move')), isEmpty);
+    expect(find.text('Enter a target position.'), findsOneWidget);
+  });
+
   testWidgets('Move clamps a past-max target to the device range', (
     tester,
   ) async {

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart' show NumberFormat;
 import 'app_localizations.dart';
 
 export 'app_localizations.dart';
+export '../util/typed_number.dart' show TypedNumbers;
 
 /// The app's language on a device that prefers [preferred], in that order. Only
 /// Brazilian Portuguese is translated: any other Portuguese is passed over, or
