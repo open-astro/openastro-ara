@@ -1,0 +1,3 @@
+### Fixed
+- **An offset calibration is over only when the filter wheel and the focuser rest again** (#2143): the calibration was marked as cancelled, failed or complete before it put the reference filter and the focus back. For those seconds another routine could take the focuser while it still moved, and filters that were never measured still read "pending". It now counts as running until everything is back in place.
+- **A drift measured for one target no longer carries over to the next** (#2251): when a picture was solved just as its target ended, the old drift could stay and cost the next target a needless re-centre.
