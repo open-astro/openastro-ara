@@ -1,6 +1,6 @@
 ### Changed
 
-- **The words in the middle say what the shutter does in this mode** (client, Simple, #1911): before the first picture they always said "Tap the shutter to take a frame", also in Guider and Polar align, where that tap starts guiding or the alignment. Now each mode has its own: start Autofocus, start Polar align, start guiding, start the plan ("Pick a target first" without one), take the flats. In Focus and Calibration they follow what you picked there. While the mode's routine already runs, nothing is said; nor in Preflight's Plan and Guide steps, where imaging and guiding start later by themselves. What the shutter does has not changed.
+- **The words in the middle say what the shutter does in this mode** (client, Simple, #1911): before the first picture they always said "Tap the shutter to take a frame", also in Guider and Polar align, where that tap starts guiding or the alignment. Now each mode has its own: start Autofocus, start Polar align, start guiding, start the plan ("Pick a target first" without one), take the flats. In Focus and Calibration they follow what you picked there. While the mode's routine already runs, nothing is said (in Guider also while the Guiding step moves the mount, and its panel no longer says to tap the shutter then); nor in Preflight's Plan and Guide steps, where imaging and guiding start later by themselves. What the shutter does has not changed.
 
 ### Fixed
 

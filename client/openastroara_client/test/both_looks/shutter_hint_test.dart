@@ -303,6 +303,26 @@ void main() {
     await closeLook(tester, shell);
   });
 
+  for (final size in [_upright, _side]) {
+    testWidgets('at ${_at(size)} no hint in the middle while the Guiding step moves the mount', (tester) async {
+      // The guider itself does nothing yet.
+      final rig = _rig({
+        '$_guiderAt/tuning': {'state': 'moving'},
+      });
+      final shell = await _show(tester, size: size, rig: rig);
+      await tapInPhoneMenu(tester, 'companion-section-guide');
+      expect(find.text('Moving to the tuning spot…'), findsOneWidget);
+      await _closePanel(tester);
+      expect(_key('simple-frame').hitTestable(), findsOneWidget, reason: 'nothing stands over it');
+      expect(_says(tester), isNull);
+      rig.answers['$_guiderAt/tuning'] = {'state': 'stopped'};
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(_says(tester), 'Tap the shutter to start guiding');
+      await closeLook(tester, shell);
+    });
+  }
+
   testWidgets("no hint in the middle on Preflight's Guide step, where the plan starts guiding", (tester) async {
     final shell = await _show(tester);
     await _preflight(tester, shell, SimplePreflightStep.guide);
