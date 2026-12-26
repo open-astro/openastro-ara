@@ -10146,6 +10146,138 @@ abstract class AppLocalizations {
   /// **'Bad-pixel map'**
   String get calibrationGuideDefect;
 
+  /// Standard, Guider page, calibration files: a build was refused
+  ///
+  /// In en, this message translates to:
+  /// **'Another calibration build is already running — wait for it to finish.'**
+  String get guiderCalBuildRunning;
+
+  /// Standard, Guider page, calibration files: a request was refused
+  ///
+  /// In en, this message translates to:
+  /// **'The guider is not connected — connect it and try again.'**
+  String get guiderCalNotConnected;
+
+  /// Standard, Guider page, calibration files: a request was refused without a reason
+  ///
+  /// In en, this message translates to:
+  /// **'The guider server rejected the request — stop any active capture and try again.'**
+  String get guiderCalRefused;
+
+  /// Standard, Guider page, calibration files
+  ///
+  /// In en, this message translates to:
+  /// **'The last guider request failed. Tap Refresh to recheck.'**
+  String get guiderCalFailed;
+
+  /// Standard, Guider page, calibration files: no guider
+  ///
+  /// In en, this message translates to:
+  /// **'Connect the guider to manage calibration.'**
+  String get guiderCalConnectFirst;
+
+  /// Standard, Guider page, calibration files
+  ///
+  /// In en, this message translates to:
+  /// **'Calibration status unavailable — tap Refresh.'**
+  String get guiderCalUnavailable;
+
+  /// Standard, Guider page, calibration files: the guide camera's bad-pixel map
+  ///
+  /// In en, this message translates to:
+  /// **'Defect map'**
+  String get guiderCalDefectMap;
+
+  /// Standard, Guider page: title of the question before guide darks or a defect map are taken
+  ///
+  /// In en, this message translates to:
+  /// **'Cover the scope'**
+  String get guiderCalCoverTitle;
+
+  /// Standard, Guider page: the question before guide darks or a defect map are taken
+  ///
+  /// In en, this message translates to:
+  /// **'{what, select, defects{Building the defect map} other{Building the dark library}} captures dark frames — cap the guide scope (or close the flip-flat) first. Any light reaching the sensor silently corrupts every frame in the build.'**
+  String guiderCalCoverBody(String what);
+
+  /// Standard, Guider page: the button that starts the build
+  ///
+  /// In en, this message translates to:
+  /// **'It\'s covered — build'**
+  String get guiderCalCovered;
+
+  /// Standard, Guider page: title of the question before a calibration file is deleted
+  ///
+  /// In en, this message translates to:
+  /// **'{what, select, defects{Delete the defect map?} other{Delete the dark library?}}'**
+  String guiderCalDeleteTitle(String what);
+
+  /// Standard, Guider page: the question before a calibration file is deleted
+  ///
+  /// In en, this message translates to:
+  /// **'This removes the stored {what, select, defects{defect map} other{dark library}} from the guider profile. Rebuilding it needs a covered scope and several minutes of capture.'**
+  String guiderCalDeleteBody(String what);
+
+  /// Standard, Guider page: how many darks the guider has loaded
+  ///
+  /// In en, this message translates to:
+  /// **'{count} darks'**
+  String guiderCalDarks(int count);
+
+  /// Standard, Guider page: banner over the calibration files
+  ///
+  /// In en, this message translates to:
+  /// **'Guide camera changed — the dark library may be stale. Rebuild recommended.'**
+  String get guiderCalCameraChanged;
+
+  /// Standard, Guider page: state of the dark library or the defect map
+  ///
+  /// In en, this message translates to:
+  /// **'Not built'**
+  String get guiderCalNotBuilt;
+
+  /// Standard, Guider page: state of the dark library or the defect map
+  ///
+  /// In en, this message translates to:
+  /// **'Loaded'**
+  String get guiderCalLoaded;
+
+  /// Standard, Guider page: state of the dark library or the defect map
+  ///
+  /// In en, this message translates to:
+  /// **'Built (not loaded)'**
+  String get guiderCalBuiltNotLoaded;
+
+  /// Standard, Guider page: the switch beside the dark library or the defect map, for screen readers
+  ///
+  /// In en, this message translates to:
+  /// **'{what} auto-load'**
+  String guiderCalAutoLoad(String what);
+
+  /// Standard, Guider page: under the bar of a build that runs
+  ///
+  /// In en, this message translates to:
+  /// **'Building — keep the scope covered.'**
+  String get guiderCalKeepCovered;
+
+  /// Standard, Guider page: a build that failed; the guider's reason can follow after a colon
+  ///
+  /// In en, this message translates to:
+  /// **'Build failed'**
+  String get guiderCalBuildFailed;
+
+  /// Standard, Guider page: the button that builds the dark library or the defect map
+  ///
+  /// In en, this message translates to:
+  /// **'Build'**
+  String get guiderCalBuild;
+
+  /// Standard, Guider page: the Delete button, for screen readers
+  ///
+  /// In en, this message translates to:
+  /// **'{what, select, defects{Delete defect map} other{Delete dark library}}'**
+  String guiderCalDeleteLabel(String what);
+
   /// Calibration, Guide Camera: the question before a build (the frames must be dark)
   ///
   /// In en, this message translates to:

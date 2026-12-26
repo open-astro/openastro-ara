@@ -6025,6 +6025,107 @@ class AppLocalizationsPt extends AppLocalizations {
   String get calibrationGuideDefect => 'Bad-pixel map';
 
   @override
+  String get guiderCalBuildRunning =>
+      'Another calibration build is already running — wait for it to finish.';
+
+  @override
+  String get guiderCalNotConnected =>
+      'The guider is not connected — connect it and try again.';
+
+  @override
+  String get guiderCalRefused =>
+      'The guider server rejected the request — stop any active capture and try again.';
+
+  @override
+  String get guiderCalFailed =>
+      'The last guider request failed. Tap Refresh to recheck.';
+
+  @override
+  String get guiderCalConnectFirst =>
+      'Connect the guider to manage calibration.';
+
+  @override
+  String get guiderCalUnavailable =>
+      'Calibration status unavailable — tap Refresh.';
+
+  @override
+  String get guiderCalDefectMap => 'Defect map';
+
+  @override
+  String get guiderCalCoverTitle => 'Cover the scope';
+
+  @override
+  String guiderCalCoverBody(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'Building the defect map',
+      'other': 'Building the dark library',
+    });
+    return '$_temp0 captures dark frames — cap the guide scope (or close the flip-flat) first. Any light reaching the sensor silently corrupts every frame in the build.';
+  }
+
+  @override
+  String get guiderCalCovered => 'It\'s covered — build';
+
+  @override
+  String guiderCalDeleteTitle(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'Delete the defect map?',
+      'other': 'Delete the dark library?',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String guiderCalDeleteBody(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'defect map',
+      'other': 'dark library',
+    });
+    return 'This removes the stored $_temp0 from the guider profile. Rebuilding it needs a covered scope and several minutes of capture.';
+  }
+
+  @override
+  String guiderCalDarks(int count) {
+    return '$count darks';
+  }
+
+  @override
+  String get guiderCalCameraChanged =>
+      'Guide camera changed — the dark library may be stale. Rebuild recommended.';
+
+  @override
+  String get guiderCalNotBuilt => 'Not built';
+
+  @override
+  String get guiderCalLoaded => 'Loaded';
+
+  @override
+  String get guiderCalBuiltNotLoaded => 'Built (not loaded)';
+
+  @override
+  String guiderCalAutoLoad(String what) {
+    return '$what auto-load';
+  }
+
+  @override
+  String get guiderCalKeepCovered => 'Building — keep the scope covered.';
+
+  @override
+  String get guiderCalBuildFailed => 'Build failed';
+
+  @override
+  String get guiderCalBuild => 'Build';
+
+  @override
+  String guiderCalDeleteLabel(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'Delete defect map',
+      'other': 'Delete dark library',
+    });
+    return '$_temp0';
+  }
+
+  @override
   String get calibrationGuideCover => 'Cover the guide scope, then build.';
 
   @override
@@ -19120,6 +19221,114 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get calibrationGuideDefect => 'Mapa de pixels ruins';
+
+  @override
+  String get guiderCalBuildRunning =>
+      'Outra criação de calibração já está em andamento — espere terminar.';
+
+  @override
+  String get guiderCalNotConnected =>
+      'O guia não está conectado — conecte-o e tente de novo.';
+
+  @override
+  String get guiderCalRefused =>
+      'O servidor do guia recusou o pedido — pare qualquer captura em andamento e tente de novo.';
+
+  @override
+  String get guiderCalFailed =>
+      'O último pedido ao guia falhou. Toque em Atualizar para verificar de novo.';
+
+  @override
+  String get guiderCalConnectFirst =>
+      'Conecte o guia para gerenciar a calibração.';
+
+  @override
+  String get guiderCalUnavailable =>
+      'Estado da calibração indisponível — toque em Atualizar.';
+
+  @override
+  String get guiderCalDefectMap => 'Mapa de pixels ruins';
+
+  @override
+  String get guiderCalCoverTitle => 'Tampe a luneta guia';
+
+  @override
+  String guiderCalCoverBody(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'Montar o mapa de pixels ruins',
+      'other': 'Montar a biblioteca de darks',
+    });
+    return '$_temp0 captura quadros escuros — tampe antes a luneta guia (ou feche o flip-flat). Qualquer luz que chegue ao sensor estraga todos os quadros sem aviso.';
+  }
+
+  @override
+  String get guiderCalCovered => 'Está tampada — montar';
+
+  @override
+  String guiderCalDeleteTitle(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'Apagar o mapa de pixels ruins?',
+      'other': 'Apagar a biblioteca de darks?',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String guiderCalDeleteBody(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'O mapa de pixels ruins guardado',
+      'other': 'A biblioteca de darks guardada',
+    });
+    return '$_temp0 sai do perfil do guia. Para montar de novo é preciso tampar a luneta guia e capturar por vários minutos.';
+  }
+
+  @override
+  String guiderCalDarks(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count darks',
+      one: '1 dark',
+      zero: '0 darks',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get guiderCalCameraChanged =>
+      'A câmera de guiagem mudou — a biblioteca de darks pode não servir mais. É melhor montar de novo.';
+
+  @override
+  String get guiderCalNotBuilt => 'Não montado';
+
+  @override
+  String get guiderCalLoaded => 'Em uso';
+
+  @override
+  String get guiderCalBuiltNotLoaded => 'Montado (sem uso agora)';
+
+  @override
+  String guiderCalAutoLoad(String what) {
+    return '$what: uso automático';
+  }
+
+  @override
+  String get guiderCalKeepCovered => 'Montando — deixe a luneta guia tampada.';
+
+  @override
+  String get guiderCalBuildFailed => 'Falha ao montar';
+
+  @override
+  String get guiderCalBuild => 'Montar';
+
+  @override
+  String guiderCalDeleteLabel(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'Apagar o mapa de pixels ruins',
+      'other': 'Apagar a biblioteca de darks',
+    });
+    return '$_temp0';
+  }
 
   @override
   String get calibrationGuideCover => 'Tampe a luneta guia e depois monte.';
