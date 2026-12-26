@@ -10,6 +10,9 @@ import 'package:openastroara/screens/simple/simple_device_windows.dart'
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
+import 'package:openastroara/state/setup/setup_readiness.dart'
+    show SetupStepState;
+import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/simple_preflight_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
@@ -71,16 +74,13 @@ String _drawn(Element button) {
       case Material(:final type, :final color, :final shape)
           when type != MaterialType.transparency:
         fill ??= seen(color);
-        if (shape case OutlinedBorder(
-          :final side,
-        ) when side.style != BorderStyle.none && side.width > 0) {
+        if (shape case OutlinedBorder(:final side)
+            when side.style != BorderStyle.none && side.width > 0) {
           outline ??= seen(side.color);
         }
       case DecoratedBox(decoration: BoxDecoration(:final color, :final border)):
         fill ??= seen(color);
-        if (border case Border(
-          :final top,
-        ) when top.style != BorderStyle.none) {
+        if (border case Border(:final top) when top.style != BorderStyle.none) {
           outline ??= seen(top.color);
         }
       case RichText(:final text):
@@ -99,10 +99,8 @@ String _drawn(Element button) {
   if (fill == null && outline == null) {
     button.visitAncestorElements((e) {
       if (e.size != button.size) return false;
-      if (e.widget case Material(
-        :final type,
-        :final color,
-      ) when type != MaterialType.transparency) {
+      if (e.widget case Material(:final type, :final color)
+          when type != MaterialType.transparency) {
         fill = color;
         return false;
       }
@@ -118,9 +116,8 @@ String _drawn(Element button) {
 String _wordsOf(Element e) {
   final said = <String>[];
   void visit(Element x) {
-    if (x.widget case RichText(
-      :final text,
-    ) when text.style?.fontFamily != 'MaterialIcons') {
+    if (x.widget case RichText(:final text)
+        when text.style?.fontFamily != 'MaterialIcons') {
       said.add(text.toPlainText());
     }
     x.visitChildren(visit);
@@ -245,38 +242,41 @@ void _same(
     ('phone', _phone),
     ('tablet', _tablet),
   ]) {
-    testWidgets('on a $device the buttons of $what have the same colours upright and sideways', (tester) async {
-      Future<_Walk> walk(Size size) async {
-        final link = RigLink();
-        final shell = await showLook(
-          tester,
-          device == 'phone' ? Look.phone : Look.simple,
-          FakeRig({..._quiet, ...rig}),
-          size: size,
-          platform: TargetPlatform.iOS,
-          socket: link.call,
-          overrides: overrides?.call() ?? const [],
-          rigSetup: rigSetup,
-        );
-        await settle(tester);
-        final w = _Walk(tester, shell, link, sideways: size == sideways);
-        await steps(w);
-        await closeLook(tester, shell);
-        return w;
-      }
+    testWidgets(
+      'on a $device the buttons of $what have the same colours upright and sideways',
+      (tester) async {
+        Future<_Walk> walk(Size size) async {
+          final link = RigLink();
+          final shell = await showLook(
+            tester,
+            device == 'phone' ? Look.phone : Look.simple,
+            FakeRig({..._quiet, ...rig}),
+            size: size,
+            platform: TargetPlatform.iOS,
+            socket: link.call,
+            overrides: overrides?.call() ?? const [],
+            rigSetup: rigSetup,
+          );
+          await settle(tester);
+          final w = _Walk(tester, shell, link, sideways: size == sideways);
+          await steps(w);
+          await closeLook(tester, shell);
+          return w;
+        }
 
-      final (up, side) = (await walk(upright), await walk(sideways));
-      final wrong = <String>{
-        for (final MapEntry(key: state, value: buttons) in up.seen.entries)
-          for (final MapEntry(key: id, value: drawn) in buttons.entries)
-            if (!_anotherControl.contains(id))
-              if (side.seen[state]?[id] case final other?)
-                if (!setEquals(drawn, other))
-                  '$state: "$id" is ${drawn.join(' and ')} upright, '
-                      '${other.join(' and ')} sideways',
-      };
-      expect(wrong.join('\n'), isEmpty);
-    });
+        final (up, side) = (await walk(upright), await walk(sideways));
+        final wrong = <String>{
+          for (final MapEntry(key: state, value: buttons) in up.seen.entries)
+            for (final MapEntry(key: id, value: drawn) in buttons.entries)
+              if (!_anotherControl.contains(id))
+                if (side.seen[state]?[id] case final other?)
+                  if (!setEquals(drawn, other))
+                    '$state: "$id" is ${drawn.join(' and ')} upright, '
+                        '${other.join(' and ')} sideways',
+        };
+        expect(wrong.join('\n'), isEmpty);
+      },
+    );
   }
 }
 
@@ -377,6 +377,22 @@ class _Run extends SimpleRunNotifier {
   Future<void> readFromRig() async {}
 }
 
+/// Whether the night is focused, as the walk says.
+class _Focused extends Notifier<SetupStepState> {
+  @override
+  SetupStepState build() => SetupStepState.pending;
+
+  void done() => state = SetupStepState.done;
+}
+
+final _focused = NotifierProvider<_Focused, SetupStepState>(_Focused.new);
+
+/// A mount on a permanent pier: no polar alignment.
+class _Pier extends SimplePermanentPierController {
+  @override
+  Future<bool> build() async => true;
+}
+
 class _RunState extends SequenceRunStateNotifier {
   _RunState(this.run);
   final SequenceRunStateInfo run;
@@ -414,25 +430,28 @@ SimpleRun _queue({bool started = false}) => SimpleRun(
 List<Object> Function() _plan([
   SimpleRun plan = const SimpleRun(),
   SequenceRunState? state,
-]) => () => [
-  simpleRunProvider.overrideWith(() => _Run(plan)),
-  if (state != null)
-    sequenceRunStateProvider.overrideWith(
-      () => _RunState(
-        SequenceRunStateInfo(
-          sequenceId: 'night',
-          runId: 'r',
-          state: state,
-          framesCaptured: 43,
-          estimatedRemainingSeconds: 5640,
-          currentTargetName: 'Orion Nebula',
-          currentBlockName: state.isActive ? 'Orion Nebula' : null,
-          startedUtc: DateTime.now().toUtc().subtract(const Duration(hours: 3)),
-          completedUtc: state.isActive ? null : DateTime.now().toUtc(),
+]) =>
+    () => [
+      simpleRunProvider.overrideWith(() => _Run(plan)),
+      if (state != null)
+        sequenceRunStateProvider.overrideWith(
+          () => _RunState(
+            SequenceRunStateInfo(
+              sequenceId: 'night',
+              runId: 'r',
+              state: state,
+              framesCaptured: 43,
+              estimatedRemainingSeconds: 5640,
+              currentTargetName: 'Orion Nebula',
+              currentBlockName: state.isActive ? 'Orion Nebula' : null,
+              startedUtc: DateTime.now().toUtc().subtract(
+                const Duration(hours: 3),
+              ),
+              completedUtc: state.isActive ? null : DateTime.now().toUtc(),
+            ),
+          ),
         ),
-      ),
-    ),
-];
+    ];
 
 /// A night whose [filters] have so many flats each, with a camera's library
 /// and the guide camera's files.
@@ -610,27 +629,47 @@ void main() {
     w.look('adjusting', ['simple-polar-done']);
     await _reading(w, caution: 'mount_shifted');
     w.look('shifted', ['polar-align-measure-again', 'simple-polar-done']);
-    w.link.send('polar_align.completed', {'state': 'completed'});
+    w.link.send('polar_align.checked', {
+      'altitude_error_arcmin': 3.0,
+      'azimuth_error_arcmin': 4.0,
+      'total_error_arcmin': 5.0,
+      'verdict': 'rough',
+    });
     await settle(w.tester);
+    w.look('the result', [
+      'simple-polar-result-done',
+      'simple-polar-adjust-again',
+    ]);
   });
-  _same("Polar align's single frames", (w) async {
-    await w.open('polarAlign');
-    await _turnTheBolts(w);
-    w.look('adjusting', ['simple-polar-capture', 'simple-polar-done']);
-  }, rig: {
-    '/api/v1/profile/polar-align': {
-      ...rigDefaults['polar-align']!,
-      'loop_mode': 'single',
+  _same(
+    "Polar align's single frames",
+    (w) async {
+      await w.open('polarAlign');
+      await _turnTheBolts(w);
+      w.look('adjusting', ['simple-polar-capture', 'simple-polar-done']);
     },
-  });
-  _same('Polar align from Home, and where it starts', (w) async {
-    await w.open('polarAlign');
-    w.look('at Home', ['polar-align-start', 'polar-aligner-home']);
-    await w.tap('polar-align-start');
-    w.look('the pole star', ['simple-pole-star-yes', 'simple-pole-star-no']);
-    await w.tap('simple-pole-star-no');
-    w.look('point there', ['simple-pole-star-start']);
-  }, rig: {..._aligner(), ..._with('telescope', {'at_home': true})});
+    rig: {
+      '/api/v1/profile/polar-align': {
+        ...rigDefaults['polar-align']!,
+        'loop_mode': 'single',
+      },
+    },
+  );
+  _same(
+    'Polar align from Home, and where it starts',
+    (w) async {
+      await w.open('polarAlign');
+      w.look('at Home', ['polar-align-start', 'polar-aligner-home']);
+      await w.tap('polar-align-start');
+      w.look('the pole star', ['simple-pole-star-yes', 'simple-pole-star-no']);
+      await w.tap('simple-pole-star-no');
+      w.look('point there', ['simple-pole-star-start']);
+    },
+    rig: {
+      ..._aligner(),
+      ..._with('telescope', {'at_home': true}),
+    },
+  );
   _same("the Polar Aligner's motors", (w) async {
     await w.open('polarAlign');
     await _turnTheBolts(w);
@@ -666,16 +705,28 @@ void main() {
   _same('Plan with a new target', (w) async {
     await w.pick(_orion);
     await w.open('plan');
-    w.look('new', ['simple-run-queue', 'simple-run-start', 'simple-run-find', 'simple-night-plan-open']);
+    w.look('new', [
+      'simple-run-queue',
+      'simple-run-start',
+      'simple-run-find',
+      'simple-night-plan-open',
+    ]);
     if (!w.shows('simple-run-coordinates')) await w.tap('simple-run-find');
     await w.tap('simple-run-coordinates');
-    w.look('coordinates', ['simple-run-coordinates-cancel', 'simple-run-coordinates-use']);
+    w.look('coordinates', [
+      'simple-run-coordinates-cancel',
+      'simple-run-coordinates-use',
+    ]);
   }, overrides: _plan());
   _same('Plan without a target', (w) async {
     await w.open('plan');
     w.look('empty', ['simple-run-queue', 'simple-run-start']);
     await w.tap('simple-night-plan-open');
-    w.look('the Night plan', ['simple-night-plan-cancel', 'simple-night-plan-add', 'simple-night-plan-from']);
+    w.look('the Night plan', [
+      'simple-night-plan-cancel',
+      'simple-night-plan-add',
+      'simple-night-plan-from',
+    ]);
   }, overrides: _plan());
   for (final (name, state) in const [
     ('a running plan', SequenceRunState.running),
@@ -683,9 +734,16 @@ void main() {
   ]) {
     _same(name, (w) async {
       await w.open('plan');
-      w.look('its panel', ['simple-run-add', 'simple-run-stop', 'simple-run-skip']);
+      w.look('its panel', [
+        'simple-run-add',
+        'simple-run-stop',
+        'simple-run-skip',
+      ]);
       await w.tap('simple-run-stop');
-      w.look('Stop plan asks', ['simple-run-stop-keep', 'simple-run-stop-confirm']);
+      w.look('Stop plan asks', [
+        'simple-run-stop-keep',
+        'simple-run-stop-confirm',
+      ]);
       await w.tap('simple-run-stop-keep');
       await w.tap('simple-run-skip');
       w.look('Skip asks', ['simple-run-skip-keep', 'simple-run-skip-confirm']);
@@ -694,10 +752,15 @@ void main() {
       w.look("a target's edit", ['simple-run-save', 'Cancel']);
     }, overrides: _plan(_queue(started: true), state));
   }
-  _same('Night done', (w) async {
-    await w.open('plan');
-    w.look('its panel', ['simple-run-new-plan']);
-  }, overrides: _plan(_queue(started: true), SequenceRunState.completed), rig: _calibration({'L': 0}));
+  _same(
+    'Night done',
+    (w) async {
+      await w.open('plan');
+      w.look('its panel', ['simple-run-new-plan']);
+    },
+    overrides: _plan(_queue(started: true), SequenceRunState.completed),
+    rig: _calibration({'L': 0}),
+  );
 
   _same("Preflight's steps", (w) async {
     await w.pick(_orion);
@@ -734,16 +797,60 @@ void main() {
       await w.open('calibration');
       w.look('Flats', [flats]);
       await w.tap('simple-calibration-tab-darks');
-      w.look('Darks & bias', ['simple-calibration-build-library', 'simple-calibration-queue-library']);
+      w.look('Darks & bias', [
+        'simple-calibration-build-library',
+        'simple-calibration-queue-library',
+      ]);
       await w.tap('simple-calibration-tab-guide');
-      w.look('Guide Camera', ['simple-calibration-guide-build-darks', 'simple-calibration-guide-delete-darks']);
+      w.look('Guide Camera', [
+        'simple-calibration-guide-build-darks',
+        'simple-calibration-guide-delete-darks',
+      ]);
       await w.tap('simple-calibration-guide-delete-darks');
-      w.look('Delete asks', ['simple-calibration-guide-delete-darks-ask-confirm']);
+      w.look('Delete asks', [
+        'simple-calibration-guide-delete-darks-ask-confirm',
+      ]);
     }, rig: _calibration(filters));
   }
 
+  _same(
+    "Preflight's Focus as the last step",
+    (w) async {
+      await w.open('preflight');
+      while (w.shell.read(simplePreflightProvider) !=
+          SimplePreflightStep.focus) {
+        await w.tap('preflight-skip');
+      }
+      w.shell.read(_focused.notifier).done();
+      await settle(w.tester);
+      w.look('Focus', ['simple-focus-preflight-done', 'preflight-skip']);
+    },
+    rig: _guider('guiding', ready: true),
+    overrides: () => [
+      ..._plan(_queue())(),
+      simplePermanentPierProvider.overrideWith(_Pier.new),
+      nightFocusStateProvider.overrideWith((ref) => ref.watch(_focused)),
+    ],
+  );
+  _same(
+    "Calibration when the Guider's files can't be read",
+    (w) async {
+      await w.open('calibration');
+      await w.tap('simple-calibration-tab-guide');
+      w.look('Guide Camera', ['simple-calibration-guide-retry']);
+    },
+    rig: {
+      ..._calibration(const {'L': 30}),
+      '/api/v1/equipment/guider/darklibrary/status': {'connected': false},
+    },
+  );
+
   for (final (device, buttons, withTarget) in const [
-    ('mount', ['simple-mount-pad-home', 'simple-mount-pad-ne', 'simple-mount-check'], null),
+    (
+      'mount',
+      ['simple-mount-pad-home', 'simple-mount-pad-ne', 'simple-mount-check'],
+      null,
+    ),
     ('focuser', ['simple-focuser-autofocus'], null),
     ('rotator', ['simple-rotator-sync'], 'simple-rotator-sync'),
     ('dome', ['simple-dome-park', 'simple-dome-home'], 'simple-dome-hub'),
@@ -802,7 +909,11 @@ void main() {
   });
 
   _same("the sky's card", (w) async {
-    await follow(w.tester, Look.phone, const Way(['#simple-sky'], shows: '#sky'));
+    await follow(
+      w.tester,
+      Look.phone,
+      const Way(['#simple-sky'], shows: '#sky'),
+    );
     await w.pick(_polaris);
     w.look('the object', ['simple-sky-goto', 'simple-sky-image-this']);
     await w.tap('simple-sky-goto');
@@ -822,38 +933,64 @@ void main() {
   // Plan is where the two colours stood side by side: green and blue upright,
   // grey and blue sideways.
   for (final (name, plan, mode, main, quiet) in [
-    ('a new target', const SimpleRun(), 'plan', 'simple-run-start', 'simple-run-queue'),
-    ('a queue in Preflight', _queue(), 'preflight', 'simple-run-start', 'simple-run-queue'),
+    (
+      'a new target',
+      const SimpleRun(),
+      'plan',
+      'simple-run-start',
+      'simple-run-queue',
+    ),
+    (
+      'a queue in Preflight',
+      _queue(),
+      'preflight',
+      'simple-run-start',
+      'simple-run-queue',
+    ),
     // Preflight can only go on once something is in the queue.
-    ('no queue in Preflight', const SimpleRun(), 'preflight', 'simple-run-queue', 'simple-run-start'),
+    (
+      'no queue in Preflight',
+      const SimpleRun(),
+      'preflight',
+      'simple-run-queue',
+      'simple-run-start',
+    ),
   ]) {
-    testWidgets('Plan with $name has one blue button, the same one upright and sideways', (tester) async {
-      for (final size in [_phone.$1, _phone.$2]) {
-        final shell = await showLook(
-          tester,
-          Look.phone,
-          FakeRig(_quiet),
-          size: size,
-          overrides: _plan(plan)(),
-        );
-        final w = _Walk(tester, shell, RigLink(), sideways: size == _phone.$2);
-        await w.pick(_orion);
-        await w.open(mode);
-        w.look('the foot', [main, quiet]);
-        expect(
-          {
-            for (final id in [main, quiet, 'preflight-skip'])
-              if (w.seen['the foot']![id]?.single.startsWith(
-                    'fill ${_name(AraColors.selectionBg)},',
-                  ) ??
-                  false)
-                id,
-          },
-          {main},
-          reason: '$size',
-        );
-        await closeLook(tester, shell);
-      }
-    });
+    testWidgets(
+      'Plan with $name has one blue button, the same one upright and sideways',
+      (tester) async {
+        for (final size in [_phone.$1, _phone.$2]) {
+          final shell = await showLook(
+            tester,
+            Look.phone,
+            FakeRig(_quiet),
+            size: size,
+            overrides: _plan(plan)(),
+          );
+          final w = _Walk(
+            tester,
+            shell,
+            RigLink(),
+            sideways: size == _phone.$2,
+          );
+          await w.pick(_orion);
+          await w.open(mode);
+          w.look('the foot', [main, quiet]);
+          expect(
+            {
+              for (final id in [main, quiet, 'preflight-skip'])
+                if (w.seen['the foot']![id]?.single.startsWith(
+                      'fill ${_name(AraColors.selectionBg)},',
+                    ) ??
+                    false)
+                  id,
+            },
+            {main},
+            reason: '$size',
+          );
+          await closeLook(tester, shell);
+        }
+      },
+    );
   }
 }
