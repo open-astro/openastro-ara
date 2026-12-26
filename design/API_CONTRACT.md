@@ -3149,6 +3149,27 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 ---
 
+## 2026-12-25 — Polar Align says when the mount shifted, measures again on request, and checks with a fourth point
+
+**Endpoint(s) or area:** new `POST /api/v1/equipment/polaralign/remeasure`; `GET /api/v1/equipment/polaralign/status` (`PolarAlignStateDto`), `polar_align.progress`, `polar_align.stage`, `polar_align.checked` and `polar_align.correction`.
+
+**Decision:**
+- `readout_caution` gains `mount_shifted`: more than the knobs moved (the RA axis, the tripod or the camera in its holder), so the live numbers count no more. It stands on the status and on each `polar_align.progress` until the axis is measured again. The numbers are still sent while the run adjusts, with `zone` null: they count for nothing. `last_result` is null from the notice on, as the mount no longer stands as an earlier run left it, and `check_result` has no adjust readout to compare with. A run that ends on such a readout leaves no numbers on the status; the caution stays there and says why.
+- `POST /polaralign/remeasure` answers 202 while the run adjusts: the mount goes back to where the run began and the `align` measurement is taken again, in the same run. The stage event says `align` with `homing` or `seeding`; `homing` is new in that stage. A second call while it goes there is a 202 that does nothing. Outside the adjust phase it is a 409 Problem. A run from here with no safe turn left answers the refusal `polar-align-not-safe-here` with its `risks`, as Start does, and goes on adjusting.
+- The correction's `cause` gains `mount_shifted`. `POST /polaralign/correction/resume` is a 409 while the readout carries the caution; the motors start again with the new measurement. They do not when the user stopped them, or when their Stop was not confirmed at first (`stop_not_confirmed`, sent again after each photo, then `stop_confirmed`): those wait for Resume.
+- `check_result` and `polar_align.checked` gain `misfit_arcsec` (number, null with three points) and `turn_not_clean` (bool). The σ holds the misfit.
+- The status gains `check_solves_total` (3 or 4), which the stage events already had. It is 4 where the check has room for a fourth point, and goes back to 3 with the first solve when that one took too long.
+
+**Reasoning:** the live readout is worked out from the pointing alone, which cannot tell a knob turn from a turn of the RA axis; the position angle of the same solve can. Three points always lie on one circle, so a mount that gave way during the check could not be seen; four do not.
+
+**Compatibility:** additive. An older app ignores `mount_shifted` and shows the number as before (its checklist keeps the last `zone` it was sent, until it reads the status again), and already reads `check_solves_total` from the stage events. A newer app never gets the caution from an older daemon, so it never offers the route there.
+
+**Spec ref:** `OpenAstroAra.Server/openapi.yaml#/paths/~1api~1v1~1equipment~1polaralign~1remeasure`; `Services/PolarAlignShiftWatch.cs`, `Services/PolarAlignService.Shift.cs`, `Services/PolarAlignService.MeasureAgain.cs`, `Services/PolarAlignService.FourthPoint.cs`, `Contracts/EquipmentDtos.cs`; client `lib/state/polar_align/polar_align_state.dart`, `lib/widgets/imaging/polar_flow.dart`; tests `PolarAlignShiftWatchTest`, `PolarAlignFourPointFitTest`, `PolarAlignServiceTest.Shift.cs`, `PolarAlignServiceTest.FourthPoint.cs`; playbook §45.8, §45.11, §45.19.
+
+**Related:** ADR 0022, ADR 0024, #2048, #2072.
+
+---
+
 ## 2026-12-25 — End Night: `warm_minutes_left`, and the warm-up ends at the outside temperature (#1901)
 
 **Endpoint(s) or area:** `GET /api/v1/end-night/status` (and the answer to start and cancel) gains the optional field `warm_minutes_left` (integer or null). The step `warm_cooler` can end sooner. `end_night.progress` keeps its payload.

@@ -579,11 +579,19 @@ public interface IPolarAlignService {
     bool IsMovingMount => false;
     /// <summary>Done: the user is satisfied with the adjust loop's readout. Answers at once; the run then carries on by
     /// itself. The achieved error is logged with outcome <c>complete</c> (§45.13), the mount is stopped and goes Home
-    /// (state <c>homing</c>), the alignment is verified with a second three-point measurement (<c>checking</c>), and the
+    /// (state <c>homing</c>), the alignment is verified with a second measurement, of four points or three (<c>checking</c>), and the
     /// mount goes Home again (<c>homing</c>, then the terminal <c>checked</c>). A mount that cannot find Home makes no
     /// Home trip: the verify measurement turns it back to where the run started. Acts only while the run adjusts
     /// (<c>adjusting</c> or <c>paused</c>); at any other moment, and with no run active, it is a no-op accept.</summary>
     Task<OperationAcceptedDto> CompleteAsync(string? idempotencyKey, CancellationToken ct);
+    /// <summary>Measure again, while the run adjusts: for a readout that something besides the knobs has spoiled
+    /// (<see cref="PolarAlignReadoutCautions.MountShifted"/>). Answers once the turns are planned and fit every limit of a
+    /// start; the run then stops the mount, brings it back to where the run began (Home, or its own two turns back) and
+    /// measures as a start does (state <c>homing</c> or <c>seeding</c>, then <c>adjusting</c>). A repeated tap while it does is a
+    /// no-op accept. Throws <see cref="InvalidOperationException"/> (→ 409) outside the adjust phase, and the
+    /// <c>polar-align-not-safe-here</c> Refusal when a run from here has no safe turn left: it goes on adjusting.</summary>
+    Task<OperationAcceptedDto> MeasureAgainAsync(string? idempotencyKey, CancellationToken ct) =>
+        throw new InvalidOperationException("this daemon cannot measure again in a run");
     /// <summary>Single-frame mode: take the next adjust frame now. A request made while a frame is
     /// already exposing queues exactly one more frame after it (requests do not stack). Throws
     /// <see cref="InvalidOperationException"/> (→ 409) outside the adjust phase.</summary>

@@ -3948,6 +3948,40 @@ class AppLocalizationsEn extends AppLocalizations {
       'This server can\'t read exFAT drives. Erase the drive as ext4 and ARA can use it.';
 
   @override
+  String get storageInternalBit => 'internal disk';
+
+  @override
+  String storageInternalUnusable(String reason) {
+    return 'can\'t be used ($reason): Ara never erases the internal disk';
+  }
+
+  @override
+  String get storageInternalNote =>
+      'This is the server\'s internal disk. Ara never erases it.';
+
+  @override
+  String get storageInternalAskTitle => 'Save frames to internal storage?';
+
+  @override
+  String get storageInternalAskBody =>
+      'The server runs from this disk, so saving frames to it all night is unusual.';
+
+  @override
+  String get storageInternalAskUnknown =>
+      'Ara can\'t tell what kind of disk this is, so it treats it as an SD card.';
+
+  @override
+  String get storageInternalUse => 'Use Anyway';
+
+  @override
+  String get storageInternalNow =>
+      'Frames are going to the server\'s internal storage.';
+
+  @override
+  String get storageInternalWear =>
+      'Sustained imaging wears out SD cards — choose an external drive and it will be reconnected automatically after every restart.';
+
+  @override
   String storageConfigureFailed(String name) {
     return 'Could not use $name.';
   }
@@ -4238,6 +4272,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get storageEjected => 'Ejected — safe to unplug the drive.';
+
+  @override
+  String get storageEjectedInternal =>
+      'Ejected. Choose a disk before you save more frames.';
 
   @override
   String get storageEjectBusy =>
@@ -6936,6 +6974,28 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get polarNoisyMeasurement =>
       'Noisy measurement: the solves at one point scattered more than 3″, even after a retake. Check focus and seeing, or take more frames per point.';
+
+  @override
+  String get polarShiftTitle =>
+      'The mount or the camera shifted while the bolts were turned';
+
+  @override
+  String get polarShiftBody =>
+      'The mount may have slipped, the tripod may lean, or the camera may have turned in its holder. These numbers no longer count. Take your hands off the mount, then measure again. The mount will move.';
+
+  @override
+  String get polarMeasureAgain => 'Measure again';
+
+  @override
+  String get polarActionMeasureAgain => 'measure again';
+
+  @override
+  String get polarTurnNotClean =>
+      'The mount did not turn cleanly during this check, so its result is less sure. Check that nothing is loose, then tap Adjust again to measure again.';
+
+  @override
+  String get polarAlignerStopMountShifted =>
+      'The mount or the camera shifted, so Ara stopped the motors. They start again after Measure again.';
 
   @override
   String polarErrorWithSigma(String value, String sigma) {
@@ -9777,7 +9837,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get paKnobSpreadHint =>
-      'Wider measures the axis more accurately; each of the two turns is half';
+      'Wider measures the axis more accurately; this is all the turns together';
 
   @override
   String paAdvancedSummary(String spread, String exposure) {
