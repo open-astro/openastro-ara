@@ -1781,18 +1781,13 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
                     LogAxisRatesUnknown(_logger, axisRatesUnknownValues.Primary, axisRatesUnknownValues.Secondary, axisRatesUnknownReason);
                 }
                 if (slewVerdict.Kind == SlewEventWatch.Kind.Started) {
-                    PublishSlewEvent(WsEventCatalog.TelescopeSlewStarted, new System.Text.Json.Nodes.JsonObject {
-                        ["target_ra_hours"] = slewVerdict.TargetRaHours,
-                        ["target_dec_degrees"] = slewVerdict.TargetDecDegrees,
-                        ["ra_hours"] = runtime.RightAscensionHours,
-                        ["dec_degrees"] = runtime.DeclinationDegrees,
-                    });
+                    PublishSlewEvent(WsEventCatalog.TelescopeSlewStarted, new TelescopeSlewStartedPayload(
+                        slewVerdict.TargetRaHours, slewVerdict.TargetDecDegrees, runtime.RightAscensionHours, runtime.DeclinationDegrees),
+                        AraJsonSerializerContext.Default.TelescopeSlewStartedPayload);
                 } else if (slewVerdict.Kind == SlewEventWatch.Kind.Completed) {
-                    PublishSlewEvent(WsEventCatalog.TelescopeSlewComplete, new System.Text.Json.Nodes.JsonObject {
-                        ["final_ra_hours"] = runtime.RightAscensionHours,
-                        ["final_dec_degrees"] = runtime.DeclinationDegrees,
-                        ["duration_seconds"] = slewVerdict.DurationSeconds,
-                    });
+                    PublishSlewEvent(WsEventCatalog.TelescopeSlewComplete, new TelescopeSlewCompletePayload(
+                        runtime.RightAscensionHours, runtime.DeclinationDegrees, slewVerdict.DurationSeconds),
+                        AraJsonSerializerContext.Default.TelescopeSlewCompletePayload);
                 }
                 if (trackingVerdict == TrackingWatchVerdict.Lost && trackingLostFault is not null) {
                     LogTrackingLost(watchedDevice?.Name ?? "?");
@@ -1865,14 +1860,12 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Event publication is best-effort UX freshness: serialization or channel faults must be logged and dropped, never propagated into a status-poll or abort path. CA1031's log-and-recover boundary applies.")]
-    private void PublishSlewEvent(WsEvent eventType, System.Text.Json.Nodes.JsonObject payload) {
+    private void PublishSlewEvent<T>(WsEvent eventType, T payload, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> json) {
         if (_ws is null) {
             return;
         }
         try {
-            // ToJsonString()+Parse is the AOT-safe JsonElement construction (EquipmentFaultHub pattern).
-            using var doc = System.Text.Json.JsonDocument.Parse(payload.ToJsonString());
-            var task = _ws.PublishAsync(eventType, doc.RootElement.Clone(), CancellationToken.None);
+            var task = _ws.PublishAsync(eventType, System.Text.Json.JsonSerializer.SerializeToElement(payload, json), CancellationToken.None);
             // Observe async faults too (the EquipmentEventPublisher pattern) — a bare discard
             // would silently drop a failure inside the publish path.
             _ = task.ContinueWith(
@@ -1890,11 +1883,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         lock (_gate) {
             cached = _runtime;
         }
-        PublishSlewEvent(WsEventCatalog.TelescopeSlewAborted, new System.Text.Json.Nodes.JsonObject {
-            ["halted_ra_hours"] = freshRa ?? cached.RightAscensionHours,
-            ["halted_dec_degrees"] = freshDec ?? cached.DeclinationDegrees,
-            ["reason"] = reason,
-        });
+        PublishSlewEvent(WsEventCatalog.TelescopeSlewAborted, new TelescopeSlewAbortedPayload(
+            freshRa ?? cached.RightAscensionHours, freshDec ?? cached.DeclinationDegrees, reason),
+            AraJsonSerializerContext.Default.TelescopeSlewAbortedPayload);
     }
 
     // §57.5 — one structured line per Stop Mount incident (reason, server-side issue latency,
