@@ -9,6 +9,7 @@ import 'package:openastroara/services/data_manager_api.dart';
 import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/sky_atlas/data_manager_state.dart';
+import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/sky_atlas/data_manager_modal.dart';
 
 class _FakeSavedServerService implements SavedServerService {
@@ -139,6 +140,11 @@ void main() {
     await tester.tap(find.widgetWithText(TextButton, 'Remove').last);
     await tester.pumpAndSettle();
     expect(find.text('Remove ASTAP D80?'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Remove')).style?.backgroundColor?.resolve({}),
+      AraColors.emergencyStop,
+      reason: 'red: it deletes',
+    );
     expect(find.textContaining('centering, polar alignment and position checks fail'), findsOneWidget);
     expect(find.textContaining("Tonight's Sky"), findsNothing, reason: 'the catalog wording is not shown for a solver database');
     await tester.tap(find.widgetWithText(TextButton, 'Cancel'));

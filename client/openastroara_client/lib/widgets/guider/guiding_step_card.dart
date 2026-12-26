@@ -139,8 +139,8 @@ class GuidingStepCard extends ConsumerWidget {
       key: const Key('guiding-step-card'),
       padding: const EdgeInsets.all(AraSpace.s12),
       decoration: BoxDecoration(
-        // Simple's grey buttons have the input fill and no outline: on a card
-        // of that fill they would not show.
+        // Simple's grey buttons have the input fill: on a card of that fill
+        // only their outline would show.
         color: standard ? AraColors.bgInput : AraColors.bgPanel,
         border: Border.all(color: AraColors.border),
         borderRadius: BorderRadius.circular(AraRadius.card),
@@ -455,10 +455,13 @@ class _Running extends ConsumerWidget {
                 onPressed: () => showGuideCameraDialog(context),
                 label: Text(l10n.gsGuideCamera),
               ),
-            OutlinedButton(
+            // It stops a mount that moves.
+            FilledButton(
               key: const Key('guiding-step-stop'),
-              style: OutlinedButton.styleFrom(
+              style: FilledButton.styleFrom(
                 minimumSize: GuidingStepCard.minTap,
+                backgroundColor: AraColors.emergencyStop,
+                foregroundColor: AraColors.onEmergencyStop,
               ),
               onPressed: busy
                   ? null
