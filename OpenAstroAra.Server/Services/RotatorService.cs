@@ -43,6 +43,9 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
     private Func<DiscoveredDeviceDto, IRotatorDevice> _createDevice = AlpacaRotatorDevice.Create;
     // Guarded by the lifecycle's gate, like the connection state.
     private RotatorStateDto _runtime = IdleRuntime;
+    // Goes up when a move was sent and when one that a plan waits for has ended. A runtime read that began before the
+    // last of these holds an old angle: it is dropped.
+    private int _moveChanges;
     private RotatorCapabilitiesDto? _capabilities;
 
     public RotatorService(ILogger<RotatorService>? logger = null, EquipmentEventPublisher? events = null,
@@ -237,6 +240,10 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
     // failures is a degraded fault (§42.3 second channel). The drift check commits under the same
     // gate as the liveness check (the #789 one-critical-section lesson) and acts off-lock.
     private DeviceRead ReadRuntime(IRotatorDevice client) {
+        int changes;
+        lock (_gate) {
+            changes = _moveChanges;
+        }
         var runtime = ReadRuntime(client, out var readError);
         var verdict = ReadbackVerdict.Idle;
         (float TargetDeg, bool Mechanical)? commanded = null;
@@ -244,6 +251,9 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
         string? deviceName = null;
         return new DeviceRead(readError,
             CommitLocked: () => {
+                if (changes != _moveChanges) {
+                    return; // read before the last change
+                }
                 _runtime = runtime;
                 // §42.2 item 4 — angle-drift check against the last commanded move.
                 verdict = _drift.Observe(runtime.MechanicalAngleDeg, runtime.SkyAngleDeg,
@@ -309,6 +319,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
         lock (_gate) {
             if (_lifecycle.IsCurrent(client)) {
                 _drift.Command(targetDeg, mechanical, DateTimeOffset.UtcNow);
+                _moveChanges++;
             }
         }
     }

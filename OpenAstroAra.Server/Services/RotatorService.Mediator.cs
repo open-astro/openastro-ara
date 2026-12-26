@@ -171,12 +171,26 @@ public sealed partial class RotatorService : IRotatorMediator {
             ResetDriftIfLive(client);
             throw;
         }
-        _lifecycle.RequestRefresh();
-        // Prefer a direct device read for the returned angle: with a tick in flight the refresh comes after
-        // that tick, and the cache can still be stale here. If neither the live read nor the cache is
-        // available, report 0 ("unknown") rather than the requested target.
-        var settled = ReadAngle(client, useMechanical);
-        return settled ?? CachedAngle(useMechanical);
+        return ReportSettled(client, useMechanical);
+    }
+
+    // A move has come to rest: where the rotator stands, read directly and shown from now on. A refresh cannot do it, as
+    // one from before may be under way. After a newer move the runtime is no longer this move's to write. If neither
+    // this read nor the cache is available, answers 0 ("unknown") rather than the requested target.
+    private float ReportSettled(IRotatorDevice client, bool useMechanical) {
+        int changes;
+        lock (_gate) {
+            changes = _moveChanges;
+        }
+        var settled = ReadRuntime(client, out _);
+        lock (_gate) {
+            if (changes == _moveChanges && _lifecycle.IsLive(client)) {
+                _moveChanges++;
+                _runtime = settled;
+            }
+        }
+        _lifecycle.RequestRefresh(); // the drift watch looks at refreshes only
+        return (float?)(useMechanical ? settled.MechanicalAngleDeg : settled.SkyAngleDeg) ?? CachedAngle(useMechanical);
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
