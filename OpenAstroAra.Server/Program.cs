@@ -965,7 +965,9 @@ public partial class Program {
                 // rotate back to it. Func<>: registered later in this file.
                 rotator: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>(),
                 // #1689 — a light waits for the dome to reach the scope while it follows the mount.
-                domeFollower: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>())));
+                domeFollower: () => sp.GetService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>(),
+                // #1545 — the plan's Dew Heater step drives the camera's heater switch (Func<>: as the fan).
+                dewHeater: () => sp.GetService<SwitchService>())));
         builder.Services.AddSingleton<ICameraService>(sp => sp.GetRequiredService<CameraService>());
         // §59 — the autofocus sweep's probe-capture seam rides the same singleton (same device
         // path + same in-flight capture gate as real captures; probes are never persisted).
