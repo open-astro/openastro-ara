@@ -1,4 +1,7 @@
+import 'dart:ui' show Locale;
+
 import '../../help/registry.dart';
+import '../../l10n/l10n.dart';
 import '../../settings/registry.dart';
 import 'settings_nav.dart';
 
@@ -275,13 +278,24 @@ const Map<String, List<String>> _panelKeywords = {
     'alpacabridge',
     'bridge address',
   ],
+  'app.updates': [
+    'update',
+    'upgrade',
+    'version',
+    'install',
+    'ara server',
+    'ara solver',
+    'guider version',
+    'alpacabridge',
+    'atualizar',
+    'atualização',
+  ],
   'app.language': ['language', 'idioma', 'english', 'portuguese', 'português', 'translation'],
   'app.changelog': [
     'changelog',
     'release notes',
     'what\'s new',
     'version history',
-    'updates',
     'what changed',
   ],
 };
@@ -507,7 +521,10 @@ List<SettingsSearchEntry> buildSearchIndex({
   String? switchLook,
   // The Sky Album's title; null on a phone, whose menu has it.
   String? skyAlbum,
+  // The names of the pages; English without it.
+  AppLocalizations? l10n,
 }) {
+  final words = l10n ?? lookupAppLocalizations(const Locale('en'));
   final entries = <SettingsSearchEntry>[];
   // 0. §61.10 — tab navigation ("go to run", "planning", …) + actions.
   // Simple Mode drops the hits that open a full-UI tab or dialog, so that only
@@ -536,7 +553,7 @@ List<SettingsSearchEntry> buildSearchIndex({
     for (final panel in group.panels) {
       entries.add(SettingsSearchEntry(
         panelId: panel.id,
-        label: panel.label,
+        label: panel.name(words),
         groupLabel: group.label,
         keywords: _panelKeywords[panel.id] ?? const <String>[],
       ));

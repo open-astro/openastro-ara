@@ -96,6 +96,7 @@ class _CommandPaletteDialogState extends ConsumerState<_CommandPaletteDialog> {
       companion: companion,
       simple: simple,
       skyAlbum: companion ? null : l10n.albumTitle,
+      l10n: l10n,
       switchLook: companion
           ? null
           : simple
