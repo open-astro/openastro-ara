@@ -23,7 +23,7 @@ import 'guider/guider_state.dart';
 import 'sequencer/sequence_list_state.dart';
 import 'settings/safety_policies_state.dart';
 import 'settings/site_settings_state.dart';
-import 'shutdown_state.dart';
+import 'software_state.dart' show RigAway, rigAwayProvider;
 import 'simple_calibration_state.dart' show simpleCalibrationProvider;
 import 'simple_messages_state.dart';
 import 'simple_plan_frame_state.dart';
@@ -62,6 +62,8 @@ enum MonitorVerdictKind {
   // The link is gone because someone shut the rig down or restarted it.
   rigShutsDown,
   rigRestarts,
+  // The link is gone because the SBC gets new software.
+  rigUpdates,
   // Emergency Stop's outcome, or an error: Monitor draws no pills (#1724
   // re-audit), so the top line says it.
   message,
@@ -682,14 +684,19 @@ class MonitorState extends Notifier<MonitorSnapshot> {
             ? _stopping
             : failed != null
             ? monitorMessageVerdict(failed)
-            : ref.watch(rigLeavesProvider)
-            ? MonitorVerdict(
-                ref.watch(shutdownProvider.select((s) => s.restart))
-                    ? MonitorVerdictKind.rigRestarts
-                    : MonitorVerdictKind.rigShutsDown,
-                MonitorStatus.changing,
-              )
-            : MonitorVerdict(MonitorVerdictKind.linkLost, MonitorStatus.fault, at: since),
+            : switch (ref.watch(rigAwayProvider)) {
+                null => MonitorVerdict(MonitorVerdictKind.linkLost, MonitorStatus.fault, at: since),
+                // Not known yet whether anything is wrong.
+                RigAway.asks => last.verdict,
+                final away => MonitorVerdict(
+                    switch (away) {
+                      RigAway.restarts => MonitorVerdictKind.rigRestarts,
+                      RigAway.updates => MonitorVerdictKind.rigUpdates,
+                      _ => MonitorVerdictKind.rigShutsDown,
+                    },
+                    MonitorStatus.changing,
+                  ),
+              },
         now: last.now,
         upNext: last.upNext,
         target: last.target,

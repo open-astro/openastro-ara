@@ -2406,6 +2406,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get planActionPutBack => 'put it back';
 
   @override
+  String get planActionEndFlats => 'add the end-of-night flats';
+
+  @override
   String get planActionReorder => 'reorder the queue';
 
   @override
@@ -2427,7 +2430,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get planActionStop => 'stop the run';
 
   @override
-  String get planRunEnding => 'The run is ending; this target can\'t join it.';
+  String get planRunEnding =>
+      'The run is ending; this target can\'t join it. To image again, stop the run, then start a new plan.';
 
   @override
   String get planQueueBusy =>
@@ -7801,7 +7805,84 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get refusalStorageUnavailable =>
-      'The storage disk is missing. Plug it back in, then try again.';
+      'There is no storage disk. Plug in your disk, or choose one in Storage settings, then try again.';
+
+  @override
+  String refusalStorageFull(String free) {
+    return 'The storage disk is full: $free GB free. Free some space, or choose another disk in Storage settings, then try again.';
+  }
+
+  @override
+  String get refusalBahtinovFocusActive =>
+      'The Bahtinov readout is running. Finish it and take the mask off, then try again.';
+
+  @override
+  String get refusalNoTargetInHand =>
+      'The plan is not on a target right now, so there is none to skip.';
+
+  @override
+  String get refusalFrameCatalogUnavailable =>
+      'Ara on your rig cannot add frames to its library right now. Restart Ara on your rig, then try again.';
+
+  @override
+  String get refusalOffsetCalibrationActive =>
+      'A focus offset calibration is running. Stop it, or let it finish, then try again.';
+
+  @override
+  String refusalAnotherRoutineRunning(String routine) {
+    String _temp0 = intl.Intl.selectLogic(routine, {
+      'plan': 'A plan is running.',
+      'polar_align': 'Polar alignment is running.',
+      'center': 'Centering is running.',
+      'end_night': 'End Night is running.',
+      'guiding_step': 'The Guiding step is running.',
+      'position_check': 'The check of the mount\'s position is running.',
+      'offset_calibration': 'A focus offset calibration is running.',
+      'autofocus': 'Autofocus is running.',
+      'bahtinov': 'The Bahtinov readout is running.',
+      'guide_focus': 'The guide camera\'s live focus is running.',
+      'guide_darks': 'The guide dark build is running.',
+      'rotation': 'The Rotate camera readout is running.',
+      'live_view': 'Live View is running.',
+      'other': 'A plan or another routine is using a camera or the focuser.',
+    });
+    return '$_temp0 Stop it, or let it finish, then try again.';
+  }
+
+  @override
+  String refusalDevicesNotConnected(String missing) {
+    String _temp0 = intl.Intl.selectLogic(missing, {
+      'camera_focuser': 'The camera and the focuser are not connected.',
+      'camera_filter_wheel':
+          'The camera and the filter wheel are not connected.',
+      'focuser_filter_wheel':
+          'The focuser and the filter wheel are not connected.',
+      'other':
+          'The camera, the focuser and the filter wheel are not connected.',
+    });
+    return '$_temp0 Connect them, then try again.';
+  }
+
+  @override
+  String get refusalFocuserNotConnected =>
+      'No focuser is connected. Connect it, then try again.';
+
+  @override
+  String get refusalFilterWheelNotConnected =>
+      'No filter wheel is connected. Connect it, then try again.';
+
+  @override
+  String get runNowhereToSaveTitle => 'Can\'t save frames';
+
+  @override
+  String get paletteActionStartTracking => 'start tracking';
+
+  @override
+  String get paletteActionCoolerOff => 'switch the cooler off';
+
+  @override
+  String get paletteDeviceNotReady =>
+      'the device is not connected, or busy with another command.';
 
   @override
   String refusalBelowHorizonLimit(String altitude, String limit) {
@@ -8451,11 +8532,6 @@ class AppLocalizationsPt extends AppLocalizations {
       'The camera points nearly due east or west of the pole, where this readout reads the altitude bolt poorly. Trust the result after Done, or start again with the scope nearer the pole.';
 
   @override
-  String versionMismatchWarning(String server, String app) {
-    return 'Server $server and app $app differ; update both from the same release.';
-  }
-
-  @override
   String get polarKnobEastDirection => 'Turn direction';
 
   @override
@@ -8797,7 +8873,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get searchWordsSettingsAll =>
-      'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats';
+      'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats software updates versions';
 
   @override
   String get deviceClearanceLimitChange => 'Change the clearance limit';
@@ -11620,8 +11696,7 @@ class AppLocalizationsPt extends AppLocalizations {
       'The SBC has too little free space. Free some space or use a larger card, then try again.';
 
   @override
-  String get boxProblemApt =>
-      'The SBC refused to install the packages. Restart the SBC, then try again.';
+  String get boxProblemApt => 'The SBC could not install the packages.';
 
   @override
   String get boxProblemStart =>
@@ -11662,6 +11737,161 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String boxProblemUnknown(String words) {
     return 'The SBC says: $words';
+  }
+
+  @override
+  String get softwareTitle => 'Software & updates';
+
+  @override
+  String get softwareNotInstalled => 'not installed';
+
+  @override
+  String softwareNew(String version) {
+    return 'New: $version';
+  }
+
+  @override
+  String softwareAhead(String part) {
+    return '$part is newer than the released version. It stays as it is.';
+  }
+
+  @override
+  String softwareNotOnServer(String part) {
+    return 'The download server does not have $part for this SBC.';
+  }
+
+  @override
+  String get softwareUpToDate => 'Everything is up to date';
+
+  @override
+  String get softwareReady => 'An update is ready';
+
+  @override
+  String get softwareMissing => 'A part of Ara is missing';
+
+  @override
+  String get softwareReadyHint =>
+      'Your settings are saved first. The rig can’t be used until the update is done. If it does not work, the old versions come back by themselves where possible.';
+
+  @override
+  String get softwareUpdateNow => 'Update now';
+
+  @override
+  String get softwareCheckAgain => 'Check again';
+
+  @override
+  String get softwareChecking => 'Looking for updates…';
+
+  @override
+  String get softwareNoInternet =>
+      'The SBC has no internet for updates. Ara works without it.';
+
+  @override
+  String get softwareClockWrong =>
+      'The SBC’s clock is wrong, so it can’t look for updates. Connect it to the internet, wait a minute, then check again.';
+
+  @override
+  String get softwareChecksOff =>
+      'This SBC does not look for updates. That is switched off in AlpacaBridge.';
+
+  @override
+  String get softwareNoAnswer =>
+      'The app can’t look for updates, because AlpacaBridge does not answer on this SBC.';
+
+  @override
+  String get softwareNoRig =>
+      'Connect to your rig to see what is installed on it.';
+
+  @override
+  String get softwareTooOld =>
+      'AlpacaBridge on this SBC is too old to update Ara, and there is no newer one to download.';
+
+  @override
+  String get softwareBridgeDone => 'AlpacaBridge is updated';
+
+  @override
+  String get softwareBridgeOnly =>
+      'It can’t update Ara from the app yet. Check again later.';
+
+  @override
+  String get softwareCannot =>
+      'This SBC can’t be updated from the app, because AlpacaBridge was not installed as a package.';
+
+  @override
+  String get softwareAsking => 'Asking whether the rig is free…';
+
+  @override
+  String get softwareUpdating => 'The SBC is being updated';
+
+  @override
+  String get softwareUpdatingShort => 'Updating';
+
+  @override
+  String get softwarePartTwo => 'Step 2 of 2: updating the rest';
+
+  @override
+  String get softwareStepSave => 'Save your settings';
+
+  @override
+  String get softwarePuttingBack =>
+      'The update did not work. The old versions are coming back.';
+
+  @override
+  String get softwareLost =>
+      'The SBC has not answered for a long time. Check its power and its network.';
+
+  @override
+  String get softwareDone => 'The update is done';
+
+  @override
+  String get softwareRefused => 'The update did not start';
+
+  @override
+  String get softwareFailed => 'The update did not work';
+
+  @override
+  String get softwareBack => 'The old versions and your settings are back.';
+
+  @override
+  String get softwareNotBack =>
+      'Not every old version came back, so the rig may not work. Update again to repair it.';
+
+  @override
+  String get softwareStartFailed => 'A new version did not start.';
+
+  @override
+  String get softwarePartSilent => 'A part does not answer';
+
+  @override
+  String softwarePartSilentHint(String part) {
+    return '$part does not answer. Restart the SBC, then try again.';
+  }
+
+  @override
+  String get softwareInterrupted =>
+      'The update was interrupted, perhaps by a power cut.';
+
+  @override
+  String get boxProblemRigUnclear =>
+      'Ara Server does not say clearly whether the rig is free. Switching the SBC off and on may help.';
+
+  @override
+  String get boxProblemNotStarted =>
+      'The SBC did not hear the start. Try again.';
+
+  @override
+  String versionAppOlder(String app, String server) {
+    return 'This app ($app) is older than Ara on the SBC ($server). Update the app.';
+  }
+
+  @override
+  String versionServerOlder(String server, String app) {
+    return 'Ara on the SBC ($server) is older than this app ($app). Update the SBC in Settings, under Software & updates.';
+  }
+
+  @override
+  String versionTestBuild(String server, String app) {
+    return 'Ara on the SBC ($server) and this app ($app) have different versions, and one of them is a test build.';
   }
 }
 
@@ -14095,6 +14325,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get planActionPutBack => 'colocá-lo de volta';
 
   @override
+  String get planActionEndFlats => 'adicionar os flats do fim da noite';
+
+  @override
   String get planActionReorder => 'reordenar a fila';
 
   @override
@@ -14117,7 +14350,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get planRunEnding =>
-      'A sessão está terminando; este alvo não pode entrar nela.';
+      'A sessão está terminando; este alvo não pode entrar nela. Para fotografar de novo, pare a sessão e depois comece um novo plano.';
 
   @override
   String get planQueueBusy =>
@@ -19524,7 +19757,87 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get refusalStorageUnavailable =>
-      'O disco de armazenamento não foi encontrado. Reconecte-o e tente de novo.';
+      'Não há disco de armazenamento. Conecte o seu disco, ou escolha um em Configurações de armazenamento, e tente de novo.';
+
+  @override
+  String refusalStorageFull(String free) {
+    return 'O disco de armazenamento está cheio: $free GB livres. Libere espaço, ou escolha outro disco em Configurações de armazenamento, e tente de novo.';
+  }
+
+  @override
+  String get refusalBahtinovFocusActive =>
+      'A leitura de Bahtinov está em andamento. Conclua-a, tire a máscara e tente de novo.';
+
+  @override
+  String get refusalNoTargetInHand =>
+      'O plano não está em um alvo agora, então não há nenhum para pular.';
+
+  @override
+  String get refusalFrameCatalogUnavailable =>
+      'O Ara no seu setup não consegue adicionar quadros à biblioteca dele agora. Reinicie o Ara no seu setup e tente de novo.';
+
+  @override
+  String get refusalOffsetCalibrationActive =>
+      'Uma calibração dos offsets de foco está em andamento. Pare-a, ou espere ela terminar, e tente de novo.';
+
+  @override
+  String refusalAnotherRoutineRunning(String routine) {
+    String _temp0 = intl.Intl.selectLogic(routine, {
+      'plan': 'Um plano está em andamento.',
+      'polar_align': 'O alinhamento polar está em andamento.',
+      'center': 'O centramento está em andamento.',
+      'end_night': 'O Encerrar noite está em andamento.',
+      'guiding_step': 'A etapa de Guiagem está em andamento.',
+      'position_check':
+          'A verificação da posição da montagem está em andamento.',
+      'offset_calibration':
+          'Uma calibração dos offsets de foco está em andamento.',
+      'autofocus': 'O foco automático está em andamento.',
+      'bahtinov': 'A leitura de Bahtinov está em andamento.',
+      'guide_focus': 'O foco ao vivo da câmera de guia está em andamento.',
+      'guide_darks': 'A criação dos darks de guiagem está em andamento.',
+      'rotation': 'A leitura de Girar câmera está em andamento.',
+      'live_view': 'O Live View está em andamento.',
+      'other':
+          'Um plano ou outra rotina está usando uma câmera ou o focalizador.',
+    });
+    return '$_temp0 Espere terminar, ou cancele, e tente de novo.';
+  }
+
+  @override
+  String refusalDevicesNotConnected(String missing) {
+    String _temp0 = intl.Intl.selectLogic(missing, {
+      'camera_focuser': 'A câmera e o focalizador não estão conectados.',
+      'camera_filter_wheel':
+          'A câmera e a roda de filtros não estão conectadas.',
+      'focuser_filter_wheel':
+          'O focalizador e a roda de filtros não estão conectados.',
+      'other':
+          'A câmera, o focalizador e a roda de filtros não estão conectados.',
+    });
+    return '$_temp0 Conecte tudo e tente de novo.';
+  }
+
+  @override
+  String get refusalFocuserNotConnected =>
+      'Nenhum focalizador está conectado. Conecte-o e tente de novo.';
+
+  @override
+  String get refusalFilterWheelNotConnected =>
+      'Nenhuma roda de filtros está conectada. Conecte-a e tente de novo.';
+
+  @override
+  String get runNowhereToSaveTitle => 'Não é possível salvar os quadros';
+
+  @override
+  String get paletteActionStartTracking => 'iniciar o rastreamento';
+
+  @override
+  String get paletteActionCoolerOff => 'desligar a refrigeração';
+
+  @override
+  String get paletteDeviceNotReady =>
+      'o dispositivo não está conectado, ou está ocupado com outro comando.';
 
   @override
   String refusalBelowHorizonLimit(String altitude, String limit) {
@@ -20179,11 +20492,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'A câmera aponta quase a leste ou a oeste do polo, onde esta leitura mede mal o parafuso de altitude. Confie no resultado depois de Concluir, ou comece de novo com o telescópio mais perto do polo.';
 
   @override
-  String versionMismatchWarning(String server, String app) {
-    return 'O servidor $server e o app $app são de versões diferentes; atualize os dois a partir da mesma versão.';
-  }
-
-  @override
   String get polarKnobEastDirection => 'Direção do giro';
 
   @override
@@ -20535,7 +20843,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get searchWordsSettingsAll =>
-      'avançado segurança inseguro limites clima tempo sem vigilância folga notificações alertas alarme som push plate solving autofoco foco polar nomes filtros arquivos calibração cúpula backup servidor reiniciar log estatísticas configurações';
+      'avançado segurança inseguro limites clima tempo sem vigilância folga notificações alertas alarme som push plate solving autofoco foco polar nomes filtros arquivos calibração cúpula backup servidor reiniciar log estatísticas configurações software atualizações versões';
 
   @override
   String get deviceClearanceLimitChange => 'Alterar o limite de folga';
@@ -23386,8 +23694,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'O SBC tem pouco espaço livre. Libere espaço ou use um cartão maior e tente de novo.';
 
   @override
-  String get boxProblemApt =>
-      'O SBC recusou a instalação dos pacotes. Reinicie o SBC e tente de novo.';
+  String get boxProblemApt => 'O SBC não conseguiu instalar os pacotes.';
 
   @override
   String get boxProblemStart =>
@@ -23428,5 +23735,160 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String boxProblemUnknown(String words) {
     return 'O SBC diz: $words';
+  }
+
+  @override
+  String get softwareTitle => 'Software e atualizações';
+
+  @override
+  String get softwareNotInstalled => 'não instalado';
+
+  @override
+  String softwareNew(String version) {
+    return 'Novo: $version';
+  }
+
+  @override
+  String softwareAhead(String part) {
+    return '$part é mais novo que a versão publicada. Ele fica como está.';
+  }
+
+  @override
+  String softwareNotOnServer(String part) {
+    return 'O servidor de download não tem $part para este SBC.';
+  }
+
+  @override
+  String get softwareUpToDate => 'Tudo está atualizado';
+
+  @override
+  String get softwareReady => 'Há uma atualização';
+
+  @override
+  String get softwareMissing => 'Falta uma parte do Ara';
+
+  @override
+  String get softwareReadyHint =>
+      'Seus ajustes são salvos antes. O setup não pode ser usado até a atualização terminar. Se ela não funcionar, as versões antigas voltam sozinhas, quando possível.';
+
+  @override
+  String get softwareUpdateNow => 'Atualizar agora';
+
+  @override
+  String get softwareCheckAgain => 'Verificar de novo';
+
+  @override
+  String get softwareChecking => 'Procurando atualizações…';
+
+  @override
+  String get softwareNoInternet =>
+      'O SBC está sem internet para atualizações. O Ara funciona sem ela.';
+
+  @override
+  String get softwareClockWrong =>
+      'O relógio do SBC está errado, e por isso ele não consegue procurar atualizações. Conecte-o à internet, espere um minuto e verifique de novo.';
+
+  @override
+  String get softwareChecksOff =>
+      'Este SBC não procura atualizações. Isso está desligado no AlpacaBridge.';
+
+  @override
+  String get softwareNoAnswer =>
+      'O app não consegue procurar atualizações, porque o AlpacaBridge não responde neste SBC.';
+
+  @override
+  String get softwareNoRig =>
+      'Conecte-se ao setup para ver o que está instalado nele.';
+
+  @override
+  String get softwareTooOld =>
+      'O AlpacaBridge deste SBC é antigo demais para atualizar o Ara, e não há um mais novo para baixar.';
+
+  @override
+  String get softwareBridgeDone => 'O AlpacaBridge está atualizado';
+
+  @override
+  String get softwareBridgeOnly =>
+      'Ele ainda não consegue atualizar o Ara pelo app. Verifique de novo mais tarde.';
+
+  @override
+  String get softwareCannot =>
+      'Este SBC não pode ser atualizado pelo app, porque o AlpacaBridge não foi instalado como pacote.';
+
+  @override
+  String get softwareAsking => 'Verificando se o setup está livre…';
+
+  @override
+  String get softwareUpdating => 'O SBC está sendo atualizado';
+
+  @override
+  String get softwareUpdatingShort => 'Atualizando';
+
+  @override
+  String get softwarePartTwo => 'Etapa 2 de 2: atualizando o resto';
+
+  @override
+  String get softwareStepSave => 'Salvar seus ajustes';
+
+  @override
+  String get softwarePuttingBack =>
+      'A atualização não funcionou. As versões antigas estão voltando.';
+
+  @override
+  String get softwareLost =>
+      'O SBC não responde há muito tempo. Verifique a energia e a rede dele.';
+
+  @override
+  String get softwareDone => 'A atualização terminou';
+
+  @override
+  String get softwareRefused => 'A atualização não começou';
+
+  @override
+  String get softwareFailed => 'A atualização não funcionou';
+
+  @override
+  String get softwareBack => 'As versões antigas e seus ajustes voltaram.';
+
+  @override
+  String get softwareNotBack =>
+      'Nem todas as versões antigas voltaram, e o setup pode não funcionar. Atualize de novo para consertá-lo.';
+
+  @override
+  String get softwareStartFailed => 'Uma versão nova não iniciou.';
+
+  @override
+  String get softwarePartSilent => 'Uma parte não responde';
+
+  @override
+  String softwarePartSilentHint(String part) {
+    return '$part não responde. Reinicie o SBC e tente de novo.';
+  }
+
+  @override
+  String get softwareInterrupted =>
+      'A atualização foi interrompida, talvez por falta de energia.';
+
+  @override
+  String get boxProblemRigUnclear =>
+      'O Ara Server não diz com clareza se o setup está livre. Desligar e ligar o SBC pode ajudar.';
+
+  @override
+  String get boxProblemNotStarted =>
+      'O SBC não recebeu o início. Tente de novo.';
+
+  @override
+  String versionAppOlder(String app, String server) {
+    return 'Este app ($app) é mais antigo que o Ara no SBC ($server). Atualize o app.';
+  }
+
+  @override
+  String versionServerOlder(String server, String app) {
+    return 'O Ara no SBC ($server) é mais antigo que este app ($app). Atualize o SBC em Ajustes, em Software e atualizações.';
+  }
+
+  @override
+  String versionTestBuild(String server, String app) {
+    return 'O Ara no SBC ($server) e este app ($app) têm versões diferentes, e um deles é uma versão de teste.';
   }
 }

@@ -1109,6 +1109,7 @@ List<Widget> _messageActions(
       ),
     MonitorVerdictKind.rigShutsDown => (l10n.shutdownGoing, null),
     MonitorVerdictKind.rigRestarts => (l10n.shutdownRestarting, null),
+    MonitorVerdictKind.rigUpdates => (l10n.softwareUpdating, null),
     MonitorVerdictKind.deviceDropped => (l10n.monitorDeviceDropped(device(v.device!)), l10n.monitorDeviceDroppedReason),
     MonitorVerdictKind.unsafe => (
         v.breach == null ? l10n.deviceUnsafe : '${l10n.deviceUnsafe} · ${simpleWeatherBreachText(l10n, v.breach!)}',

@@ -58,6 +58,7 @@ import '../../state/imaging/live_view_state.dart';
 import '../../state/night_mode_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../state/shutdown_state.dart';
+import '../../state/software_state.dart' show RigAway, rigAwayProvider;
 import '../../state/simple_calibration_state.dart'
     show simpleCalibrationPickProvider;
 import '../../state/simple_recent_state.dart' show bundledNameIndexProvider;
@@ -131,6 +132,7 @@ import '../../widgets/sky_atlas/sky_slot.dart';
 import '../../widgets/sky_atlas/stellarium_view.dart';
 import '../../widgets/shutdown_button.dart';
 import '../../widgets/switch_look.dart';
+import '../../widgets/update_dot.dart';
 import '../../widgets/version_mismatch_warning.dart';
 import '../library/image_library_screen.dart';
 import '../settings/settings_shell.dart';
@@ -828,6 +830,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   /// The guider's settings page, over Simple Mode: its camera and mount are
   /// chosen there. Selected by id, as a tap on its dot opens its window.
   void _openGuiderPage() => _openFullPage('eq.guider');
+
+  void _openUpdates() => _openFullPage('app.updates');
 
   void _openFullPage(String panel) {
     ref.read(selectedSettingsPanelProvider.notifier).select(panel);
@@ -1749,8 +1753,10 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     }
     final linkUp = ref.watch(serverLinkUpProvider);
     // Shut down or restarted by a person: nothing to connect to now, and the
-    // shutdown window says how far it is.
-    final noRig = !linkUp && !ref.watch(rigLeavesProvider);
+    // shutdown window says how far it is. While the SBC is updated the card and
+    // its bar say that.
+    final away = ref.watch(rigAwayProvider);
+    final noRig = !linkUp && (away == null || away == RigAway.updates);
     // #1559 — the next drop starts with the bar again.
     ref.listen(serverLinkUpProvider, (_, up) {
       if (up) {
@@ -2572,6 +2578,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   onSettings: () => _openMenu(),
                                   onDevices: () =>
                                       _openMenu(section: 'Devices'),
+                                  onUpdates: _openUpdates,
                                   onFullUi: _leaveForFullUi,
                                 ),
                               ),
@@ -3135,6 +3142,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                           _openSettings(SettingsPlace.list),
                                         ),
                                         onGuiderPage: _openGuiderPage,
+                                        onUpdates: _openUpdates,
                                         onClose: () => setState(_closePopover),
                                       ),
                                     ),
@@ -3627,13 +3635,16 @@ TextStyle get _kStripNote => kSimpleText.copyWith(fontWeight: FontWeight.w600);
 /// The note's vertical padding and horizontal padding as a button.
 const _kNotePadding = EdgeInsets.symmetric(horizontal: 12, vertical: 8);
 
-/// The note's words: no gear, no rig, or a rig that a person shut down.
+/// The note's words: no gear, no rig, or why the rig is away.
 String _stripNote(AppLocalizations l10n, WidgetRef ref) {
   if (ref.watch(serverLinkUpProvider)) return l10n.shellNoDevices;
-  if (!ref.watch(rigLeavesProvider)) return l10n.shellRigNotConnected;
-  return ref.watch(shutdownProvider.select((s) => s.restart))
-      ? l10n.shutdownRestarting
-      : l10n.shutdownGoing;
+  return switch (ref.watch(rigAwayProvider)) {
+    null => l10n.shellRigNotConnected,
+    RigAway.restarts => l10n.shutdownRestarting,
+    RigAway.shutsDown => l10n.shutdownGoing,
+    RigAway.updates => l10n.softwareUpdatingShort,
+    RigAway.asks => l10n.simpleRigConnecting,
+  };
 }
 
 /// What the strip's row has for the Ara mark, the device icons and the buttons.
@@ -3689,6 +3700,7 @@ class _StatusStrip extends ConsumerWidget {
     required this.onSearch,
     required this.onSettings,
     required this.onDevices,
+    required this.onUpdates,
     required this.gearOpen,
     required this.onGear,
     required this.onFullUi,
@@ -3702,6 +3714,9 @@ class _StatusStrip extends ConsumerWidget {
 
   /// Opens Settings › Devices (the no-devices note).
   final VoidCallback onDevices;
+
+  /// Opens Software & updates (the note while the SBC is updated).
+  final VoidCallback onUpdates;
 
   /// Upright, the one button for all devices ([_GearButton]).
   final bool gearOpen;
@@ -3725,9 +3740,12 @@ class _StatusStrip extends ConsumerWidget {
       AsyncData(:final value) => value,
       _ => false,
     };
-    final leaving = ref.watch(rigLeavesProvider);
+    final up = ref.watch(serverLinkUpProvider);
+    // An update may bring the link back before it is over.
+    final away = up ? null : ref.watch(rigAwayProvider);
+    final leaving = away != null;
     // A rig that a person shut down is no fault: its note is not amber.
-    final linkUp = ref.watch(serverLinkUpProvider) || leaving;
+    final linkUp = up || leaving;
     final anyDevice = _anyDeviceShown(ref);
     final twoRows =
         !side &&
@@ -3755,9 +3773,12 @@ class _StatusStrip extends ConsumerWidget {
           )
         : TextButton(
             key: const Key('simple-no-devices'),
-            onPressed: leaving
-                ? () => ref.read(shutdownProvider.notifier).show()
-                : onDevices,
+            onPressed: switch (away) {
+              RigAway.shutsDown || RigAway.restarts =>
+                () => ref.read(shutdownProvider.notifier).show(),
+              RigAway.updates => onUpdates,
+              RigAway.asks || null => onDevices,
+            },
             // No rig is amber (needs a look), not the link blue, which reads
             // as connecting.
             style: twoRows
@@ -3842,9 +3863,15 @@ class _StatusStrip extends ConsumerWidget {
       ),
       SwitchLookButton(style: tight, onPressed: onFullUi),
       IconButton(
-        icon: const Icon(Icons.settings_outlined, size: 22),
+        icon: const UpdateDot(
+          child: Icon(Icons.settings_outlined, size: 22),
+        ),
         style: lit(_Popover.menu),
-        tooltip: context.l10n.shellSettings,
+        tooltip: withUpdate(
+          ref,
+          context.l10n.shellSettings,
+          context.l10n.softwareReady,
+        ),
         onPressed: onSettings,
       ),
       ShutdownButton(
@@ -4662,6 +4689,7 @@ class _SettingsSheet extends ConsumerStatefulWidget {
     required this.onClose,
     required this.onAll,
     required this.onGuiderPage,
+    required this.onUpdates,
     this.revealStorage = false,
     this.onOpenGuider,
     this.row,
@@ -4683,6 +4711,9 @@ class _SettingsSheet extends ConsumerStatefulWidget {
 
   /// The guider's settings page, where its camera and mount are chosen.
   final VoidCallback onGuiderPage;
+
+  /// Software & updates, the page the full UI has.
+  final VoidCallback onUpdates;
 
   /// #1562 — the Rig page's Rig setup header, for the Guider calibration:
   /// closes Settings and shows Guider mode.
@@ -4853,6 +4884,12 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
                     PhoneGroup(
                       rows: [
                         PhoneRow(
+                          key: const Key('simple-software'),
+                          label: l10n.softwareTitle,
+                          trailing: const UpdateDot(),
+                          onTap: widget.onUpdates,
+                        ),
+                        PhoneRow(
                           key: const Key('simple-all-settings'),
                           label: l10n.settingsAll,
                           onTap: widget.onAll,
@@ -4877,7 +4914,13 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
     Widget body,
   ) {
     final l10n = context.l10n;
-    Widget row(String name, String title, Widget icon, {VoidCallback? onTap}) {
+    Widget row(
+      String name,
+      String title,
+      Widget icon, {
+      VoidCallback? onTap,
+      String? id,
+    }) {
       final picked = onTap == null && _section == name;
       return Semantics(
         key: name == widget.section ? _openedOn : null,
@@ -4886,7 +4929,7 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
           color: picked ? AraColors.selectionTint : Colors.transparent,
           child: PhoneRow(
             key: Key(
-              onTap == null ? 'simple-menu-nav-$name' : 'simple-all-settings',
+              id ?? 'simple-menu-nav-$name',
             ),
             leading: SizedBox(width: 24, child: Center(child: icon)),
             label: title,
@@ -4922,10 +4965,18 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
                   glyph(Icons.settings_input_component_outlined),
                 ),
                 row(
+                  'Software',
+                  l10n.softwareTitle,
+                  UpdateDot(child: glyph(Icons.system_update_alt)),
+                  onTap: widget.onUpdates,
+                  id: 'simple-software',
+                ),
+                row(
                   'All',
                   l10n.settingsAll,
                   glyph(Icons.tune),
                   onTap: widget.onAll,
+                  id: 'simple-all-settings',
                 ),
               ],
             ),

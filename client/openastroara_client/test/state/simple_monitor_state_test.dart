@@ -35,6 +35,7 @@ import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_monitor_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart';
+import 'package:openastroara/state/software_state.dart' show RigAway, rigAwayProvider;
 import 'package:openastroara/state/stats/guiding_rms_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/widgets/imaging/histogram_strip.dart';
@@ -152,6 +153,15 @@ class _Link extends Notifier<bool> {
 
 final _link = NotifierProvider<_Link, bool>(_Link.new);
 
+/// Why the rig does not answer, when that is no fault.
+class _Away extends Notifier<RigAway?> {
+  @override
+  RigAway? build() => null;
+  void set(RigAway? v) => state = v;
+}
+
+final _away = NotifierProvider<_Away, RigAway?>(_Away.new);
+
 final _t0 = DateTime(2026, 11, 11, 23, 52);
 
 final _histogram = FrameHistogram(
@@ -248,6 +258,7 @@ Future<_Rig> _rig({
       clockProvider.overrideWithValue(() => rig.now),
       monitorClockProvider.overrideWith(_Clock.new),
       serverLinkUpProvider.overrideWith((ref) => ref.watch(_link)),
+      rigAwayProvider.overrideWith((ref) => ref.watch(_away)),
       skyClockProvider.overrideWith((ref) => const Stream<int>.empty()),
       wsEventsProvider.overrideWith((ref) => events),
       frameHistogramProvider.overrideWith((ref, id) async => _histogram),
@@ -574,6 +585,24 @@ void main() {
       expect(calm.read().verdict.message?.title, 'Mount NOT parked');
       messages.show(SimpleMessageKind.question, 'Swap in Ha', actions: [SimpleMessageAction('Confirm', () {})]);
       expect(calm.read().verdict.kind, MonitorVerdictKind.question);
+    });
+
+    test('a rig whose SBC is being updated is no fault, nor one that is not asked yet', () async {
+      final r = await _rig(run: _running());
+      expect(r.read().verdict.kind, MonitorVerdictKind.allGood);
+      r.c.read(_away.notifier).set(RigAway.asks);
+      r.c.read(_link.notifier).set(false);
+      await pumpEventQueue();
+      expect(r.read().verdict.kind, MonitorVerdictKind.allGood, reason: 'too early to say');
+      r.c.read(_away.notifier).set(RigAway.updates);
+      await pumpEventQueue();
+      final v = r.read().verdict;
+      expect((v.kind, v.status), (MonitorVerdictKind.rigUpdates, MonitorStatus.changing));
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(monitorVerdictText(en, r.read(), r.now).$1, 'The SBC is being updated');
+      r.c.read(_away.notifier).set(null);
+      await pumpEventQueue();
+      expect(r.read().verdict.kind, MonitorVerdictKind.linkLost);
     });
 
     test('with the link lost, a failed Stop still takes the top line (re-audit 3)', () async {

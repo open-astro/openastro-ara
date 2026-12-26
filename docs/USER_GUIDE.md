@@ -852,6 +852,23 @@ what to check.
 With no rig connected the button is off. A rig with older software cannot be shut down with it: it
 would move the mount without asking you, so Ara says that the rig needs an update.
 
+### Updating the software on the rig
+
+**Settings, Software & updates** shows the versions of the app, Ara Server with Ara Solver, Ara Guider
+and AlpacaBridge. A small dot on the settings gear says that something newer is there. **Update now**
+updates everything on the rig's computer (the SBC) in one go: it saves your settings, installs the new
+versions and tests that they answer. If they do not, the old versions and your settings come back by
+themselves where possible, and the page says so.
+
+- An update does not start while the rig works or the mount tracks. Ara says why, and never stops
+  anything for it.
+- Leave the SBC switched on. You may close the page or the app: the update goes on. Every other device
+  that uses the rig says that the SBC is being updated instead of warning you of a lost rig.
+- An SBC with an older AlpacaBridge updates that first, and then the rest by itself. AlpacaBridge's own
+  update has no way back to the old version.
+- Without internet at a dark site nothing changes: the page shows what is installed, and Ara works.
+- The app itself is not updated here. If it is older than Ara on the SBC, it says so.
+
 ## 8. Image library and stats
 
 - **Library** organizes frames by session/target with a frame viewer (stretch presets + manual),
