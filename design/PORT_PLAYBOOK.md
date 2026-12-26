@@ -347,7 +347,7 @@ Delete unconditionally:
 - All `NINA/External/<vendor>/` folders containing bundled DLLs
 - `Accord.Imaging/` — audit first; if anything kept truly references it, vendor only the specific source files needed and delete the rest. *(Audited and deleted in #1386: nothing referenced it; the three Accord.Math/Statistics calls were replaced by System.Numerics, a twelve-line interpolation and Box-Muller.)*
 
-For each deleted equipment device class, **leave the abstraction interface** (`ICamera`, `ITelescope`, `IFocuser`, `IFilterWheel`, `IRotator`, `IFlatPanel`, `ISwitch`, `IWeatherData`, `IDome`, `ISafetyMonitor`, `IGuider`) intact in `OpenAstroAra.Equipment` — only concrete implementations are deleted.
+For each deleted equipment device class, **leave the abstraction interface** (`ICamera`, `ITelescope`, `IFocuser`, `IFilterWheel`, `IRotator`, `IFlatPanel`, `ISwitch`, `IWeatherData`, `IDome`, `ISafetyMonitor`, `IGuider`) intact in `OpenAstroAra.Equipment` — only concrete implementations are deleted. *(Superseded for `ICamera`, `ITelescope`, `IFocuser`, `IFilterWheel`, `IRotator`, `IWeatherData` and `ISafetyMonitor`: nothing used them, and #1546 deleted them.)*
 
 Update `OpenAstroAra.sln` to remove deleted project references.
 
