@@ -1329,9 +1329,15 @@ void main() {
 
   _same('the power window', (w) async {
     await w.tap('shutdown-button');
-    w.look('Shut down', ['shutdown-other', 'shutdown-go']);
-    await w.tap('shutdown-other');
-    w.look('Restart', ['shutdown-other', 'shutdown-go']);
+    w.look('Shut down', [
+      'shutdown-instead-restart',
+      'shutdown-instead-keepOn',
+      'shutdown-go',
+    ]);
+    await w.tap('shutdown-instead-restart');
+    w.look('Restart', ['shutdown-instead-shutDown', 'shutdown-go']);
+    await w.tap('shutdown-instead-keepOn');
+    w.look('Keep the computer on', ['shutdown-instead-shutDown', 'shutdown-go']);
   });
   _same('the power window while the rig goes down', (w) async {
     await w.tap('shutdown-button');
