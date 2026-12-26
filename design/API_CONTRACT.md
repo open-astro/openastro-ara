@@ -3316,3 +3316,20 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/EquipmentEndpoints.cs` (`ChangeFilterAsync`, `ReportFilterInstalledAsync`, `CancelManualSwapAsync`, `ConnectCameraAsync`), `Endpoints/AutofocusEndpoints.cs`, `Services/FilterWheelService.cs`, `Services/ManualFilterWheelService.cs` (`ValidatePosition`). Tests `MovedRefusalAnswersTest`, `PreferenceSyncWiringTest`, `EquipmentEndpointsFilterWheelTest`.
 
 **Related:** #1847, #1298, #1675, the 2026-12-25 #1847 entry above, ADR 0022
+
+## 2026-12-26 — A hand-swapped filter that is asked for again, and the guider's calibration under the Guiding step (#1185)
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/filterwheel/change` and a plan's filter change on the manual filter wheel, with the event `equipment.filter_wheel.manual_swap`; `POST /api/v1/equipment/guider/live/calibration/clear`. No new routes.
+
+**Decision:**
+- When the filter that the manual wheel already waits for is asked for again, the daemon publishes `equipment.filter_wheel.manual_swap` again, with `asked_again: true`. The key is in the payload only then. A client brings the question back, also when the user put it away with Later. Before, nothing was sent.
+- A plan that asks again posts the notification again too, as nobody may be at the screen. `POST .../filterwheel/change` does not.
+- `POST .../live/calibration/clear` answers 409 with the reason `another-routine-running` and the `routine` `guiding_step` while the Checklist's Guiding step runs: the step makes a calibration and guides on it. The daemon's own clear, for a mount or guide camera that changed, goes on.
+
+**Reasoning:** a plan that waits for a filter stands still until somebody answers, so the question must not stay away.
+
+**Compatibility:** additive. An older client reads the repeated event as the same open question and shows nothing new. It shows `detail` for the refusal, as it does for each 409 of this endpoint.
+
+**Spec ref:** `Services/ManualFilterWheelService.cs` (`RequestSwap`), `Services/EquipmentEventPublisher.cs` (`ManualFilterSwap`), `Endpoints/EquipmentEndpoints.cs` (`ClearGuiderCalibrationAsync`); client `lib/state/rig_prompts_state.dart`, `lib/widgets/imaging/guide_camera_panel.dart`. Tests `ManualFilterWheelServiceTest`, `EquipmentEndpointsGuiderCalibrationTest`, `rig_prompts_state_test`, `guide_camera_panel_test`.
+
+**Related:** #1185, #1298, ADR 0021, ADR 0022

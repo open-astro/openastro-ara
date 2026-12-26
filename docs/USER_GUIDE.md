@@ -248,7 +248,10 @@ The **Sequencer** tab is where the night gets defined.
 - Build sequences in the tree editor: drag instructions from the catalog, reorder by drag,
   edit coordinates/filters inline, and **Validate** checks the plan against connected gear.
 - **Import from NINA** — existing NINA JSON sequences import with high fidelity (the common
-  instruction set executes natively; anything unknown is shown and skipped safely).
+  instruction set executes natively; anything unknown is shown and skipped safely). **Loop While Safe**
+  and **Loop While Unsafe** follow your safety monitor: a monitor that is not connected, or cannot be
+  read, is not safe. If Ara does not know a loop condition, the block that has it does not run, and the
+  import names that block before you accept it.
 - Templates let you save shapes you reuse ("LRGB target", "flats at dawn").
 - Start/pause/resume/abort from the toolbar; a running sequence's file is protected from edits.
 - **Exposure length** — a new plan starts each filter at the length recommended for your telescope,
