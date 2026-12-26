@@ -1290,6 +1290,10 @@
   "@polarStart": {
     "description": "Polar align shutter button's spoken label when idle"
   },
+  "polarTapShutter": "Tap the shutter to start Polar align",
+  "@polarTapShutter": {
+    "description": "Polar align: hint in the middle of the screen before the first picture"
+  },
   "polarStop": "Stop",
   "@polarStop": {
     "description": "Polar align shutter button's spoken label while the routine runs"
@@ -1756,7 +1760,7 @@
   },
   "shellTapForControls": "Tap the picture for the controls",
   "@shellTapForControls": {
-    "description": "Over the full picture on a sideways phone, whose controls are hidden"
+    "description": "Over the full picture, whose controls are hidden"
   },
   "shellShowControls": "Show controls",
   "@shellShowControls": {
@@ -2353,6 +2357,10 @@
   "planPickTargetFirst": "Pick a target first",
   "@planPickTargetFirst": {
     "description": "Shutter screen-reader label: nothing to start yet"
+  },
+  "planTapShutter": "Tap the shutter to start the plan",
+  "@planTapShutter": {
+    "description": "Plan with a target: hint in the middle of the screen before the first picture"
   },
   "planStartImaging": "Start imaging",
   "@planStartImaging": {
@@ -3834,6 +3842,22 @@
   "@focusStopBahtinov": {
     "description": "Screen reader label of Focus's shutter on Manual while it reads"
   },
+  "focusTapShutter": "Tap the shutter to start Autofocus",
+  "@focusTapShutter": {
+    "description": "Focus on Auto: hint in the middle of the screen before the first picture"
+  },
+  "focusTapShutterBahtinov": "Tap the shutter to start the Bahtinov readout",
+  "@focusTapShutterBahtinov": {
+    "description": "Focus on Manual: hint in the middle of the screen before the first picture"
+  },
+  "focusTapShutterOffsets": "Tap the shutter to calibrate the focus offsets",
+  "@focusTapShutterOffsets": {
+    "description": "Focus on Offsets: hint in the middle of the screen before the first picture"
+  },
+  "focusTapShutterGuide": "Tap the shutter to start the guide camera's live focus",
+  "@focusTapShutterGuide": {
+    "description": "Focus on the guide camera: hint in the middle of the screen before the first picture"
+  },
   "focusWeakFitShort": "Weak curve fit (R² {r2}): run again if the sky has settled.",
   "@focusWeakFitShort": {
     "description": "Simple Focus panel: a finished autofocus whose curve fit was weak, short form",
@@ -4132,6 +4156,10 @@
   "guideTapShutter": "Tap the shutter to start guiding. It calibrates first when needed.",
   "@guideTapShutter": {
     "description": "Guide panel hint while idle"
+  },
+  "guideTapShutterShort": "Tap the shutter to start guiding",
+  "@guideTapShutterShort": {
+    "description": "Guider: hint in the middle of the screen before the first picture"
   },
   "guideConnectFirst": "Connect Camera (Guide) in Settings › Devices.",
   "@guideConnectFirst": {
@@ -6471,6 +6499,22 @@
   "calibrationShutterStop": "Stop calibration",
   "@calibrationShutterStop": {
     "description": "Calibration shutter's spoken label while its run goes"
+  },
+  "calibrationTapShutterFlats": "Tap the shutter to take the flats",
+  "@calibrationTapShutterFlats": {
+    "description": "Calibration, Flats: hint in the middle of the screen before the first picture"
+  },
+  "calibrationTapShutterDarks": "Tap the shutter to take the darks and bias you need",
+  "@calibrationTapShutterDarks": {
+    "description": "Calibration, Darks & bias: hint in the middle of the screen before the first picture"
+  },
+  "calibrationTapShutterGuideDarks": "Tap the shutter to take the guide camera's darks",
+  "@calibrationTapShutterGuideDarks": {
+    "description": "Calibration, Guide Camera: hint in the middle of the screen before the first picture"
+  },
+  "calibrationTapShutterGuideDefects": "Tap the shutter to map the guide camera's bad pixels",
+  "@calibrationTapShutterGuideDefects": {
+    "description": "Calibration, Guide Camera with its darks built: hint in the middle of the screen before the first picture"
   },
   "calibrationNothingMissing": "Nothing missing.",
   "@calibrationNothingMissing": {

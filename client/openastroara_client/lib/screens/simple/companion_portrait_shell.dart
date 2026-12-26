@@ -79,7 +79,8 @@ const double _kMiddle = 64;
 /// chip and the 60 px STOP. Every other mode and page is in the menu
 /// ([CompanionMenu]). Where large text leaves no room for that row with 8 px
 /// between its targets, the shutter and STOP take a row of their own, so no
-/// label is cut short and no target touches the next.
+/// label is cut short and no target touches the next. STOP is not the deck's:
+/// the shell draws it over the room left here, in the bottom right corner.
 class CompanionDeck extends ConsumerWidget {
   const CompanionDeck({
     super.key,
@@ -89,14 +90,12 @@ class CompanionDeck extends ConsumerWidget {
     required this.settingsOpen,
     required this.menuOpen,
     required this.sky,
-    required this.stop,
     required this.onMenu,
     required this.onSky,
     required this.onSettings,
   });
 
-  /// The panel's insets: the Settings veil leaves out Stop, which sits in the
-  /// corner they make.
+  /// The panel's insets: STOP sits in the corner they make.
   static const double padding = AraSpace.s8;
   static const double sidePadding = AraSpace.s8;
 
@@ -109,9 +108,6 @@ class CompanionDeck extends ConsumerWidget {
   final bool settingsOpen;
   final bool menuOpen;
   final bool sky;
-
-  /// The [CompanionStop], under a key of the shell's.
-  final Widget stop;
   final VoidCallback onMenu;
   final VoidCallback onSky;
   final VoidCallback onSettings;
@@ -149,6 +145,7 @@ class CompanionDeck extends ConsumerWidget {
       width: width,
     );
     final shutter = SimpleScreen.of(mode).shutter;
+    final stopRoom = SizedBox.square(dimension: stopSize);
     return SimplePanel(
       padding: const EdgeInsets.symmetric(
         vertical: padding,
@@ -182,7 +179,7 @@ class CompanionDeck extends ConsumerWidget {
                       const Spacer(),
                       chip(math.min(_kWide * scale, side - stopSize)),
                       const Spacer(),
-                      stop,
+                      stopRoom,
                     ],
                   ),
                 ),
@@ -203,7 +200,7 @@ class CompanionDeck extends ConsumerWidget {
               ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [shutter, stop],
+                children: [shutter, stopRoom],
               ),
             ],
           );
@@ -214,8 +211,8 @@ class CompanionDeck extends ConsumerWidget {
 }
 
 /// The sideways layout's deck, down the right edge where a thumb is: the menu,
-/// Sky Map, the shutter, the settings chip and STOP in the corner. Large text
-/// scrolls the others; STOP stays.
+/// Sky Map, the shutter, the settings chip and STOP in the corner, which the
+/// shell draws over the room left here. Large text scrolls the others.
 class CompanionSideBar extends ConsumerWidget {
   const CompanionSideBar({
     super.key,
@@ -225,7 +222,6 @@ class CompanionSideBar extends ConsumerWidget {
     required this.settingsOpen,
     required this.menuOpen,
     required this.sky,
-    required this.stop,
     required this.onMenu,
     required this.onSky,
     required this.onSettings,
@@ -237,9 +233,6 @@ class CompanionSideBar extends ConsumerWidget {
   final bool settingsOpen;
   final bool menuOpen;
   final bool sky;
-
-  /// The [CompanionStop], under a key of the shell's.
-  final Widget stop;
   final VoidCallback onMenu;
   final VoidCallback onSky;
   final VoidCallback onSettings;
@@ -250,7 +243,9 @@ class CompanionSideBar extends ConsumerWidget {
     final named = preflight ? SimpleModeScreen.preflight : mode;
     return CompanionSideBarFrame(
       key: const Key('companion-side-bar'),
-      stop: stop,
+      stop: SizedBox.square(
+        dimension: kSimpleStopSize * simpleRailScale(context),
+      ),
       children: [
         CompanionMenuButton(
           icon: named.icon,
@@ -296,8 +291,9 @@ class CompanionSideBarFrame extends StatelessWidget {
     required this.children,
   });
 
-  /// The [CompanionStop] under a [GlobalKey]: the keyboard changes the shape
-  /// around it, and a hold must go on in the other one.
+  /// A page's [CompanionStop] under a [GlobalKey]: the keyboard changes the
+  /// shape around it, and a hold must go on in the other one. On the main
+  /// screen the room for the shell's.
   final Widget stop;
   final List<Widget> children;
 

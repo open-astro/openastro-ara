@@ -992,6 +992,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get polarStart => 'Start Polar Alignment';
 
   @override
+  String get polarTapShutter => 'Tap the shutter to start Polar align';
+
+  @override
   String get polarStop => 'Stop';
 
   @override
@@ -1756,6 +1759,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get planPickTargetFirst => 'Pick a target first';
+
+  @override
+  String get planTapShutter => 'Tap the shutter to start the plan';
 
   @override
   String get planStartImaging => 'Start imaging';
@@ -3036,6 +3042,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get focusStopBahtinov => 'Stop the Bahtinov readout';
 
   @override
+  String get focusTapShutter => 'Tap the shutter to start Autofocus';
+
+  @override
+  String get focusTapShutterBahtinov =>
+      'Tap the shutter to start the Bahtinov readout';
+
+  @override
+  String get focusTapShutterOffsets =>
+      'Tap the shutter to calibrate the focus offsets';
+
+  @override
+  String get focusTapShutterGuide =>
+      'Tap the shutter to start the guide camera\'s live focus';
+
+  @override
   String focusWeakFitShort(String r2) {
     return 'Weak curve fit (R² $r2): run again if the sky has settled.';
   }
@@ -3251,6 +3272,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get guideTapShutter =>
       'Tap the shutter to start guiding. It calibrates first when needed.';
+
+  @override
+  String get guideTapShutterShort => 'Tap the shutter to start guiding';
 
   @override
   String get guideConnectFirst =>
@@ -5339,6 +5363,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get calibrationShutterStop => 'Stop calibration';
+
+  @override
+  String get calibrationTapShutterFlats => 'Tap the shutter to take the flats';
+
+  @override
+  String get calibrationTapShutterDarks =>
+      'Tap the shutter to take the darks and bias you need';
+
+  @override
+  String get calibrationTapShutterGuideDarks =>
+      'Tap the shutter to take the guide camera\'s darks';
+
+  @override
+  String get calibrationTapShutterGuideDefects =>
+      'Tap the shutter to map the guide camera\'s bad pixels';
 
   @override
   String get calibrationNothingMissing => 'Nothing missing.';
