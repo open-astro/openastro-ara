@@ -18,6 +18,8 @@ import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/services/guider_api.dart' show GuiderClient, GuideStartFailed;
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/models/guiding_assistant.dart';
+import 'package:openastroara/models/guiding_tune.dart';
+import 'package:openastroara/state/guider/guiding_tune_state.dart';
 import 'package:openastroara/state/guider/guider_live_state.dart';
 import 'package:openastroara/models/guider_calibration_view.dart';
 import 'package:openastroara/models/guider_live.dart';
@@ -220,6 +222,12 @@ GuiderLiveState _liveState({String app = 'Stopped', bool lock = false, bool cali
         'data': {'calibrated': calibrated},
       }),
     );
+
+/// The Guiding step on its way to the tuning spot.
+class _TuneMoves extends GuidingTuneNotifier {
+  @override
+  GuidingTuneState build() => const GuidingTuneState(tune: GuidingTune(state: 'moving'), loaded: true);
+}
 
 class _Live extends GuiderLiveNotifier {
   _Live([this.initial]);
@@ -925,6 +933,12 @@ void main() {
     expect(find.textContaining('Tap the shutter to start guiding'), findsOneWidget);
     expect(find.text('—'), findsNWidgets(3), reason: 'no RMS while idle, nor its RA and Dec');
     expect(find.textContaining('″'), findsNothing);
+  });
+
+  testWidgets('idle while the Guiding step moves the mount: no word on starting by the shutter', (tester) async {
+    await _pump(tester, _wire(runtime: 'stopped'), rig: [guidingTuneProvider.overrideWith(_TuneMoves.new)]);
+    expect(find.text('Moving to the tuning spot…'), findsOneWidget);
+    expect(find.textContaining('Tap the shutter to start guiding'), findsNothing);
   });
 
   testWidgets("Preflight's Guide step: idle, it says guiding starts with imaging, and offers Done", (tester) async {

@@ -112,7 +112,7 @@ public sealed partial class RotatorService : IRotatorMediator {
             return; // not connected: no-op (caller has already validated)
         }
         TrySync(client, NormalizeAngle(skyAngle));
-        _lifecycle.Refresh();
+        _lifecycle.RequestRefresh();
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -171,10 +171,10 @@ public sealed partial class RotatorService : IRotatorMediator {
             ResetDriftIfLive(client);
             throw;
         }
-        _lifecycle.Refresh();
-        // Prefer a direct device read for the returned angle so a single-flight RefreshCacheOnce that
-        // no-op'd against a concurrent timer tick can't report a stale value. If neither the live read
-        // nor the cache is available, report 0 ("unknown") rather than the requested target.
+        _lifecycle.RequestRefresh();
+        // Prefer a direct device read for the returned angle: with a tick in flight the refresh comes after
+        // that tick, and the cache can still be stale here. If neither the live read nor the cache is
+        // available, report 0 ("unknown") rather than the requested target.
         var settled = ReadAngle(client, useMechanical);
         return settled ?? CachedAngle(useMechanical);
     }

@@ -234,7 +234,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
     private async Task ChangeInBackgroundAsync(IFilterWheelDevice client, int position) {
         try {
             client.Position = (short)position; // triggers the wheel to rotate; Position reads -1 while moving
-            _lifecycle.Refresh();
+            _lifecycle.RequestRefresh();
             if (_focusOffset is { Enabled: true }) {
                 if (await WaitForPositionAsync(client, (short)position, CancellationToken.None).ConfigureAwait(false)) {
                     await ApplyFocusOffsetAsync(position, CancellationToken.None).ConfigureAwait(false);
@@ -340,7 +340,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
                 return;
             }
             client.Position = (short)DefaultSlot; // Position reads -1 while moving
-            _lifecycle.Refresh();
+            _lifecycle.RequestRefresh();
         } catch (Exception ex) {
             LogChangeFailed(ex, DefaultSlot);
         }

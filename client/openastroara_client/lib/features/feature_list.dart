@@ -1078,7 +1078,7 @@ const features = <Feature>[
     simple: ByItself(
       'you tap the picture',
       provenBy: 'test/screens/simple/simple_shell_test.dart',
-      test: 'a tap on the image hides everything (Stop too); the status stays and drops into the corner',
+      test: 'a tap on the image hides everything but Stop; the status stays and drops into the corner',
     ),
     full: ByItself(
       'you tap the picture',
