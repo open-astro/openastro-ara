@@ -34,6 +34,7 @@ import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_monitor_state.dart';
+import 'package:openastroara/state/simple_plan_frame_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart';
 import 'package:openastroara/state/software_state.dart' show RigAway, rigAwayProvider;
@@ -332,6 +333,24 @@ Future<_Rig> _rig({
   return rig;
 }
 
+/// The rig tells that a shot of [kind] began.
+Future<void> _hear(StreamController<WsEvent> ws, String kind, {required num seconds}) async {
+  ws.add(WsEvent(
+    type: 'camera.exposure_started',
+    ts: DateTime.utc(2026, 11, 11),
+    seq: 1,
+    payload: {
+      'frame_id': 'x',
+      'exposure_sec': seconds,
+      'started_utc': '2026-11-11T00:00:00Z',
+      'kind': kind,
+      'filter_name': null,
+    },
+  ));
+  await Future<void>.delayed(Duration.zero);
+  await Future<void>.delayed(Duration.zero);
+}
+
 void main() {
   test('a frame that the rig shortened counts down its own length on Monitor too (#1911)', () async {
     final rig = await _rig(
@@ -381,20 +400,7 @@ void main() {
         cam: _cam(runtime: 'exposing', pct: 50),
         events: ws.stream,
       );
-      ws.add(WsEvent(
-        type: 'camera.exposure_started',
-        ts: DateTime.utc(2026, 11, 11),
-        seq: 1,
-        payload: {
-          'frame_id': 'x',
-          'exposure_sec': 5,
-          'started_utc': '2026-11-11T00:00:00Z',
-          'kind': kind,
-          'filter_name': null,
-        },
-      ));
-      await Future<void>.delayed(Duration.zero);
-      await Future<void>.delayed(Duration.zero);
+      await _hear(ws, kind, seconds: 5);
       final now = rig.read().now;
       expect(now.word, MonitorNowWord.working);
       expect((now.frameEndsAt, now.frameSeconds), (null, null));
@@ -410,8 +416,51 @@ void main() {
     expect(rig.read().now.frameEndsAt, isNull);
   });
 
-  // An exposure step set to flats, then the words of the app's own flat steps
-  // (FlatCaptureService.cs): the step's name until its first frame is in.
+  // After Pause and Resume the rig takes the same light again, and its step keeps
+  // these words until the next one (SequencerService.ResumedDescription).
+  for (final heard in [true, false]) {
+    test('the light taken again after a Resume counts down (start heard: $heard)', () async {
+      final ws = StreamController<WsEvent>();
+      addTearDown(ws.close);
+      final rig = await _rig(
+        run: _running(step: 'Resumed — trying the step again'),
+        cam: _cam(runtime: 'exposing', pct: 50),
+        events: ws.stream,
+      );
+      if (heard) await _hear(ws, 'light', seconds: 180);
+      final now = rig.read().now;
+      expect((now.word, now.frameSeconds), (MonitorNowWord.exposing, 180));
+      expect(now.frameEndsAt, isNotNull);
+    });
+  }
+
+  // What the app heard start counts, whatever the step says: the panel's words
+  // stay until the first flat of a set is in, and "Centring" is only a text that
+  // is behind.
+  for (final (step, kind, countsDown) in const [
+    ('Flats (Ha): measuring the panel, probe 2', 'flat', false),
+    ('Exposure 3 s DARK — 4/30', 'dark', false),
+    ('Centring on M 42', 'light', true),
+  ]) {
+    test('a $kind the app heard start is an exposure while the rig says $step', () async {
+      final ws = StreamController<WsEvent>();
+      addTearDown(ws.close);
+      final rig = await _rig(
+        run: _running(step: step),
+        cam: _cam(runtime: 'exposing', pct: 50),
+        events: ws.stream,
+      );
+      await _hear(ws, kind, seconds: 180);
+      final now = rig.read().now;
+      expect(now.word, MonitorNowWord.exposing);
+      expect(now.frameEndsAt, countsDown ? isNotNull : isNull);
+      expect(simpleTakesFrame(step, kind, light: true), countsDown);
+    });
+  }
+
+  // An app opened in the middle of a flat goes by the step: an exposure step set
+  // to flats, or the app's own flat steps (FlatCaptureService.cs). Their names
+  // give way to the measuring of a panel, then to the count of the flats.
   for (final step in [
     'Exposure 3 s FLAT — 4/30',
     'Flat panel flats',

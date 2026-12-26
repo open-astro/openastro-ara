@@ -769,12 +769,11 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     final imaging = active &&
         !paused &&
         !awaitingUser &&
-        simpleTakesFrame(text) &&
-        !const {'plate-solve', 'analysis'}.contains(shot);
+        simpleTakesFrame(text, shot);
     final inHand = target == null ? null : simpleFrameInHand(target, done, text);
     final step = inHand?.step ?? -1;
     final sub = inHand?.seconds;
-    final end = imaging && sub != null && simpleTakesFrame(text, light: true) ? ref.watch(lightFrameEndProvider(sub)) : null;
+    final end = imaging && sub != null && simpleTakesFrame(text, shot, light: true) ? ref.watch(lightFrameEndProvider(sub)) : null;
     final frameEndsAt = end != null && end.isAfter(now) ? end : null;
     final exposing = imaging && (frameEndsAt != null || cam?.runtimeState == 'exposing');
 
