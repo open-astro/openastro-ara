@@ -1601,6 +1601,7 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
       body: Text(l.calibrationGuideDeleteBody),
       confirmLabel: l.calibrationGuideDelete,
       cancelLabel: l.planCancel,
+      deletes: true,
       style: kSimpleText,
       onConfirm: () {
         setState(() => _deleteAsk = null);

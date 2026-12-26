@@ -135,6 +135,7 @@ class InlineConfirm extends StatelessWidget {
     required this.cancelLabel,
     required this.onConfirm,
     required this.onCancel,
+    this.deletes = false,
     this.style,
   });
 
@@ -145,6 +146,9 @@ class InlineConfirm extends StatelessWidget {
   final String cancelLabel;
   final VoidCallback onConfirm;
   final VoidCallback onCancel;
+
+  /// Confirm deletes something stored: in red.
+  final bool deletes;
   final TextStyle? style;
 
   @override
@@ -180,7 +184,11 @@ class InlineConfirm extends StatelessWidget {
               ),
               FilledButton(
                 key: Key('$id-confirm'),
-                style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  backgroundColor: deletes ? AraColors.emergencyStop : null,
+                  foregroundColor: deletes ? AraColors.onEmergencyStop : null,
+                ),
                 onPressed: onConfirm,
                 child: Text(confirmLabel),
               ),

@@ -900,6 +900,26 @@ void main() {
         expect(cal.calls, ['delete darks=false defectmap=true', 'delete darks=true defectmap=false']);
       });
 
+      testWidgets('Delete of the dark library and of the bad-pixel map asks with a red button', (tester) async {
+        await _pump(tester, [], child: panel(), overrides: [
+          guiderStatusProvider.overrideWith(() => _Guider('stopped')),
+          guiderCalibrationProvider.overrideWith(() => _GuiderCal(built)),
+          simpleCalibrationTabProvider.overrideWith(_GuideTab.new),
+        ]);
+        for (final id in ['defects', 'darks']) {
+          await tester.ensureVisible(find.byKey(Key('simple-calibration-guide-delete-$id')));
+          await tester.tap(find.byKey(Key('simple-calibration-guide-delete-$id')));
+          await tester.pump();
+          final delete = tester.widget<Material>(find
+              .descendant(
+                of: find.byKey(Key('simple-calibration-guide-delete-$id-ask-confirm')),
+                matching: find.byType(Material),
+              )
+              .first);
+          expect(delete.color, AraColors.emergencyStop, reason: id);
+        }
+      });
+
       testWidgets('files the rig could not read (a Guider restart) are unknown: no Not built, no Build, and Try again reads them', (tester) async {
         final cal = _GuiderCal(null, () async => const CalibrationStatusResponse(connected: false));
         await _pump(tester, [], child: panel(), overrides: [
