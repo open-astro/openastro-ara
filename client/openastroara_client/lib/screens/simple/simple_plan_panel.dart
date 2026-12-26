@@ -714,13 +714,17 @@ bool _pickStarts(PlanetariumSelection? pick, {required bool typing}) =>
     pick != null && !pick.belowHorizon && !typing;
 
 /// The plan waits for its first target to rise; says so itself when it is up.
+/// A timer stands still while the device sleeps, so none is longer than 10 s:
+/// each looks at the clock again.
 final simplePlanWaitsForRiseProvider = Provider.autoDispose<bool>((ref) {
   final first = ref.watch(
     simpleRunProvider.select((r) => r.targets.firstOrNull),
   );
   final now = ref.watch(clockProvider)();
   if (first == null || !first.waiting(now)) return false;
-  final up = Timer(first.rise!.difference(now), ref.invalidateSelf);
+  final left = first.rise!.difference(now);
+  const look = Duration(seconds: 10);
+  final up = Timer(left < look ? left : look, ref.invalidateSelf);
   ref.onDispose(up.cancel);
   return true;
 });

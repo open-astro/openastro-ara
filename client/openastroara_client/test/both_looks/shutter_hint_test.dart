@@ -87,6 +87,23 @@ String? _says(WidgetTester tester) => _hint.evaluate().isEmpty
     ? null
     : tester.widget<Text>(_hint).data;
 
+/// Whether the shutter is live, as it tells a screen reader.
+bool? _live(WidgetTester tester) => tester
+    .widget<Semantics>(
+      find
+          .ancestor(
+            of: _key('simple-shutter'),
+            matching: find.byWidgetPredicate((w) => w is Semantics && w.properties.button == true),
+          )
+          .first,
+    )
+    .properties
+    .enabled;
+
+/// A plan whose one target rises at [rise].
+SimpleRun _riseAt(DateTime rise) =>
+    SimpleRun(sequenceId: 'q', targets: [SimpleTarget(name: 'M31', rise: rise)]);
+
 String _at(Size s) => '${s.width.toInt()}x${s.height.toInt()}';
 
 /// Simple before the first picture.
@@ -361,33 +378,35 @@ void main() {
       clock: () => now,
       overrides: [
         simpleRunProvider.overrideWith(
-          () => _Queue(
-            SimpleRun(
-              sequenceId: 'q',
-              targets: [SimpleTarget(name: 'M31', rise: now.add(const Duration(minutes: 1)))],
-            ),
-          ),
+          () => _Queue(_riseAt(now.add(const Duration(seconds: 5)))),
         ),
       ],
     );
-    // Whether the shutter is live, as it tells a screen reader.
-    bool? live() => tester
-        .widget<Semantics>(
-          find
-              .ancestor(
-                of: _key('simple-shutter'),
-                matching: find.byWidgetPredicate((w) => w is Semantics && w.properties.button == true),
-              )
-              .first,
-        )
-        .properties
-        .enabled;
     await _mode(tester, 'plan');
-    expect((_says(tester), live()), (null, false));
-    now = now.add(const Duration(minutes: 1));
-    await tester.pump(const Duration(minutes: 1));
+    expect((_says(tester), _live(tester)), (null, false));
+    now = now.add(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 5));
     await tester.pump();
-    expect((_says(tester), live()), ('Tap the shutter to start the plan', true));
+    expect((_says(tester), _live(tester)), ('Tap the shutter to start the plan', true));
+    await closeLook(tester, shell);
+  });
+
+  testWidgets("a target that rose while the device slept can be started 10 s after it wakes", (tester) async {
+    var now = DateTime(2026, 1, 10, 21);
+    final shell = await _show(
+      tester,
+      clock: () => now,
+      overrides: [
+        simpleRunProvider.overrideWith(() => _Queue(_riseAt(now.add(const Duration(hours: 1))))),
+      ],
+    );
+    await _mode(tester, 'plan');
+    expect((_says(tester), _live(tester)), (null, false));
+    // Asleep: the clock goes on, the app's timers stand still.
+    now = now.add(const Duration(hours: 2));
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump();
+    expect((_says(tester), _live(tester)), ('Tap the shutter to start the plan', true));
     await closeLook(tester, shell);
   });
 
