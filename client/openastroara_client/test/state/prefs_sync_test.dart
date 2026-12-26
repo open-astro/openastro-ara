@@ -372,21 +372,23 @@ void main() {
       final pending = _GatedPending(() async => dir);
       final a = _Device(rig, dir: dir, pending: pending);
       await a.open();
+      // The reconcile has read the rig (1x1) and waits on the pending marker.
+      final gate = pending.gate = Completer<void>();
+      await a.container.read(clientSettingsProvider.notifier).refetch();
+      await eventually(() => pending.gate == null);
+      // Listen only now: on a slow host, what the opening read from the disk
+      // can land until here, and that is not a value landing after the change.
       final seen = <int>[];
       a.container.listen(
         planningPrefsProvider,
         (_, next) => seen.add(next.mosaicTilesX),
       );
-
-      // The reconcile has read the rig (1x1) and waits on the pending marker.
-      final gate = pending.gate = Completer<void>();
-      await a.container.read(clientSettingsProvider.notifier).refetch();
-      await settle();
       a.container.read(planningPrefsProvider.notifier).setMosaicTiles(2, 2);
       await settle();
       gate.complete();
       await settle();
 
+      expect(seen, isNotEmpty);
       expect(seen, everyElement(2));
       expect(a.planning.mosaicTilesX, 2);
     },
