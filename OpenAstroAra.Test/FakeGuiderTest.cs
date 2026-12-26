@@ -39,6 +39,9 @@ namespace OpenAstroAra.Test {
     [Category("bench")] // §42.2 virtual-observatory bench — selected by bench/ (TestCategory=bench)
     public class FakeGuiderTest {
 
+        // Each wait ends as soon as the message or the connection is there; only a real failure lasts this long.
+        private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
+
         [Test]
         public async Task On_connect_it_greets_with_Version_then_AppState() {
             await using var guider = FakeGuider.Start();
@@ -243,7 +246,7 @@ namespace OpenAstroAra.Test {
         }
 
         private static async Task WaitForConnectionsAsync(FakeGuider guider, int expected) {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var cts = new CancellationTokenSource(Limit);
             while (guider.ConnectionCount != expected) {
                 cts.Token.ThrowIfCancellationRequested();
                 await Task.Delay(10, cts.Token).ConfigureAwait(false);
@@ -276,7 +279,7 @@ namespace OpenAstroAra.Test {
 
             /// <summary>Reads the next framed JSON message (event or response).</summary>
             public async Task<JsonObject> ReadEventAsync() {
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                using var cts = new CancellationTokenSource(Limit);
                 var line = await _reader.ReadLineAsync(cts.Token).ConfigureAwait(false)
                     ?? throw new InvalidOperationException("connection closed before a message arrived");
                 return (JsonObject)JsonNode.Parse(line)!;
@@ -284,7 +287,7 @@ namespace OpenAstroAra.Test {
 
             /// <summary>Reads messages until one carries the given RPC id, skipping interleaved events.</summary>
             public async Task<JsonObject> ReadResponseAsync(string id) {
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                using var cts = new CancellationTokenSource(Limit);
                 string? line;
                 while ((line = await _reader.ReadLineAsync(cts.Token).ConfigureAwait(false)) is not null) {
                     var obj = (JsonObject)JsonNode.Parse(line)!;

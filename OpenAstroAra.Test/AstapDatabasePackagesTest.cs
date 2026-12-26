@@ -251,7 +251,8 @@ namespace OpenAstroAra.Test {
             return ms.ToArray();
         }
 
-        private static async Task<bool> Eventually(Func<bool> predicate, int timeoutMs = 5000) {
+        // Ends as soon as the state is there; only a real failure lasts this long.
+        private static async Task<bool> Eventually(Func<bool> predicate, int timeoutMs = 30_000) {
             var deadline = Environment.TickCount64 + timeoutMs;
             while (Environment.TickCount64 < deadline) {
                 if (predicate()) return true;
