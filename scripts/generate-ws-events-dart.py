@@ -22,28 +22,76 @@ def camel(snake: str) -> str:
 DART_TYPES = {"string": "String", "boolean": "bool", "number": "double", "integer": "int"}
 
 
-def render_payload(event: dict) -> list:
-    """One immutable class with a strict fromJson for an event that carries a payload shape."""
-    cls = event["name"] + "Payload"
-    fields = event["payload"]
+def dart_type(value: dict) -> str:
+    """The Dart type of one value: a plain one, a list ("items"), a map with text keys ("values") or a nested record."""
+    kind = value["type"]
+    if kind == "array":
+        name = f"List<{dart_type(value['items'])}>"
+    elif kind == "map":
+        name = f"Map<String, {dart_type(value['values'])}>"
+    else:
+        name = value["record"] if kind == "object" else DART_TYPES[kind]
+    return name + ("?" if value["nullable"] else "")
+
+
+def read(source: str, value: dict, depth: int = 0) -> str:
+    """The Dart expression that reads one value; a cast in it throws a TypeError on a wrong type, at any depth."""
+    kind, q = value["type"], "?" if value["nullable"] else ""
+    if kind in DART_TYPES:
+        return f"({source} as num{q}){q}.toDouble()" if kind == "number" else f"{source} as {DART_TYPES[kind]}{q}"
+    e = f"e{depth or ''}"
+    if kind == "array":
+        expr = f"[for (final {e} in {source} as List<dynamic>) {read(e, value['items'], depth + 1)}]"
+    elif kind == "map":
+        entries = f"({source} as Map<String, dynamic>).entries"
+        expr = f"{{for (final {e} in {entries}) {e}.key: {read(e + '.value', value['values'], depth + 1)}}}"
+    else:
+        expr = f"{value['record']}.fromJson({source} as Map<String, dynamic>)"
+    return f"{source} == null ? null : {expr}" if q else expr
+
+
+def nested_records(fields: list):
+    """Every nested record under these fields, as (class name, its fields); the same one can come more than once."""
+    for value in fields:
+        while value["type"] in ("array", "map"):
+            value = value["items" if value["type"] == "array" else "values"]
+        if value["type"] == "object":
+            yield value["record"], value["fields"]
+            yield from nested_records(value["fields"])
+
+
+def render_class(cls: str, about: str, fields: list) -> list:
+    """One immutable class with a strict fromJson."""
     out = [
         "",
-        f"/// Payload of `{event['type']}`; a missing or mistyped field throws a [TypeError].",
+        f"/// {about}; a missing or mistyped field throws a [TypeError].",
         f"final class {cls} {{",
         f"  const {cls}({{",
     ]
     out += [f"    {'' if f['nullable'] else 'required '}this.{camel(f['field'])}," for f in fields]
     out += ["  });", "", f"  factory {cls}.fromJson(Map<String, dynamic> json) =>", f"      {cls}("]
     for f in fields:
-        key, q = f"json['{f['field']}']", "?" if f["nullable"] else ""
-        if f["type"] == "number":
-            expr = f"({key} as num{q}){q}.toDouble()"
-        else:
-            expr = f"{key} as {DART_TYPES[f['type']]}{q}"
-        out.append(f"        {camel(f['field'])}: {expr},")
+        key = f"json['{f['field']}']"
+        out.append(f"        {camel(f['field'])}: {read(key, f)},")
     out += ["      );", ""]
-    out += [f"  final {DART_TYPES[f['type']]}{'?' if f['nullable'] else ''} {camel(f['field'])};" for f in fields]
+    out += [f"  final {dart_type(f)} {camel(f['field'])};" for f in fields]
     out.append("}")
+    return out
+
+
+def render_payloads(events: list) -> list:
+    """The class of each event that carries a payload shape, then one class per nested record."""
+    payloads = {e["name"] + "Payload": e for e in events if "payload" in e}
+    nested = {}
+    for e in payloads.values():
+        for cls, fields in nested_records(e["payload"]):
+            if cls in payloads or nested.setdefault(cls, fields) != fields:
+                raise ValueError(f"{e['type']}: another shape already has the class name {cls}")
+    out = []
+    for cls, e in payloads.items():
+        out += render_class(cls, f"Payload of `{e['type']}`", e["payload"])
+    for cls, fields in nested.items():
+        out += render_class(cls, "Part of a payload", fields)
     return out
 
 
@@ -62,9 +110,7 @@ def render(snapshot_text: str) -> str:
         # dart format wraps a declaration past 80 columns; emit that shape so the file stays formatted.
         lines.extend([f"  static const String {name} =", f"      '{e['type']}';"] if len(line) > 80 else [line])
     lines.append("}")
-    for e in events:
-        if "payload" in e:
-            lines += render_payload(e)
+    lines += render_payloads(events)
     return "\n".join(lines) + "\n"
 
 

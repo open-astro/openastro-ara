@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:lat_lng_to_timezone/lat_lng_to_timezone.dart' as tz_map;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/screens/wizard/screens/screen_profile_basics.dart';
 import 'package:openastroara/services/time_sync_api.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
@@ -305,7 +306,7 @@ void main() {
       // "this Mac". The expected label comes from the same helper the screen
       // uses, so a new platform arm cannot drift from this test.
       expect(
-        find.textContaining(thisDeviceLabel(clientPlatform)),
+        find.textContaining(thisDeviceLabel(lookupAppLocalizations(const Locale('en')), clientPlatform)),
         findsOneWidget,
       );
     },

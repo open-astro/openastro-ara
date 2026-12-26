@@ -69,19 +69,19 @@ class SetupTab extends ConsumerWidget {
                   _ChecklistRow(
                     step: SetupStep.connect,
                     selected: shown,
-                    title: 'Connect equipment',
+                    title: context.l10n.checklistConnect,
                     onTap: select,
                   ),
                   _ChecklistRow(
                     step: SetupStep.focus,
                     selected: shown,
-                    title: 'Smart Focus',
+                    title: 'Smart Focus', // l10n-ok
                     onTap: select,
                   ),
                   _ChecklistRow(
                     step: SetupStep.polarAlign,
                     selected: shown,
-                    title: 'Polar align',
+                    title: context.l10n.polarKnobSection,
                     onTap: select,
                   ),
                   _ChecklistRow(
@@ -93,13 +93,13 @@ class SetupTab extends ConsumerWidget {
                   _ChecklistRow(
                     step: SetupStep.calibration,
                     selected: shown,
-                    title: 'Calibration frames',
+                    title: context.l10n.checklistCalibration,
                     onTap: select,
                   ),
                   _ChecklistRow(
                     step: SetupStep.preSleep,
                     selected: shown,
-                    title: 'Before you sleep',
+                    title: context.l10n.preSleepTitle,
                     onTap: select,
                   ),
                 ],
@@ -136,23 +136,24 @@ class _ChecklistRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final (state, subtitle) = switch (step) {
       SetupStep.connect => (
         ref.watch(setupConnectStateProvider),
-        _connectSubtitle(ref),
+        _connectSubtitle(l10n, ref),
       ),
       SetupStep.focus => (
         ref.watch(setupFocusStateProvider),
-        _focusSubtitle(ref),
+        _focusSubtitle(l10n, ref),
       ),
       SetupStep.polarAlign => (
         ref.watch(setupPolarAlignStateProvider),
-        _polarAlignSubtitle(ref),
+        _polarAlignSubtitle(l10n, ref),
       ),
       SetupStep.guiding => (
         _guidingState(ref),
         GuidingStepCard.rowSubtitle(
-          context.l10n,
+          l10n,
           ref.watch(guidingTuneProvider).tune,
         ),
       ),
@@ -160,11 +161,11 @@ class _ChecklistRow extends ConsumerWidget {
       // reusable across nights, so the row stays a neutral shortcut.
       SetupStep.calibration => (
         SetupStepState.pending,
-        'Optional — darks, flats & the dark library',
+        l10n.checklistCalibrationAbout,
       ),
       SetupStep.preSleep => (
         ref.watch(setupPreSleepStateProvider),
-        _preSleepSubtitle(ref),
+        _preSleepSubtitle(l10n, ref),
       ),
     };
     return ListTile(
@@ -192,61 +193,61 @@ class _ChecklistRow extends ConsumerWidget {
     return SetupStepState.pending;
   }
 
-  String _connectSubtitle(WidgetRef ref) {
+  String _connectSubtitle(AppLocalizations l10n, WidgetRef ref) {
     final mount = ref.watch(mountProvider).asData?.value;
     final camera = ref.watch(cameraStatusProvider).asData?.value;
     final mountOk =
         mount?.connectionState == EquipmentConnectionState.connected;
     final cameraOk =
         camera?.connectionState == EquipmentConnectionState.connected;
-    if (mountOk && cameraOk) return 'Mount and camera connected';
-    if (!mountOk && !cameraOk) return 'Mount and camera not connected';
-    return mountOk ? 'Camera not connected' : 'Mount not connected';
+    if (mountOk && cameraOk) return l10n.checklistMountCameraConnected;
+    if (!mountOk && !cameraOk) return l10n.checklistMountCameraNotConnected;
+    return mountOk ? l10n.checklistCameraNotConnected : l10n.checklistMountNotConnected;
   }
 
-  String _focusSubtitle(WidgetRef ref) {
+  String _focusSubtitle(AppLocalizations l10n, WidgetRef ref) {
     final live = ref.watch(autofocusLiveProvider);
     final run = live.run;
     return switch (ref.watch(setupFocusStateProvider)) {
       SetupStepState.done when run.isComplete && run.finalHfr != null && run.finalHfr! > 0 =>
-        'In focus — HFR ${run.finalHfr!.toStringAsFixed(2)} at ${run.finalPosition}',
-      SetupStepState.done => 'In focus',
-      SetupStepState.inProgress => 'Autofocus running…',
-      SetupStepState.problem => 'Autofocus failed — see the panel',
-      SetupStepState.pending => 'Main scope and guide camera',
+        l10n.checklistInFocusAt(l10n.decimal(run.finalHfr!, 2), '${run.finalPosition}'),
+      SetupStepState.done => l10n.focusCardInFocus,
+      SetupStepState.inProgress => l10n.focusCardRunning,
+      SetupStepState.problem => l10n.checklistFocusFailed,
+      SetupStepState.pending => l10n.checklistFocusPending,
     };
   }
 
-  String _preSleepSubtitle(WidgetRef ref) {
+  String _preSleepSubtitle(AppLocalizations l10n, WidgetRef ref) {
     final checklist = ref.watch(preflightChecklistProvider);
     final acked =
         ref.watch(preflightPromptProvider).asData?.value.acknowledgedTonight ??
         false;
     final c = checklist.asData?.value;
-    if (checklist.hasError) return 'Could not read the checklist';
-    if (c == null) return 'The pre-flight check, once before bed';
-    if (c.hasFailure) return 'Something needs attention — see the panel';
+    if (checklist.hasError) return l10n.checklistSleepUnread;
+    if (c == null) return l10n.checklistSleepPending;
+    if (c.hasFailure) return l10n.checklistSleepFailure;
     if (acked) {
       return c.hasWarning
-          ? 'Answered tonight, with warnings'
-          : 'All good tonight';
+          ? l10n.checklistSleepAnsweredWarnings
+          : l10n.checklistSleepGood;
     }
     return c.hasWarning
-        ? 'Warnings to look at before bed'
-        : 'Everything checks out';
+        ? l10n.checklistSleepWarnings
+        : l10n.checklistSleepOk;
   }
 
-  String _polarAlignSubtitle(WidgetRef ref) {
+  String _polarAlignSubtitle(AppLocalizations l10n, WidgetRef ref) {
     final live = ref.watch(polarAlignLiveProvider);
     final total = live.totalErrorArcmin;
     return switch (ref.watch(setupPolarAlignStateProvider)) {
       SetupStepState.done when total != null =>
-        'Aligned — ${total.toStringAsFixed(1)}′ from the pole',
-      SetupStepState.done => 'Aligned',
-      SetupStepState.inProgress => 'Alignment in progress…',
+        l10n.checklistAlignedAt(l10n.decimal(total, 1)),
+      SetupStepState.done => l10n.checklistAligned,
+      SetupStepState.inProgress => l10n.checklistAligning,
       SetupStepState.problem =>
-        live.errorMessage ?? 'Alignment failed — see the panel',
-      SetupStepState.pending => 'Not aligned this session',
+        live.errorMessage ?? l10n.checklistAlignFailed,
+      SetupStepState.pending => l10n.checklistNotAligned,
     };
   }
 }

@@ -2742,6 +2742,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String get focusCardFailedSeeLogs => 'Autofocus failed — see Support → Logs';
 
   @override
+  String get focuserAutofocusing => 'Autofocusing…';
+
+  @override
+  String focuserAutofocusingAt(int done, int total) {
+    return 'Autofocusing… ($done/$total)';
+  }
+
+  @override
+  String get focuserAutofocusLostContact =>
+      'Lost contact with the server while autofocusing — autofocus may still be running. Check the Focuser panel.';
+
+  @override
+  String get focuserAutofocusLostTrack =>
+      'Lost track of the sweep — the server may have restarted mid-autofocus. Check the focuser position before imaging.';
+
+  @override
+  String get focuserAutofocusComplete =>
+      'Autofocus complete — focuser is at the fitted best position.';
+
+  @override
+  String get focuserAutofocusFinished => 'Autofocus finished.';
+
+  @override
+  String get focuserAutofocusConnect => 'Connect a focuser to run autofocus.';
+
+  @override
   String focusCardBackAt(String position) {
     return 'The focuser is back at $position.';
   }
@@ -2912,6 +2938,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String errorNoAnswer(String device) {
     return 'your rig didn\'t answer. Check it\'s powered on and on the same network as $device.';
   }
+
+  @override
+  String get thisDeviceMac => 'this Mac';
+
+  @override
+  String get thisDevicePc => 'this PC';
+
+  @override
+  String get thisDeviceComputer => 'this computer';
+
+  @override
+  String get thisDeviceAndroid => 'this Android device';
+
+  @override
+  String get thisDeviceApple => 'this iPhone or iPad';
 
   @override
   String get errorTooSlow =>
@@ -4556,6 +4597,136 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deviceChooserRetry => 'Retry';
 
   @override
+  String get equipmentConnectingChip => 'Connecting';
+
+  @override
+  String get equipmentErrorChip => 'Error';
+
+  @override
+  String get equipmentBusy =>
+      'Another connect/disconnect is still in progress.';
+
+  @override
+  String equipmentUnread(String device, String reason) {
+    return 'Couldn\'t read the $device: $reason';
+  }
+
+  @override
+  String get equipmentOffline =>
+      'Server disconnected — device status is unavailable until the connection is restored.';
+
+  @override
+  String equipmentNonePrevious(String device) {
+    return 'No previous $device to reconnect — use Connect… first.';
+  }
+
+  @override
+  String get equipmentCancelConnecting => 'Cancel connecting';
+
+  @override
+  String equipmentRemoveTip(String device) {
+    return 'Remove this $device';
+  }
+
+  @override
+  String get equipmentNotConnected => 'Not connected.';
+
+  @override
+  String equipmentRemoveBody(String device) {
+    return 'The $device is dropped and will no longer auto-connect on boot. Connect it again any time via Connect….';
+  }
+
+  @override
+  String equipmentRemoveOld(String device) {
+    return 'The server could not remove this $device — it may need updating.';
+  }
+
+  @override
+  String get equipmentActionReconnect => 'reconnect';
+
+  @override
+  String get equipmentActionDisconnect => 'disconnect';
+
+  @override
+  String get equipmentActionRemove => 'remove';
+
+  @override
+  String get switchesTitle => 'Connected switches';
+
+  @override
+  String get switchesOffline =>
+      'Server disconnected — switch status is unavailable until the connection is restored.';
+
+  @override
+  String switchesStale(String reason) {
+    return 'Switch status may be stale: $reason';
+  }
+
+  @override
+  String switchesUnread(String reason) {
+    return 'Couldn\'t read the switch list: $reason';
+  }
+
+  @override
+  String get switchesNonePrevious =>
+      'No previous switches to reconnect — use “Add switch” first.';
+
+  @override
+  String get switchesActionReconnect => 'reconnect switches';
+
+  @override
+  String switchesActionConnectOne(String name) {
+    return 'connect $name';
+  }
+
+  @override
+  String switchUnnamed(int number) {
+    return 'Switch $number';
+  }
+
+  @override
+  String switchNumber(int number) {
+    return 'device #$number';
+  }
+
+  @override
+  String get switchRemoveTip => 'Remove this switch';
+
+  @override
+  String get switchNoPorts => 'No ports reported by this switch.';
+
+  @override
+  String get switchPortsLater => 'Ports appear once the switch is connected.';
+
+  @override
+  String get switchNotSent => 'The switch change wasn\'t sent — try again.';
+
+  @override
+  String switchActionSet(String port) {
+    return 'set $port';
+  }
+
+  @override
+  String equipmentRemoveTitle(String name) {
+    return 'Remove $name?';
+  }
+
+  @override
+  String get switchRemoveBody =>
+      'The switch is dropped from the list and will no longer auto-connect on boot. Reconnect it any time via Add switch.';
+
+  @override
+  String get switchReconnectOld =>
+      'The server could not reconnect this switch — it may need updating; otherwise use Add switch.';
+
+  @override
+  String get switchesNone => 'No switches connected';
+
+  @override
+  String get switchesNoneHint =>
+      'Use “Add switch” to discover and connect a power/relay box.';
+
+  @override
   String get deviceChooserNotConnected =>
       'Not connected — connect to your rig to save this.';
 
@@ -4681,6 +4852,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get filterSwapCouldntConfirm => 'Couldn\'t confirm the filter';
+
+  @override
+  String get manualWheelInstalled => 'Installed filter';
+
+  @override
+  String get manualWheelNoFilters =>
+      'No filters yet. Name them under Filters below.';
+
+  @override
+  String get manualWheelTap => 'Tap the filter that is in the train now.';
+
+  @override
+  String get manualWheelSwapped =>
+      'Swapped by hand? Tap the filter that is in now.';
 
   @override
   String get filterSwapCouldntCancel => 'Couldn\'t cancel the swap';
@@ -6003,6 +6188,107 @@ class AppLocalizationsEn extends AppLocalizations {
   String get calibrationGuideDefect => 'Bad-pixel map';
 
   @override
+  String get guiderCalBuildRunning =>
+      'Another calibration build is already running — wait for it to finish.';
+
+  @override
+  String get guiderCalNotConnected =>
+      'The guider is not connected — connect it and try again.';
+
+  @override
+  String get guiderCalRefused =>
+      'The guider server rejected the request — stop any active capture and try again.';
+
+  @override
+  String get guiderCalFailed =>
+      'The last guider request failed. Tap Refresh to recheck.';
+
+  @override
+  String get guiderCalConnectFirst =>
+      'Connect the guider to manage calibration.';
+
+  @override
+  String get guiderCalUnavailable =>
+      'Calibration status unavailable — tap Refresh.';
+
+  @override
+  String get guiderCalDefectMap => 'Defect map';
+
+  @override
+  String get guiderCalCoverTitle => 'Cover the scope';
+
+  @override
+  String guiderCalCoverBody(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'Building the defect map',
+      'other': 'Building the dark library',
+    });
+    return '$_temp0 captures dark frames — cap the guide scope (or close the flip-flat) first. Any light reaching the sensor silently corrupts every frame in the build.';
+  }
+
+  @override
+  String get guiderCalCovered => 'It\'s covered — build';
+
+  @override
+  String guiderCalDeleteTitle(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'Delete the defect map?',
+      'other': 'Delete the dark library?',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String guiderCalDeleteBody(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'defect map',
+      'other': 'dark library',
+    });
+    return 'This removes the stored $_temp0 from the guider profile. Rebuilding it needs a covered scope and several minutes of capture.';
+  }
+
+  @override
+  String guiderCalDarks(int count) {
+    return '$count darks';
+  }
+
+  @override
+  String get guiderCalCameraChanged =>
+      'Guide camera changed — the dark library may be stale. Rebuild recommended.';
+
+  @override
+  String get guiderCalNotBuilt => 'Not built';
+
+  @override
+  String get guiderCalLoaded => 'Loaded';
+
+  @override
+  String get guiderCalBuiltNotLoaded => 'Built (not loaded)';
+
+  @override
+  String guiderCalAutoLoad(String what) {
+    return '$what auto-load';
+  }
+
+  @override
+  String get guiderCalKeepCovered => 'Building — keep the scope covered.';
+
+  @override
+  String get guiderCalBuildFailed => 'Build failed';
+
+  @override
+  String get guiderCalBuild => 'Build';
+
+  @override
+  String guiderCalDeleteLabel(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'Delete defect map',
+      'other': 'Delete dark library',
+    });
+    return '$_temp0';
+  }
+
+  @override
   String get calibrationGuideCover => 'Cover the guide scope, then build.';
 
   @override
@@ -6671,6 +6957,80 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get checklistConnect => 'Connect equipment';
+
+  @override
+  String get checklistMountCameraConnected => 'Mount and camera connected';
+
+  @override
+  String get checklistMountCameraNotConnected =>
+      'Mount and camera not connected';
+
+  @override
+  String get checklistCameraNotConnected => 'Camera not connected';
+
+  @override
+  String get checklistMountNotConnected => 'Mount not connected';
+
+  @override
+  String checklistInFocusAt(String hfr, String position) {
+    return 'In focus — HFR $hfr at $position';
+  }
+
+  @override
+  String get checklistFocusFailed => 'Autofocus failed — see the panel';
+
+  @override
+  String get checklistFocusPending => 'Main scope and guide camera';
+
+  @override
+  String checklistAlignedAt(String error) {
+    return 'Aligned — $error′ from the pole';
+  }
+
+  @override
+  String get checklistAligned => 'Aligned';
+
+  @override
+  String get checklistAligning => 'Alignment in progress…';
+
+  @override
+  String get checklistAlignFailed => 'Alignment failed — see the panel';
+
+  @override
+  String get checklistNotAligned => 'Not aligned this session';
+
+  @override
+  String get checklistCalibration => 'Calibration frames';
+
+  @override
+  String get checklistCalibrationAbout =>
+      'Optional — darks, flats & the dark library';
+
+  @override
+  String get checklistSleepUnread => 'Could not read the checklist';
+
+  @override
+  String get checklistSleepPending => 'The pre-flight check, once before bed';
+
+  @override
+  String get checklistSleepFailure =>
+      'Something needs attention — see the panel';
+
+  @override
+  String get checklistSleepAnsweredWarnings =>
+      'Answered tonight, with warnings';
+
+  @override
+  String get checklistSleepGood => 'All good tonight';
+
+  @override
+  String get checklistSleepWarnings => 'Warnings to look at before bed';
+
+  @override
+  String get checklistSleepOk => 'Everything checks out';
+
+  @override
   String faultGroupCount(int count) {
     return '$count times';
   }
@@ -7008,6 +7368,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String wizardSavedLocally(String name) {
     return '\"$name\" is saved on this device. It will be applied to your rig the next time you connect.';
   }
+
+  @override
+  String get wizardActionSaveProfile => 'save the profile';
+
+  @override
+  String get wizardSaveFailed =>
+      'Couldn\'t save the profile. Please try again.';
+
+  @override
+  String get wizardSaveLocallyFailed =>
+      'Couldn\'t save the profile on this device. Please try again.';
 
   @override
   String get wizardSaveProfile => 'Save Profile';
@@ -7642,6 +8013,104 @@ class AppLocalizationsEn extends AppLocalizations {
       'AlpacaBridge is ARA\'s equipment hub. It should have been installed alongside ARA Core via apt. If it wasn\'t, install it on Ara host, then retry:';
 
   @override
+  String wizardDiscoveryGear(String device, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count cameras',
+      one: '1 camera',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count mounts',
+      one: '1 mount',
+    );
+    String _temp2 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count focusers',
+      one: '1 focuser',
+    );
+    String _temp3 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count filter wheels',
+      one: '1 filter wheel',
+    );
+    String _temp4 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count rotators',
+      one: '1 rotator',
+    );
+    String _temp5 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count flat panels',
+      one: '1 flat panel',
+    );
+    String _temp6 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count domes',
+      one: '1 dome',
+    );
+    String _temp7 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count weather devices',
+      one: '1 weather device',
+    );
+    String _temp8 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count safety monitors',
+      one: '1 safety monitor',
+    );
+    String _temp9 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count switches',
+      one: '1 switch',
+    );
+    String _temp10 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count devices',
+      one: '1 device',
+    );
+    String _temp11 = intl.Intl.selectLogic(device, {
+      'camera': '$_temp0',
+      'mount': '$_temp1',
+      'focuser': '$_temp2',
+      'filterWheel': '$_temp3',
+      'rotator': '$_temp4',
+      'flatPanel': '$_temp5',
+      'dome': '$_temp6',
+      'weather': '$_temp7',
+      'safetyMonitor': '$_temp8',
+      'switchDevice': '$_temp9',
+      'other': '$_temp10',
+    });
+    return '$_temp11';
+  }
+
+  @override
+  String wizardDiscoveryAnd(String first, String last) {
+    return '$first and $last';
+  }
+
+  @override
+  String wizardDiscoveryFound(String list) {
+    return 'AlpacaBridge found — offering $list. Each one is checked when you connect it on the next steps.';
+  }
+
+  @override
+  String get wizardDiscoveryFoundNone =>
+      'AlpacaBridge found — no devices yet. Plug in your gear and press Retry detection, or continue and add it later.';
+
+  @override
   String wizardDiscoveryDetails(String details) {
     return 'Details: $details';
   }
@@ -7988,7 +8457,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String wizardGuidingTestNoAnswer(String address) {
-    return 'No OpenAstro Guider answered at $address within 10 s. Check that OpenAstro Guider is running on that machine and its server is enabled (Tools → Enable Server).';
+    return 'No OpenAstro Guider answered at $address within 10 s. Check that OpenAstro Guider is running on that machine.';
   }
 
   @override
@@ -11988,6 +12457,66 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get profilesImport => 'Import';
+
+  @override
+  String get profileImportNoRig =>
+      'Connect to your rig first to import a profile.';
+
+  @override
+  String get profileImportPick => 'Choose a shared profile file';
+
+  @override
+  String get profileImportActionPick => 'open the file picker';
+
+  @override
+  String get profileImportUnreadable => 'Couldn\'t read the selected file.';
+
+  @override
+  String get profileImportTooLarge =>
+      'That file is too large to be a profile share.';
+
+  @override
+  String get profileImportNotShare => 'That file isn\'t a profile share.';
+
+  @override
+  String get profileImportActionRead => 'read that share file';
+
+  @override
+  String get profileImportActionImport => 'import that profile';
+
+  @override
+  String profileImportDone(String name) {
+    return 'Imported \"$name\" — make it active, then set up your equipment in the wizard.';
+  }
+
+  @override
+  String profileImportTitle(String name) {
+    return 'Import \"$name\"?';
+  }
+
+  @override
+  String get profileImportAsk =>
+      'Import this shared profile as a new template?';
+
+  @override
+  String get profileImportYouSetUp =>
+      'You\'ll set these up yourself after importing:';
+
+  @override
+  String get profileImportExpired =>
+      'This preview has expired — pick the file again to import.';
+
+  @override
+  String profileImportExpires(int minutes) {
+    String _temp0 = intl.Intl.pluralLogic(
+      minutes,
+      locale: localeName,
+      other: 'about $minutes minutes',
+      one: 'about a minute',
+      zero: 'less than a minute',
+    );
+    return 'Import within $_temp0 — this preview expires after that.';
+  }
 
   @override
   String get profilesAdd => 'Add profile';
