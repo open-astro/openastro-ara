@@ -88,6 +88,7 @@ DomeStatus _status({
   bool canPark = true,
   String runtimeState = 'idle',
   bool following = false,
+  bool parked = false,
 }) => DomeStatus(
   deviceId: 'dome-0',
   name: 'Observatory',
@@ -103,7 +104,7 @@ DomeStatus _status({
   azimuthDeg: 180,
   shutterOpen: true,
   atHome: false,
-  parked: false,
+  parked: parked,
   following: following,
 );
 
@@ -177,6 +178,62 @@ void main() {
     await tester.tap(find.widgetWithText(OutlinedButton, 'Open shutter'));
     await tester.pumpAndSettle();
     expect(api.calls, contains('command:shutter/open:null'));
+  });
+
+  testWidgets('a dome that never moves says so after 3 s', (tester) async {
+    await _pump(tester, _status());
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Park'));
+    await tester.pump();
+    for (final label in ['Open shutter', 'Close shutter', 'Park', 'Find home']) {
+      expect(
+        tester
+            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, label))
+            .onPressed,
+        isNull,
+        reason: '$label waits for the move, from the tap',
+      );
+    }
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+    expect(find.text("Couldn't move the dome"), findsOneWidget);
+    expect(
+      tester
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Park'))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('a park that arrives says nothing', (tester) async {
+    final api = await _pump(tester, _status());
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Park'));
+    await tester.pump();
+    api.status = _status(runtimeState: 'parked', parked: true);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+    expect(find.text("Couldn't move the dome"), findsNothing);
+  });
+
+  testWidgets('Stop ends the move with nothing to say', (tester) async {
+    final api = await _pump(tester, _status());
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Find home'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Stop'));
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+    expect(api.calls, ['command:findhome:null', 'command:abort:null']);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('a shutter fault says so', (tester) async {
+    await _pump(tester, _status(runtimeState: 'error'));
+    expect(find.text('Shutter fault: open or close again.'), findsOneWidget);
+    await _pump(tester, _status(canSetShutter: false, runtimeState: 'error'));
+    expect(
+      find.text('Shutter fault: open or close again.'),
+      findsNothing,
+      reason: 'a dome with no shutter reads error too',
+    );
   });
 
   testWidgets('Slew sends the target azimuth', (tester) async {

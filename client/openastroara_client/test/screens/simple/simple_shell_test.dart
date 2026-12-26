@@ -566,6 +566,10 @@ class _Dome extends DomeNotifier with _Calls<DomeStatus> {
   @override
   Future<DomeStatus?> build() async => DomeStatus.fromJson(_json('idle'));
 
+  /// No rig to read again: what [report] said stays.
+  @override
+  Future<void> refresh([client]) async {}
+
   /// What the dome reports next ("slewing", "shutter_moving", "idle").
   void report(String runtime) => state = AsyncData(DomeStatus.fromJson(_json(runtime)));
 
@@ -7679,8 +7683,8 @@ void main() {
         reason: 'from the tap, before the dome reports moving');
     await tester.pump(const Duration(seconds: 4));
     await _letPillLeave(tester);
-    expect(find.descendant(of: pill, matching: find.textContaining('Dome')), findsNothing,
-        reason: 'nothing moved: the ask goes');
+    expect(find.descendant(of: pill, matching: find.textContaining('Parking…')), findsNothing);
+    expect(find.textContaining("Couldn't move the dome"), findsOneWidget, reason: 'nothing moved: Ara says so');
   });
 
   testWidgets('the safety monitor\'s Unsafe stays in the status pill, steady amber, with since when',
