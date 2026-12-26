@@ -144,10 +144,7 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
     if (pausesWithoutListeners) {
       ref.onCancel(_stopTimers);
       ref.onResume(() {
-        if (_timed case final target?) {
-          _armStall(target);
-          _armReconcile();
-        }
+        if (_timed case final target?) _arm(target);
       });
     }
     ref.listen(device, (_, next) => _follow(next.value));
@@ -228,6 +225,8 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
       target: target,
       by: by,
     );
+    final expects = expectsMotion(target);
+    if (expects) _watch(target);
     final bool performed;
     try {
       performed = await send(target);
@@ -242,7 +241,7 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
     if (!_stillMoving(move)) return;
     if (!performed) {
       _end(DeviceCommandRefusal.busy);
-    } else if (expectsMotion(target)) {
+    } else if (expects) {
       _watch(target);
     } else {
       _land();
@@ -278,15 +277,18 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
     }
   }
 
-  /// Starts the timers of a move the device took. Not before: until [send] is
-  /// answered it says itself how the move went, a rig that is slow to answer or
-  /// does not answer included.
   void _watch(T target) {
-    if (!_answered) return;
     _timed = target;
     if (pausesWithoutListeners && ref.isPaused) return; // onResume arms them
-    _armStall(target);
+    _arm(target);
+  }
+
+  /// The re-reads run from the tap. The check runs from the answer: until then
+  /// [send] says itself how the move went, a rig that is slow to answer or does
+  /// not answer included.
+  void _arm(T target) {
     _armReconcile();
+    if (_answered) _armStall(target);
   }
 
   void _armStall(T target) {
