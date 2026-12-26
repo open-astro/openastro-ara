@@ -132,13 +132,14 @@ class _DomeFollowSection extends ConsumerWidget {
       double value,
       DomeSettings Function(double) apply, {
       String? helpKey,
+      bool thousands = true,
     }) => EditableNumberRow(
       label: label,
       helpKey: helpKey,
       currentValue: _num(value),
       getCanonical: () => _num(value),
       parse: (text) {
-        final v = context.l10n.readNumber(text);
+        final v = context.l10n.readNumber(text, thousands: thousands);
         if (v != null && v != value) save(apply(v));
       },
     );
@@ -219,6 +220,7 @@ class _DomeFollowSection extends ConsumerWidget {
           l10n.domePanelAzimuthTolerance,
           settings.azimuthToleranceDegrees,
           (v) => settings.copyWith(azimuthToleranceDegrees: v),
+          thousands: false,
           helpKey: 'eq.dome.tolerance',
         ),
         SettingsSwitchRow(
@@ -427,7 +429,7 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
     final messenger = ScaffoldMessenger.of(context);
     // ASCOM azimuth is [0, 360) — 360° ≡ 0° (North), so 360 is rejected (matches
     // the daemon's IsAzimuthOutOfRange).
-    final v = context.l10n.readNumber(_az.text, max: 360);
+    final v = context.l10n.readNumber(_az.text);
     if (v == null || v < 0 || v >= 360) {
       messenger.showSnackBar(
         const SnackBar(
@@ -442,7 +444,7 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
   Future<void> _sync() async {
     final messenger = ScaffoldMessenger.of(context);
     // Same [0, 360) rule as _slew — sync re-labels the current position, no motion.
-    final v = context.l10n.readNumber(_az.text, max: 360);
+    final v = context.l10n.readNumber(_az.text);
     if (v == null || v < 0 || v >= 360) {
       messenger.showSnackBar(
         const SnackBar(

@@ -246,7 +246,7 @@ void main() {
     for (final (field, text) in [
       ('lat', '-23,550'),
       ('lng', '-46,633'),
-      ('alt', '760,5'),
+      ('alt', '1,760'),
     ]) {
       await tester.enterText(
         find.byKey(ValueKey('time_sync_manual_$field')),
@@ -256,7 +256,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('time_sync_manual_apply')));
     await tester.pumpAndSettle();
     final call = api.lastManual!;
-    expect((call.lat, call.lng, call.alt), (-23.55, -46.633, 760.5));
+    expect((call.lat, call.lng, call.alt), (-23.55, -46.633, 1760));
   });
 
   testWidgets('the manual modal refuses latitude without longitude', (

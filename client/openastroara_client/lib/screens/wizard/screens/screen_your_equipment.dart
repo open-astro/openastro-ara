@@ -45,13 +45,13 @@ void _assignDouble(
   AppLocalizations l10n,
   String raw,
   void Function(double?) set, {
-  num? max,
+  bool thousands = false,
 }) {
   if (raw.trim().isEmpty) {
     set(null);
     return;
   }
-  final v = l10n.readNumber(raw, max: max);
+  final v = l10n.readNumber(raw, thousands: thousands);
   if (v != null) set(v);
 }
 
@@ -868,7 +868,7 @@ class _DetailsDisclosure extends StatelessWidget {
               : l.wizardManualPixelSizeNote,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: WizardInput.unsignedDecimal,
-          onChanged: (v) => _assignDouble(l, v, (d) => c.pixelSizeMicrons = d, max: 100),
+          onChanged: (v) => _assignDouble(l, v, (d) => c.pixelSizeMicrons = d),
         ),
       WizardTextField(
         key: const ValueKey('details-camera-cooling'),
@@ -878,7 +878,7 @@ class _DetailsDisclosure extends StatelessWidget {
         keyboardType:
             const TextInputType.numberWithOptions(decimal: true, signed: true),
         inputFormatters: WizardInput.signedDecimal,
-        onChanged: (v) => _assignDouble(l, v, (d) => c.coolingTargetC = d, max: 100),
+        onChanged: (v) => _assignDouble(l, v, (d) => c.coolingTargetC = d),
       ),
       WizardTextField(
         key: const ValueKey('details-camera-gain'),
@@ -903,7 +903,7 @@ class _DetailsDisclosure extends StatelessWidget {
         helperText: l.wizardCameraReadNoiseNote,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         inputFormatters: WizardInput.unsignedDecimal,
-        onChanged: (v) => _assignDouble(l, v, (d) => c.readNoiseE = d, max: 100),
+        onChanged: (v) => _assignDouble(l, v, (d) => c.readNoiseE = d),
       ),
       WizardTextField(
         key: const ValueKey('details-camera-qe'),
@@ -911,7 +911,7 @@ class _DetailsDisclosure extends StatelessWidget {
         initialValue: c.qePeakPct?.toString(),
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         inputFormatters: WizardInput.unsignedDecimal,
-        onChanged: (v) => _assignDouble(l, v, (d) => c.qePeakPct = d, max: 100),
+        onChanged: (v) => _assignDouble(l, v, (d) => c.qePeakPct = d),
       ),
     ];
   }
@@ -929,7 +929,7 @@ class _DetailsDisclosure extends StatelessWidget {
               : l.wizardManualFocalLengthNote,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: WizardInput.unsignedDecimal,
-          onChanged: (v) => _assignDouble(l, v, (d) => t.focalLengthMm = d),
+          onChanged: (v) => _assignDouble(l, v, (d) => t.focalLengthMm = d, thousands: true),
         ),
       if (editing || _gapFor(MissingFact.aperture))
         WizardTextField(
@@ -938,7 +938,7 @@ class _DetailsDisclosure extends StatelessWidget {
           initialValue: t.apertureMm?.toString(),
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: WizardInput.unsignedDecimal,
-          onChanged: (v) => _assignDouble(l, v, (d) => t.apertureMm = d),
+          onChanged: (v) => _assignDouble(l, v, (d) => t.apertureMm = d, thousands: true),
         ),
       // §36.10 — the reducer or Barlow on the imaging train. Any factor (a
       // 0.63× SCT reducer, a 0.5× guide-scope reducer, a 2× Barlow); it sets
@@ -1111,7 +1111,7 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
   static const double _maxFactor = 5;
 
   void _typed(String text) {
-    final l10n = context.l10n, v = l10n.readNumber(text, max: _maxFactor);
+    final l10n = context.l10n, v = l10n.readNumber(text);
     if (v != null || text.trim().isEmpty) return _set(v);
     setState(() => _rangeError = l10n.numberUnreadable);
   }

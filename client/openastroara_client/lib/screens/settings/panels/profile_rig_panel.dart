@@ -67,7 +67,7 @@ class _ProfileRigPanelState extends ConsumerState<ProfileRigPanel>
     final v = ref.watch(rigSetupProvider).value!;
     final n = ref.read(rigSetupProvider.notifier);
     RigSetup now() => ref.read(rigSetupProvider).value!;
-    double? degrees(String text) => l.readNumber(text, max: 360);
+    double? degrees(String text) => l.readNumber(text);
     String angle(double? deg) => deg == null ? '' : plainNumber(deg);
     final dim = Theme.of(
       context,

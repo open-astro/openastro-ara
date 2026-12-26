@@ -199,7 +199,7 @@ class _DurationSecondsFieldState extends State<DurationSecondsField> {
   }
 
   void _commit(String s) {
-    final parsed = context.l10n.readNumber(s);
+    final parsed = context.l10n.readNumber(s, thousands: true);
     if (parsed == null || parsed <= 0) {
       // Zero, negative or unparseable: the controller would ignore it, so
       // show the value that is actually in force.

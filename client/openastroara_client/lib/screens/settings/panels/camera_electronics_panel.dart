@@ -99,7 +99,7 @@ class _CameraElectronicsPanelState extends ConsumerState<CameraElectronicsPanel>
           getCanonical: () =>
               _fmt(ref.read(cameraElectronicsProvider).value!.readNoiseE),
           parse: (s) {
-            final v = context.l10n.readNumber(s, max: 100);
+            final v = context.l10n.readNumber(s);
             if (v != null) n.setReadNoiseE(v);
           },
         ),
@@ -110,7 +110,7 @@ class _CameraElectronicsPanelState extends ConsumerState<CameraElectronicsPanel>
           getCanonical: () =>
               _fmt(ref.read(cameraElectronicsProvider).value!.fullWellE),
           parse: (s) {
-            final v = context.l10n.readNumber(s);
+            final v = context.l10n.readNumber(s, thousands: true);
             if (v != null) n.setFullWellE(v);
           },
         ),

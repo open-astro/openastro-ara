@@ -195,7 +195,7 @@ class _ImagingPlateSolvePanelState extends ConsumerState<ImagingPlateSolvePanel>
               .convergenceToleranceArcsec
               .toString(),
           parse: (str) {
-            final v = context.l10n.readNumber(str);
+            final v = context.l10n.readNumber(str, thousands: true);
             if (v != null) n.setConvergenceToleranceArcsec(v);
           },
         ),

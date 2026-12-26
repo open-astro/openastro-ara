@@ -7,21 +7,20 @@ import '../l10n/app_localizations.dart';
 /// typed: there the point is the rule, and `double.parse` reads them.
 ///
 /// A point is the decimal sign, and so is a comma: many phones have no other
-/// key for it. Two readings are left: a comma in front of groups of three
-/// digits ("12,500") marks thousands while the app is in English, and where
-/// both signs stand ("1,234.5", "1.234,5") the last one is the decimal sign.
-/// Anything else is no number, never a guess.
+/// key for it. Two readings are left: in a field that can hold thousands, a
+/// comma in front of groups of three digits ("12,500") marks them while the app
+/// is in English, and where both signs stand ("1,234.5", "1.234,5") the last
+/// one is the decimal sign. Anything else is no number, never a guess.
 extension TypedNumbers on AppLocalizations {
   bool get _english => localeName.split('_').first == 'en';
 
   /// "3,76" and "3.76" are 3.76; null when [text] is no number.
   ///
-  /// [max] is the most that the field takes. Under a thousand, no comma in it
-  /// can mark thousands: the 17,312 seconds of a coordinate are 17.312.
-  double? readNumber(String text, {num? max}) => readTypedNumber(
-    text,
-    english: _english && (max == null || max >= 1000),
-  );
+  /// Only a field that can hold a thousand of its unit, as a focal length in
+  /// millimetres can, says so with [thousands]. Anywhere else a comma is a
+  /// decimal sign in English too: a focuser step of 4,018 µm is 4.018.
+  double? readNumber(String text, {bool thousands = false}) =>
+      readTypedNumber(text, thousands: thousands && _english);
 
   /// "15" is 15; null for "1,5" too, so no sign ever joins the digits.
   int? readWhole(String text) {
@@ -35,7 +34,11 @@ extension TypedNumbers on AppLocalizations {
   /// A semicolon ends a number, and without one a comma does: in English any
   /// comma, elsewhere one with a space behind it ("0,5, 60" is 0.5 and 60).
   /// In a list of [whole] numbers any comma does, whatever the language.
-  List<double>? readNumbers(String text, {bool whole = false}) {
+  List<double>? readNumbers(
+    String text, {
+    bool whole = false,
+    bool thousands = false,
+  }) {
     final between = text.contains(';')
         ? ';'
         : _english || whole
@@ -43,7 +46,8 @@ extension TypedNumbers on AppLocalizations {
         : RegExp(r',(?=\s|$)');
     final numbers = [
       for (final part in text.split(between))
-        if (part.trim().isNotEmpty) readNumber(part),
+        if (part.trim().isNotEmpty)
+          readNumber(part, thousands: whole || thousands),
     ];
     return numbers.contains(null) ? null : numbers.nonNulls.toList();
   }
@@ -55,12 +59,12 @@ final _commaThenPoint = RegExp(r'^[+-]?(?!0,)\d{1,3}(?:,\d{3})+\.\d*$');
 final _pointThenComma = RegExp(r'^[+-]?(?!0\.)\d{1,3}(?:\.\d{3})+,\d*$');
 
 /// [TypedNumbers.readNumber] where no language is at hand.
-double? readTypedNumber(String text, {required bool english}) {
+double? readTypedNumber(String text, {bool thousands = false}) {
   final t = text.trim();
   final String plain;
   if (!t.contains(',')) {
     plain = t;
-  } else if (english && _thousands.hasMatch(t) || _commaThenPoint.hasMatch(t)) {
+  } else if (thousands && _thousands.hasMatch(t) || _commaThenPoint.hasMatch(t)) {
     plain = t.replaceAll(',', '');
   } else if (_decimalComma.hasMatch(t) || _pointThenComma.hasMatch(t)) {
     plain = t.replaceAll('.', '').replaceFirst(',', '.');

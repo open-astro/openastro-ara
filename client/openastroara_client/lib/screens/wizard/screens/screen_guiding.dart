@@ -37,14 +37,13 @@ void _assignInt(
 void _assignDouble(
   AppLocalizations l10n,
   String raw,
-  void Function(double?) set, {
-  num? max,
-}) {
+  void Function(double?) set,
+) {
   if (raw.trim().isEmpty) {
     set(null);
     return;
   }
-  final v = l10n.readNumber(raw, max: max);
+  final v = l10n.readNumber(raw);
   if (v != null) set(v);
 }
 
@@ -743,7 +742,6 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
                   context.l10n,
                   v,
                   (d) => _g.guidePixelSizeUm = d,
-                  max: 100,
                 ),
               ),
             WizardTextField(

@@ -177,7 +177,9 @@ class _AlpacaBridgeDriverFormState extends State<AlpacaBridgeDriverForm> {
           } else if (numeric) {
             final v = f.type == BridgeFieldType.integer
                 ? context.l10n.readWhole(t)
-                : context.l10n.readNumber(t);
+                // Without a range the unit is the driver's own: a focal length
+                // is in metres there.
+                : context.l10n.readNumber(t, thousands: (f.max ?? 0) >= 1000);
             // Unreadable text leaves the number that was there.
             if (v != null || t.trim().isEmpty) set(f.key, v);
           } else if (f.type == BridgeFieldType.stringList) {

@@ -314,7 +314,7 @@ void main() {
         findsOneWidget);
   });
 
-  /// The page with a camera and a mount that report nothing, Details open.
+  /// The page with a camera, a mount and a focuser that report nothing, Details open.
   Future<ProviderContainer> pumpDetails(
     WidgetTester tester, {
     Locale locale = const Locale('en'),
@@ -330,6 +330,9 @@ void main() {
         ],
         EquipmentDeviceType.mount: [
           _device(EquipmentDeviceType.mount, 'mnt-1', 'Mount'),
+        ],
+        EquipmentDeviceType.focuser: [
+          _device(EquipmentDeviceType.focuser, 'foc-1', 'Focuser'),
         ],
       },
       mount: const MountProps(),
@@ -371,11 +374,14 @@ void main() {
       // A pixel cannot be 3760 µm wide.
       await type(tester, 'camera-pixel-size', '3,760');
       expect(draft.camera.pixelSizeMicrons, 3.76);
+      await type(tester, 'focuser-step', '4,018');
+      expect(draft.focuser.stepSizeMicrons, 4.018);
       // In English that is a thousand, as it was.
       await type(tester, 'mount-fl', '1,000');
+      await type(tester, 'mount-aperture', '1,016');
       expect(
-        draft.telescope.focalLengthMm,
-        locale.languageCode == 'en' ? 1000 : 1,
+        (draft.telescope.focalLengthMm, draft.telescope.apertureMm),
+        locale.languageCode == 'en' ? (1000, 1016) : (1, 1.016),
       );
     });
   }

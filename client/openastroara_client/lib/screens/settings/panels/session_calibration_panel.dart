@@ -90,7 +90,7 @@ class _SessionCalibrationPanelState
           currentValue: _percent(s.flatTargetPercent),
           getCanonical: () => _percent(now().flatTargetPercent),
           parse: (str) {
-            final v = context.l10n.readNumber(str, max: 100);
+            final v = context.l10n.readNumber(str);
             if (v != null) n.setFlatTargetPercent(v);
           },
         ),
@@ -100,7 +100,7 @@ class _SessionCalibrationPanelState
           currentValue: s.flatTargetAduTolerancePct.toString(),
           getCanonical: () => now().flatTargetAduTolerancePct.toString(),
           parse: (str) {
-            final v = context.l10n.readNumber(str, max: 100);
+            final v = context.l10n.readNumber(str);
             if (v != null) n.setFlatTargetAduTolerancePct(v);
           },
         ),
@@ -150,7 +150,7 @@ class _SessionCalibrationPanelState
           currentValue: s.skyFlatTargetAzimuth.toString(),
           getCanonical: () => now().skyFlatTargetAzimuth.toString(),
           parse: (str) {
-            final v = context.l10n.readNumber(str, max: 360);
+            final v = context.l10n.readNumber(str);
             if (v != null) n.setSkyFlatTargetAzimuth(v);
           },
         ),
@@ -160,7 +160,7 @@ class _SessionCalibrationPanelState
           currentValue: s.skyFlatTargetAltitude.toString(),
           getCanonical: () => now().skyFlatTargetAltitude.toString(),
           parse: (str) {
-            final v = context.l10n.readNumber(str, max: 90);
+            final v = context.l10n.readNumber(str);
             if (v != null) n.setSkyFlatTargetAltitude(v);
           },
         ),
@@ -170,7 +170,7 @@ class _SessionCalibrationPanelState
           currentValue: s.skyFlatStopAtMaxAdu.toString(),
           getCanonical: () => now().skyFlatStopAtMaxAdu.toString(),
           parse: (str) {
-            final v = context.l10n.readNumber(str);
+            final v = context.l10n.readNumber(str, thousands: true);
             if (v != null) n.setSkyFlatStopAtMaxAdu(v);
           },
         ),
@@ -180,7 +180,7 @@ class _SessionCalibrationPanelState
           currentValue: s.skyFlatStopAtMinAdu.toString(),
           getCanonical: () => now().skyFlatStopAtMinAdu.toString(),
           parse: (str) {
-            final v = context.l10n.readNumber(str);
+            final v = context.l10n.readNumber(str, thousands: true);
             if (v != null) n.setSkyFlatStopAtMinAdu(v);
           },
         ),
@@ -190,7 +190,7 @@ class _SessionCalibrationPanelState
           currentValue: s.skyFlatSunAltitude.toString(),
           getCanonical: () => now().skyFlatSunAltitude.toString(),
           parse: (str) {
-            final v = context.l10n.readNumber(str, max: 90);
+            final v = context.l10n.readNumber(str);
             if (v != null) n.setSkyFlatSunAltitude(v);
           },
         ),

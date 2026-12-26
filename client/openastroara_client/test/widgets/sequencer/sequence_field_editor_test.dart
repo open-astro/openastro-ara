@@ -282,6 +282,27 @@ void main() {
       }
     });
 
+    testWidgets('a light level in ADU has thousands', (tester) async {
+      const skyFlat =
+          'OpenAstroAra.Sequencer.SequenceItem.FlatDevice.SkyFlats, OpenAstroAra.Sequencer';
+      final c = await _pump(tester, detail: _detailWith(skyFlat), select: const [0]);
+      for (final (field, text, value) in [
+        ('TargetAdu', '24,500', 24500.0),
+        ('StopAtMaxAdu', '48,000', 48000.0),
+        ('StopAtMinAdu', '4,500', 4500.0),
+        ('MinExposureSec', '1,125', 1.125),
+      ]) {
+        final box = find.descendant(
+          of: find.byKey(ValueKey('0/$field')),
+          matching: find.byType(TextField),
+        );
+        await tester.ensureVisible(box);
+        await tester.enterText(box, text);
+        await tester.pump();
+        expect(_nodeAt(c, [0])[field], value, reason: field);
+      }
+    });
+
     for (final (step, field) in [
       ('Platesolving.CenterAndRotate', 'PositionAngle'),
       ('Rotator.MoveRotatorMechanical', 'MechanicalPosition'),
@@ -978,6 +999,34 @@ void main() {
   });
 
   group('container triggers editor', () {
+    for (final (name, type, field, text, value) in [
+      ('temperature', autofocusAfterTempChangeType, 'Amount', '1,500', 1.5),
+      ('HFR', autofocusAfterHfrIncreaseType, 'Amount', '7,125', 7.125),
+      ('drift', centerAfterDriftType, 'DistanceArcMinutes', '2,250', 2.25),
+      ('exposure guard', unguidedExposureGuardType, 'MaxExposure', '1,200', 1200.0),
+    ]) {
+      testWidgets('trigger $name: a comma has thousands only in seconds', (
+        tester,
+      ) async {
+        final c = await _pump(tester, detail: sampleDetail(), select: const []);
+        final trigger = triggerForType(type)!;
+        c.read(sequenceEditorProvider.notifier).addTriggerTo(const [], trigger);
+        await tester.pump();
+        final label = trigger.fields.firstWhere((f) => f.key == field).label;
+        await tester.enterText(
+          find.descendant(
+            of: find
+                .ancestor(of: find.text(label), matching: find.byType(Column))
+                .first,
+            matching: find.byType(TextField),
+          ),
+          text,
+        );
+        await tester.pump();
+        expect(triggersOf(_nodeAt(c, const [])).single[field], value);
+      });
+    }
+
     testWidgets('shows the Triggers header and empty state for a bare container',
         (tester) async {
       await _pump(tester, detail: sampleDetail(), select: const []);

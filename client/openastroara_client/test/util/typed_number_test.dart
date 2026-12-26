@@ -25,7 +25,8 @@ void main() {
       ('12,50', 12.5, 12.5),
       ('30,', 30, 30),
       (',5', 0.5, 0.5),
-      // In English a comma before groups of three digits is a thousands sign.
+      // In English a comma before groups of three digits is a thousands sign,
+      // in a field that can hold thousands.
       ('1,000', 1000, 1),
       ('2,032', 2032, 2.032),
       ('12,500', 12500, 12.5),
@@ -66,21 +67,29 @@ void main() {
       ('NaN', null, null),
       ('Infinity', null, null),
     ]) {
-      expect(en.readNumber(text), english, reason: 'English "$text"');
-      expect(pt.readNumber(text), portuguese, reason: 'Portuguese "$text"');
+      expect(
+        en.readNumber(text, thousands: true),
+        english,
+        reason: 'English "$text"',
+      );
+      expect(
+        pt.readNumber(text, thousands: true),
+        portuguese,
+        reason: 'Portuguese "$text"',
+      );
     }
   });
 
   test('a field that cannot hold a thousand has no thousands comma', () {
-    for (final (text, max, value) in <(String, num?, num?)>[
-      ('17,312', 59.999, 17.312),
-      ('-48,137', 90, -48.137),
-      ('2,500', 60, 2.5),
-      ('2,500', 9000, 2500),
-      ('2,500', null, 2500),
-      ('1,234,567', 90, null),
+    for (final (text, value) in <(String, num?)>[
+      ('17,312', 17.312),
+      ('-48,137', -48.137),
+      ('4,018', 4.018),
+      ('1000', 1000),
+      ('1,234.5', 1234.5),
+      ('1,234,567', null),
     ]) {
-      expect(en.readNumber(text, max: max), value, reason: '"$text" to $max');
+      expect(en.readNumber(text), value, reason: '"$text"');
     }
   });
 
@@ -119,5 +128,7 @@ void main() {
       expect(en.readNumbers(text), english, reason: 'English "$text"');
       expect(pt.readNumbers(text), portuguese, reason: 'Portuguese "$text"');
     }
+    expect(en.readNumbers('1,200; 2,400', thousands: true), [1200, 2400]);
+    expect(en.readNumbers('-10,125; -5'), [-10.125, -5]);
   });
 }

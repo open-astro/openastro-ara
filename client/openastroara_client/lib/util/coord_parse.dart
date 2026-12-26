@@ -66,7 +66,7 @@ List<double>? _numbers(String s, {int max = 3}) {
     // Only the first field may carry a sign.
     if (i > 0 && (text.startsWith('+') || text.startsWith('-'))) return null;
     // No coordinate has thousands: a comma is a decimal sign in any language.
-    final v = readTypedNumber(text, english: false);
+    final v = readTypedNumber(text);
     if (v == null) return null;
     out.add(v);
   }

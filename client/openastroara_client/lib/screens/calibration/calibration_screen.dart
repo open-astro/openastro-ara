@@ -481,7 +481,7 @@ class _MatchingFlatsDialogState extends ConsumerState<MatchingFlatsDialog> {
       setState(() => _error = 'Flats per filter must be a positive number.');
       return;
     }
-    final coolTo = context.l10n.readNumber(_coolTo.text, max: 100);
+    final coolTo = context.l10n.readNumber(_coolTo.text);
     if (_cool && coolTo == null) {
       setState(() => _error = 'Cooling temperature must be a number in °C.');
       return;
@@ -1046,7 +1046,7 @@ class _DarkBuildFormState extends ConsumerState<DarkBuildForm> {
     final api = ref.read(calibrationApiProvider);
     if (api == null) return;
     final l10n = context.l10n;
-    final exposures = l10n.readNumbers(_exposures.text);
+    final exposures = l10n.readNumbers(_exposures.text, thousands: true);
     final temps = l10n.readNumbers(_temps.text);
     final gains = l10n.readNumbers(_gains.text, whole: true);
     final frames = int.tryParse(_frames.text.trim());

@@ -664,6 +664,7 @@ class _FieldControl extends StatelessWidget {
               isInt: false,
               min: field.min,
               max: field.max,
+              thousands: field.thousands,
               enabled: enabled,
               onChanged: (v) => onChanged(v.toDouble()),
             ),
@@ -676,7 +677,7 @@ class _FieldControl extends StatelessWidget {
               decimal: true,
               signed: true,
             ),
-            parse: (s) => context.l10n.readNumber(s, max: field.readMax),
+            parse: (s) => context.l10n.readNumber(s, thousands: field.thousands),
           ),
         );
       case InstructionFieldType.integer:
@@ -1484,6 +1485,7 @@ class _NumField extends StatefulWidget {
     this.max,
     this.enabled = true,
     this.signed = false,
+    this.thousands = false,
   });
   final num value;
   final ValueChanged<num> onChanged;
@@ -1495,6 +1497,9 @@ class _NumField extends StatefulWidget {
   /// Allow a leading minus (e.g. an altitude/horizon offset that may be
   /// negative). Off by default — most fields are non-negative.
   final bool signed;
+
+  /// [InstructionField.thousands].
+  final bool thousands;
 
   @override
   State<_NumField> createState() => _NumFieldState();
@@ -1539,7 +1544,7 @@ class _NumFieldState extends State<_NumField> {
 
   num? _read(String text) => widget.isInt
       ? context.l10n.readWhole(text)
-      : context.l10n.readNumber(text, max: widget.max);
+      : context.l10n.readNumber(text, thousands: widget.thousands);
 
   @override
   void dispose() {

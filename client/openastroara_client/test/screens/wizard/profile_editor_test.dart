@@ -817,6 +817,19 @@ void main() {
     expect(edit.plan().changed, isEmpty);
   });
 
+  testWidgets('dither and settle take three decimals behind a comma', (
+    tester,
+  ) async {
+    final b = _Bench();
+    await b.open(tester);
+    await b.step(tester, 4);
+    await tester.enterText(_field('Dither (main-camera pixels)'), '3,125');
+    await tester.enterText(_field('Settle tolerance (arc-seconds)'), '1,250');
+    await tester.pumpAndSettle();
+    final guider = b.container.read(wizardControllerProvider).draft.guider;
+    expect((guider.ditherMainPx, guider.settleArcsec), (3.125, 1.25));
+  });
+
   testWidgets('emptied guiding numbers come back as they were saved', (
     tester,
   ) async {

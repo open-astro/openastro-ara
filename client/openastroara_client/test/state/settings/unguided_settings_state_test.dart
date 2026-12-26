@@ -53,6 +53,7 @@ void main() {
     expect(UnguidedSettings.parseRungs(pt, '2,5 10 30'), [2.5, 10, 30]);
     expect(UnguidedSettings.parseRungs(pt, '10,30,60'), isNull);
     expect(UnguidedSettings.parseRungs(en, '2,5; 10'), [2.5, 10]);
+    expect(UnguidedSettings.parseRungs(en, '900; 1,200'), [900, 1200]);
     expect(UnguidedSettings.parseRungs(en, '10,30,60'), [10, 30, 60]);
   });
 

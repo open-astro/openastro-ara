@@ -170,7 +170,7 @@ class _OptimalSubCalculatorState extends State<OptimalSubCalculatorForm> {
     void Function(double) apply, {
     String? hint,
     int digits = 2,
-    num? max,
+    bool thousands = false,
   }) {
     // Only a fractional tail is trimmed: with digits 0 there is no point, and
     // stripping the integer's own zeros turned 50000 into 5 — which the
@@ -182,7 +182,7 @@ class _OptimalSubCalculatorState extends State<OptimalSubCalculatorForm> {
       getCanonical: fmt,
       hint: hint,
       parse: (s) {
-        final v = context.l10n.readNumber(s, max: max);
+        final v = context.l10n.readNumber(s, thousands: thousands);
         if (v != null) apply(v);
       },
     );
@@ -265,26 +265,26 @@ class _OptimalSubCalculatorState extends State<OptimalSubCalculatorForm> {
           'Aperture (mm)',
           () => _in.apertureMm,
           (v) => _set(_in.copyWith(apertureMm: v)),
+          thousands: true,
           digits: 1,
         ),
         _num(
           'Focal length (mm)',
           () => _in.focalLengthMm,
           (v) => _set(_in.copyWith(focalLengthMm: v)),
+          thousands: true,
           digits: 1,
         ),
         _num(
           'Reducer factor',
           () => _in.reducerFactor,
           (v) => _set(_in.copyWith(reducerFactor: v)),
-          max: 100,
           digits: 3,
         ),
         _num(
           'Pixel size (µm)',
           () => _in.pixelSizeUm,
           (v) => _set(_in.copyWith(pixelSizeUm: v)),
-          max: 100,
           digits: 2,
         ),
         const SettingsSectionHeader('Camera'),
@@ -292,13 +292,13 @@ class _OptimalSubCalculatorState extends State<OptimalSubCalculatorForm> {
           'Read noise (e⁻)',
           () => _in.readNoiseE,
           (v) => _set(_in.copyWith(readNoiseE: v)),
-          max: 100,
           digits: 2,
         ),
         _num(
           'Full well (e⁻)',
           () => _in.fullWellE,
           (v) => _set(_in.copyWith(fullWellE: v)),
+          thousands: true,
           digits: 0,
         ),
         _num(
@@ -329,7 +329,6 @@ class _OptimalSubCalculatorState extends State<OptimalSubCalculatorForm> {
           'Peak altitude (°)',
           () => _in.peakAltitudeDeg,
           (v) => _set(_in.copyWith(peakAltitudeDeg: v)),
-          max: 90,
           digits: 1,
         ),
         const SizedBox(height: 8),

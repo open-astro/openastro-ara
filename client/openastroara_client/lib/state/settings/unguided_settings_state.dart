@@ -82,6 +82,7 @@ class UnguidedSettings {
   static List<double>? parseRungs(AppLocalizations l10n, String text) {
     final rungs = l10n.readNumbers(
       text.replaceAll(RegExp(r'(?<=\d)\s+(?=\d)'), ', '),
+      thousands: true,
     );
     if (rungs == null || rungs.isEmpty || rungs.length > 10) return null;
     for (final (i, v) in rungs.indexed) {
