@@ -19521,7 +19521,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get calibrationTapShutterGuideDefects =>
-      'Toque no obturador para mapear pixels ruins da câmera de guiagem';
+      'Toque no obturador para mapear pixels ruins da guiagem';
 
   @override
   String get calibrationNothingMissing => 'Nada faltando.';

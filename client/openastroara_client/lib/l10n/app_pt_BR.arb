@@ -1667,7 +1667,7 @@
   "calibrationTapShutterFlats": "Toque no obturador para fazer os flats",
   "calibrationTapShutterDarks": "Toque no obturador para fazer os darks e bias que faltam",
   "calibrationTapShutterGuideDarks": "Toque no obturador para fazer os darks da câmera de guiagem",
-  "calibrationTapShutterGuideDefects": "Toque no obturador para mapear pixels ruins da câmera de guiagem",
+  "calibrationTapShutterGuideDefects": "Toque no obturador para mapear pixels ruins da guiagem",
   "calibrationNothingMissing": "Nada faltando.",
   "calibrationGuideNoGuider": "Conecte a Câmera (guiagem) em Ajustes › Dispositivos para montar a biblioteca de darks e o mapa de pixels ruins.",
   "calibrationGuideDarks": "Biblioteca de darks",

@@ -220,7 +220,7 @@ final _ways = <(String, String, _Pick, String, String)>[
       link.send('guider.dark_library.complete');
     },
     "Tap the shutter to map the guide camera's bad pixels",
-    'Toque no obturador para mapear pixels ruins da câmera de guiagem',
+    'Toque no obturador para mapear pixels ruins da guiagem',
   ),
 ];
 

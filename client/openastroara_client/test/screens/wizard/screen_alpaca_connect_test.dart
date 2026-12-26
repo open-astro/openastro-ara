@@ -177,6 +177,8 @@ void main() {
     Future<void> shows(String words, _FakeDiscoveryApi api, {List<AraServer> servers = const [_server]}) async {
       await tester.pumpWidget(const SizedBox());
       await _pump(tester, api, servers: servers, locale: pt);
+      await tester.pump(); // the Portuguese texts load first
+      await tester.pump();
       expect(find.textContaining(words), findsOneWidget);
     }
 
