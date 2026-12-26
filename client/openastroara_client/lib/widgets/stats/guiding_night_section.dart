@@ -7,6 +7,7 @@ import '../../state/stats/guiding_night_state.dart';
 import '../../screens/simple/phone_banner.dart' show PhoneStat, PhoneStats;
 import '../../screens/simple/phone_page.dart' show phonePageSideways;
 import '../../screens/simple/phone_sheet.dart';
+import '../../screens/stats/guide_stats_screen.dart' show openGuideStats;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../adaptive_controls.dart';
@@ -16,7 +17,8 @@ import 'stats_pull_refresh.dart';
 /// Guiding tonight, on the Stats page of both looks: each change "Ara tunes
 /// guiding" made ("23:41 guiding: RA correction raised to 90%, stars rounder
 /// after") and the frames whose guiding or star stretch stood out against the
-/// night.
+/// night. And the way to Guide Stats (#1874) that is there when nothing guides:
+/// Simple's guiding graph is not.
 class GuidingNightSection extends ConsumerStatefulWidget {
   const GuidingNightSection({super.key});
 
@@ -61,6 +63,12 @@ class _GuidingNightSectionState extends ConsumerState<GuidingNightSection>
             child: AdaptiveProgressIndicator(strokeWidth: 2),
           ),
         },
+        const SizedBox(height: 8),
+        OutlinedButton(
+          key: const Key('stats-guide-stats'),
+          onPressed: () => openGuideStats(context),
+          child: Text(l10n.guideStatsTitle, textAlign: TextAlign.center),
+        ),
       ],
     );
   }
@@ -131,6 +139,11 @@ class _GuidingNightSectionState extends ConsumerState<GuidingNightSection>
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
             child: _body(l10n, night, kSimpleUnit),
           ),
+        PhoneRow(
+          key: const Key('stats-guide-stats'),
+          label: l10n.guideStatsTitle,
+          onTap: () => openGuideStats(context),
+        ),
       ],
     );
   }

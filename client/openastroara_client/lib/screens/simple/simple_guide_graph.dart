@@ -10,6 +10,7 @@ import '../../state/guider/live_guiding_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/imaging/guiding_strip.dart';
+import '../stats/guide_stats_screen.dart' show openGuideStats;
 import 'companion_portrait_shell.dart' show simpleSideways;
 import 'phone_sheet.dart';
 import 'sideways_routine.dart';
@@ -174,6 +175,15 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
         ),
       ),
     ];
+    // The whole session, from the guider's log on the rig (#1874).
+    final stats = OutlinedButton(
+      key: const Key('simple-guide-graph-stats'),
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: AraSpace.s8),
+      ),
+      onPressed: () => openGuideStats(context),
+      child: Text(l10n.guideStatsTitle, textAlign: TextAlign.center),
+    );
     final actions = [
       OutlinedButton(
         key: const Key('simple-guide-graph-clear'),
@@ -267,7 +277,9 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
                 ),
                 Row(
                   spacing: AraSpace.s8,
-                  children: [for (final a in actions) Expanded(child: a)],
+                  children: [
+                    for (final a in [stats, ...actions]) Expanded(child: a),
+                  ],
                 ),
               ],
             ),
@@ -294,6 +306,8 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
               children: [for (final f in figures) figure(f)],
             ),
             framesLine,
+            // Not with the others at the end, which a phone has to scroll to.
+            stats,
             for (final (label, control) in controls) ...[
               Text(label, style: AraText.caption),
               control,

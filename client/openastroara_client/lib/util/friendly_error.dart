@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import '../l10n/l10n.dart';
 import '../models/mount_status.dart' show MountStatus;
 import '../services/guider_api.dart' show GuideStartFailed;
+import '../services/guider_logs_api.dart' show GuideLogsUnreadable;
 import '../services/profile_api.dart' show SectionVersionMissingException;
 import '../services/refusal.dart';
 import '../services/sequence_api.dart' show SkipTargetUnsupported;
@@ -75,6 +76,7 @@ String? _ownWords(AppLocalizations l, Object error) {
     return reason == null ? l.guideStartFailedNoReason : l.guideStartFailed(reason);
   }
   if (error is SkipTargetUnsupported) return l.skipTargetUnsupported;
+  if (error is GuideLogsUnreadable) return l.guideLogsUnreadable;
   // ADR 0015 — a section write refused before it went out: the rig sent no
   // version to send back.
   if (error is SectionVersionMissingException) return error.toString();

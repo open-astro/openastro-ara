@@ -789,6 +789,8 @@ public partial class Program {
         // ZIP under {profileDir}/bug-reports/ (replaces the former placeholder).
         builder.Services.AddSingleton<IBugReportService>(sp =>
             new BugReportService(profileDir, sp.GetRequiredService<ILogger<BugReportService>>(), BugReportSources.ForHost()));
+        // #1874 — the guider's guide logs for the app's Guide Stats page, from the folder the bug report reads.
+        builder.Services.AddSingleton(new GuiderLogService(BugReportSources.ForHost().GuiderLogDir));
 
         builder.Services.AddSingleton<IProfileStore>(sp =>
             new FileProfileStore(profileDir, sp.GetService<ILogger<FileProfileStore>>()));
@@ -1573,6 +1575,7 @@ public partial class Program {
 
         // Phase 6 equipment endpoints (501 stubs except discovery).
         app.MapEquipmentEndpoints();
+        app.MapGuiderLogEndpoints(); // #1874 — the guider's guide logs
 
         // §59.15 — Smart Focus calibration read + recalibrate (profile-state, not device ops).
         app.MapAutofocusEndpoints();

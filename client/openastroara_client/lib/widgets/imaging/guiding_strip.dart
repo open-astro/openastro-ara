@@ -18,6 +18,7 @@ import '../../state/guider/live_guiding_state.dart';
 import '../../state/imaging/main_camera_state.dart';
 import '../../state/settings/phd2_settings_state.dart';
 import '../../l10n/l10n.dart';
+import '../../screens/stats/guide_stats_screen.dart' show openGuideStats;
 import '../../services/guider_api.dart' show GuideStartFailed;
 import '../../util/friendly_error.dart';
 import '../../theme/ara_colors.dart';
@@ -482,6 +483,16 @@ class _ControlsRow extends ConsumerWidget {
                 ? 'no scale'
                 : '${model.scale!.toStringAsFixed(2)}″/px',
             style: small,
+          ),
+          const SizedBox(width: 12),
+          // #1874 — the whole session, from the guider's log on the rig.
+          InkWell(
+            key: const Key('guide-graph-stats'),
+            onTap: () => openGuideStats(context),
+            child: Text(
+              context.l10n.guideStatsTitle,
+              style: small?.copyWith(color: AraColors.accentInfo),
+            ),
           ),
           const SizedBox(width: 12),
           InkWell(

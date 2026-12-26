@@ -160,6 +160,8 @@ namespace OpenAstroAra.Server;
 [JsonSerializable(typeof(SetCalibrationEnabledRequestDto))]
 [JsonSerializable(typeof(GuiderConnectRequestDto))]
 [JsonSerializable(typeof(GuiderDto))]
+[JsonSerializable(typeof(GuiderLogDto))]
+[JsonSerializable(typeof(IReadOnlyList<GuiderLogDto>))]
 [JsonSerializable(typeof(GuiderStateDto))]
 [JsonSerializable(typeof(PaResidualDto))]
 [JsonSerializable(typeof(EndNightStartRequestDto))]

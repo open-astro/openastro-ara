@@ -1,0 +1,217 @@
+<title>Ara Guide Stats</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: one full-screen Simple Mode screen. Header (back, session picker), number strip, timeline, then scatter + table. Ara DESIGN.md tokens, single dark theme on purpose. */
+:root {
+  --bg: #1A1A1A; --panel: #262626; --panel-alt: #2E2E2E; --input: #333333; --border: #404040;
+  --text: #E0E0E0; --text2: #A0A0A0; --text3: #606060;
+  --ra: #42A5F5; --dec: #FF8A80; --ok: #4CAF50; --warn: #FFB300; --link: #64B5F6;
+  --sel: #1976D2; --tint: rgba(25,118,210,.25); --tile: rgba(56,56,56,.55);
+  --sys: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--text); font: 14px/1.4 var(--sys); font-variant-numeric: tabular-nums;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 16px 40px; }
+.note { color: var(--text2); font-size: 12.5px; max-width: 90ch; margin: 0 0 14px; border-left: 3px solid var(--border); padding-left: 10px; }
+.note b { color: var(--text); }
+.screen { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 14px; max-width: 1180px; }
+header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.back { width: 44px; height: 44px; border-radius: 10px; border: 0; background: transparent; color: var(--text); font-size: 22px; cursor: pointer; }
+.back:hover { background: var(--tile); }
+h1 { font-size: 16px; font-weight: 600; margin: 0; flex: 1; min-width: 120px; }
+select, .switch { height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--input); color: var(--text); font: 14px var(--sys); padding: 0 12px; }
+.switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
+.switch input { width: 18px; height: 18px; accent-color: var(--sel); }
+.live { display: inline-flex; align-items: center; gap: 6px; color: var(--text2); font-size: 13px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); animation: blink 1.6s infinite; }
+@keyframes blink { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+.strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); background: var(--tile); border-radius: 10px; overflow: hidden; }
+.strip > div { padding: 10px 12px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); min-width: 0; }
+.l { color: var(--text2); font-size: 11px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; }
+.v { font-size: 30px; font-weight: 300; line-height: 1.15; }
+.v small { font-size: 14px; color: var(--text2); }
+.s { color: var(--text2); font-size: 12px; }
+.s .ra { color: var(--ra); } .s .dec { color: var(--dec); }
+.sec { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.h .l { font-size: 11px; }
+.range { color: var(--link); font-size: 13px; }
+.range button { background: none; border: 0; color: var(--link); font: 13px var(--sys); cursor: pointer; text-decoration: underline; padding: 0 0 0 6px; }
+canvas { display: block; width: 100%; background: #1F1F1F; border-radius: 8px; touch-action: none; }
+#tl { height: 220px; cursor: crosshair; }
+.two { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 720px) { .two { grid-template-columns: 1fr; } }
+#sc { aspect-ratio: 1; max-width: 320px; }
+.key { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text2); }
+.key span { display: inline-flex; align-items: center; gap: 6px; }
+.key i { display: inline-block; width: 22px; height: 0; border-top: 2px solid; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: right; padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; color: var(--text2); font-weight: 400; }
+thead th { color: var(--text2); font-size: 11px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; }
+.tw { overflow-x: auto; }
+.foot { color: var(--text3); font-size: 11.5px; }
+.verdict { padding: 8px 12px; border-radius: 10px; background: var(--tile); font-size: 13.5px; color: var(--text); }
+.verdict b { font-weight: 600; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+</style>
+
+<p class="note"><b>Mock for ara#1874 (Guide Stats).</b> This is what opens when you tap the guiding graph in Simple Mode. The data is made up: a 70-minute session with a dither every 5 minutes, a wind gust at about 21:40 and a slow Dec drift. <b>Try it:</b> drag across the timeline to get the numbers for that stretch only. Turn on "Include settling" to put the frames after each dither back into the numbers. Choose a different session or night from the menu.</p>
+
+<div class="screen" role="main">
+  <header>
+    <button class="back" id="back" aria-label="Back to Simple Mode">←</button>
+    <h1>Guide Stats</h1>
+    <span class="live" id="live"><span class="dot" aria-hidden="true"></span>Updating</span>
+    <label class="sr" for="sess" hidden>Session</label>
+    <select id="sess" aria-label="Session"></select>
+    <label class="switch"><input type="checkbox" id="settle"> Include settling</label>
+  </header>
+
+  <div class="strip" id="strip" aria-live="polite"></div>
+  <div class="verdict" id="verdict"></div>
+
+  <div class="sec">
+    <div class="h"><span class="l">Timeline</span><span class="range" id="range"></span></div>
+    <canvas id="tl" aria-label="RA and Dec guide error over the session. Drag to select a range."></canvas>
+    <div class="key">
+      <span><i style="border-color:var(--ra)"></i>RA</span>
+      <span><i style="border-color:var(--dec);border-top-style:dashed"></i>Dec</span>
+      <span><i style="border-color:#B0BEC5;border-top-width:6px;opacity:.35"></i>Settling after dither</span>
+      <span><i style="border-color:var(--warn);border-top-style:dotted"></i>Star lost</span>
+    </div>
+  </div>
+
+  <div class="two">
+    <div class="sec">
+      <div class="h"><span class="l">RA against Dec</span><span class="s">rings at 1″ and 2″</span></div>
+      <canvas id="sc" aria-hidden="true"></canvas>
+    </div>
+    <div class="sec">
+      <div class="h"><span class="l">Numbers</span><span class="s" id="frames"></span></div>
+      <div class="tw"><table id="tbl" aria-label="Guide statistics"></table></div>
+      <p class="foot">RMS as PHD2 computes it: standard deviation about the mean, so it matches the RMS on the guiding chip. Drift is a least-squares line through each axis. Oscillation index: share of RA corrections that change sign from the last one (0.5 is random; well above means RA aggressiveness is too high, well below means too low). Dithers and star-lost frames are always left out.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+// Seeded fake PHD2 sessions. Each frame: t (s), ra, dec (px), settle, lost.
+function rng(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+function gauss(r) { return Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.cos(2 * Math.PI * r()); }
+function makeSession(seed, mins, opts) {
+  const r = rng(seed), fr = [], step = 2, n = mins * 60 / step;
+  let ra = 0, dec = 0, settleUntil = -1;
+  for (let i = 0; i < n; i++) {
+    const t = i * step;
+    if (i > 0 && t % 300 === 0) { ra += 2.5 * (r() - .5) * 4; dec += 2.5 * (r() - .5) * 4; settleUntil = t + 16; }
+    const gust = opts.gust && t > opts.gust && t < opts.gust + 50 ? 1.8 : 0;
+    ra = ra * opts.raGain + gauss(r) * opts.noise + (gust ? gauss(r) * gust : 0);
+    if (opts.osc) ra = -ra * 0.55 + gauss(r) * opts.noise;
+    dec = dec * 0.62 + gauss(r) * opts.noise * 0.8 + opts.decDrift + (gust ? gauss(r) * gust * .6 : 0);
+    const lost = opts.lost && t >= opts.lost && t < opts.lost + 6;
+    fr.push({ t, ra, dec, settle: t < settleUntil, lost });
+  }
+  return { fr, scale: opts.scale, start: opts.start };
+}
+const sessions = [
+  { name: "Tonight · 21:12 · running", live: true, s: makeSession(7, 70, { raGain: .45, noise: .32, decDrift: .012, gust: 1680, lost: 2900, scale: 3.76, start: "21:12" }) },
+  { name: "Tonight · 20:31 · 34 min", s: makeSession(11, 34, { raGain: .5, noise: .30, decDrift: 0, scale: 3.76, start: "20:31" }) },
+  { name: "Nov 14 · 22:05 · 2 h 10 min", s: makeSession(23, 130, { raGain: .2, noise: .38, decDrift: .004, osc: true, scale: 3.76, start: "22:05" }) },
+  { name: "Nov 13 · 23:40 · 52 min · no pixel scale", s: makeSession(31, 52, { raGain: .4, noise: .28, decDrift: -.006, scale: null, start: "23:40" }) },
+];
+const $ = id => document.getElementById(id);
+sessions.forEach((x, i) => $("sess").add(new Option(x.name, i)));
+let cur = 0, sel = null, drag = null;
+
+function stats(frames) {
+  const n = frames.length; if (!n) return null;
+  const ax = k => {
+    const v = frames.map(f => f[k]), m = v.reduce((a, b) => a + b, 0) / n;
+    const rms = Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / n);
+    const peak = Math.max(...v.map(Math.abs));
+    const ts = frames.map(f => f.t), tm = ts.reduce((a, b) => a + b, 0) / n;
+    let num = 0, den = 0; for (let i = 0; i < n; i++) { num += (ts[i] - tm) * (v[i] - m); den += (ts[i] - tm) ** 2; }
+    return { rms, peak, drift: den ? num / den * 60 : 0 };
+  };
+  const ra = ax("ra"), dec = ax("dec");
+  let flips = 0; for (let i = 2; i < n; i++) { const a = frames[i].ra - frames[i-1].ra, b = frames[i-1].ra - frames[i-2].ra; if (a * b < 0) flips++; }
+  return { n, ra, dec, tot: Math.hypot(ra.rms, dec.rms), osc: n > 2 ? flips / (n - 2) : 0 };
+}
+const fmtT = (start, s) => { const [h, m] = start.split(":").map(Number), tot = h * 60 + m + Math.floor(s / 60); return String(Math.floor(tot / 60) % 24).padStart(2, "0") + ":" + String(tot % 60).padStart(2, "0"); };
+
+function used() {
+  const { fr } = sessions[cur].s, inc = $("settle").checked;
+  return fr.filter(f => !f.lost && (inc || !f.settle) && (!sel || (f.t >= sel[0] && f.t <= sel[1])));
+}
+function render() {
+  const S = sessions[cur].s, k = S.scale, st = stats(used());
+  $("live").hidden = !sessions[cur].live;
+  const as = px => k ? (px * k).toFixed(2) : null;
+  const main = (px, unit) => k ? `${as(px)}<small>″</small>` : `${px.toFixed(2)}<small> px</small>`;
+  const sub = px => k ? `${px.toFixed(2)} px` : "no pixel scale in the log";
+  $("strip").innerHTML = st ? `
+    <div><div class="l">Total RMS</div><div class="v">${main(st.tot)}</div><div class="s">${sub(st.tot)}</div></div>
+    <div><div class="l">RA RMS</div><div class="v">${main(st.ra.rms)}</div><div class="s"><span class="ra">RA</span> · ${sub(st.ra.rms)}</div></div>
+    <div><div class="l">Dec RMS</div><div class="v">${main(st.dec.rms)}</div><div class="s"><span class="dec">Dec</span> · ${sub(st.dec.rms)}</div></div>
+    <div><div class="l">Dec drift</div><div class="v">${k ? (st.dec.drift * k).toFixed(2) : st.dec.drift.toFixed(2)}<small>${k ? "″/min" : " px/min"}</small></div><div class="s">RA ${k ? (st.ra.drift * k).toFixed(2) + "″" : st.ra.drift.toFixed(2) + " px"}/min</div></div>
+    <div><div class="l">RA oscillation</div><div class="v">${st.osc.toFixed(2)}</div><div class="s">${st.osc > .7 ? "high: RA aggressiveness may be too high" : st.osc < .3 ? "low: RA aggressiveness may be too low" : "in range"}</div></div>` : `<div><div class="l">No frames</div><div class="s">Nothing in this range.</div></div>`;
+  if (st) {
+    const worse = st.ra.rms > st.dec.rms * 1.25 ? "RA" : st.dec.rms > st.ra.rms * 1.25 ? "Dec" : null;
+    const drift = Math.abs(st.dec.drift * (k || 1)) > .05;
+    $("verdict").innerHTML = `${worse ? `<b>${worse}</b> is the weaker axis.` : "RA and Dec are about even."} ${drift ? "Dec is drifting steadily, which usually points at polar alignment." : "No steady drift."}`;
+  }
+  const v = (px) => k ? `${as(px)}″ <span class="s">(${px.toFixed(2)} px)</span>` : `${px.toFixed(2)} px`;
+  $("tbl").innerHTML = st ? `<thead><tr><th></th><th>RA</th><th>Dec</th><th>Total</th></tr></thead><tbody>
+    <tr><td>RMS</td><td>${v(st.ra.rms)}</td><td>${v(st.dec.rms)}</td><td>${v(st.tot)}</td></tr>
+    <tr><td>Peak</td><td>${v(st.ra.peak)}</td><td>${v(st.dec.peak)}</td><td></td></tr>
+    <tr><td>Drift per minute</td><td>${v(st.ra.drift)}</td><td>${v(st.dec.drift)}</td><td></td></tr>
+    <tr><td>Oscillation index</td><td>${st.osc.toFixed(2)}</td><td></td><td></td></tr></tbody>` : "";
+  const fr = S.fr, dur = fr[fr.length - 1].t;
+  $("frames").textContent = st ? `${st.n} of ${fr.length} frames used` : "";
+  $("range").innerHTML = sel ? `${fmtT(S.start, sel[0])} to ${fmtT(S.start, sel[1])} selected<button id="clr">Whole session</button>` : `Whole session, ${fmtT(S.start, 0)} to ${fmtT(S.start, dur)} · drag to select`;
+  if (sel) $("clr").onclick = () => { sel = null; render(); };
+  drawTl(); drawSc(st ? used() : []);
+}
+function fit(c) { const d = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; c.width = w * d; c.height = h * d; const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); return [g, w, h]; }
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function drawTl() {
+  const c = $("tl"), [g, w, h] = fit(c), S = sessions[cur].s, fr = S.fr, dur = fr[fr.length - 1].t, k = S.scale || 1;
+  const padL = 36, padB = 18, W = w - padL - 6, H = h - padB - 6;
+  const lim = 3 / k * (S.scale ? 1 : 1), yr = S.scale ? 3 : 1; // ±3″ or ±1 px
+  const X = t => padL + t / dur * W, Y = v => 6 + H / 2 - (v * (S.scale ? k : 1)) / yr * (H / 2);
+  g.fillStyle = "rgba(176,190,197,.12)";
+  for (const f of fr) if (f.settle) g.fillRect(X(f.t), 6, Math.max(1, W / fr.length * 1.2), H);
+  if (sel) { g.fillStyle = css("--tint"); g.fillRect(X(sel[0]), 6, X(sel[1]) - X(sel[0]), H); }
+  g.strokeStyle = "#383838"; g.fillStyle = css("--text2"); g.font = "11px " + css("--sys"); g.lineWidth = 1;
+  for (const a of [-yr, -yr / 2, 0, yr / 2, yr]) { const y = Y(a / (S.scale ? k : 1)); g.beginPath(); g.moveTo(padL, y); g.lineTo(w - 6, y); g.stroke(); g.fillText((a > 0 ? "+" : "") + a + (S.scale ? "″" : ""), 2, y + 4); }
+  for (let m = 0; m <= dur / 60; m += 10) g.fillText(fmtT(S.start, m * 60), Math.min(X(m * 60) - 14, w - 34), h - 4);
+  g.strokeStyle = css("--warn"); g.setLineDash([2, 3]);
+  for (const f of fr) if (f.lost) { g.beginPath(); g.moveTo(X(f.t), 6); g.lineTo(X(f.t), 6 + H); g.stroke(); }
+  const line = (key, col, dash) => { g.strokeStyle = col; g.setLineDash(dash); g.lineWidth = 1.4; g.beginPath(); fr.forEach((f, i) => i ? g.lineTo(X(f.t), Y(f[key])) : g.moveTo(X(f.t), Y(f[key]))); g.stroke(); };
+  line("ra", css("--ra"), []); line("dec", css("--dec"), [5, 3]); g.setLineDash([]);
+  c._map = x => Math.max(0, Math.min(dur, (x - padL) / W * dur));
+}
+function drawSc(frames) {
+  const c = $("sc"), [g, w, h] = fit(c), S = sessions[cur].s, k = S.scale || 1, cx = w / 2, cy = h / 2, R = w / 2 - 14, lim = S.scale ? 3 : 1;
+  const P = v => v * (S.scale ? k : 1) / lim * R;
+  g.strokeStyle = "#383838"; g.beginPath(); g.moveTo(cx, 8); g.lineTo(cx, h - 8); g.moveTo(8, cy); g.lineTo(w - 8, cy); g.stroke();
+  g.fillStyle = "rgba(66,165,245,.55)";
+  for (const f of frames) { g.beginPath(); g.arc(cx + P(f.ra), cy - P(f.dec), 1.6, 0, 7); g.fill(); }
+  g.strokeStyle = css("--text2"); g.fillStyle = css("--text2"); g.font = "11px " + css("--sys");
+  for (const r of S.scale ? [1, 2] : [.5]) { g.beginPath(); g.arc(cx, cy, r / lim * R, 0, 7); g.stroke(); g.fillText(S.scale ? r + "″" : r + " px", cx + r / lim * R * .71 + 3, cy - r / lim * R * .71 - 3); }
+  g.fillText("RA →", w - 40, cy - 6); g.fillText("Dec ↑", cx + 6, 18);
+}
+const tl = $("tl");
+tl.addEventListener("pointerdown", e => { drag = tl._map(e.offsetX); sel = null; tl.setPointerCapture(e.pointerId); });
+tl.addEventListener("pointermove", e => { if (drag === null) return; const b = tl._map(e.offsetX); if (Math.abs(b - drag) > 20) { sel = [Math.min(drag, b), Math.max(drag, b)]; render(); } });
+tl.addEventListener("pointerup", () => { drag = null; });
+$("sess").onchange = e => { cur = +e.target.value; sel = null; render(); };
+$("settle").onchange = render;
+$("back").onclick = () => { $("back").blur(); };
+addEventListener("resize", render);
+render();
+</script>
+
