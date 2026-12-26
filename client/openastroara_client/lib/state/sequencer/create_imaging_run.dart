@@ -520,9 +520,20 @@ Future<ImagingRunResult?> _createImagingRunPinned(
     // Null: the rig did not say.
     bool? running;
     try {
-      running = await _isRunning(api, selectedId);
+      var state = await _runState(api, selectedId);
+      // A run that is starting takes no target until it has its plan.
+      for (var i = 0; i < 10 && state == SequenceRunState.starting; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        state = await _runState(api, selectedId);
+      }
+      running = state?.isActive ?? false;
     } catch (e) {
-      if (onlyTo != null) rethrow;
+      // The open plan ran when the rig last answered: a new run, or a draft,
+      // would open in its place and take its Pause and Stop off the screen.
+      final known = container.read(sequenceRunStateProvider).value;
+      final ran = known?.sequenceId == selectedId &&
+          (known?.state?.isActive ?? false);
+      if (onlyTo != null || ran) rethrow;
       debugPrint('[planning] run-state probe failed, creating a new run: $e');
     }
     // §38.9 — a RUNNING selected sequence now takes the append LIVE: the
@@ -751,16 +762,16 @@ int? _ditherCadence(ProviderContainer container, TargetPlanChoice choice) {
   return phd2.ditherEnabled ? math.max(1, phd2.ditherEveryNFrames) : null;
 }
 
-/// Whether the run of sequence [id] is active. Asked once more when the first
-/// answer is lost: one lost reply must not decide what becomes of a target.
-Future<bool> _isRunning(SequenceClient api, String id) async {
+/// The state of sequence [id]'s run. Asked once more when the first answer is
+/// lost: one lost reply must not decide what becomes of a target.
+Future<SequenceRunState?> _runState(SequenceClient api, String id) async {
   SequenceRunStateInfo? run;
   try {
     run = await api.getRunState(id);
   } catch (_) {
     run = await api.getRunState(id);
   }
-  return run?.state?.isActive ?? false;
+  return run?.state;
 }
 
 /// §38.9 — the live-append phase, for a sequence whose run is ACTIVE: send
@@ -768,8 +779,9 @@ Future<bool> _isRunning(SequenceClient api, String id) async {
 /// at the same slot [appendTargetToRunBody] would pick, before what closes the
 /// night: [targetAppendIndex]). Returns the appended result, or null when the
 /// run ended before the call: the ordinary append handles it. A run that goes
-/// on and refuses throws [RunEndingException]. Other daemon errors and
-/// transport failures rethrow — the edit may have been applied.
+/// on and refuses throws [RunEndingException]; one that is still starting, the
+/// daemon's own words. Other daemon errors and transport failures rethrow — the
+/// edit may have been applied.
 Future<ImagingRunResult?> _tryLiveAppend(
   ProviderContainer container,
   SequenceClient api,
@@ -816,7 +828,9 @@ Future<ImagingRunResult?> _tryLiveAppend(
     // that close the night already started, so nothing can join this run).
     final code = e.response?.statusCode;
     if (code != 409 && code != 422) rethrow;
-    if (await _isRunning(api, id)) throw const RunEndingException();
+    final state = await _runState(api, id);
+    if (state == SequenceRunState.starting) rethrow;
+    if (state?.isActive ?? false) throw const RunEndingException();
     return null;
   }
   _syncAfterBodyChange(container, id, detail!);

@@ -94,6 +94,10 @@ class _Seq implements SequenceClient {
   /// How many of the next answers about the run get lost.
   int lostAnswers = 0;
 
+  /// How many of the next answers about the run say it is still starting: it
+  /// has no plan yet, so it refuses (409) a target.
+  int startingAnswers = 0;
+
   /// The run comes to the next block when the one before it is removed.
   bool overtakes = true;
 
@@ -118,18 +122,30 @@ class _Seq implements SequenceClient {
         reason: 'no route',
       );
     }
-    return id == 'queue' && !_over ? _running : null;
+    if (id != 'queue' || _over) return null;
+    if (startingAnswers > 0) {
+      startingAnswers--;
+      return const SequenceRunStateInfo(
+        sequenceId: 'queue',
+        state: SequenceRunState.starting,
+      );
+    }
+    return _running;
   }
 
   @override
   Future<SequenceDetail> getSequenceDetail(String id) async =>
       SequenceDetail(id: id, body: bodies[id] ?? const {});
 
-  Never _refuse(int statusCode) {
+  Never _refuse(int statusCode, [String? detail]) {
     final request = RequestOptions(path: '/run/items');
     throw DioException(
       requestOptions: request,
-      response: Response(requestOptions: request, statusCode: statusCode),
+      response: Response(
+        requestOptions: request,
+        statusCode: statusCode,
+        data: {'detail': ?detail},
+      ),
     );
   }
 
@@ -145,6 +161,7 @@ class _Seq implements SequenceClient {
     required Map<String, dynamic> item,
   }) async {
     calls.add('add');
+    if (startingAnswers > 0) _refuse(409, _stillStarting);
     if (endsOnAdd) {
       _over = true;
       _refuse(409);
@@ -251,6 +268,7 @@ Future<ImagingRunResult?> _addInFull(ProviderContainer c) => createImagingRun(
   targetName: 'M31',
 );
 
+const _stillStarting = 'the run is still starting — try again in a moment';
 const _ending = "The run is ending; this target can't join it.";
 
 /// The refused target left nothing on the rig, and the queue that runs is still
@@ -386,6 +404,56 @@ void main() {
     expect(seq.calls, isEmpty);
     expect(seq.blocks, ['M31']);
     expect(c.read(simpleRunProvider).busy, isFalse);
+  });
+
+  testWidgets('a target added right after Start waits until the run has its plan, then joins it', (tester) async {
+    final seq = _Seq(started: 0);
+    final c = await _rig(seq);
+    seq.startingAnswers = 3;
+    final add = c.read(simpleRunProvider.notifier).create();
+    await tester.pump(const Duration(seconds: 2));
+    expect(await add, isTrue);
+    expect(seq.calls, ['add']);
+    expect(seq.blocks, ['M31', kCalibrationBlockName]);
+  });
+
+  testWidgets('in the full UI too a target added right after Start waits until the run has its plan', (tester) async {
+    final seq = _Seq(started: 0);
+    final c = await _rig(seq);
+    seq.startingAnswers = 3;
+    final add = _addInFull(c);
+    await tester.pump(const Duration(seconds: 2));
+    expect((await add)!.appended, isTrue);
+    expect(seq.blocks, ['M31', kCalibrationBlockName]);
+    expect(seq.bodies.keys, ['queue'], reason: 'no second sequence');
+  });
+
+  testWidgets('a run that takes too long to start: the refusal says that, not that the run is ending', (tester) async {
+    final seq = _Seq(started: 0);
+    final c = await _rig(seq);
+    seq.startingAnswers = 100;
+    final add = c.read(simpleRunProvider.notifier).create();
+    await tester.pump(const Duration(seconds: 30));
+    expect(await add, isFalse);
+    expect(
+      c.read(simpleMessagesProvider).single.title,
+      contains(_stillStarting),
+    );
+    seq.startingAnswers = 0;
+    await _expectQueueStillShown(c, seq);
+  });
+
+  test('in the full UI a target added while the rig does not answer makes no second plan and no draft, and the plan that runs stays open', () async {
+    final seq = _Seq(started: 0);
+    final c = await _rig(seq);
+    seq.lostAnswers = 2; // then the link is back
+    await expectLater(_addInFull(c), throwsA(isA<DioException>()));
+    expect(seq.lostAnswers, 0, reason: 'precondition: both answers were lost');
+    await _expectQueueStillShown(c, seq);
+    seq.down = true;
+    await expectLater(_addInFull(c), throwsA(isA<DioException>()));
+    seq.down = false;
+    await _expectQueueStillShown(c, seq);
   });
 
   test('a target added while the rig does not answer makes no draft, and Plan still shows the run', () async {
