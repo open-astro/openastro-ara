@@ -253,9 +253,7 @@ public sealed partial class RotatorService : IRotatorFraming {
         // An angle the limits leave out is no fault of the rotator: the plan pauses with the reason.
         await TurnAsync(client, move, faultWhen: ex => ex is not RefusalException { Cause: var cause } || cause != RefusalCatalog.RotatorOutOfRange,
             waitAtTarget: true, ct).ConfigureAwait(false);
-        _lifecycle.RequestRefresh();
-        var mechanical = kind == AskedAngle.Mechanical;
-        return ReadAngle(client, mechanical) ?? CachedAngle(mechanical);
+        return ReportSettled(client, useMechanical: kind == AskedAngle.Mechanical);
     }
 
     private async Task TurnAsync(IRotatorDevice client, LimitedMove move, Func<Exception, bool> faultWhen, bool waitAtTarget,

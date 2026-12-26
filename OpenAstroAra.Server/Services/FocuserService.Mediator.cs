@@ -72,7 +72,7 @@ public sealed partial class FocuserService : IFocuserMediator {
         lock (_gate) {
             var connected = _lifecycle.Live is not null;
             var caps = _capabilities;
-            var runtime = _runtime;
+            var runtime = Shown;
             return new FocuserInfo {
                 Connected = connected,
                 Name = _lifecycle.Device?.Name ?? string.Empty,
@@ -120,7 +120,6 @@ public sealed partial class FocuserService : IFocuserMediator {
             lock (_gate) {
                 _compensating = true;
                 _moveSequence++;
-                _runtime = FocuserBacklash.Report(_runtime, true);
             }
         }
         try {
