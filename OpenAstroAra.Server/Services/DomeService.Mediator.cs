@@ -103,7 +103,7 @@ public sealed partial class DomeService : IDomeMediator {
         }
     }
 
-    private static NinaShutter MapShutter(AscomShutter s) => s switch {
+    private static NinaShutter MapShutter(AscomShutter? s) => s switch {
         AscomShutter.Open => NinaShutter.ShutterOpen,
         AscomShutter.Closed => NinaShutter.ShutterClosed,
         AscomShutter.Opening => NinaShutter.ShutterOpening,

@@ -16,6 +16,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.TestHarness.Guider;
 using System;
@@ -95,6 +96,28 @@ namespace OpenAstroAra.Test {
             _svc.MountPierSide = () => "East";
             Assert.That(await TapGuideAsync().ConfigureAwait(false), Is.EqualTo(Calibrate), "the other side");
             Assert.That(_toldTheRun, Is.EqualTo(Enumerable.Repeat(true, 2)));
+        }
+
+        [Test]
+        public async Task Guiding_cannot_be_started_while_the_Guiding_step_moves_the_mount() {
+            var running = true;
+            _svc.Occupancy = () => HeldBy.Mount(RigOccupancy.GuidingStep, () => running);
+            _guider.ClearCommands();
+
+            var refused = Assert.Throws<RefusalException>(() => _svc.StartGuidingAsync(idempotencyKey: null, CancellationToken.None));
+
+            Assert.That(refused!.Cause, Is.EqualTo(RefusalCatalog.AnotherRoutineRunning));
+            Assert.That(refused.Parameters!["routine"], Is.EqualTo("guiding_step"));
+            Assert.That((_svc.IsStartingGuiding, _guider.Commands.Count(c => c != "stop_capture")), Is.EqualTo((false, 0)));
+
+            running = false;
+            Assert.That(await TapGuideAsync().ConfigureAwait(false), Is.Not.Empty, "the step is over");
+        }
+
+        [Test]
+        public async Task A_plan_that_holds_the_mount_does_not_keep_the_panel_from_starting_guiding() {
+            _svc.Occupancy = () => HeldBy.Mount(RigOccupancy.Session);
+            Assert.That(await TapGuideAsync().ConfigureAwait(false), Is.Not.Empty, "a paused plan gets its guiding back from here");
         }
 
         [Test]
