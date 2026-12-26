@@ -29,9 +29,12 @@ import '../../models/guider_status.dart';
 import '../../models/mount_status.dart';
 import '../../state/equipment/filter_wheel_state.dart';
 import '../../state/equipment/filter_wheel_command_state.dart';
+import '../../state/equipment/device_command_state.dart'
+    show DeviceCommandNotifier;
 import '../../state/equipment/dome_command_state.dart';
 import '../../state/equipment/dome_state.dart';
 import '../../state/equipment/dome_shutter_state.dart';
+import '../../state/equipment/flat_panel_command_state.dart';
 import '../../state/equipment/flat_panel_state.dart';
 import '../../state/equipment/focuser_state.dart';
 import '../../state/equipment/rotator_command_state.dart';
@@ -5168,19 +5171,9 @@ class SimpleFlatPanelWindow extends ConsumerStatefulWidget {
 }
 
 class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
-  /// The light asked for, while its command is on its way, so the segment
-  /// moves under the finger (the light has no moving state to poll).
-  bool? _pendingLight;
-
-  /// The brightness under the finger, then sent, until the command lands.
+  /// The brightness under the finger; once let go, the shared command holds it
+  /// until the panel shows it.
   int? _level;
-
-  /// A command is on its way: a second ask says busy and leaves
-  /// [_pendingLight] and [_level] to the first.
-  bool _applying = false;
-
-  /// A change asked for while a plan runs: the window asks first.
-  ({bool? openCover, bool? lightOn, int? brightness})? _asking;
 
   /// The panel face's size beside the rows, at most.
   static const double _face = 140;
@@ -5200,26 +5193,19 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
         SimpleNotConnected(EquipmentDeviceType.flatPanel, s?.connectionState),
       );
     } else {
-      // Listened to, so it's known by the time a control is used.
-      ref.listen(planOnRigProvider, (_, _) {});
-      final asking = _asking != null;
-      void send({bool? openCover, bool? lightOn, int? brightness}) =>
-          ref.read(planOnRigProvider) ?? true
-          ? setState(
-              () => _asking = (
-                openCover: openCover,
-                lightOn: lightOn,
-                brightness: brightness,
-              ),
-            )
-          : _apply(
-              openCover: openCover,
-              lightOn: lightOn,
-              brightness: brightness,
-            );
-      final lightOn = _pendingLight ?? s.lightOn;
+      final cover = ref.watch(flatCoverCommandProvider);
+      final light = ref.watch(flatLightCommandProvider);
+      final asking = cover.asks(this) || light.asks(this);
+      final coverMoving = s.isMoving || cover.inFlight != null;
+      // On its way: the segment moves under the finger (the light has no
+      // moving state to poll).
+      final lightTo = light.inFlight;
+      final lightOn = lightTo == null
+          ? s.lightOn
+          : FlatLightCommandNotifier.turnsOn(lightTo);
       final max = s.maxBrightness;
-      final level = (_level ?? s.brightness).clamp(0, max);
+      final asked = light.asks(this) ? light.target : lightTo;
+      final level = (_level ?? asked?.brightness ?? s.brightness).clamp(0, max);
       final sideways = PhoneLook.sidewaysOf(context);
       // Each row's label over its segments, a state beside the label (blinking
       // green Moving…, blue Warming up…) while the segments stay, locked, so
@@ -5246,7 +5232,7 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
             l10n.deviceCover,
             // Moving is working: blinking green (DESIGN.md status rule). The
             // cover is one motor, so neither segment takes a tap meanwhile.
-            s.isMoving
+            coverMoving
                 ? StatusBlink(
                     on: true,
                     child: Text(
@@ -5263,9 +5249,11 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
               ids: ('open', 'closed'),
               labels: (l10n.deviceOpen, l10n.deviceClosed),
               on: s.coverOpen,
-              enabled: !asking && !s.isMoving,
+              enabled: !asking && !coverMoving,
               fill: true,
-              onChanged: (open) => send(openCover: open),
+              onChanged: (open) => ref
+                  .read(flatCoverCommandProvider.notifier)
+                  .request(open, by: this, onRefused: _refused()),
             ),
           ),
         if (s.hasCalibrator)
@@ -5282,9 +5270,9 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
             _OnOff(
               id: 'simple-flat-light',
               on: lightOn,
-              enabled: !asking && !_applying && !s.lightWarming,
+              enabled: !asking && lightTo == null && !s.lightWarming,
               fill: true,
-              onChanged: (on) => send(lightOn: on),
+              onChanged: (on) => _light((on: on, brightness: null)),
             ),
           ),
       ];
@@ -5352,26 +5340,20 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
           ),
         );
       }
-      if (_asking != null) {
-        final ask = _asking!;
+      if (asking) {
         final (question, anyway) = GearMove.changeFlatPanel.words(l10n);
+        final DeviceCommandNotifier<Object, Object?> command = ref.read(
+          cover.asks(this)
+              ? flatCoverCommandProvider.notifier
+              : flatLightCommandProvider.notifier,
+        );
         children.insert(
           sideways ? 1 : children.length,
           simpleWindowConfirm(
             question: question,
             confirm: anyway,
-            onCancel: () => setState(() {
-              _asking = null;
-              _level = null;
-            }),
-            onConfirm: () {
-              setState(() => _asking = null);
-              _apply(
-                openCover: ask.openCover,
-                lightOn: ask.lightOn,
-                brightness: ask.brightness,
-              );
-            },
+            onCancel: command.cancel,
+            onConfirm: command.confirm,
           ),
         );
       }
@@ -5384,14 +5366,17 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
           max: (max > 0 ? max : 1).toDouble(),
           semanticFormatterCallback: (v) =>
               max == 0 ? '—' : _percent(v.round(), max),
-          onChanged: max == 0 || asking || _applying
+          onChanged: max == 0 || asking || lightTo != null
               ? null
               : (v) => setState(() => _level = v.round()),
           // Sent on release only: each change is a blocking round trip to the
           // panel.
-          onChangeEnd: max == 0 || asking || _applying
+          onChangeEnd: max == 0 || asking || lightTo != null
               ? null
-              : (v) => send(brightness: v.round()),
+              : (v) {
+                  setState(() => _level = null);
+                  _light((on: null, brightness: v.round()));
+                },
         );
         final word = max == 0 ? '—' : _percent(level, max);
         children.addAll(
@@ -5441,49 +5426,27 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
     return '${level == 0 ? 0 : math.max(1, (level * 100 / max).round())} %';
   }
 
-  Future<void> _apply({bool? openCover, bool? lightOn, int? brightness}) async {
+  void _light(FlatLight to) => ref
+      .read(flatLightCommandProvider.notifier)
+      .request(to, by: this, onRefused: _refused());
+
+  /// Says why a change came to nothing, also after the window closed.
+  void Function(DeviceCommandRefusal, Object?) _refused() {
     final notify = userNotifier(context, origin: SimpleStatusOrigin.flatPanel);
     final l10n = context.l10n;
-    if (_applying) return _sayBusy(ref, l10n);
-    _applying = true;
-    // A level alone sets the light too: above 0 on, 0 off (as the daemon does).
-    final light = lightOn ?? (brightness == null ? null : brightness > 0);
-    setState(() {
-      _pendingLight = light;
-      if (brightness != null) _level = brightness;
-    });
-    try {
-      final notifier = ref.read(flatPanelProvider.notifier);
-      final performed = await notifier.apply(
-        openCover: openCover,
-        lightOn: lightOn,
-        brightness: brightness,
-      );
-      if (!performed) {
-        _sayBusy(ref, l10n);
-      } else if (!notifier.lastApplyConfirmed) {
-        notify(
-          l10n.deviceFlatPanelUnconfirmed,
-          detail: l10n.deviceFlatPanelUnconfirmedDetail,
-          error: true,
-        );
-      }
-    } catch (e) {
-      notify(
+    return (refusal, error) => switch (refusal) {
+      DeviceCommandRefusal.busy => mounted ? _sayBusy(ref, l10n) : null,
+      DeviceCommandRefusal.failed => notify(
         l10n.deviceCouldntChangeFlatPanel,
-        detail: failureReason(l10n, e),
+        detail: failureReason(l10n, error!),
         error: true,
-      );
-    } finally {
-      // The panel's own reading takes over again, landed or not.
-      _applying = false;
-      if (mounted) {
-        setState(() {
-          _pendingLight = null;
-          _level = null;
-        });
-      }
-    }
+      ),
+      DeviceCommandRefusal.didntMove => notify(
+        l10n.deviceFlatPanelUnconfirmed,
+        detail: l10n.deviceFlatPanelUnconfirmedDetail,
+        error: true,
+      ),
+    };
   }
 }
 

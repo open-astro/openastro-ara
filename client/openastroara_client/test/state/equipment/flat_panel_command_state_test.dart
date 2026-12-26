@@ -1,0 +1,279 @@
+import 'dart:async';
+
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/models/equipment_device_status.dart';
+import 'package:openastroara/models/flat_panel_status.dart';
+import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/state/equipment/device_command_state.dart';
+import 'package:openastroara/state/equipment/flat_panel_command_state.dart';
+import 'package:openastroara/state/equipment/flat_panel_state.dart';
+import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+
+FlatPanelStatus _panel({
+  String runtime = 'cover_closed',
+  bool open = false,
+  bool light = false,
+  int brightness = 0,
+  bool warming = false,
+  EquipmentConnectionState state = EquipmentConnectionState.connected,
+}) => FlatPanelStatus(
+  deviceId: 'flat',
+  name: 'Flip-Flat',
+  connectionState: state,
+  runtimeState: runtime,
+  coverOpen: open,
+  lightOn: light,
+  brightness: brightness,
+  maxBrightness: 255,
+  lightWarming: warming,
+);
+
+/// A flat panel the test moves by hand; [answer] is what every command returns.
+class _Panel extends FlatPanelNotifier {
+  final sent = <String>[];
+  bool answer = true;
+  Object? error;
+  int refreshes = 0;
+
+  @override
+  Future<FlatPanelStatus?> build() async => _panel();
+
+  @override
+  Future<bool> apply({bool? openCover, bool? lightOn, int? brightness}) async {
+    sent.add(
+      [
+        if (openCover != null) 'cover=$openCover',
+        if (lightOn != null) 'light=$lightOn',
+        if (brightness != null) 'brightness=$brightness',
+      ].join(' '),
+    );
+    if (error case final e?) throw e;
+    return answer;
+  }
+
+  @override
+  Future<void> refresh([client]) async => refreshes++;
+
+  void report(FlatPanelStatus? s) => state = AsyncData(s);
+}
+
+class _Run extends SequenceRunStateNotifier {
+  _Run(this.running);
+  final bool running;
+  @override
+  Future<SequenceRunStateInfo?> build() async => running
+      ? const SequenceRunStateInfo(runId: 'r', state: SequenceRunState.running)
+      : null;
+}
+
+/// A rig with one flat panel and one window that shows both commands.
+class _Rig {
+  _Rig(FakeAsync async, {bool planRunning = false}) {
+    c = ProviderContainer(
+      overrides: [
+        flatPanelProvider.overrideWith(() => panel),
+        sequenceRunStateProvider.overrideWith(() => _Run(planRunning)),
+      ],
+    );
+    addTearDown(c.dispose);
+    c.listen(flatPanelProvider, (_, _) {});
+    windows = [
+      c.listen(flatCoverCommandProvider, (_, _) {}),
+      c.listen(flatLightCommandProvider, (_, _) {}),
+    ];
+    async.flushMicrotasks();
+  }
+
+  final panel = _Panel();
+  late final ProviderContainer c;
+  late final List<ProviderSubscription<Object?>> windows;
+  final told = <(DeviceCommandRefusal, Object?)>[];
+
+  DeviceCommand<bool> get cover => c.read(flatCoverCommandProvider);
+  DeviceCommand<FlatLight> get light => c.read(flatLightCommandProvider);
+
+  void askCover(bool open) => c
+      .read(flatCoverCommandProvider.notifier)
+      .request(open, onRefused: (r, e) => told.add((r, e)));
+  void askLight(FlatLight to) => c
+      .read(flatLightCommandProvider.notifier)
+      .request(to, onRefused: (r, e) => told.add((r, e)));
+}
+
+const _on = (on: true, brightness: null);
+const _didntMove = (DeviceCommandRefusal.didntMove, null);
+
+void main() {
+  test('a cover that never moves fails after 3 s', () {
+    fakeAsync((async) {
+      final rig = _Rig(async)..askCover(true);
+      async.elapse(const Duration(milliseconds: 2900));
+      expect(rig.panel.sent, ['cover=true']);
+      expect(rig.cover.inFlight, isTrue);
+      async.elapse(const Duration(milliseconds: 200));
+      expect(rig.cover.phase, DeviceCommandPhase.idle);
+      expect(rig.told, [_didntMove]);
+    });
+  });
+
+  test('a cover seen moving gets 40 s, and lands when it reads as asked', () {
+    fakeAsync((async) {
+      final rig = _Rig(async)..askCover(true);
+      async.flushMicrotasks();
+      rig.panel.report(_panel(runtime: 'cover_moving'));
+      async.elapse(const Duration(seconds: 42));
+      expect(rig.cover.inFlight, isTrue);
+      rig.panel.report(_panel(runtime: 'cover_open', open: true));
+      expect(rig.cover.phase, DeviceCommandPhase.landed);
+      rig.askCover(false);
+      async.flushMicrotasks();
+      rig.panel.report(_panel(runtime: 'cover_moving'));
+      async.elapse(const Duration(seconds: 44));
+      expect(rig.told, [_didntMove]);
+    });
+  });
+
+  test('a fast cover that no read sees moving lands', () {
+    fakeAsync((async) {
+      final rig = _Rig(async)..askCover(true);
+      async.flushMicrotasks();
+      rig.panel.report(_panel(runtime: 'cover_open', open: true));
+      expect(rig.cover.phase, DeviceCommandPhase.landed);
+    });
+  });
+
+  test('while a plan runs the cover and the light ask first and send nothing', () {
+    fakeAsync((async) {
+      final rig = _Rig(async, planRunning: true)
+        ..askCover(true)
+        ..askLight(_on);
+      async.flushMicrotasks();
+      expect(rig.cover.phase, DeviceCommandPhase.asking);
+      expect(rig.light.phase, DeviceCommandPhase.asking);
+      rig.c.read(flatCoverCommandProvider.notifier).cancel();
+      expect(rig.panel.sent, isEmpty);
+      rig.c.read(flatLightCommandProvider.notifier).confirm();
+      async.flushMicrotasks();
+      expect(rig.panel.sent, ['light=true']);
+    });
+  });
+
+  test('a light that comes on lands with no motion to see', () {
+    fakeAsync((async) {
+      final rig = _Rig(async)..askLight((on: null, brightness: 80));
+      async.flushMicrotasks();
+      expect(rig.panel.sent, ['brightness=80']);
+      rig.panel.report(_panel(light: true, brightness: 40));
+      expect(rig.light.inFlight, isNotNull, reason: 'not at its level yet');
+      rig.panel.report(_panel(light: true, brightness: 80));
+      expect(rig.light.phase, DeviceCommandPhase.landed);
+      expect(rig.told, isEmpty);
+    });
+  });
+
+  test('the same brightness again is no failure', () {
+    fakeAsync((async) {
+      final rig = _Rig(async);
+      rig.panel.report(_panel(light: true, brightness: 80));
+      rig.askLight((on: null, brightness: 80));
+      async.elapse(const Duration(seconds: 5));
+      expect(rig.light.phase, DeviceCommandPhase.landed);
+      expect(rig.told, isEmpty);
+    });
+  });
+
+  test('a light that stays off fails after 3 s', () {
+    fakeAsync((async) {
+      final rig = _Rig(async)..askLight(_on);
+      async.elapse(const Duration(milliseconds: 3100));
+      expect(rig.told, [_didntMove]);
+      expect(rig.light.inFlight, isNull);
+    });
+  });
+
+  test('the light is read again every half second', () {
+    fakeAsync((async) {
+      final rig = _Rig(async)..askLight(_on);
+      async.elapse(const Duration(milliseconds: 2100));
+      expect(rig.panel.refreshes, 4);
+    });
+  });
+
+  test('a warming light is still on its way, not a failure', () {
+    fakeAsync((async) {
+      final rig = _Rig(async)..askLight(_on);
+      async.flushMicrotasks();
+      rig.panel.report(_panel(warming: true));
+      async.elapse(const Duration(seconds: 20));
+      expect(rig.light.inFlight, isNotNull);
+      rig.panel.report(_panel(light: true, brightness: 255));
+      expect(rig.light.phase, DeviceCommandPhase.landed);
+    });
+  });
+
+  test('a light asked for while the cover travels waits for it, and gets 3 s more once it rests', () {
+    fakeAsync((async) {
+      final rig = _Rig(async)..askCover(false);
+      async.flushMicrotasks();
+      rig.panel.report(_panel(runtime: 'cover_moving'));
+      rig.askLight(_on);
+      async.elapse(const Duration(seconds: 25));
+      expect(rig.panel.sent, ['cover=false', 'light=true']);
+      expect(rig.light.inFlight, isNotNull);
+      rig.panel.report(_panel());
+      async.elapse(const Duration(milliseconds: 2900));
+      expect(rig.light.inFlight, isNotNull, reason: 'the daemon sends it now');
+      async.elapse(const Duration(milliseconds: 200));
+      expect(rig.told, [_didntMove]);
+    });
+  });
+
+  test('a cover jammed under a light command ends it after 43 s', () {
+    fakeAsync((async) {
+      final rig = _Rig(async);
+      rig.panel.report(_panel(runtime: 'cover_moving'));
+      rig.askLight(_on);
+      async.elapse(const Duration(seconds: 42));
+      expect(rig.light.inFlight, isNotNull);
+      async.elapse(const Duration(seconds: 2));
+      expect(rig.told, [_didntMove]);
+    });
+  });
+
+  test('a dropped change is busy, a failed one carries its error', () {
+    fakeAsync((async) {
+      final rig = _Rig(async);
+      rig.panel.answer = false;
+      rig.askCover(true);
+      async.flushMicrotasks();
+      final jammed = StateError('jammed');
+      rig.panel.error = jammed;
+      rig.askLight(_on);
+      async.flushMicrotasks();
+      expect(rig.told, [
+        (DeviceCommandRefusal.busy, null),
+        (DeviceCommandRefusal.failed, jammed),
+      ]);
+    });
+  });
+
+  test('a cover is followed to its end with the window closed', () {
+    fakeAsync((async) {
+      final rig = _Rig(async)..askCover(true);
+      async.flushMicrotasks();
+      for (final w in rig.windows) {
+        w.close();
+      }
+      rig.panel.report(_panel(runtime: 'cover_moving'));
+      async.elapse(const Duration(seconds: 20));
+      expect(rig.cover.inFlight, isTrue);
+      rig.panel.report(_panel(runtime: 'cover_open', open: true));
+      expect(rig.cover.phase, DeviceCommandPhase.landed);
+      rig.askCover(false);
+      async.elapse(const Duration(seconds: 4));
+      expect(rig.told, [_didntMove], reason: 'and a failure still says so');
+    });
+  });
+}
