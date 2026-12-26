@@ -1329,7 +1329,7 @@
   "polarPhaseHoming": "Going Home…",
   "@polarPhaseHoming": {"description": "Polar align: the calm line while the mount goes Home (the Home button, and after Done)"},
   "polarPhaseChecking": "Checking the alignment — {point} of {total}",
-  "@polarPhaseChecking": {"description": "Polar align: the calm line while the three solves after Done run: the solve being taken of the daemon's total", "placeholders": {"point": {"type": "int"}, "total": {"type": "int"}}},
+  "@polarPhaseChecking": {"description": "Polar align: the calm line while the solves after Done run: the solve being taken of the daemon's total", "placeholders": {"point": {"type": "int"}, "total": {"type": "int"}}},
   "polarVerdictExcellent": "Excellent",
   "@polarVerdictExcellent": {
     "description": "Simple Mode Polar align panel: the daemon's check verdict 'excellent' (1 arcminute or better)"
@@ -4576,7 +4576,7 @@
   },
   "shellStorageInternal": "Internal storage",
   "@shellStorageInternal": {
-    "description": "Simple Mode Settings › Rig › Storage block: name when no external disk is the store"
+    "description": "Storage page and disk chooser: name when no external disk is the store, and of a partition of the server's own disk that has no label"
   },
   "shellStorageFreeOf": "{free} free of {total}",
   "@shellStorageFreeOf": {
@@ -4838,6 +4838,43 @@
   "storageConfigureExfatUnsupported": "This server can't read exFAT drives. Erase the drive as ext4 and ARA can use it.",
   "@storageConfigureExfatUnsupported": {
     "description": "Use Disk or Erase failed: the server's kernel cannot mount exFAT"
+  },
+  "storageInternalBit": "internal disk",
+  "@storageInternalBit": {
+    "description": "Disk detail line: a partition of the disk the server runs from"
+  },
+  "storageInternalUnusable": "can't be used ({reason}): Ara never erases the internal disk",
+  "@storageInternalUnusable": {
+    "description": "Disk detail line: a partition of the disk the server runs from, in a format Ara does not write; the reason is that format (\"ntfs\") or \"not formatted\"",
+    "placeholders": {"reason": {"type": "String"}}
+  },
+  "storageInternalNote": "This is the server's internal disk. Ara never erases it.",
+  "@storageInternalNote": {
+    "description": "Disk chooser: under the list when an eMMC or NVMe partition of the disk the server runs from is picked"
+  },
+  "storageInternalAskTitle": "Save frames to internal storage?",
+  "@storageInternalAskTitle": {
+    "description": "Disk chooser: the question before frames go to a partition of the disk the server runs from, when that is an SD card or of unknown kind"
+  },
+  "storageInternalAskBody": "The server runs from this disk, so saving frames to it all night is unusual.",
+  "@storageInternalAskBody": {
+    "description": "Disk chooser, that question's first sentence"
+  },
+  "storageInternalAskUnknown": "Ara can't tell what kind of disk this is, so it treats it as an SD card.",
+  "@storageInternalAskUnknown": {
+    "description": "Disk chooser, that question's second sentence when the kind of disk is unknown; storageInternalWear follows"
+  },
+  "storageInternalUse": "Use Anyway",
+  "@storageInternalUse": {
+    "description": "Disk chooser, that question's yes"
+  },
+  "storageInternalNow": "Frames are going to the server's internal storage.",
+  "@storageInternalNow": {
+    "description": "Storage page: frames are saved to the disk the server runs from; storageInternalWear follows"
+  },
+  "storageInternalWear": "Sustained imaging wears out SD cards — choose an external drive and it will be reconnected automatically after every restart.",
+  "@storageInternalWear": {
+    "description": "Storage page and disk chooser: why the disk the server runs from is no place for frames when it is an SD card"
   },
   "storageConfigureFailed": "Could not use {name}.",
   "@storageConfigureFailed": {
@@ -5177,6 +5214,10 @@
   "storageEjected": "Ejected — safe to unplug the drive.",
   "@storageEjected": {
     "description": "Eject result"
+  },
+  "storageEjectedInternal": "Ejected. Choose a disk before you save more frames.",
+  "@storageEjectedInternal": {
+    "description": "Eject result for a partition of the disk the server runs from: nobody unplugs that one"
   },
   "storageEjectBusy": "The drive is busy — wait for writes to finish and try again.",
   "@storageEjectBusy": {
@@ -8640,6 +8681,30 @@
   "@polarNoisyMeasurement": {
     "description": "Polar align (#2082): caution under the readout or the check's verdict when a point's frames stayed scattered after their retake"
   },
+  "polarShiftTitle": "The mount or the camera shifted while the bolts were turned",
+  "@polarShiftTitle": {
+    "description": "Polar align, while the bolts are turned: heading of the notice that the live numbers count no more, because more than the bolts moved. The cause is not known: a slipped mount, a leaning tripod or a camera that turned in its holder"
+  },
+  "polarShiftBody": "The mount may have slipped, the tripod may lean, or the camera may have turned in its holder. These numbers no longer count. Take your hands off the mount, then measure again. The mount will move.",
+  "@polarShiftBody": {
+    "description": "Polar align: what may have happened and what to do, under polarShiftTitle, over the Measure again button"
+  },
+  "polarMeasureAgain": "Measure again",
+  "@polarMeasureAgain": {
+    "description": "Polar align: button under polarShiftBody; the mount goes back to where the run began and measures the axis afresh"
+  },
+  "polarActionMeasureAgain": "measure again",
+  "@polarActionMeasureAgain": {
+    "description": "Polar align: error message tail after \"Couldn't \" when Measure again fails; lower-case, no period"
+  },
+  "polarTurnNotClean": "The mount did not turn cleanly during this check, so its result is less sure. Check that nothing is loose, then tap Adjust again to measure again.",
+  "@polarTurnNotClean": {
+    "description": "Polar align result: the four points of the check do not lie on one circle. Names the button polarAdjustAgain"
+  },
+  "polarAlignerStopMountShifted": "The mount or the camera shifted, so Ara stopped the motors. They start again after Measure again.",
+  "@polarAlignerStopMountShifted": {
+    "description": "Polar Aligner stop cause mount_shifted. Names the button polarMeasureAgain"
+  },
   "polarErrorWithSigma": "{value} ± {sigma}",
   "@polarErrorWithSigma": {
     "description": "Polar align readout (#2072): an error with its 1σ uncertainty, e.g. '+0.2′ ± 1.1′'",
@@ -8688,7 +8753,7 @@
   },
   "polarKnobFramesPerPoint": "Frames per point (1 to 5)",
   "@polarKnobFramesPerPoint": {
-    "description": "Settings > Imaging > Polar align (#2082): how many frames are averaged at each of the three points, with its accepted range"
+    "description": "Settings > Imaging > Polar align (#2082): how many frames are averaged at each point of a measurement, with its accepted range"
   },
   "polarKnobFramesPerPointHint": "Averaged; a point scattered over 3″ is retaken once",
   "@polarKnobFramesPerPointHint": {
@@ -10989,7 +11054,7 @@
   "@stepTipMountBacklash": {"description": "Checklist Guiding step: what it set on its own, and what it found"},
   "paKnobSpread": "Measurement spread (°, 20 to 90)",
   "@paKnobSpread": {"description": "Polar align setting: the total RA turn across the measurement"},
-  "paKnobSpreadHint": "Wider measures the axis more accurately; each of the two turns is half",
+  "paKnobSpreadHint": "Wider measures the axis more accurately; this is all the turns together",
   "@paKnobSpreadHint": {"description": "Polar align setting hint"},
   "paAdvancedSummary": "{spread}° spread · {exposure} s",
   "@paAdvancedSummary": {"description": "Polar align Advanced row summary when collapsed", "placeholders": {"spread": {"type": "String"}, "exposure": {"type": "String"}}},

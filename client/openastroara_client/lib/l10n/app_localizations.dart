@@ -1806,7 +1806,7 @@ abstract class AppLocalizations {
   /// **'Going Home…'**
   String get polarPhaseHoming;
 
-  /// Polar align: the calm line while the three solves after Done run: the solve being taken of the daemon's total
+  /// Polar align: the calm line while the solves after Done run: the solve being taken of the daemon's total
   ///
   /// In en, this message translates to:
   /// **'Checking the alignment — {point} of {total}'**
@@ -6300,7 +6300,7 @@ abstract class AppLocalizations {
   /// **'Frames are saved to'**
   String get shellStorageSavedTo;
 
-  /// Simple Mode Settings › Rig › Storage block: name when no external disk is the store
+  /// Storage page and disk chooser: name when no external disk is the store, and of a partition of the server's own disk that has no label
   ///
   /// In en, this message translates to:
   /// **'Internal storage'**
@@ -6665,6 +6665,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This server can\'t read exFAT drives. Erase the drive as ext4 and ARA can use it.'**
   String get storageConfigureExfatUnsupported;
+
+  /// Disk detail line: a partition of the disk the server runs from
+  ///
+  /// In en, this message translates to:
+  /// **'internal disk'**
+  String get storageInternalBit;
+
+  /// Disk detail line: a partition of the disk the server runs from, in a format Ara does not write; the reason is that format ("ntfs") or "not formatted"
+  ///
+  /// In en, this message translates to:
+  /// **'can\'t be used ({reason}): Ara never erases the internal disk'**
+  String storageInternalUnusable(String reason);
+
+  /// Disk chooser: under the list when an eMMC or NVMe partition of the disk the server runs from is picked
+  ///
+  /// In en, this message translates to:
+  /// **'This is the server\'s internal disk. Ara never erases it.'**
+  String get storageInternalNote;
+
+  /// Disk chooser: the question before frames go to a partition of the disk the server runs from, when that is an SD card or of unknown kind
+  ///
+  /// In en, this message translates to:
+  /// **'Save frames to internal storage?'**
+  String get storageInternalAskTitle;
+
+  /// Disk chooser, that question's first sentence
+  ///
+  /// In en, this message translates to:
+  /// **'The server runs from this disk, so saving frames to it all night is unusual.'**
+  String get storageInternalAskBody;
+
+  /// Disk chooser, that question's second sentence when the kind of disk is unknown; storageInternalWear follows
+  ///
+  /// In en, this message translates to:
+  /// **'Ara can\'t tell what kind of disk this is, so it treats it as an SD card.'**
+  String get storageInternalAskUnknown;
+
+  /// Disk chooser, that question's yes
+  ///
+  /// In en, this message translates to:
+  /// **'Use Anyway'**
+  String get storageInternalUse;
+
+  /// Storage page: frames are saved to the disk the server runs from; storageInternalWear follows
+  ///
+  /// In en, this message translates to:
+  /// **'Frames are going to the server\'s internal storage.'**
+  String get storageInternalNow;
+
+  /// Storage page and disk chooser: why the disk the server runs from is no place for frames when it is an SD card
+  ///
+  /// In en, this message translates to:
+  /// **'Sustained imaging wears out SD cards — choose an external drive and it will be reconnected automatically after every restart.'**
+  String get storageInternalWear;
 
   /// Use Disk failed
   ///
@@ -7151,6 +7205,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ejected — safe to unplug the drive.'**
   String get storageEjected;
+
+  /// Eject result for a partition of the disk the server runs from: nobody unplugs that one
+  ///
+  /// In en, this message translates to:
+  /// **'Ejected. Choose a disk before you save more frames.'**
+  String get storageEjectedInternal;
 
   /// Eject result
   ///
@@ -11670,6 +11730,42 @@ abstract class AppLocalizations {
   /// **'Noisy measurement: the solves at one point scattered more than 3″, even after a retake. Check focus and seeing, or take more frames per point.'**
   String get polarNoisyMeasurement;
 
+  /// Polar align, while the bolts are turned: heading of the notice that the live numbers count no more, because more than the bolts moved. The cause is not known: a slipped mount, a leaning tripod or a camera that turned in its holder
+  ///
+  /// In en, this message translates to:
+  /// **'The mount or the camera shifted while the bolts were turned'**
+  String get polarShiftTitle;
+
+  /// Polar align: what may have happened and what to do, under polarShiftTitle, over the Measure again button
+  ///
+  /// In en, this message translates to:
+  /// **'The mount may have slipped, the tripod may lean, or the camera may have turned in its holder. These numbers no longer count. Take your hands off the mount, then measure again. The mount will move.'**
+  String get polarShiftBody;
+
+  /// Polar align: button under polarShiftBody; the mount goes back to where the run began and measures the axis afresh
+  ///
+  /// In en, this message translates to:
+  /// **'Measure again'**
+  String get polarMeasureAgain;
+
+  /// Polar align: error message tail after "Couldn't " when Measure again fails; lower-case, no period
+  ///
+  /// In en, this message translates to:
+  /// **'measure again'**
+  String get polarActionMeasureAgain;
+
+  /// Polar align result: the four points of the check do not lie on one circle. Names the button polarAdjustAgain
+  ///
+  /// In en, this message translates to:
+  /// **'The mount did not turn cleanly during this check, so its result is less sure. Check that nothing is loose, then tap Adjust again to measure again.'**
+  String get polarTurnNotClean;
+
+  /// Polar Aligner stop cause mount_shifted. Names the button polarMeasureAgain
+  ///
+  /// In en, this message translates to:
+  /// **'The mount or the camera shifted, so Ara stopped the motors. They start again after Measure again.'**
+  String get polarAlignerStopMountShifted;
+
   /// Polar align readout (#2072): an error with its 1σ uncertainty, e.g. '+0.2′ ± 1.1′'
   ///
   /// In en, this message translates to:
@@ -11717,7 +11813,7 @@ abstract class AppLocalizations {
   /// **'Main camera'**
   String get polarKnobCameraMain;
 
-  /// Settings > Imaging > Polar align (#2082): how many frames are averaged at each of the three points, with its accepted range
+  /// Settings > Imaging > Polar align (#2082): how many frames are averaged at each point of a measurement, with its accepted range
   ///
   /// In en, this message translates to:
   /// **'Frames per point (1 to 5)'**
@@ -16041,7 +16137,7 @@ abstract class AppLocalizations {
   /// Polar align setting hint
   ///
   /// In en, this message translates to:
-  /// **'Wider measures the axis more accurately; each of the two turns is half'**
+  /// **'Wider measures the axis more accurately; this is all the turns together'**
   String get paKnobSpreadHint;
 
   /// Polar align Advanced row summary when collapsed

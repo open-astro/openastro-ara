@@ -81,7 +81,7 @@ class PolarAlignLive {
   /// null when the rig has not said.
   final int? measuringPoint;
 
-  /// Verify stage: solves done so far (0–3).
+  /// Verify stage: solves done so far.
   final int checkSolvesDone;
 
   /// Verify stage: solves the daemon takes (`check_solves_total`); 3 unless it says otherwise.
@@ -193,6 +193,13 @@ class PolarAlignLive {
   /// the guider has no picture of it to show.
   bool get usesMainCamera => camera == PolarAlignCameras.main;
 
+  /// More than the knobs moved: the run's numbers count no more, on any screen
+  /// and after the run's end too.
+  bool get spoiled => readoutCaution == PolarAlignReadoutCautions.mountShifted;
+
+  /// [spoiled] in a run that goes on: only Measure again brings good numbers.
+  bool get shifted => spoiled && (phase == PolarAlignStates.adjusting || phase == PolarAlignStates.paused);
+
   /// True between a frame's `frame_started` and its `frame_complete`.
   bool get frameInProgress => frameStartedAt != null;
 
@@ -210,6 +217,7 @@ class PolarAlignLive {
     double? altSigmaArcmin,
     double? azSigmaArcmin,
     String? zone,
+    bool clearZone = false,
     int? consecutiveSolveFailures,
     String? errorReason,
     String? errorMessage,
@@ -251,7 +259,7 @@ class PolarAlignLive {
         totalSigmaArcmin: clearReadout || clearSigma ? null : totalSigmaArcmin ?? this.totalSigmaArcmin,
         altSigmaArcmin: clearReadout || clearSigma ? null : altSigmaArcmin ?? this.altSigmaArcmin,
         azSigmaArcmin: clearReadout || clearSigma ? null : azSigmaArcmin ?? this.azSigmaArcmin,
-        zone: clearReadout ? null : zone ?? this.zone,
+        zone: clearReadout || clearZone ? null : zone ?? this.zone,
         consecutiveSolveFailures:
             consecutiveSolveFailures ?? this.consecutiveSolveFailures,
         errorReason: errorReason ?? this.errorReason,
@@ -268,7 +276,8 @@ class PolarAlignLive {
             : frameExposureSeconds ?? this.frameExposureSeconds,
         lastFrame: lastFrame ?? this.lastFrame,
         stage: stage ?? this.stage,
-        measuringPoint: measuringPoint ?? this.measuringPoint,
+        // Measure again turns the mount back before its first point.
+        measuringPoint: clearReadout ? null : measuringPoint ?? this.measuringPoint,
         checkSolvesDone: checkSolvesDone ?? this.checkSolvesDone,
         checkSolvesTotal: checkSolvesTotal ?? this.checkSolvesTotal,
         checkResult: checkResult ?? this.checkResult,
@@ -384,10 +393,16 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
         azSigmaArcmin: result?.azSigmaArcmin,
         clearSigma: result != null && result.totalSigmaArcmin == null,
         zone: polarAlignZone(result?.totalErrorArcmin),
+        // The check measured afresh: a caution was the live readout's.
+        clearReadoutCaution: result != null,
         clearFrameInProgress: true,
         // A new stage measures afresh: the adjust loop's readout (and its
-        // green) must not stand for the verify stage before its verdict.
-        clearReadout: result == null && nextStage != current.stage,
+        // green) must not stand for the verify stage before its verdict. Nor
+        // must it stand while Measure again takes the first stage afresh.
+        clearReadout: result == null &&
+            (nextStage != current.stage ||
+                (nextStage == PolarAlignStages.align &&
+                    event.payload['state'] != PolarAlignStates.adjusting)),
         precision: PolarAlignPrecision.tryParse(event.payload['precision']),
         turnSpreadDeg: _num(event.payload, 'turn_spread_deg'),
         turnSpreadNote: _str(event.payload, 'turn_spread_note'),
@@ -407,6 +422,7 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
         // daemon) shows none rather than an earlier fit's.
         clearSigma: _num(event.payload, 'total_sigma_arcmin') == null,
         zone: polarAlignZone(_num(event.payload, 'total_error_arcmin')),
+        clearReadoutCaution: true,
         clearFrameInProgress: true,
         precision: PolarAlignPrecision.tryParse(event.payload['precision']),
       );
@@ -430,6 +446,8 @@ PolarAlignLive? foldPolarAlignEvent(PolarAlignLive current, WsEvent event,
         // daemon) shows none rather than an earlier fit's.
         clearSigma: _num(event.payload, 'total_sigma_arcmin') == null,
         zone: event.payload['zone'] is String ? event.payload['zone'] as String : current.zone,
+        // A number that counts no more has no zone, so an earlier green does not stay.
+        clearZone: _str(event.payload, 'readout_caution') == PolarAlignReadoutCautions.mountShifted,
         consecutiveSolveFailures: 0,
         // Every progress event says the readout's caution afresh (absent = sound).
         readoutCaution: _str(event.payload, 'readout_caution'),
@@ -617,6 +635,7 @@ PolarAlignLive liveFromStatus(PolarAlignStatus status) => PolarAlignLive(
       stage: status.stage,
       measuringPoint: status.state == PolarAlignStates.seeding ? polarMeasuringPoint(status.lastFrameId) : null,
       checkSolvesDone: status.checkSolvesDone,
+      checkSolvesTotal: status.checkSolvesTotal,
       checkResult: status.checkResult,
       correction: status.correction,
       readoutCaution: status.readoutCaution,

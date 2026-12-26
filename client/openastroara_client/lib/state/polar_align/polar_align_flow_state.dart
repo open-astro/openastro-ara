@@ -14,7 +14,8 @@ enum PolarFlowStep {
   /// No run: Home, then Start.
   ready,
 
-  /// The three-point measurement from Home.
+  /// The three-point measurement, with the way back to its start before it
+  /// when the user measures again.
   measuring,
 
   /// The live readout while the user turns the bolts.
@@ -38,6 +39,9 @@ PolarFlowStep polarFlowStep(PolarAlignLive live) => switch (live.phase) {
   PolarAlignStates.seeding => PolarFlowStep.measuring,
   PolarAlignStates.adjusting ||
   PolarAlignStates.paused => PolarFlowStep.adjusting,
+  // Measure again: Home is the measurement's start, not the check's.
+  PolarAlignStates.homing when live.stage == PolarAlignStages.align =>
+    PolarFlowStep.measuring,
   PolarAlignStates.homing =>
     live.checkResult == null
         ? PolarFlowStep.goingHome
