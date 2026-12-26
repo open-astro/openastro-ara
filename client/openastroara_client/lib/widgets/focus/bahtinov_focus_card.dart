@@ -765,7 +765,7 @@ class BahtinovFrameView extends StatelessWidget {
               bottom: 8,
               left: 12,
               right: 8,
-              child: _PictureLabels(maxTextScale: maxTextScale, align: WrapCrossAlignment.end, [
+              child: _PictureLabels(maxTextScale: maxTextScale, align: WrapCrossAlignment.end, noteFirst: note != null && !noteOnTop, [
                 if (!noteOnTop) ?note,
                 if (tappable && overlay == null && crop == null) _note(context.l10n.bahtinovTapStar),
                 if (jpeg != null && (crop != null || picked))
@@ -834,18 +834,21 @@ class BahtinovFrameView extends StatelessWidget {
 
 /// Labels along one edge of the picture: spread over it, or one under the other
 /// when it has no room for all, so none covers another. One wider than the
-/// picture gets smaller.
+/// picture gets smaller. A hint or button alone, with no note before it, keeps
+/// its place at the right.
 class _PictureLabels extends StatelessWidget {
   final List<Widget> labels;
   final WrapCrossAlignment align;
   final double maxTextScale;
-  const _PictureLabels(this.labels, {this.align = WrapCrossAlignment.start, required this.maxTextScale});
+  final bool noteFirst;
+  const _PictureLabels(this.labels,
+      {this.align = WrapCrossAlignment.start, required this.maxTextScale, this.noteFirst = true});
 
   @override
   Widget build(BuildContext context) => MediaQuery.withClampedTextScaling(
         maxScaleFactor: maxTextScale,
         child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
+          alignment: labels.length == 1 && !noteFirst ? WrapAlignment.end : WrapAlignment.spaceBetween,
           crossAxisAlignment: align,
           spacing: 8,
           runSpacing: 4,

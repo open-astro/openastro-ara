@@ -588,6 +588,14 @@ void main() {
         });
       }
 
+      testWidgets('the hint alone on the bottom edge of a short picture stays at its right', (t) async {
+        await show(t, width: 1280 - 362, height: 640 - 104, focuser: _focuser(), bahtinov: reading(crop: false, pick: false));
+        final view = t.getRect(find.byType(BahtinovFrameView));
+        final hint = t.getRect(find.text('Toque em uma estrela para ampliá-la'));
+        expect(view.height, lessThan(200), reason: 'the frame number is on the top edge');
+        expect(view.right - hint.right, lessThan(40));
+      });
+
       for (final (page, focuser, bahtinov) in [('live Bahtinov', null, live), ('empty autofocus', _focuser(), BahtinovFocusLive.idle)]) {
         testWidgets('the $page page has room for text twice as large on a narrow card in Brazilian Portuguese', (t) async {
           await show(t, width: narrow, height: 1029, textScale: 2, focuser: focuser, bahtinov: bahtinov);
