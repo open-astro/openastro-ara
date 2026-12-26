@@ -97,7 +97,6 @@ lib/widgets/library/load_more_button.dart 1
 lib/widgets/library/mosaics_section.dart 1
 lib/widgets/manual_filter_swap_listener.dart 4
 lib/widgets/plan_offline_button.dart 2
-lib/widgets/preflight/preflight_checklist_card.dart 12
 lib/widgets/profile/delete_profile_dialog.dart 7
 lib/widgets/profile/profile_import_flow.dart 10
 lib/widgets/sequencer/optimal_sub_advisor.dart 11
@@ -112,7 +111,6 @@ lib/widgets/sequencer/sequence_new_dialog.dart 9
 lib/widgets/sequencer/sequencer_palette.dart 1
 lib/widgets/sequencer/sequencer_toolbar.dart 55
 lib/widgets/sequencer/target_plan_dialog.dart 13
-lib/widgets/session_ended_summary_listener.dart 5
 lib/widgets/settings/auto_connect_row.dart 1
 lib/widgets/settings/section_panel.dart 1
 lib/widgets/settings/time_sync_section.dart 35
@@ -132,7 +130,6 @@ lib/widgets/stats/charts/calendar_heatmap.dart 7
 lib/widgets/stats/charts/chart_stale_chip.dart 1
 lib/widgets/stats/overview_section.dart 3
 lib/widgets/status_indicator.dart 1
-lib/widgets/stop_mount_overlay.dart 16
 lib/widgets/storage/fits_header_reference.dart 15
 lib/widgets/storage/server_folder_picker.dart 16
 lib/widgets/storage/sky_photo_cache_row.dart 4
