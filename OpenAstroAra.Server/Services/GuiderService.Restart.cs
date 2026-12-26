@@ -49,8 +49,10 @@ public sealed partial class GuiderService {
         if (answer.RestartRefusedText is { } refused) {
             // No condition: this is about the restart, not the link. Under guider.link it would take the place
             // of an open "Guider failed to recover", and over a good link nothing would ever take it back.
+            // A restart of the computer starts a guider Ara may not touch. It does not bring back one that is not
+            // installed or does not start: there systemd's words say more.
             await NotifyQuietlyAsync(NotificationSeverity.Warning, "Guider not restarted",
-                refused + " Restart the rig's computer instead.").ConfigureAwait(false);
+                refused + (answer.Refusal == GuiderUnitRefusal.NotAllowed ? " Restart the rig's computer instead." : $" systemd said: {answer.Detail}")).ConfigureAwait(false);
         }
     }
 }

@@ -264,10 +264,27 @@ namespace OpenAstroAra.Test {
             var notice = await posted.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Multiple(() => {
                 Assert.That(notice.Title, Is.EqualTo("Guider not restarted"));
-                Assert.That(notice.Message, Does.StartWith("Ara was not allowed to restart the guider."));
+                Assert.That(notice.Message, Is.EqualTo("Ara was not allowed to restart the guider. Restart the rig's computer instead."));
                 Assert.That(notice.Severity, Is.EqualTo(NotificationSeverity.Warning));
                 Assert.That(notice.RelatedEntityId, Is.Null, "under guider.link it would take the place of an open guider alarm");
             });
+        }
+
+        [Test]
+        public async System.Threading.Tasks.Task RestartGuiderAsync_gives_the_reason_when_the_restart_failed() {
+            // The guider package is only recommended, so a rig can be without it: restarting the computer does not help.
+            var supervisor = new Mock<IGuiderProcessSupervisor>();
+            supervisor.Setup(s => s.RequestRestartAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new GuiderUnitAnswer(GuiderUnitRefusal.Failed, "Failed to restart openastro-guider.service: Unit openastro-guider.service not found."));
+            var notifications = new Mock<INotificationService>();
+            using var svc = new GuiderService(new HeadlessProfileService(), NewRecovery(),
+                NullLogger<GuiderService>.Instance, supervisor.Object, notifications: notifications.Object);
+
+            await svc.RestartGuiderAsync(null, CancellationToken.None);
+
+            notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(d => d.Title == "Guider not restarted"
+                && d.Message == "Ara could not restart the guider. systemd said: Failed to restart openastro-guider.service: Unit openastro-guider.service not found."),
+                It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Test]
