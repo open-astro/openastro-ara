@@ -226,7 +226,7 @@ namespace OpenAstroAra.Test {
             executor.Setup(e => e.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(CenteringResult.Failed(CenteringStep.Centre));
             var t = Trigger(new ScriptedSolveFeed(), executor.Object);
-            await Assert.ThrowsAsync<SequenceEntityFailedException>(
+            await Assert.ThrowsAsync<CenteringFailedException>(
                 () => t.Execute(new SequentialContainer(), new Progress<ApplicationStatus>(), CancellationToken.None));
         }
 

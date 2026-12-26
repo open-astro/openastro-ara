@@ -74,4 +74,9 @@ public sealed class CenteringStoppedException : OperationCanceledException {
 /// <param name="Attempts">Solve tries per centering pass (the profile's <c>max_iterations</c> otherwise).</param>
 /// <param name="MaxSolveOffsetDeg">A solve farther than this from the target stops centering at once, with no
 /// sync or slew; the result is a failed <see cref="CenteringSolveResult"/> with <see cref="CenteringSolveResult.OffsetRefused"/> set.</param>
-public sealed record CenterOptions(int? Attempts = null, double? MaxSolveOffsetDeg = null);
+/// <param name="RefocusWhenBlurred">When the stars are far out of focus: do not take the same exposure again, run autofocus
+/// once if a focuser is connected and nothing else has it or the main camera, then center once more. Without this and <paramref name="StopWhenBlurred"/> every try is used.</param>
+/// <param name="StopWhenBlurred">For a run's re-center (<see cref="TargetRecenter"/>): do not take the same exposure again when the
+/// stars are far out of focus, and run no autofocus; the run's own steps decide about that. The solver's message stays, because not
+/// every such re-center tells the user that it failed.</param>
+public sealed record CenterOptions(int? Attempts = null, double? MaxSolveOffsetDeg = null, bool RefocusWhenBlurred = false, bool StopWhenBlurred = false);

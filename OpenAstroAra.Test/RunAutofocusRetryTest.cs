@@ -178,6 +178,23 @@ namespace OpenAstroAra.Test {
             await execute.WaitAsync(TimeSpan.FromSeconds(5));
         }
 
+        [TestCase("focus is outside the range that was searched (1897 to 2037) — move the focuser until the stars look like small dots, then run autofocus again", false,
+            "Autofocus failed 3 times (focus is outside the range that was searched (1897 to 2037) — move the focuser until the stars look like small dots). Then press Resume to try again.")]
+        [TestCase("focus is beyond the end of the travel — re-zero the focuser", true,
+            "Autofocus failed 3 times (focus is beyond the end of the travel — re-zero the focuser). Then press Resume to try again.")]
+        public async Task A_reason_that_says_what_to_do_gets_no_second_advice(string reason, bool atLimit, string expected) {
+            var af = new ScriptedAutofocus(new AutofocusFailure(reason, atLimit), false, false, false, true);
+            var (item, gate) = Rig(af);
+            string? status = null;
+
+            var execute = item.Execute(new SyncProgress(s => status = s.Status), CancellationToken.None);
+            Assert.That(await PauseRequested(gate), Is.True);
+            Assert.That(status, Is.EqualTo(expected));
+
+            gate.Resume();
+            await execute.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
         [Test]
         public async Task A_failure_away_from_the_limit_does_not_blame_the_focuser_travel() {
             var af = new ScriptedAutofocus(new AutofocusFailure("only 2 of 9 probes had stars"), false, false, false, true);

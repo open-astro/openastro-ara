@@ -40,9 +40,16 @@ import '../models/server.dart';
 ///
 /// Both paths yield numeric-IP hostnames, so the session's chosen rig never
 /// carries a `.local` name that only resolves while multicast is healthy.
+///
+/// It also finds an SBC that has AlpacaBridge and no Ara server yet
+/// ([discoverNewSbcs]), after the search for rigs and never in its way.
 class ServerDiscoveryService {
   static const String serviceType = '_openastroara._tcp.local';
   static const int defaultPort = 5555;
+
+  /// AlpacaBridge's port, and the name every OpenAstro SBC image starts with.
+  static const int bridgePort = 6800;
+  static const String sbcName = 'openastro.local';
 
   /// How long the mDNS browse gets to produce a first result before the
   /// sweep fallback starts alongside it.
@@ -64,6 +71,7 @@ class ServerDiscoveryService {
     Future<List<String>> Function()? localAddresses,
     @visibleForTesting this.sweepHosts,
     @visibleForTesting this.probeHost,
+    @visibleForTesting this.probeBridge,
     @visibleForTesting this.nativeBrowse,
   }) : _mdnsClientFactory = mdnsClientFactory ?? _platformMdnsClient,
        _localAddresses = localAddresses ?? _localIPv4Addresses;
@@ -74,6 +82,10 @@ class ServerDiscoveryService {
   /// refusals — and the iOS banner verdict it writes (#1129 review).
   final Future<List<String>> Function()? sweepHosts;
   final Future<ProbeResult> Function(String host)? probeHost;
+
+  /// Test seam for [discoverNewSbcs]: what asking one host for our own
+  /// AlpacaBridge finds.
+  final Future<BridgeHost?> Function(String host)? probeBridge;
 
   /// Test seam for the iOS Bonjour browse: the rigs the runner resolved, as
   /// `{name, host, port}` maps.
@@ -420,6 +432,138 @@ class ServerDiscoveryService {
     return controller.stream;
   }
 
+  /// The SBCs on this network that run our own AlpacaBridge and answer as no
+  /// Ara server: the ones a set-up can start on. One pass, each host once.
+  ///
+  /// [sbcName] and the hosts already [known] are asked first. The rest of the
+  /// subnet follows under the rig sweep's own rule: only where a rig sweep ran,
+  /// so mDNS came up empty, or when the person asked for it ([everyHost]). It
+  /// starts no batch while a rig sweep runs, and a rig sweep never waits for
+  /// it. Hosts that refused the rig's port come first.
+  Stream<BridgeHost> discoverNewSbcs({
+    Iterable<String> known = const [],
+    bool everyHost = false,
+  }) {
+    var cancelled = false;
+    late final StreamController<BridgeHost> out;
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(milliseconds: 800)
+      // A name with several addresses (cable and hotspot): the one that this
+      // device shares a network with.
+      ..connectionFactory = (uri, _, _) async {
+        final all = await InternetAddress.lookup(
+          uri.host,
+          type: InternetAddressType.IPv4,
+        );
+        final best = preferLocalSubnet(
+          [for (final a in all) a.address],
+          await _localAddresses(),
+        );
+        return Socket.startConnect(best.first, uri.port);
+      };
+    final asked = <String>{};
+    final seen = <String>{};
+
+    Future<void> ask(String host) async {
+      if (!asked.add(host)) return;
+      final bridge =
+          await (probeBridge?.call(host) ?? _probeBridge(client, host));
+      if (bridge == null || cancelled) return;
+      final rig =
+          await (probeHost?.call(bridge.host) ?? _probe(client, bridge.host));
+      if (rig.server == null && !cancelled && seen.add(bridge.host)) {
+        out.add(bridge);
+      }
+    }
+
+    Future<void> run() async {
+      await Future.wait([sbcName, ...known].map(ask));
+      final sweep = _sweepRun;
+      if (!everyHost) {
+        if (sweep == null) return;
+        await sweep.done;
+        if (cancelled || sweep.abandoned || sweep.followed) return;
+        sweep.followed = true;
+      }
+      final hosts = await (sweepHosts ?? _subnetHosts)();
+      final likely = sweep?.answered ?? const <String>{};
+      final order = [
+        ...hosts.where(likely.contains),
+        ...hosts.where((h) => !likely.contains(h)),
+      ];
+      const batch = 64;
+      for (var i = 0; i < order.length; i += batch) {
+        await _sweepRun?.done;
+        if (cancelled) return;
+        await Future.wait(order.skip(i).take(batch).map(ask));
+      }
+    }
+
+    out = StreamController<BridgeHost>(
+      onListen: () async {
+        try {
+          await run();
+        } finally {
+          client.close(force: true);
+          if (!cancelled) unawaited(out.close());
+        }
+      },
+      onCancel: () {
+        cancelled = true;
+        client.close(force: true);
+      },
+    );
+    return out.stream;
+  }
+
+  /// Whether an Alpaca server's description is that of our own AlpacaBridge,
+  /// not of another maker's server on the same port: our maker's name, and the
+  /// clock setting that only AlpacaBridge describes.
+  @visibleForTesting
+  static bool isOurBridge(Object? description) =>
+      description is Map &&
+      description['Manufacturer'] == 'OpenAstro.net' &&
+      description['SyncSystemClockFromClients'] is bool;
+
+  /// [_probeBridge] against one host and port, for a test of the real path.
+  @visibleForTesting
+  static Future<BridgeHost?> probeBridgeForTest(String host, int port) async {
+    final client = HttpClient();
+    try {
+      return await _probeBridge(client, host, port: port);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// GET /management/v1/description. A name gets longer than an address: the
+  /// system first has to find it.
+  static Future<BridgeHost?> _probeBridge(
+    HttpClient client,
+    String host, {
+    int port = bridgePort,
+  }) async {
+    try {
+      final req = await client
+          .getUrl(Uri.parse('http://$host:$port/management/v1/description'))
+          .timeout(
+            host == sbcName
+                ? const Duration(seconds: 4)
+                : const Duration(milliseconds: 900),
+          );
+      final res = await req.close().timeout(const Duration(milliseconds: 1200));
+      // Its address, never the name: a name only works while multicast does.
+      final address = res.connectionInfo?.remoteAddress.address ?? host;
+      if (res.statusCode != 200) return null;
+      final json = await _smallJson(res);
+      final value = json is Map ? json['Value'] : null;
+      return isOurBridge(value) ? BridgeHost(address) : null;
+      // ignore: avoid_catches_without_on_clauses
+    } catch (_) {
+      return null; // nothing there, or not ours
+    }
+  }
+
   Stream<AraServer> _mdnsDiscover() async* {
     final mdns = _mdnsClientFactory();
     // Pass-local, not fields: the connect screen restarts discovery every
@@ -622,7 +766,10 @@ class ServerDiscoveryService {
       fresh.drive(
         sweepSource != null
             ? sweepSource!()
-            : _sweepDiscover(isCancelled: () => fresh.abandoned),
+            : _sweepDiscover(
+                isCancelled: () => fresh.abandoned,
+                answered: fresh.answered,
+              ),
       );
     }
     yield* Stream.fromIterable(replay);
@@ -718,7 +865,10 @@ class ServerDiscoveryService {
   /// slowest probe's timeouts, so the sweep can take several seconds on
   /// hostile networks — acceptable for a fallback that only runs when mDNS
   /// found nothing.
-  Stream<AraServer> _sweepDiscover({bool Function()? isCancelled}) async* {
+  Stream<AraServer> _sweepDiscover({
+    bool Function()? isCancelled,
+    Set<String>? answered,
+  }) async* {
     final cancelledNow = isCancelled ?? () => false;
     final hosts = await (sweepHosts ?? _subnetHosts)();
     if (hosts.isEmpty) return;
@@ -738,10 +888,10 @@ class ServerDiscoveryService {
         // point), so cancellation must be checked explicitly or a cancelled
         // pass would keep probing every remaining batch (review r4).
         if (cancelledNow()) return;
-        final probes = [
-          for (final h in hosts.skip(i).take(batch)) probe(h),
-        ];
-        for (final r in await Future.wait(probes)) {
+        final asked = hosts.skip(i).take(batch).toList();
+        final probes = [for (final h in asked) probe(h)];
+        for (final (n, r) in (await Future.wait(probes)).indexed) {
+          if (r.answered && r.server == null) answered?.add(asked[n]);
           anyHostAnswered |= r.answered;
           if (r.blocked) blockedFailures++;
           if (r.server != null) {
@@ -805,6 +955,23 @@ class ServerDiscoveryService {
     }
   }
 
+  /// Byte-capped read (review r3): probes hit arbitrary subnet hosts, and
+  /// a device that trickles a large body just under the time cap would
+  /// hold its slot ~3 s. What a probe asks for is a few hundred bytes; anything
+  /// past 8 KiB is not ours.
+  static Future<Object?> _smallJson(HttpClientResponse res) async {
+    const maxBodyBytes = 8192;
+    final bytes = await res
+        .fold<BytesBuilder>(BytesBuilder(copy: false), (b, chunk) {
+          if (b.length + chunk.length > maxBodyBytes) {
+            throw const FormatException('body too large for a probe');
+          }
+          return b..add(chunk);
+        })
+        .timeout(const Duration(milliseconds: 1200));
+    return jsonDecode(utf8.decode(bytes.takeBytes()));
+  }
+
   /// GET /api/v1/server/info with tight timeouts; a parseable payload with
   /// a server_uuid is the "this really is an Ara daemon" check. Any failure
   /// (refused, timeout, non-JSON) means "not a daemon" — never an error. The
@@ -819,20 +986,7 @@ class ServerDiscoveryService {
       final res = await req.close().timeout(const Duration(milliseconds: 1200));
       answered = true;
       if (res.statusCode != 200) return const ProbeResult(answered: true);
-      // Byte-capped read (review r3): probes hit arbitrary subnet hosts, and
-      // a device that trickles a large body just under the time cap would
-      // hold its slot ~3 s. /server/info is a few hundred bytes; anything
-      // past 8 KiB is not an Ara daemon.
-      const maxBodyBytes = 8192;
-      final bytes = await res
-          .fold<BytesBuilder>(BytesBuilder(copy: false), (b, chunk) {
-            if (b.length + chunk.length > maxBodyBytes) {
-              throw const FormatException('body too large for /server/info');
-            }
-            return b..add(chunk);
-          })
-          .timeout(const Duration(milliseconds: 1200));
-      final json = jsonDecode(utf8.decode(bytes.takeBytes()));
+      final json = await _smallJson(res);
       final uuid = json is Map<String, dynamic> ? json['server_uuid'] : null;
       if (json is! Map<String, dynamic> || uuid is! String) {
         return const ProbeResult(answered: true);
@@ -854,6 +1008,12 @@ class ServerDiscoveryService {
       return ProbeResult(answered: answered || outcome.answered, blocked: outcome.blocked);
     }
   }
+}
+
+/// An SBC that runs our own AlpacaBridge, by its address.
+class BridgeHost {
+  const BridgeHost(this.host);
+  final String host;
 }
 
 /// What one sweep probe learned about its host. Public for the sweep's test
@@ -889,7 +1049,18 @@ class SweepRun {
   bool abandoned = false;
   DateTime? finishedAt;
 
+  /// Hosts that answered and are no rig: a new SBC is one of these, if the
+  /// system reports a refused port in time (Windows does not).
+  final answered = <String>{};
+
+  /// A search for new SBCs came after this sweep ([discoverNewSbcs]).
+  bool followed = false;
+
   bool get finished => finishedAt != null;
+
+  /// When this sweep ends, for whatever reason.
+  Future<void> get done => _done.future;
+  final _done = Completer<void>();
 
   void drive(Stream<AraServer> source) {
     _drive = source.listen(
@@ -910,6 +1081,7 @@ class SweepRun {
   void _finish() {
     if (finished) return;
     finishedAt = DateTime.now();
+    _done.complete();
     _abandonTimer?.cancel();
     unawaited(_live.close());
   }
