@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Server.Contracts;
 using System;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
@@ -44,7 +45,9 @@ internal sealed record DeviceCommandPolicy(
 /// null means nothing to wait for. <see cref="Dispatched"/> runs once the call has returned,
 /// <see cref="Polled"/> after each settle read. <see cref="IsLive"/> and <see cref="CurrentDevice"/> come
 /// from the device's lifecycle: the module never calls the lifecycle itself (rule 7). <see cref="Rests"/>: whether the
-/// device stood still at <see cref="Terminal"/>'s last read, also elsewhere; null when Terminal alone says it.</summary>
+/// device stood still at <see cref="Terminal"/>'s last read, also elsewhere; null when Terminal alone says it.
+/// <see cref="LeftStop"/>: for a device whose left move is stopped and not waited for. Asked when the command ends, however
+/// it ends, with whether the device got there; null from it: nothing is left to stop.</summary>
 internal sealed record DeviceCommandRequest(
     string Description,
     Action Call,
@@ -55,7 +58,8 @@ internal sealed record DeviceCommandRequest(
     Action? Polled = null,
     Action? Settled = null,
     Func<Exception, bool>? FaultWhen = null,
-    Func<bool>? Rests = null);
+    Func<bool>? Rests = null,
+    Func<bool, DeviceCommandStop?>? LeftStop = null);
 
 /// <summary>What has to stay true while the device moves, whoever still waits for the command: a REST command returns
 /// at once and a cancelled run stops waiting, but the device goes on. The device class supplies the reads, the rule, its
@@ -77,6 +81,35 @@ internal sealed record DeviceCommandWatch(
     Action<string> Stopping,
     Action Stop,
     Action Stopped);
+
+/// <summary>How a move that a command of the twilight flats left behind is ended (<see cref="LeftMoves"/>). The device class
+/// supplies the reads, who owns the device now, the stop and its values; the module owns the loop, when a stop is due, how
+/// often it is sent, and what counts as at rest.
+/// <see cref="HasDevice"/>: asked once, before all else; false: there is nothing to stop.
+/// <see cref="Turn"/>: who owns the device now, and its place in line for a stop. It gets the module's answer to "is a stop
+/// due?" (asked with <see cref="DeviceCommandStopTurn.CallIsOver"/>), so that both are decided in one step under its lock.
+/// <see cref="Place"/>: where the device stands (its axes, in degrees) by a reading taken after the time given, or null: it
+/// moves, or the reading is missing or not to be trusted. Null is never "at rest" (rule 6).
+/// <see cref="HasMoved"/>: whether two places differ by more than noise. <see cref="Clock"/> stamps the readings.
+/// At rest: the same place for <see cref="StillFor"/>, and never within <see cref="NotBefore"/> of the last stop. A stop is
+/// sent again after <see cref="NotBefore"/>, <see cref="Sends"/> times in all.</summary>
+internal sealed record DeviceCommandStop(
+    Func<bool> HasDevice,
+    Func<Func<bool, bool>, DeviceCommandStopTurn> Turn,
+    Func<DateTimeOffset, CancellationToken, Task<(double X, double Y)?>> Place,
+    Func<(double X, double Y), (double X, double Y), bool> HasMoved,
+    TimeProvider Clock,
+    TimeSpan Poll,
+    TimeSpan StillFor,
+    TimeSpan NotBefore,
+    int Sends);
+
+/// <summary>One answer of <see cref="DeviceCommandStop.Turn"/>.</summary>
+/// <param name="IsOver">Somebody has moved the device since: it is theirs, and nothing is sent.</param>
+/// <param name="CallIsOver">The move's own call is back: the device cannot take it any more.</param>
+/// <param name="Send">Sends the stop that was due; null when none was, or when a newer command is on its way. False: no
+/// stop is to be confirmed, the move had ended by itself.</param>
+internal readonly record struct DeviceCommandStopTurn(bool IsOver, bool CallIsOver = false, Func<Task<bool>>? Send = null);
 
 /// <summary>ADR 0011 (#1808) — the command module: the off-thread call, the race against the sequencer
 /// token and a hard timeout, the settle poll, the verdict, the fault publish and the abandoned call.
@@ -107,6 +140,7 @@ internal sealed partial class DeviceCommand {
         // HTTP call can't pin the sequence thread. The abandoned call is observed so it can't
         // surface as an unobserved task exception.
         var callTask = Task.Run(request.Call, CancellationToken.None);
+        var done = false;
         try {
             using (var linked = CancellationTokenSource.CreateLinkedTokenSource(ct)) {
                 linked.CancelAfter(_policy.HardTimeout);
@@ -132,6 +166,7 @@ internal sealed partial class DeviceCommand {
             if (request.Settled is not null) {
                 await Task.Run(request.Settled, CancellationToken.None).ConfigureAwait(false);
             }
+            done = true;
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             NoteLeftMove(request, callTask);
             throw; // genuine sequencer cancellation — propagate so the run aborts
@@ -146,13 +181,65 @@ internal sealed partial class DeviceCommand {
             var msg = $"{request.Description} failed: {ex.Message}";
             Publish(request, ex, EquipmentFaultKind.OpError, msg);
             throw new SequenceEntityFailedException(msg, ex);
+        } finally {
+            NoteLeftStop(request, done);
         }
     }
 
-    // The telescope service notes its own moves: a mount is stopped, not waited for.
     private void NoteLeftMove(DeviceCommandRequest request, Task call) {
-        if (_policy.Device != DeviceType.Telescope && LeftMoves.Current is { } left) {
+        if (request.LeftStop is null && LeftMoves.Current is { } left) {
             left.Add(mount: false, LeftMoveOverAsync(request, call).WaitAsync);
+        }
+    }
+
+    // Only a mount is stopped. A command that failed counts as one that was canceled: the device may still go on.
+    private void NoteLeftStop(DeviceCommandRequest request, bool done) {
+        if (LeftMoves.Current is { } left && request.LeftStop?.Invoke(done) is { } stop) {
+            left.Add(mount: true, limit => StopLeftMoveAsync(request.Description, stop, limit));
+        }
+    }
+
+    // Stops the device if it may still move for a command that was let go, and comes back when fresh readings say that it
+    // stands still. ct is the limit: past it the device is not at rest as far as Ara can tell.
+    private async Task StopLeftMoveAsync(string description, DeviceCommandStop stop, CancellationToken ct) {
+        var sends = 0;
+        var sentAt = 0L;
+        var sentUtc = default(DateTimeOffset);
+        var callWasOver = false;
+        ((double X, double Y) Place, long At)? anchor = null;
+        if (!stop.HasDevice()) {
+            return; // nothing to stop, and nothing that the plan could move
+        }
+        bool SentLongAgo() => Stopwatch.GetElapsedTime(sentAt) >= stop.NotBefore;
+        bool HasStoodStill() => anchor is { } a && Stopwatch.GetElapsedTime(a.At) >= stop.StillFor;
+        // A stop that went out while the move's own call was still open may have reached the device first: once more.
+        bool IsDue(bool callIsOver) => sends == 0 || (callIsOver && !callWasOver)
+            || (sends < stop.Sends && SentLongAgo() && !HasStoodStill());
+        while (true) {
+            ct.ThrowIfCancellationRequested();
+            var turn = stop.Turn(IsDue);
+            if (turn.IsOver) {
+                return;
+            }
+            if (turn.Send is { } send) {
+                if (!await send().WaitAsync(ct).ConfigureAwait(false)) {
+                    return;
+                }
+                callWasOver = turn.CallIsOver;
+                (sends, sentAt, sentUtc, anchor) = (sends + 1, Stopwatch.GetTimestamp(), stop.Clock.GetUtcNow(), null);
+            }
+            await Task.Delay(stop.Poll, ct).ConfigureAwait(false);
+            if (sends == 0) {
+                continue;
+            }
+            if (await stop.Place(sentUtc, ct).WaitAsync(ct).ConfigureAwait(false) is not { } place) {
+                anchor = null;
+            } else if (anchor is not { } still || stop.HasMoved(still.Place, place)) {
+                anchor = (place, Stopwatch.GetTimestamp());
+            } else if (callWasOver && HasStoodStill() && SentLongAgo()) {
+                LogLeftMoveStopped(description, sends);
+                return;
+            }
         }
     }
 
@@ -304,6 +391,9 @@ internal sealed partial class DeviceCommand {
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "abandoned {Description} (cancelled/timed-out) later faulted")]
     private partial void LogAbandonedFaulted(Exception ex, string description);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "the device stands still: {Description}, the twilight flats' last move, was stopped ({Sends} stops sent, #1185)")]
+    private partial void LogLeftMoveStopped(string description, int sends);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "a device that left its way could not be stopped")]
     private partial void LogStopFailed(Exception ex);

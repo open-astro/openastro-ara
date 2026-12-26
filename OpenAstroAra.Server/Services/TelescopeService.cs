@@ -873,7 +873,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     private long _acceptedMotionFrom = -1;
     private readonly Dictionary<long, PendingMotion> _pendingMotions = new();
     private long _nextMotionToken;
-    // #1185 — the calls that move the mount, counted as they start, and the newest one the mount took (StopLeftMotionAsync).
+    // #1185 — the calls that move the mount, counted as they start, and the newest one the mount took (LeftMotionTurn).
     private long _motionOrder;
     private long _motionTaken;
     private (long Epoch, string Reason)? _deferredReAbort;

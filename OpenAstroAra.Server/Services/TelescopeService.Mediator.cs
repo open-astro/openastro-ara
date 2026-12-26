@@ -711,6 +711,8 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         // however long a slew, park or Home runs, and the quiet window counts from its end. A GoTo's target Dec stays
         // its own after that too (a re-center after a resume that outlasts the window with no Slewing read).
         var poseMove = BeginPoseMove(gotoTargetDecDeg);
+        // A GoTo that arrived leaves its tracking on; a park or a Home that did leaves nothing.
+        DeviceCommandStop? LeftStop(bool there) => noted is not null && (!there || op == "telescope.slew") ? LeftMotionStop(noted, there) : null;
         var arrived = false;
         try {
             await Command(policy).RunAsync(MountRequest(client, op, () => {
@@ -719,16 +721,11 @@ public sealed partial class TelescopeService : ITelescopeMediator {
                 } else {
                     action(client);
                 }
-            }, isDone), ct).ConfigureAwait(false);
+            }, isDone, LeftStop), ct).ConfigureAwait(false);
             arrived = true;
         } finally {
             // #2173 review — a move that failed or timed out: a GoTo's target no longer explains a later Dec.
             EndPoseMove(poseMove, arrived);
-            // A GoTo that arrived leaves its tracking on; a park or a Home that did leaves nothing.
-            if (LeftMoves.Current is { } left && noted is not null && (!arrived || op == "telescope.slew")) {
-                var last = new LeftMotion(noted, arrived) { TrackingWrites = TrackingWriteCount };
-                left.Add(mount: true, limit => StopLeftMotionAsync(last, limit));
-            }
         }
         return true;
     }
@@ -737,7 +734,9 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     // stays current. The module waits one poll interval before the first read: ASCOM does not require
     // Slewing to be asserted before SlewToCoordinatesAsync returns, so an immediate check could read
     // !Slewing + near-target and declare a slew settled before the mount ever moved.
-    private DeviceCommandRequest MountRequest(ITelescopeDevice client, string op, Action call, Func<ITelescopeDevice, bool>? isDone) {
+    // leftStop: DeviceCommandRequest.LeftStop. A mount is never waited for, so a command without one says "nothing to stop".
+    private DeviceCommandRequest MountRequest(ITelescopeDevice client, string op, Action call, Func<ITelescopeDevice, bool>? isDone,
+            Func<bool, DeviceCommandStop?>? leftStop = null) {
         var loggedReadFailure = false; // per command, never a field
         return new DeviceCommandRequest(op, call,
             IsLive: () => _lifecycle.IsLive(client),
@@ -753,7 +752,8 @@ public sealed partial class TelescopeService : ITelescopeMediator {
                 }
                 return done;
             },
-            Polled: RefreshCacheOnce);
+            Polled: RefreshCacheOnce,
+            LeftStop: leftStop ?? (_ => null));
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",

@@ -162,6 +162,134 @@ namespace OpenAstroAra.Test {
             Assert.That(reads, Has.Count.EqualTo(2), "over at the third still read in a row");
         }
 
+        /// <summary>A device whose left move is stopped: who owns it, what its reads say, and the stops it got.</summary>
+        private sealed class LeftMoving {
+            public volatile bool CallIsOpen;
+            public volatile bool Taken;
+            public volatile bool NewerOnItsWay;
+            public bool Gone;
+            public bool EndedByItself;
+            public Func<int, (double X, double Y)?> Place = _ => (10, 20); // by the number of stops so far
+            public volatile int Stops;
+            public volatile bool ReadForAnEarlierStop;
+            private DateTimeOffset _stopUtc;
+
+            private Task<bool> StopAsync() {
+                _stopUtc = DateTimeOffset.UtcNow;
+                Stops++;
+                return Task.FromResult(!EndedByItself);
+            }
+
+            public DeviceCommandStop Stop() => new(
+                HasDevice: () => !Gone,
+                Turn: isDue => new DeviceCommandStopTurn(Taken, !CallIsOpen, isDue(!CallIsOpen) && !NewerOnItsWay ? StopAsync : null),
+                Place: (after, _) => {
+                    ReadForAnEarlierStop |= after < _stopUtc;
+                    return Task.FromResult(Place(Stops));
+                },
+                HasMoved: (a, b) => a != b, Clock: TimeProvider.System,
+                Poll: TimeSpan.FromMilliseconds(5), StillFor: TimeSpan.FromMilliseconds(10), NotBefore: TimeSpan.FromMilliseconds(150), Sends: 3);
+        }
+
+        /// <summary>Lets go of a command to <paramref name="device"/>, as the flats do, and begins the wait of the plan after them.</summary>
+        private async Task<Task> EndLeftAsync(LeftMoving device, CancellationToken limit = default) {
+            var left = new LeftMoves();
+            LeftMoves.Enter(left);
+            using var cancel = new CancellationTokenSource();
+            var command = new DeviceCommand(Policy(maxPolls: 100_000), _faults, _log).RunAsync(new DeviceCommandRequest(
+                "telescope.slew", () => { }, () => true, () => Device, Terminal: () => false, LeftStop: _ => device.Stop()), cancel.Token);
+            await cancel.CancelAsync();
+            await Assert.CatchAsync<OperationCanceledException>(() => command);
+            return left.EndAsync(limit);
+        }
+
+        [TestCase(1)]
+        [TestCase(3)] // two stops were lost
+        public async Task A_device_left_moving_gets_a_stop_until_it_stands_still(int stopsItNeeds) {
+            var moves = 0.0;
+            var device = new LeftMoving { Place = stops => stops < stopsItNeeds ? (++moves, 20) : (10, 20) };
+            var sw = Stopwatch.StartNew();
+
+            await (await EndLeftAsync(device)).WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That((device.Stops, device.ReadForAnEarlierStop, _faults.Faults.Count), Is.EqualTo((stopsItNeeds, false, 0)));
+            Assert.That(sw.Elapsed, Is.GreaterThanOrEqualTo(TimeSpan.FromMilliseconds(150 * stopsItNeeds)), "never at rest, nor stopped again, this soon after a stop");
+        }
+
+        [TestCase("somebody has moved it since", 0)]
+        [TestCase("there is no device", 0)]
+        [TestCase("it had ended by itself", 1)]
+        public async Task A_left_move_that_is_not_the_flats_any_more_is_over_at_once(string why, int asked) {
+            var device = new LeftMoving { Place = _ => null };
+            device.Taken = why == "somebody has moved it since";
+            device.Gone = why == "there is no device";
+            device.EndedByItself = why == "it had ended by itself";
+
+            await (await EndLeftAsync(device)).WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That(device.Stops, Is.EqualTo(asked));
+        }
+
+        // A device that stands still may still take the command, and the first stop may have reached it before.
+        [Test]
+        public async Task A_left_move_whose_call_is_open_is_not_over_and_gets_one_more_stop_when_the_call_is_back() {
+            var device = new LeftMoving { CallIsOpen = true };
+            var over = await EndLeftAsync(device);
+            await Task.Delay(300);
+            var early = (over.IsCompleted, device.Stops);
+
+            device.CallIsOpen = false;
+            await over.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That((early, device.Stops), Is.EqualTo(((false, 1), 2)));
+        }
+
+        // Rule 6: a read that fails or cannot be trusted is never "at rest". Only the limit ends the wait.
+        [Test]
+        public async Task A_device_left_moving_that_cannot_be_read_gets_its_stops_and_is_never_at_rest() {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(1.5));
+            var device = new LeftMoving { Place = _ => null };
+            var over = await EndLeftAsync(device, limit.Token);
+
+            await Assert.CatchAsync<OperationCanceledException>(() => over.WaitAsync(TimeSpan.FromSeconds(10)));
+
+            Assert.That(device.Stops, Is.EqualTo(3));
+        }
+
+        [Test]
+        public async Task A_device_left_moving_gets_no_stop_while_a_newer_command_is_on_its_way() {
+            var device = new LeftMoving { NewerOnItsWay = true };
+            var over = await EndLeftAsync(device);
+            await Task.Delay(200);
+            var early = over.IsCompleted;
+
+            device.Taken = true; // the device took it
+            await over.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That((early, device.Stops), Is.EqualTo((false, 0)));
+        }
+
+        [TestCase("canceled", false)]
+        [TestCase("refused", false)]
+        [TestCase("not settled", false)]
+        [TestCase("done", true)]
+        public async Task A_command_whose_left_move_is_stopped_is_noted_however_it_ended(string how, bool there) {
+            var left = new LeftMoves();
+            LeftMoves.Enter(left);
+            using var cancel = new CancellationTokenSource();
+            bool? told = null;
+            Task Command(bool leaves) => new DeviceCommand(Policy(maxPolls: how == "canceled" ? 100_000 : 3), _faults, _log).RunAsync(new DeviceCommandRequest(
+                "telescope.slew", () => { if (how == "refused") { throw new InvalidOperationException("refused"); } }, () => true, () => Device,
+                Terminal: () => how == "done", LeftStop: done => { told = done; return leaves ? new LeftMoving().Stop() : null; }), cancel.Token);
+            cancel.CancelAfter(how == "canceled" ? 30 : 10_000);
+
+            await Command(leaves: false).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            var nothingLeft = left.HasMountMove;
+            await Command(leaves: true).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+            Assert.That((told, nothingLeft, left.HasMountMove), Is.EqualTo(((bool?)there, false, true)));
+        }
+
         [Test]
         public async Task A_motion_flag_that_stays_true_past_the_bound_is_one_StallTimeout() {
             var ex = await Assert.ThrowsAsync<SequenceEntityFailedException>(() => Run(Policy(maxPolls: 5), () => { }, terminal: () => false));
