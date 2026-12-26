@@ -7,7 +7,8 @@ enum GuideAxis { ra, dec }
 /// What the one-line verdict on the Guide Stats card is built from, as data:
 /// the weaker (larger-RMS) axis, and the axis with a steady drift if any.
 class GuideVerdictInputs {
-  /// Null when there are no samples or the two RMS values are equal.
+  /// Null when there are no samples, or the two are about even: neither RMS
+  /// is [kWeakerAxisRatio] times the other.
   final GuideAxis? weakerAxis;
 
   /// The axis whose least-squares drift over the range is at least its RMS
@@ -15,6 +16,9 @@ class GuideVerdictInputs {
   final GuideAxis? steadyDriftAxis;
   const GuideVerdictInputs({this.weakerAxis, this.steadyDriftAxis});
 }
+
+/// An axis is the weaker one from this many times the other's RMS.
+const double kWeakerAxisRatio = 1.25;
 
 /// Drift counts as steady when the fitted line moves at least this many RMS
 /// over the selected range.
@@ -55,23 +59,30 @@ class GuideLogStats {
     this.verdict = const GuideVerdictInputs(),
   });
 
-  /// Dither and star-lost frames are always left out; settling frames unless
-  /// [includeSettling]. A null [pixelScaleArcsec] gives px.
+  /// The frames that count: not a dither or a lost star, nor a frame while the
+  /// mount settles unless [includeSettling].
+  static List<Phd2LogFrame> counted(
+    List<Phd2LogFrame> frames, {
+    bool includeSettling = false,
+  }) => [
+    for (final f in frames)
+      if (!f.dither &&
+          !f.starLost &&
+          f.raPx != null &&
+          f.decPx != null &&
+          (includeSettling || !f.settling))
+        f,
+  ];
+
+  /// The figures of [frames] ([counted] says which count). A null
+  /// [pixelScaleArcsec] gives px.
   static GuideLogStats compute(
     List<Phd2LogFrame> frames, {
     double? pixelScaleArcsec,
     bool includeSettling = false,
   }) {
     final k = pixelScaleArcsec ?? 1.0;
-    final used = [
-      for (final f in frames)
-        if (!f.dither &&
-            !f.starLost &&
-            f.raPx != null &&
-            f.decPx != null &&
-            (includeSettling || !f.settling))
-          f,
-    ];
+    final used = counted(frames, includeSettling: includeSettling);
     final n = used.length;
     if (n == 0) {
       return GuideLogStats(inArcsec: pixelScaleArcsec != null, samples: 0);
@@ -130,9 +141,11 @@ class GuideLogStats {
       raDriftPerMin: raDrift,
       decDriftPerMin: decDrift,
       verdict: GuideVerdictInputs(
-        weakerAxis: rmsRa == rmsDec
-            ? null
-            : (rmsRa > rmsDec ? GuideAxis.ra : GuideAxis.dec),
+        weakerAxis: rmsRa > kWeakerAxisRatio * rmsDec
+            ? GuideAxis.ra
+            : rmsDec > kWeakerAxisRatio * rmsRa
+            ? GuideAxis.dec
+            : null,
         steadyDriftAxis: steady,
       ),
     );
