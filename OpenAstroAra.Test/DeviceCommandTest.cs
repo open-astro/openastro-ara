@@ -19,6 +19,7 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -97,8 +98,10 @@ namespace OpenAstroAra.Test {
             using var release = new ManualResetEventSlim(false);
             try {
                 var back = false;
+                var sw = Stopwatch.StartNew();
                 var ex = await Assert.ThrowsAsync<SequenceEntityFailedException>(() =>
                     Run(Policy(hardMs: 50), () => { release.Wait(TimeSpan.FromSeconds(10)); Volatile.Write(ref back, true); throw new InvalidOperationException(Marker); }));
+                Assert.That(sw.Elapsed, Is.LessThan(TimeSpan.FromSeconds(5)), "the limit is 50 ms; the rest is room for a busy machine");
                 Assert.That(Volatile.Read(ref back), Is.False, "the command does not wait for the call to come back");
                 Assert.That(ex!.Message, Does.Contain("did not complete within"));
                 var fault = _faults.Faults.Single();
@@ -245,11 +248,12 @@ namespace OpenAstroAra.Test {
             private readonly List<string> _done = new();
             public string Done { get { lock (_done) { return string.Join(", ", _done); } } }
             private void Note(string what) { lock (_done) { _done.Add(what); } }
-            public DeviceCommandWatch Watch(int unreadableMs = 10_000, int limitMs = 10_000) => new(
+            // The watch's own limit is far longer than any wait of a test: a watch that misses the end must not pass by running out.
+            public DeviceCommandWatch Watch(int unreadableMs = 10_000) => new(
                 IsOver: () => Over, Position: () => { Interlocked.Increment(ref Reads); return Position(); },
                 Objection: at => at > 10 ? $"{at} is too far" : null, IsMoving: () => Moving(),
                 HasMoved: (before, now) => before != now, CurrentDevice: () => Device, UnreadableReason: "no position",
-                UnreadableLimit: TimeSpan.FromMilliseconds(unreadableMs), Limit: TimeSpan.FromMilliseconds(limitMs),
+                UnreadableLimit: TimeSpan.FromMilliseconds(unreadableMs), Limit: Soon * 60,
                 Stopping: reason => Note(reason),
                 Stop: () => { Note("stop"); if (Interlocked.Decrement(ref StopFailures) >= 0) { throw new InvalidOperationException("no answer"); } },
                 Stopped: () => Note("stopped"));
