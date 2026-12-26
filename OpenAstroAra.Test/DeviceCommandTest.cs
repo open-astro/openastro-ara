@@ -19,7 +19,6 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -97,10 +96,10 @@ namespace OpenAstroAra.Test {
             TaskScheduler.UnobservedTaskException += OnUnobserved;
             using var release = new ManualResetEventSlim(false);
             try {
-                var sw = Stopwatch.StartNew();
+                var back = false;
                 var ex = await Assert.ThrowsAsync<SequenceEntityFailedException>(() =>
-                    Run(Policy(hardMs: 50), () => { release.Wait(TimeSpan.FromSeconds(10)); throw new InvalidOperationException(Marker); }));
-                Assert.That(sw.Elapsed, Is.LessThan(TimeSpan.FromSeconds(1)));
+                    Run(Policy(hardMs: 50), () => { release.Wait(TimeSpan.FromSeconds(10)); Volatile.Write(ref back, true); throw new InvalidOperationException(Marker); }));
+                Assert.That(Volatile.Read(ref back), Is.False, "the command does not wait for the call to come back");
                 Assert.That(ex!.Message, Does.Contain("did not complete within"));
                 var fault = _faults.Faults.Single();
                 Assert.That((fault.DeviceType, fault.Kind), Is.EqualTo((DeviceType.Rotator, EquipmentFaultKind.StallTimeout)));

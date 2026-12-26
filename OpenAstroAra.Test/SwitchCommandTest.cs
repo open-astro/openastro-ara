@@ -47,7 +47,9 @@ namespace OpenAstroAra.Test {
         public void SetUp() => _faults = new FaultSink();
 
         // Built from the production declaration; only the timings shrink to milliseconds.
-        private static DeviceCommandPolicy Policy(double hardTimeoutMs = 100) =>
+        // A test about a call that never returns sets a short hard timeout. The others make calls that return at once, and a
+        // short one can run out on a busy machine before such a call has even started.
+        private static DeviceCommandPolicy Policy(double hardTimeoutMs = 10_000) =>
             SwitchService.WritePolicy with { HardTimeout = TimeSpan.FromMilliseconds(hardTimeoutMs) };
 
         [Test]
@@ -86,7 +88,7 @@ namespace OpenAstroAra.Test {
             using var release = new ManualResetEventSlim(false);
             using var thrown = new ManualResetEventSlim(false);
             using var device = new FakeSwitchDevice();
-            using var svc = await ConnectedAsync(device, Policy());
+            using var svc = await ConnectedAsync(device, Policy(hardTimeoutMs: 100));
             device.OnSet = (_, _) => { release.Wait(TimeSpan.FromSeconds(10)); thrown.Set(); throw new InvalidOperationException(Marker); };
             try {
                 await Assert.ThrowsAsync<SequenceEntityFailedException>(() => Run(svc));
