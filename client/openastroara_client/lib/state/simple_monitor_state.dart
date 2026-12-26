@@ -753,12 +753,14 @@ class MonitorState extends Notifier<MonitorSnapshot> {
           for (var r = 0; r < targets[i].steps.length; r++) progress[i][r] * targets[i].steps[r].exposureSeconds,
         ].fold(0.0, (a, b) => a + b);
 
-    // The frame in hand, from the camera's own progress (#1755).
-    final exposing = active && !paused && !awaitingUser && cam != null && cam.runtimeState == 'exposing';
-    final inHand = target == null ? null : simpleFrameInHand(target, done, exposing ? cam : null, info?.currentInstructionDescription);
+    // The frame in hand and when it ends (#1755, #1911).
+    final imaging = active && !paused && !awaitingUser;
+    final inHand = target == null ? null : simpleFrameInHand(target, done, info?.currentInstructionDescription);
     final step = inHand?.step ?? -1;
     final sub = inHand?.seconds;
-    final frameEndsAt = inHand?.left == null ? null : now.add(inHand!.left!);
+    final end = imaging && sub != null ? ref.watch(lightFrameEndProvider(sub)) : null;
+    final frameEndsAt = end != null && end.isAfter(now) ? end : null;
+    final exposing = imaging && (frameEndsAt != null || cam?.runtimeState == 'exposing');
 
     // Gear: a tile for what the profile has (the daemon reports a device
     // only when its slot is filled), red when it has dropped.

@@ -2347,10 +2347,19 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
                   !pausing &&
                   guider.calibrationText(l10n) != null),
           // A step that reports none (an exposure) follows the camera's
-          // own frame; a paused plan shows no frame (#1755).
+          // own frame; a paused plan shows no frame (#1755). A light frame's
+          // bar goes with its time left (#1911).
           footProgress:
               run.currentInstructionProgress ??
-              (planActive && !paused && camExposing && camPct != null
+              (planFrame != null
+                  ? switch (planFrame.secondsLeft) {
+                      final left? => (1 - left / planFrame.seconds).clamp(
+                        0.0,
+                        1.0,
+                      ),
+                      null => null,
+                    }
+                  : planActive && !paused && camExposing && camPct != null
                   ? (camPct / 100).clamp(0.0, 1.0)
                   : null),
         ),

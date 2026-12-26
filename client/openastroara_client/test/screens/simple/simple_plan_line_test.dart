@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,8 @@ import 'package:openastroara/screens/simple/simple_preview_panel.dart';
 import 'package:openastroara/state/equipment/camera_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
+import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart'
+    show clockProvider;
 
 // #1911: Plan's line in the status card says which frame of which target is
 // taken and how long it still takes, in the app's own words. The daemon's text
@@ -106,6 +109,8 @@ Future<void> _pump(
         simpleRunProvider.overrideWith(() => _Plan(plan)),
         sequenceRunStateProvider.overrideWith(() => _run),
         cameraStatusProvider.overrideWith(() => _cam),
+        // The clock that the test's pumps move.
+        clockProvider.overrideWithValue(() => clock.now()),
       ],
       child: MaterialApp(
         locale: locale,
@@ -133,6 +138,16 @@ String _lines() => find
     .evaluate()
     .map((e) => (e.widget as RichText).text.toPlainText())
     .join('|');
+
+/// How far the bar at the line's foot is.
+double _bar(WidgetTester tester) => tester
+    .widget<LinearProgressIndicator>(
+      find.descendant(
+        of: find.byType(SimpleStatusPill),
+        matching: find.byType(LinearProgressIndicator),
+      ),
+    )
+    .value!;
 
 /// What a screen reader is told: each line's announced label.
 List<String?> _spoken() => [
@@ -288,6 +303,25 @@ void main() {
       expect(_lines(), isNot(contains('Frame ')));
     });
   }
+
+  testWidgets(
+    'the time left and the bar go on while the camera says nothing new',
+    (tester) async {
+      await _pump(tester, _info(_raw));
+      expect(_lines(), contains('42 s left'));
+      expect(_bar(tester), closeTo(1 - 42 / 120, 0.001));
+      for (final left in [41, 40, 39]) {
+        await tester.pump(const Duration(seconds: 1));
+        expect(_lines(), contains('· $left s left'));
+        expect(_bar(tester), closeTo(1 - left / 120, 0.001));
+      }
+      expect(_spoken(), ['Plan, Frame 4 of 30 · M 31'], reason: 'not each second');
+      // Its end is there, and still no word from the camera.
+      await tester.pump(const Duration(seconds: 39));
+      expect(_lines(), contains('Frame 4 of 30 · M 31'));
+      expect(_lines(), isNot(contains('s left')));
+    },
+  );
 
   testWidgets('a pause that is asked for says so, not the frame', (
     tester,

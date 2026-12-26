@@ -336,6 +336,22 @@ void main() {
     expect(now.frameEndsAt!.difference(rig.now), const Duration(seconds: 30));
   });
 
+  test("Monitor's countdown goes on between two reads of the camera (#1911)", () async {
+    final rig = await _rig(
+      run: _running(),
+      plan: const SimpleRun(sequenceId: 'seq-1', started: true, targets: [_ic434]),
+      cam: _cam(runtime: 'exposing', pct: 50),
+    );
+    final end = rig.now.add(const Duration(seconds: 150));
+    expect(rig.read().now.frameEndsAt, end);
+    rig.advance(const Duration(seconds: 100));
+    expect(rig.read().now.frameEndsAt, end, reason: '50 s are left, not 150');
+    // Over, and nothing new from the camera: no time below zero.
+    rig.advance(const Duration(seconds: 51));
+    expect(rig.read().now.frameEndsAt, isNull);
+    expect(rig.read().now.word, MonitorNowWord.exposing);
+  });
+
   test('a stop on its way leads the top line, with the link up or lost (#1911)', () async {
     final rig = await _rig(run: _running(), safe: false);
     expect(rig.read().verdict.kind, MonitorVerdictKind.unsafe);

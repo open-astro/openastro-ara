@@ -1,13 +1,15 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
-import '../models/camera_status.dart';
 import '../models/sequence/sequence_summary.dart';
 import 'equipment/camera_state.dart';
+import 'imaging/exposure_activity_state.dart';
 import 'sequencer/sequence_list_state.dart';
 import 'simple_run_state.dart';
+import 'sky_atlas/tonight_sky_state.dart' show clockProvider;
 
 // The frame the running plan takes, once for every place that names it:
 // Monitor, Plan's line in the status card and Standard's Sequence band (#1911).
@@ -61,42 +63,90 @@ int simpleCurrentStep(SimpleTarget t, List<int> done) {
     };
 
 /// The frame in hand of [target], which has [done] frames per row: its row,
-/// its number over all rows, its length, and how long it still takes by the
-/// camera's own progress (null while [camera] does not expose or says none).
-/// Null for a target with no rows. [rigStep]: the daemon's own text, whose
-/// length counts before the plan's (an unguided run may shorten its frames).
-({int step, int frame, int frames, double seconds, Duration? left})?
-simpleFrameInHand(
+/// its number over all rows and its length. Null for a target with no rows.
+/// [rigStep]: the daemon's own text, whose length counts before the plan's (an
+/// unguided run may shorten its frames).
+({int step, int frame, int frames, double seconds})? simpleFrameInHand(
   SimpleTarget target,
   List<int> done,
-  CameraStatus? camera,
   String? rigStep,
 ) {
   final step = simpleCurrentStep(target, done);
   if (step < 0) return null;
   final frames = simplePlanTotal(target.steps);
-  final seconds =
-      _lightFrame(rigStep)?.seconds ?? target.steps[step].exposureSeconds;
-  final pct = camera?.runtimeState == 'exposing'
-      ? camera?.exposureProgressPct
-      : null;
   return (
     step: step,
     // The last one is in and the run is not over yet: no frame past the plan.
     frame: math.min(done.fold(0, (a, b) => a + b) + 1, frames),
     frames: frames,
-    seconds: seconds,
-    left: pct == null
-        ? null
-        : Duration(
-            milliseconds: (seconds * (1 - pct.clamp(0, 100) / 100) * 1000)
-                .round(),
-          ),
+    seconds:
+        _lightFrame(rigStep)?.seconds ?? target.steps[step].exposureSeconds,
   );
 }
 
-/// The frame the running plan takes, in numbers.
-typedef PlanFrame = ({int frame, int frames, String target, int? secondsLeft});
+/// When the light frame that the main camera takes ends, by this device's
+/// clock; null while none is known to run. The rig says when each one starts.
+/// An app that was opened, or connected again, in the middle of a frame did not
+/// hear that and goes by the camera's progress in a frame of [seconds]. The
+/// app reads that every 15 s, so it counts down to the end by itself.
+class LightFrameEnd extends Notifier<DateTime?> {
+  LightFrameEnd(this.seconds);
+
+  final double seconds;
+
+  /// The camera's progress in the frame that the state is about.
+  double _pct = 0;
+
+  ExposureActivity? _shot;
+
+  /// When the last shot went: what the camera said before is about that one.
+  DateTime? _shotWent;
+
+  @override
+  DateTime? build() {
+    final before = stateOrNull;
+    final now = ref.read(clockProvider)();
+    final camera = ref.watch(cameraStatusProvider).value;
+    final shot = ref.watch(exposureActivityProvider);
+    if (shot == null && _shot != null) _shotWent = now;
+    _shot = shot;
+    if (shot != null) {
+      _pct = 0;
+      final end = shot.startedAt.add(shot.exposure);
+      // Long over, and no word of the next: that start was missed.
+      if (end.add(const Duration(seconds: 10)).isAfter(now)) {
+        return shot.kind == 'light' ? end : null;
+      }
+    }
+    final pct = camera?.runtimeState == 'exposing'
+        ? camera?.exposureProgressPct?.clamp(0, 100).toDouble()
+        : null;
+    final read = ref.read(cameraStatusProvider.notifier).readAt ?? now;
+    if (pct == null || !read.isAfter(_shotWent ?? DateTime(0))) return null;
+    final end = read.add(
+      Duration(milliseconds: (seconds * (1 - pct / 100) * 1000).round()),
+    );
+    final sameFrame = before != null && before.isAfter(read) && pct >= _pct;
+    _pct = pct;
+    // Cameras count whole percents (3 s of a 300 s frame), cut off: of all
+    // reads of one frame the earliest end is the closest, and the time left
+    // never goes up.
+    return sameFrame && before.isBefore(end) ? before : end;
+  }
+}
+
+final lightFrameEndProvider = NotifierProvider.autoDispose
+    .family<LightFrameEnd, DateTime?, double>(LightFrameEnd.new);
+
+/// The frame the running plan takes, in numbers. Between two frames it has no
+/// time left.
+typedef PlanFrame = ({
+  int frame,
+  int frames,
+  String target,
+  int? secondsLeft,
+  double seconds,
+});
 
 /// The frame in hand while the plan this app knows images. Null for every
 /// other step (a slew, a flip, a hold with its reason), for a paused run and
@@ -123,19 +173,28 @@ final planFrameProvider = Provider.autoDispose<PlanFrame?>((ref) {
   final inHand = simpleFrameInHand(
     target,
     at.rows,
-    ref.watch(cameraStatusProvider).value,
     info.currentInstructionDescription,
   );
   if (inHand == null) return null;
+  final left = ref
+      .watch(lightFrameEndProvider(inHand.seconds))
+      ?.difference(ref.read(clockProvider)());
+  // Whole seconds, rounded up: "1 s left" until it is done.
+  final secondsLeft = left == null ? 0 : (left.inMilliseconds / 1000).ceil();
+  if (secondsLeft > 0) {
+    // Again when the next second is over.
+    final tick = Timer(
+      left! - Duration(seconds: secondsLeft - 1),
+      ref.invalidateSelf,
+    );
+    ref.onDispose(tick.cancel);
+  }
   return (
     frame: inHand.frame,
     frames: inHand.frames,
     target: target.tag ?? target.name,
-    // Whole seconds, rounded up: "1 s left" until it is done.
-    secondsLeft: switch (inHand.left) {
-      final left? => (left.inMilliseconds / 1000).ceil(),
-      null => null,
-    },
+    secondsLeft: secondsLeft > 0 ? secondsLeft : null,
+    seconds: inHand.seconds,
   );
 });
 
