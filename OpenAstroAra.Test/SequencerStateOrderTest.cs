@@ -21,6 +21,7 @@ using OpenAstroAra.PlateSolving;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.Serialization;
+using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
@@ -48,12 +49,14 @@ namespace OpenAstroAra.Test {
             internal static TaskCompletionSource Reached = null!;
             internal static TaskCompletionSource Release = null!;
             internal static TaskCompletionSource NextReached = null!;
+            internal static Action<HeldStep, IProgress<ApplicationStatus>>? LastWords;
             private static int _entered;
 
             internal static void Reset() {
                 Reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 NextReached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                LastWords = null;
                 Volatile.Write(ref _entered, 0);
             }
 
@@ -61,13 +64,15 @@ namespace OpenAstroAra.Test {
 
             private HeldStep(HeldStep cloneMe) : base(cloneMe) { }
 
-            public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
                 if (Interlocked.Increment(ref _entered) == 1) {
                     Reached.TrySetResult();
-                    return Release.Task.WaitAsync(token);
+                    await Release.Task.WaitAsync(token);
+                    LastWords?.Invoke(this, progress);
+                    return;
                 }
                 NextReached.TrySetResult();
-                return Task.Delay(Timeout.InfiniteTimeSpan, token);
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
             }
 
             public override object Clone() => new HeldStep(this);
@@ -127,12 +132,18 @@ namespace OpenAstroAra.Test {
 
             /// <summary>One target (or a block without one) with two steps, so that a pause lands between them, and a step after
             /// the target.</summary>
-            public Bench(bool withTarget = true) {
+            public Bench(bool withTarget = true, bool inParallel = false) {
                 HeldStep.Reset();
                 var factory = HeadlessSequencerFactory.WithDefaults(profileService: new HeadlessProfileService());
                 factory.Items.Add(new HeldStep());
                 SequentialContainer block = withTarget ? new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M31" } : new SequentialContainer { Name = "Setup" };
-                block.Items.Add(new HeldStep());
+                if (inParallel) {
+                    var sideBySide = new ParallelContainer { Name = "Side by side" };
+                    sideBySide.Items.Add(new HeldStep());
+                    block.Items.Add(sideBySide);
+                } else {
+                    block.Items.Add(new HeldStep());
+                }
                 block.Items.Add(new HeldStep());
                 var root = new SequentialContainer { Name = "Night" };
                 root.Items.Add(block);
@@ -149,7 +160,11 @@ namespace OpenAstroAra.Test {
                     telescopeServiceResolver: () => { DuringAResume(); return null; });
             }
 
-            public SequenceRunState? State => Svc.GetRunStateAsync(Id, CancellationToken.None).GetAwaiter().GetResult()?.State;
+            public SequenceRunState? State => Now?.State;
+
+            public string? Text => Now?.CurrentInstructionDescription;
+
+            private SequenceRunStateDto? Now => Svc.GetRunStateAsync(Id, CancellationToken.None).GetAwaiter().GetResult();
 
             public async Task StartAsync() {
                 await Svc.StartAsync(Id, StartReq, null, CancellationToken.None);
@@ -185,6 +200,39 @@ namespace OpenAstroAra.Test {
             await resumed.WaitAsync(Soon);
             await HeldStep.NextReached.Task.WaitAsync(Soon);
             Assert.That(bench.Centred, Is.EqualTo(1), "the target of the pause was known, so the mount was put back on it before the next step");
+        }
+
+        // On a busy machine the run read "paused" with "Resuming guiding", and not yet with what the user has to do.
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task What_a_step_says_can_be_read_at_once_and_so_with_the_pause_it_asks_for(bool inParallel) {
+            const string lastWords = "Guiding did not come back, press Resume";
+            using var bench = new Bench(inParallel: inParallel);
+            var late = new List<string>();
+            HeldStep.LastWords = (step, progress) => {
+                for (var i = 1; i <= 200; i++) { // many: one alone can be delivered in time by luck
+                    Say($"Settling, {i} s");
+                }
+                Say(lastWords);
+                ItemUtility.GetPauseGate(step.Parent)!.RequestPause(PauseKind.AwaitingUser);
+
+                void Say(string text) {
+                    progress.Report(new ApplicationStatus { Status = text });
+                    if (bench.Text is var read && read != text) {
+                        late.Add($"said \"{text}\", read \"{read}\"");
+                    }
+                }
+            };
+            await bench.StartAsync();
+            string? withThePause = null;
+            var paused = bench.Events.OnNextPaused(() => { withThePause = bench.Text; return Task.CompletedTask; });
+
+            HeldStep.Release.SetResult();
+            await paused.WaitAsync(Soon);
+
+            Assert.That(late, Is.Empty);
+            Assert.That(withThePause, Is.EqualTo(lastWords));
+            await bench.Svc.AbortAsync(bench.Id, null, CancellationToken.None);
         }
 
         // A park counted after the pause is not the failed flip's own (#1589), so the count has to be there when a Resume can come.

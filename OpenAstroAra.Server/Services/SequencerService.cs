@@ -1442,7 +1442,10 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 checkpointWriter = new CoalescingCheckpointWriter(
                     () => WriteCheckpointIfOwner(run, sequenceId), CheckpointMinInterval);
                 var checkpoints = checkpointWriter;
-                var progress = new Progress<ApplicationStatus>(status => {
+                var publisher = progressPublisher;
+                // In order and at once: a step says what the user must do and then pauses the run, and whoever
+                // reads "paused" must read that text with it.
+                var progress = new OpenAstroAra.Sequencer.Utility.InOrderProgress<ApplicationStatus>(status => {
                     if (status.Source == CameraService.ColdSensorWaitSource && string.IsNullOrEmpty(status.Status)) {
                         run.ShowRunningLeafAgain(); // the wait is over: the line says what the light does, not that it waits
                     }
@@ -1465,8 +1468,11 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                     }
                     run.SetDescription(DescribeStatus(status));
                     run.SetProgress(ProgressOf(status));
-                    progressPublisher.Poke();
-                    checkpoints.Poke();
+                    // Not on the step's thread: the checkpoint is a write to the SD card.
+                    ThreadPool.QueueUserWorkItem(_ => {
+                        publisher.Poke();
+                        checkpoints.Poke();
+                    });
                 });
 
                 // §40/§50 — this run owns its own catalog session: frames its
@@ -1499,7 +1505,6 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 var capTask = WatchRuntimeCapAsync(sequenceId, run, capCts.Token);
                 // Instructions that never report progress (TakeExposure) still move the
                 // status: poll the running leaf until the engine returns.
-                var publisher = progressPublisher;
                 var pollTask = PollLiveStatusAsync(run, () => {
                     publisher.Poke();
                     checkpoints.Poke();
@@ -2287,7 +2292,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
 
         public void SetDescription(string? description) {
             if (string.IsNullOrWhiteSpace(description)) return;
-            // #1784 — progress reports are posted to the pool and can land after an ordinary pause; it keeps "Paused".
+            // #1784 — a report can come after an ordinary pause (a parallel branch still at work); it keeps "Paused".
             lock (_gate) {
                 if (State == SequenceRunState.Paused && description != PausedDescription) {
                     _heldDescription = description;
@@ -2398,7 +2403,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
 
         public void SetReason(string? code, string? text, int? meridianWaitSecondsLeft = null) {
             lock (_gate) {
-                // #1596 — progress reports are posted to the pool and can land after the run ended; a clear always applies.
+                // #1596 — a report can come after the run ended (a step that did not stop at once); a clear always applies.
                 if (code is not null && (IsTerminal(State) || State == SequenceRunState.Aborting)) {
                     return;
                 }
