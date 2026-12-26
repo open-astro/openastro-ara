@@ -19,11 +19,13 @@ class AraPageRoute<T> extends MaterialPageRoute<T> {
     SimplePage? page,
     IconData? icon,
     String Function(AppLocalizations l10n)? label,
+    bool grows = false,
   }) : super(
          builder: (context) => PageWithStop(
            page: page,
            icon: icon,
            label: label?.call(context.l10n),
+           grows: grows,
            child: builder(context),
          ),
        );
@@ -38,6 +40,7 @@ class PageWithStop extends ConsumerWidget {
     this.page,
     this.icon,
     this.label,
+    this.grows = false,
     required this.child,
   });
 
@@ -45,6 +48,9 @@ class PageWithStop extends ConsumerWidget {
   final SimplePage? page;
   final IconData? icon;
   final String? label;
+
+  /// [PhonePageFrame.grows].
+  final bool grows;
   final Widget child;
 
   @override
@@ -56,6 +62,7 @@ class PageWithStop extends ConsumerWidget {
       page: page,
       icon: icon,
       label: label,
+      grows: grows,
       child: child,
     );
   }
