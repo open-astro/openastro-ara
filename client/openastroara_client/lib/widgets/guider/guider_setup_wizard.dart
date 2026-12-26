@@ -444,7 +444,7 @@ class _GuiderSetupWizardState extends ConsumerState<GuiderSetupWizard> {
             },
           ),
           if (draft.guiderCamera.trim().isEmpty)
-            Text(kNoGuideCameraWarning,
+            Text(context.l10n.guiderNoCameraWarning,
                 key: const ValueKey('wiz-no-guide-camera'),
                 style: Theme.of(context)
                     .textTheme
