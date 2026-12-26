@@ -90,13 +90,6 @@ String? onlyAlpacaChoiceOn(String alpacaType, String slotWord,
   return found.length == 1 ? found.single : null;
 }
 
-/// Shown wherever a profile has no guide camera: a freshly installed guider
-/// has none of its own, so leaving the slot blank is not a working default.
-const String kNoGuideCameraWarning =
-    'No guide camera picked. A new guider has no camera of its own, so '
-    'guiding, guide-camera focus and polar alignment fail until you pick one. '
-    'Pick "None" if this rig has no guide camera.';
-
 /// §63.20 / #1306 — mirror of the daemon's `DescribeUnservedAlpacaSelection`:
 /// an "Alpaca …" choice is only pushable when a server is known, from the
 /// guide camera's `[host:port/N]` or the stored Alpaca host AND port;

@@ -115,9 +115,9 @@ Future<_FakeFlatApi> _pump(WidgetTester tester, FlatPanelStatus? status, {FakeSa
   return api;
 }
 
-/// Let the notifier's post-apply confirm poll run to completion (it re-reads
-/// every 500 ms until the device reflects the command, or its ~4 s budget runs
-/// out) so no timer outlives the test.
+/// Let the light command run to its end (it re-reads every 500 ms until the
+/// panel shows the change, or its 3 s check fails it) so no timer outlives the
+/// test.
 Future<void> _drainConfirm(WidgetTester tester) async {
   for (var i = 0; i < 10; i++) {
     await tester.pump(const Duration(milliseconds: 500));
@@ -242,10 +242,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.calls, contains('command:apply'));
     expect(api.bodies.last, {'open_cover': true});
+    api.status = _status(coverOpen: true, runtimeState: 'cover_open');
+    await _drainConfirm(tester);
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Close'));
     await tester.pumpAndSettle();
     expect(api.bodies.last, {'open_cover': false});
+  });
+
+  testWidgets('a cover that never moves says so after 3 s', (tester) async {
+    await _pump(tester, _status());
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Open'));
+    await tester.pump();
+    expect(find.text('Cover moving…'), findsOneWidget, reason: 'from the tap');
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+    expect(
+      find.textContaining("The flat panel didn't make that change"),
+      findsOneWidget,
+    );
+    expect(find.text('Cover closed'), findsOneWidget);
   });
 
   testWidgets('both cover buttons are disabled while the cover moves',
@@ -260,8 +276,6 @@ void main() {
 
   testWidgets('the light switch turns the calibrator on', (tester) async {
     final api = await _pump(tester, _status(lightOn: false));
-    // What the device becomes once the daemon's background apply lands.
-    api.status = _status(lightOn: true, brightness: 255, runtimeState: 'light_on');
     await tester.tap(find.byKey(const Key('flat-light-switch')));
     await tester.pump();
     expect(api.bodies.last, {'light_on': true});
@@ -269,8 +283,10 @@ void main() {
     expect(tester.widget<Switch>(
             find.byKey(const Key('flat-light-switch'))).value, isTrue);
     expect(find.text('Turning the light on…'), findsOneWidget);
+    // What the device becomes once the daemon's background apply lands.
+    api.status = _status(lightOn: true, brightness: 255, runtimeState: 'light_on');
     await _drainConfirm(tester);
-    // …and the confirm poll lands the real reading well inside the 15 s
+    // …and the command's own re-read lands the real reading well inside the 15 s
     // liveness poll that used to be the only update.
     expect(find.text('Light on · brightness 255'), findsOneWidget);
   });
@@ -345,7 +361,7 @@ void main() {
       (tester) async {
     // Panels refuse a calibrator change while the cover travels, so the daemon
     // holds the command until the cover settles. The pending state must survive
-    // that wait — well past the 4 s confirm budget — rather than snapping back.
+    // that wait — well past the 3 s check — rather than snapping back.
     final api = await _pump(tester, _status(runtimeState: 'cover_moving'));
     await tester.tap(find.byKey(const Key('flat-light-switch')));
     await tester.pump();
@@ -386,20 +402,18 @@ void main() {
   testWidgets('a cover stuck moving forever stops polling and reports it',
       (tester) async {
     // A jammed cover (or a driver bug reporting Moving forever) must not leave the
-    // panel polling the daemon every 500 ms for the rest of the session: the
-    // confirm poll has an absolute ceiling on top of the busy exclusion, after
-    // which the ordinary liveness poll owns the device again and the user is told
-    // the command never landed.
+    // panel polling the daemon every 500 ms for the rest of the session: after
+    // the daemon's own 40 s the command ends, the ordinary liveness poll owns the
+    // device again and the user is told the command never landed.
     await _pump(tester, _status(runtimeState: 'cover_moving'));
     await tester.tap(find.byKey(const Key('flat-light-switch')));
     await tester.pump();
-    // Past the ~60 s ceiling. Asserted right at the end of the budget: a SnackBar
-    // auto-dismisses after ~4 s, so over-pumping would hide the very message
-    // under test.
-    for (var i = 0; i < 122; i++) {
+    // 3 s, then 40 s. Asserted right at the end: a SnackBar auto-dismisses after
+    // ~4 s, so over-pumping would hide the very message under test.
+    for (var i = 0; i < 88; i++) {
       await tester.pump(const Duration(milliseconds: 500));
     }
-    expect(find.textContaining("didn't apply that"), findsOneWidget);
+    expect(find.textContaining("The flat panel didn't make that change"), findsOneWidget);
     // …and the switch is back to the device's truth, not stuck pending.
     expect(find.textContaining('Waiting for the cover'), findsNothing);
     expect(tester.widget<Switch>(
@@ -412,7 +426,7 @@ void main() {
     api.commandError = Exception('driver said no');
     await tester.tap(find.widgetWithText(OutlinedButton, 'Open'));
     await tester.pumpAndSettle();
-    expect(find.textContaining("Couldn't drive the flat panel"), findsOneWidget);
+    expect(find.textContaining("Couldn't change the flat panel"), findsOneWidget);
   });
 
   testWidgets('the flat capture rows wait for the safety policies from the rig: Not loaded with Retry, and Retry loads them (ADR 0015)',

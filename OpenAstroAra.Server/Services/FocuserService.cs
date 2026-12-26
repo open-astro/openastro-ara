@@ -52,7 +52,7 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
     private Func<DiscoveredDeviceDto, IFocuserDevice> _createDevice = AlpacaFocuserDevice.Create;
     // Guarded by the lifecycle's gate, like the connection state.
     private FocuserCapabilitiesDto? _capabilities;
-    private FocuserStateDto _runtime = IdleRuntime;
+    private FocuserStateDto _runtime = IdleRuntime; // as read; what clients see is Shown
     // #1541 — direction (+1 out / -1 in) of the last move, 0 until one is made on this connection; and whether a
     // compensated move is in flight (reported as `backlash_compensating` until a read after it says IsMoving false). Both under _gate.
     private int _lastDirection;
@@ -76,6 +76,9 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
     }
 
     private object _gate => _lifecycle.Gate;
+
+    // The runtime as clients see it. Caller holds the gate.
+    private FocuserStateDto Shown => FocuserBacklash.Report(_runtime, _compensating);
 
     // #1265 — bench-test knob: re-arms the refresh timer at a shorter cadence. Init-only, never used by the daemon.
     internal TimeSpan RefreshPeriod { init => _lifecycle.RefreshPeriod = value; }
@@ -107,7 +110,7 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
             }
             var state = _lifecycle.State;
             var connected = state == EquipmentConnectionState.Connected;
-            var runtime = connected ? _runtime : IdleRuntime;
+            var runtime = connected ? Shown : IdleRuntime;
             var caps = connected ? _capabilities : null;
             return Task.FromResult<FocuserDto?>(new FocuserDto(device.UniqueId, device.Name, state, caps, runtime, WaitingForDevice: _lifecycle.IsWaitingForDevice));
         }
@@ -141,6 +144,7 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
             throw new InvalidOperationException("focuser is not connected");
         }
         await Task.Run(() => client.Halt(), CancellationToken.None).ConfigureAwait(false);
+        _lifecycle.RequestRefresh();
         return Accepted("focuser.halt", idempotencyKey);
     }
 
@@ -163,7 +167,7 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
             ObjectDisposedException.ThrowIf(_lifecycle.IsDisposed, this);
             client = _lifecycle.ConnectedDevice();
             caps = _capabilities;
-            runtime = _runtime;
+            runtime = Shown;
         }
         if (client is null) {
             throw new InvalidOperationException("focuser is not connected");
@@ -255,7 +259,7 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
             if (runtime.State != "moving" && sequence == _moveSequence && sequence % 2 == 0) {
                 _compensating = false; // the compensated move has settled (this read started after its dispatch)
             }
-            _runtime = FocuserBacklash.Report(runtime with { Position = runtime.Position - _backlashOffset }, _compensating);
+            _runtime = runtime with { Position = runtime.Position - _backlashOffset };
         });
     }
 

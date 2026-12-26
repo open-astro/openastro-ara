@@ -9,6 +9,7 @@ import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/state/guider/guider_build_activity_state.dart';
 import 'package:openastroara/state/guider/guider_calibration_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
+import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/equipment/guider_calibration_dialog.dart';
 
 class _FakeSavedServerService implements SavedServerService {
@@ -317,6 +318,22 @@ void main() {
     expect(fake.deletes, 1);
     expect(fake.lastDeleteDarks, isFalse);
     expect(fake.lastDeleteDefectmap, isTrue);
+  });
+
+  testWidgets('the delete confirmation has a red Delete, for the dark library and for the defect map', (tester) async {
+    await tester.pumpWidget(_host(_FakeCalibrationClient(_connected(darkExists: true, defectExists: true))));
+    await _open(tester);
+    for (final (i, what) in ['dark library', 'defect map'].indexed) {
+      await tester.tap(find.widgetWithText(TextButton, 'Delete').at(i));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete the $what?'), findsOneWidget);
+      final delete = tester.widget<Material>(find
+          .descendant(of: find.widgetWithText(FilledButton, 'Delete'), matching: find.byType(Material))
+          .first);
+      expect(delete.color, AraColors.accentError, reason: what);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets('cancelling the delete confirmation dispatches nothing', (tester) async {

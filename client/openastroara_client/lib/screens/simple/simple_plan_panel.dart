@@ -80,7 +80,8 @@ import '../../widgets/sequencer/run_completion_sheet.dart'
     show runFramesPerFilter;
 import '../../state/simple_plan_frame_state.dart';
 import '../../state/simple_preflight_state.dart';
-import 'simple_calibration.dart' show SimpleNightCalibration;
+import 'simple_calibration.dart'
+    show SimpleNightCalibration, SimpleNightFoot;
 import 'simple_device_windows.dart' show SimpleGainSlider;
 import 'simple_preview_panel.dart'
     show
@@ -1148,26 +1149,24 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
     if (_rotating && (widget.editing != null || (info?.state?.isActive ?? false))) {
       _rotating = false;
     }
-    Widget whole(Widget child) => PhoneSheetBody(
-      children: [
-        PhoneGroup(
-          rows: [
-            PhoneCell(padding: const EdgeInsets.all(14), child: child),
-          ],
-        ),
-      ],
-    );
     return simpleRunPhase(run, info) == SimpleRunPhase.done
-        ? PhoneLook.sidewaysOf(context)
-              ? _NightDone(run: run, info: info!)
-              : whole(_NightDone(run: run, info: info!))
+        ? _NightDone(run: run, info: info!)
         : SheetStep(
             onClose: _closeForm,
             child: _rotating
-                ? whole(
-                    RotationAssistPanel(
-                      onClose: () => setState(() => _rotating = false),
-                    ),
+                ? PhoneSheetBody(
+                    children: [
+                      PhoneGroup(
+                        rows: [
+                          PhoneCell(
+                            padding: const EdgeInsets.all(14),
+                            child: RotationAssistPanel(
+                              onClose: () => setState(() => _rotating = false),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   )
                 : _plan(run),
           );
@@ -3396,11 +3395,9 @@ class _NightDone extends ConsumerWidget {
         if (info.completedUtc case final to?)
           SimpleNightCalibration(startUtc: from, endUtc: to),
     ];
-    Widget again([ButtonStyle? style]) => FilledButton(
-      key: const Key('simple-run-new-plan'),
-      style: style,
-      onPressed: ref.read(simpleRunProvider.notifier).newPlan,
-      child: Text(context.l10n.planNewPlan),
+    final foot = SimpleNightFoot(
+      startUtc: info.startedUtc,
+      endUtc: info.completedUtc,
     );
     if (PhoneLook.sidewaysOf(context)) {
       Widget card(List<Widget> lines) => PhoneGroup(
@@ -3431,19 +3428,29 @@ class _NightDone extends ConsumerWidget {
             children: [card(frames), if (calibration.isNotEmpty) card(calibration)],
           ),
         ],
-        foot: SideFoot(buttons: [again(SideFoot.main)]),
+        foot: foot,
       );
     }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: AraSpace.s8,
-      children: [
-        ...said,
-        ...frames,
-        ...calibration,
-        SizedBox(width: double.infinity, child: again()),
+    final night = PhoneGroup(
+      rows: [
+        PhoneCell(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AraSpace.s8,
+            children: [...said, ...frames, ...calibration],
+          ),
+        ),
       ],
+    );
+    return LayoutBuilder(
+      // Large text on a very small phone leaves no room for the two buttons
+      // above each other (130): they scroll with the rows then. They come
+      // first, so a row that comes late doesn't move them.
+      builder: (context, room) => room.maxHeight < 130
+          ? PhoneSheetBody(children: [foot, night])
+          : PhoneSheetBody(foot: foot, children: [night]),
     );
   }
 }

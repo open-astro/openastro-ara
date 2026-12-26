@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../models/filter_wheel_status.dart';
 import 'device_command_state.dart';
+import 'equipment_device_state.dart';
 import 'filter_wheel_state.dart';
 
 export 'device_command_state.dart'
@@ -25,7 +26,8 @@ class FilterWheelCommandNotifier
       ref.read(filterWheelProvider.notifier).changeFilter(target);
 
   @override
-  Future<void> refresh() => ref.read(filterWheelProvider.notifier).refresh();
+  EquipmentDeviceNotifier<FilterWheelStatus> get reader =>
+      ref.read(filterWheelProvider.notifier);
 
   // Gone, or a manual wheel now waiting on the user: nothing to watch.
   @override

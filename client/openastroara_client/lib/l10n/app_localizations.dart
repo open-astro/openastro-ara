@@ -6630,6 +6630,12 @@ abstract class AppLocalizations {
   /// **'The Main Camera can\'t also be the Guide Camera. Guiding needs a separate Guide Camera, because two programs on one sensor break guiding. Pick another camera, or choose None.'**
   String get wizardGuideCameraIsMainCamera;
 
+  /// Setup wizard (Guiding step), the guider setup dialog and Settings › Guider: shown while the profile has no guide camera. "None" is an entry of the list above it; two of the three lists show it in English
+  ///
+  /// In en, this message translates to:
+  /// **'No guide camera picked. A new guider has no camera of its own, so guiding, guide-camera focus and polar alignment fail until you pick one. Pick \"None\" if this rig has no guide camera.'**
+  String get guiderNoCameraWarning;
+
   /// Setup wizard finish note: the guider profile push failed, so the dark-library build was not started
   ///
   /// In en, this message translates to:
@@ -10980,6 +10986,18 @@ abstract class AppLocalizations {
   /// **'Profile saved. {notes}'**
   String wizardSavedWithNotes(String notes);
 
+  /// One of the notes of wizardSavedWithNotes; device is a kind of device, for example Filter wheel
+  ///
+  /// In en, this message translates to:
+  /// **'{device}: assigned device is no longer on the Alpaca bridge.'**
+  String wizardNoteDeviceGone(String device);
+
+  /// One of the notes of wizardSavedWithNotes: the guider did not answer when Ara sent it the new profile
+  ///
+  /// In en, this message translates to:
+  /// **'The guider profile push didn\'t complete — push it from Settings → OpenAstro Guider (the top-bar Guider button) when the guider is reachable.'**
+  String get wizardNoteGuiderNotPushed;
+
   /// Wizard: snack bar after saving a profile offline
   ///
   /// In en, this message translates to:
@@ -12174,6 +12192,12 @@ abstract class AppLocalizations {
   /// **'Discovery failed'**
   String get wizardDiscoveryFailed;
 
+  /// Device sheet: opened with no rig connected
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to your rig to look for equipment.'**
+  String get wizardDiscoveryNoRig;
+
   /// Device sheet: empty title
   ///
   /// In en, this message translates to:
@@ -12191,6 +12215,618 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{address} ·  device #{number}\nAdvertised — connectivity is verified when you connect'**
   String wizardDiscoveryDeviceLine(String address, int number);
+
+  /// Wizard step 3 (your equipment): the line under the title. Recheck is the button wizardReviewRecheck
+  ///
+  /// In en, this message translates to:
+  /// **'ARA read your gear straight from AlpacaBridge — confirm it, don\'t re-type it. Anything marked ⚠ is fixed at the source: open the device in AlpacaBridge, correct it, then Recheck.'**
+  String get wizardEquipmentIntro;
+
+  /// Wizard step 3 (your equipment): a kind of device
+  ///
+  /// In en, this message translates to:
+  /// **'Mount (Telescope)'**
+  String get wizardEquipmentMount;
+
+  /// Wizard step 3 (your equipment): a kind of device (a weather station)
+  ///
+  /// In en, this message translates to:
+  /// **'Observing conditions'**
+  String get wizardEquipmentConditions;
+
+  /// Wizard step 3 (your equipment): heading above dome, weather, safety monitor, flat panel and switches
+  ///
+  /// In en, this message translates to:
+  /// **'Other equipment'**
+  String get wizardEquipmentOther;
+
+  /// Wizard step 3 (your equipment): no device is chosen for this kind
+  ///
+  /// In en, this message translates to:
+  /// **'{device} — none'**
+  String wizardEquipmentNone(String device);
+
+  /// Wizard step 3 (your equipment): no switch is chosen
+  ///
+  /// In en, this message translates to:
+  /// **'Switches — none (add every switch hub your rig uses)'**
+  String get wizardEquipmentSwitchesNone;
+
+  /// Wizard step 3 (your equipment): how many switches are chosen
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Switches — 1 assigned} other{Switches — {count} assigned}}'**
+  String wizardEquipmentSwitches(int count);
+
+  /// Wizard step 3 (your equipment): button
+  ///
+  /// In en, this message translates to:
+  /// **'Add switch'**
+  String get wizardEquipmentAddSwitch;
+
+  /// Wizard step 3 (your equipment): button to the device's own settings page
+  ///
+  /// In en, this message translates to:
+  /// **'Open in AlpacaBridge'**
+  String get wizardEquipmentOpenBridge;
+
+  /// Wizard step 3 (your equipment): the device's settings page did not open
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t open {address} — browse to it manually.'**
+  String wizardEquipmentOpenFailed(String address);
+
+  /// Wizard step 3 (your equipment): reason is a whole sentence; Re-scan is the button beside it
+  ///
+  /// In en, this message translates to:
+  /// **'Discovery failed: {reason} Check the bridge, then Re-scan.'**
+  String wizardEquipmentSearchFailed(String reason);
+
+  /// Wizard step 3 (your equipment), what a device reported: the largest binning, for example 4×4
+  ///
+  /// In en, this message translates to:
+  /// **'up to {binning}'**
+  String wizardFactBinning(String binning);
+
+  /// Wizard step 3 (your equipment), what a device reported: label
+  ///
+  /// In en, this message translates to:
+  /// **'Max slew rate'**
+  String get wizardFactSlewRate;
+
+  /// Wizard step 3 (your equipment), what a device reported: label of the mount's published tracking figures
+  ///
+  /// In en, this message translates to:
+  /// **'Spec sheet'**
+  String get wizardFactSpecSheet;
+
+  /// Wizard step 3 (your equipment), what a device reported: label of the longest exposure without guiding
+  ///
+  /// In en, this message translates to:
+  /// **'Unguided ceiling'**
+  String get wizardFactCeiling;
+
+  /// Wizard step 3 (your equipment), what a device reported: the unguided ceiling came from a measurement
+  ///
+  /// In en, this message translates to:
+  /// **'{exposure} · measured {date}'**
+  String wizardFactCeilingMeasured(String exposure, String date);
+
+  /// Wizard step 3 (your equipment), what a device reported: the measurement was not good enough, so the earlier value stayed
+  ///
+  /// In en, this message translates to:
+  /// **'{exposure} · prior kept {date}'**
+  String wizardFactCeilingPrior(String exposure, String date);
+
+  /// Wizard step 3 (your equipment), what a device reported: value of Focus offsets
+  ///
+  /// In en, this message translates to:
+  /// **'read from the wheel'**
+  String get wizardFactOffsetsRead;
+
+  /// Wizard step 3 (your equipment), what a device reported: the focuser's step size
+  ///
+  /// In en, this message translates to:
+  /// **'{size} µm/step'**
+  String wizardFactStepMicrons(String size);
+
+  /// Wizard step 3 (your equipment), what a device reported: label (focuser)
+  ///
+  /// In en, this message translates to:
+  /// **'Temperature compensation'**
+  String get wizardFactTempComp;
+
+  /// Wizard step 3 (your equipment), what a device reported: value of Temperature compensation
+  ///
+  /// In en, this message translates to:
+  /// **'available'**
+  String get wizardFactAvailable;
+
+  /// Wizard step 3 (your equipment), what a device reported: value of Temperature compensation
+  ///
+  /// In en, this message translates to:
+  /// **'not available'**
+  String get wizardFactNotAvailable;
+
+  /// Wizard step 3 (your equipment), what a device reported: value of Reverse (rotator)
+  ///
+  /// In en, this message translates to:
+  /// **'on'**
+  String get wizardFactOn;
+
+  /// Wizard step 3 (your equipment), what a device reported: value of Reverse (rotator)
+  ///
+  /// In en, this message translates to:
+  /// **'off'**
+  String get wizardFactOff;
+
+  /// Spec sheet of a mount: it has encoders
+  ///
+  /// In en, this message translates to:
+  /// **'Encoders (no periodic error)'**
+  String get mountSpecEncoders;
+
+  /// Spec sheet of a mount: no figure
+  ///
+  /// In en, this message translates to:
+  /// **'Periodic error unknown'**
+  String get mountSpecErrorUnknown;
+
+  /// Spec sheet of a mount: peak to peak, in arcseconds
+  ///
+  /// In en, this message translates to:
+  /// **'Periodic error {arcsec}″ p-p'**
+  String mountSpecError(String arcsec);
+
+  /// Spec sheet of a mount: peak to peak, over one turn of the worm
+  ///
+  /// In en, this message translates to:
+  /// **'Periodic error {arcsec}″ p-p over {seconds} s'**
+  String mountSpecErrorOver(String arcsec, String seconds);
+
+  /// Spec sheet of a mount: where the figures come from
+  ///
+  /// In en, this message translates to:
+  /// **'{source, select, manufacturer{manufacturer} measured{measured} community{community} other{{source}}}'**
+  String mountSpecSource(String source);
+
+  /// Settings → Imaging → Unguided: label of the row with the mount's published tracking figures
+  ///
+  /// In en, this message translates to:
+  /// **'Mount spec sheet'**
+  String get mountSpecRow;
+
+  /// Settings → Imaging → Unguided, end of the value of Mount spec sheet: the mount can correct its periodic error itself
+  ///
+  /// In en, this message translates to:
+  /// **'PEC available'**
+  String get mountSpecPec;
+
+  /// Settings → Imaging → Unguided, value of Mount spec sheet: in place of a model the sheet does not name
+  ///
+  /// In en, this message translates to:
+  /// **'This mount'**
+  String get mountSpecThisMount;
+
+  /// Settings → Imaging → Unguided, value of Mount spec sheet: the ladder is a row of longer and longer exposures; the ceiling is the longest one with round stars
+  ///
+  /// In en, this message translates to:
+  /// **'No spec sheet for this mount — the first unguided run measures the ceiling from the ladder.'**
+  String get mountSpecNone;
+
+  /// Settings → Imaging → Unguided, value of Mount spec sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Mount not connected.'**
+  String get mountSpecNoMount;
+
+  /// Settings → Imaging → Unguided, value of Mount spec sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Reading the mount…'**
+  String get mountSpecReading;
+
+  /// Settings → Imaging → Unguided, value of Mount spec sheet
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read the mount — check its connection.'**
+  String get mountSpecUnreadable;
+
+  /// Wizard step 3 (your equipment), a value the device did not give: label
+  ///
+  /// In en, this message translates to:
+  /// **'Pixel size + sensor geometry'**
+  String get wizardGapSensor;
+
+  /// Wizard step 3 (your equipment), a value the device did not give: Recheck is the button wizardReviewRecheck
+  ///
+  /// In en, this message translates to:
+  /// **'The camera did not report a usable sensor. Set it in AlpacaBridge, then Recheck.'**
+  String get wizardGapSensorHint;
+
+  /// Wizard step 3 (your equipment), a value the device did not give: after "Focal length — " or "Aperture — "
+  ///
+  /// In en, this message translates to:
+  /// **'The driver does not report it. Set it in AlpacaBridge, then Recheck.'**
+  String get wizardGapOpticsHint;
+
+  /// Wizard step 3 (your equipment), a value the device did not give: after "Filter names — "
+  ///
+  /// In en, this message translates to:
+  /// **'The wheel reported no slots. Set it in AlpacaBridge, then Recheck.'**
+  String get wizardGapNoSlots;
+
+  /// Wizard step 3 (your equipment), a value the device did not give: after "Filter names — "
+  ///
+  /// In en, this message translates to:
+  /// **'No slot has a name. Set it in AlpacaBridge, then Recheck.'**
+  String get wizardGapNoNames;
+
+  /// Wizard step 3 (your equipment), a value the device did not give: after "Step size — "
+  ///
+  /// In en, this message translates to:
+  /// **'Not reported (common — e.g. ZWO EAF). Autofocus works in steps.'**
+  String get wizardGapFocuserStep;
+
+  /// Wizard step 3 (your equipment), a value the device did not give: after "Step size — "
+  ///
+  /// In en, this message translates to:
+  /// **'Not reported (common — e.g. ZWO CAA).'**
+  String get wizardGapRotatorStep;
+
+  /// Wizard step 3 (your equipment), a value the device did not give: label when the device itself is missing
+  ///
+  /// In en, this message translates to:
+  /// **'Device'**
+  String get wizardGapDevice;
+
+  /// Wizard step 3 (your equipment), a value the device did not give: after "Device — "
+  ///
+  /// In en, this message translates to:
+  /// **'The assigned device is not on the bridge right now. Check power + USB, then Recheck.'**
+  String get wizardGapDeviceHint;
+
+  /// Wizard step 3 (your equipment), a value the device did not give: after "Connection — "
+  ///
+  /// In en, this message translates to:
+  /// **'The device never finished connecting. Check it in AlpacaBridge, then Recheck.'**
+  String get wizardGapConnectHint;
+
+  /// Wizard step 3 (your equipment), a value the device did not give: after "Connection — "; reason is a whole sentence
+  ///
+  /// In en, this message translates to:
+  /// **'Reading the device failed: {reason} Recheck to retry.'**
+  String wizardGapReadFailed(String reason);
+
+  /// Wizard step 3 (your equipment), Details of a device: field for a value the camera did not give
+  ///
+  /// In en, this message translates to:
+  /// **'Pixel size (µm) — manual fallback'**
+  String get wizardManualPixelSize;
+
+  /// Wizard step 3 (your equipment), Details of a device: under the pixel size field
+  ///
+  /// In en, this message translates to:
+  /// **'Only needed because the camera didn\'t report it.'**
+  String get wizardManualPixelSizeNote;
+
+  /// Wizard step 3 (your equipment), Details of a device: field for a value the driver did not give
+  ///
+  /// In en, this message translates to:
+  /// **'Focal length (mm) — manual fallback'**
+  String get wizardManualFocalLength;
+
+  /// Wizard step 3 (your equipment), Details of a device: under the focal length field
+  ///
+  /// In en, this message translates to:
+  /// **'Only needed because the driver didn\'t report it.'**
+  String get wizardManualFocalLengthNote;
+
+  /// Wizard step 3 (your equipment), Details of a device: field for a value the driver did not give
+  ///
+  /// In en, this message translates to:
+  /// **'Aperture (mm) — manual fallback'**
+  String get wizardManualAperture;
+
+  /// Wizard step 3 (your equipment), Details of a device: field for names the wheel did not give
+  ///
+  /// In en, this message translates to:
+  /// **'Filter names — manual fallback'**
+  String get wizardManualFilterNames;
+
+  /// Wizard step 3 (your equipment), Details of a device: under the filter names field
+  ///
+  /// In en, this message translates to:
+  /// **'Only needed because the wheel didn\'t report its slots. Comma-separated, in slot order.'**
+  String get wizardManualFilterNamesNote;
+
+  /// Wizard step 3 (your equipment), Details of a device: camera field
+  ///
+  /// In en, this message translates to:
+  /// **'Cooling target (°C)'**
+  String get wizardCameraCooling;
+
+  /// Wizard step 3 (your equipment), Details of a device: example in the empty cooling field
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. -10'**
+  String get wizardCameraCoolingHint;
+
+  /// Wizard step 3 (your equipment), Details of a device: camera field
+  ///
+  /// In en, this message translates to:
+  /// **'Default gain'**
+  String get wizardCameraGain;
+
+  /// Wizard step 3 (your equipment), Details of a device: camera field
+  ///
+  /// In en, this message translates to:
+  /// **'Default offset'**
+  String get wizardCameraOffset;
+
+  /// Wizard step 3 (your equipment), Details of a device: camera field
+  ///
+  /// In en, this message translates to:
+  /// **'Read noise (e⁻)'**
+  String get wizardCameraReadNoise;
+
+  /// Wizard step 3 (your equipment), Details of a device: under the read noise field
+  ///
+  /// In en, this message translates to:
+  /// **'Spec-sheet value — Alpaca doesn\'t report it. Feeds exposure planning; leave blank to set later in Settings.'**
+  String get wizardCameraReadNoiseNote;
+
+  /// Wizard step 3 (your equipment), Details of a device: camera field: peak quantum efficiency
+  ///
+  /// In en, this message translates to:
+  /// **'Peak QE (%)'**
+  String get wizardCameraPeakQe;
+
+  /// Wizard step 3 (your equipment), Details of a device: focuser field
+  ///
+  /// In en, this message translates to:
+  /// **'Step size (µm/step) — optional'**
+  String get wizardFocuserStep;
+
+  /// Wizard step 3 (your equipment), Details of a device: under the step size field
+  ///
+  /// In en, this message translates to:
+  /// **'Refines autofocus seeding; fine to leave blank.'**
+  String get wizardFocuserStepNote;
+
+  /// Wizard step 3 (your equipment), Details of a device: focuser field
+  ///
+  /// In en, this message translates to:
+  /// **'Backlash in (steps)'**
+  String get wizardFocuserBacklashIn;
+
+  /// Wizard step 3 (your equipment), Details of a device: focuser field
+  ///
+  /// In en, this message translates to:
+  /// **'Backlash out (steps)'**
+  String get wizardFocuserBacklashOut;
+
+  /// Wizard step 3 (your equipment), Details of a device: telescope field
+  ///
+  /// In en, this message translates to:
+  /// **'Reducer or Barlow factor'**
+  String get wizardReducer;
+
+  /// Wizard step 3 (your equipment), Details of a device: example in the empty reducer field
+  ///
+  /// In en, this message translates to:
+  /// **'1 = none'**
+  String get wizardReducerHint;
+
+  /// Wizard step 3 (your equipment), Details of a device: under the reducer field while the focal length is not known. {example} is written as the field takes it, with a point
+  ///
+  /// In en, this message translates to:
+  /// **'Scales the focal length: {example} for a Celestron reducer, 2 for a 2× Barlow. 1 = none.'**
+  String wizardReducerNote(String example);
+
+  /// Wizard step 3 (your equipment), Details of a device: under the reducer field
+  ///
+  /// In en, this message translates to:
+  /// **'Effective focal length {mm} mm · field {width}° × {height}°.'**
+  String wizardReducerField(int mm, String width, String height);
+
+  /// Wizard step 3 (your equipment), Details of a device: under the reducer field
+  ///
+  /// In en, this message translates to:
+  /// **'Effective focal length {mm} mm · field known once the camera reports its sensor.'**
+  String wizardReducerNoField(int mm);
+
+  /// Wizard step 3 (your equipment), Details of a device: the reducer factor is out of range; one line on a phone. The figures are written as the field takes them, with a point
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a factor between {min} and {max}× (kept {kept}×).'**
+  String wizardReducerRange(String min, String max, String kept);
+
+  /// Wizard step 4 (guiding): the line under the title. Advanced is settingsAdvancedToggle
+  ///
+  /// In en, this message translates to:
+  /// **'Three decisions: how you guide, your exposure range, and whether to shoot the dark library now (the scope is covered anyway — perfect darks weather). Everything else is defaulted under Advanced.'**
+  String get wizardGuidingIntro;
+
+  /// Wizard step 4 (guiding): address field
+  ///
+  /// In en, this message translates to:
+  /// **'OpenAstro Guider host:port'**
+  String get wizardGuidingAddress;
+
+  /// Wizard step 4 (guiding): button
+  ///
+  /// In en, this message translates to:
+  /// **'Test connection'**
+  String get wizardGuidingTest;
+
+  /// Wizard step 4 (guiding): answer of Test connection with no rig
+  ///
+  /// In en, this message translates to:
+  /// **'Not connected to a server — the server is what talks to OpenAstro Guider.'**
+  String get wizardGuidingTestNoRig;
+
+  /// Wizard step 4 (guiding): answer of Test connection; name is the guider's own
+  ///
+  /// In en, this message translates to:
+  /// **'Connected to {name} at {address}.'**
+  String wizardGuidingTestOk(String name, String address);
+
+  /// Wizard step 4 (guiding): answer of Test connection. Tools → Enable Server is a menu of the guider, which is in English
+  ///
+  /// In en, this message translates to:
+  /// **'No OpenAstro Guider answered at {address} within 10 s. Check that OpenAstro Guider is running on that machine and its server is enabled (Tools → Enable Server).'**
+  String wizardGuidingTestNoAnswer(String address);
+
+  /// Wizard step 4 (guiding): after "Couldn't ": Test connection failed
+  ///
+  /// In en, this message translates to:
+  /// **'reach OpenAstro Guider at {address}'**
+  String wizardGuidingActionReach(String address);
+
+  /// Wizard step 4 (guiding): the guide camera list while nothing is picked
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a guide camera'**
+  String get wizardGuidingPickCamera;
+
+  /// Wizard step 4 (guiding): list entry: stay with the device the profile has
+  ///
+  /// In en, this message translates to:
+  /// **'(keep {device})'**
+  String wizardGuidingKeep(String device);
+
+  /// Wizard step 4 (guiding): list entry: stay with what the guider has
+  ///
+  /// In en, this message translates to:
+  /// **'(keep guider\'s current)'**
+  String get wizardGuidingKeepCurrent;
+
+  /// Wizard step 4 (guiding): list entry: no camera or no mount
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get wizardGuidingNone;
+
+  /// Wizard step 4 (guiding): list: the mount that gets the guide pulses
+  ///
+  /// In en, this message translates to:
+  /// **'Guide mount (pulse target)'**
+  String get wizardGuidingMount;
+
+  /// Wizard step 4 (guiding): list
+  ///
+  /// In en, this message translates to:
+  /// **'Aux mount (optional)'**
+  String get wizardGuidingAuxMount;
+
+  /// Wizard step 4 (guiding): list
+  ///
+  /// In en, this message translates to:
+  /// **'Rotator (optional)'**
+  String get wizardGuidingRotator;
+
+  /// Wizard step 4 (guiding): button: read the lists again
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh choices'**
+  String get wizardGuidingRefresh;
+
+  /// Wizard step 4 (guiding): beside Refresh choices
+  ///
+  /// In en, this message translates to:
+  /// **'Pixel size: {size} µm — read from the camera driver.'**
+  String wizardGuidingPixelSizeRead(String size);
+
+  /// Wizard step 4 (guiding): list: guide scope or off-axis guider
+  ///
+  /// In en, this message translates to:
+  /// **'Guide setup'**
+  String get wizardGuidingSetup;
+
+  /// Wizard step 4 (guiding): entry of Guide setup
+  ///
+  /// In en, this message translates to:
+  /// **'Off-axis guider (OAG)'**
+  String get wizardGuidingOag;
+
+  /// Wizard step 4 (guiding): with an off-axis guider, while the telescope has no focal length. The screen is wizardStageEquipment
+  ///
+  /// In en, this message translates to:
+  /// **'Guide focal length: derived from the main optics — fix the telescope focal length on the equipment screen first.'**
+  String get wizardGuidingOagNoFocal;
+
+  /// Wizard step 4 (guiding): with an off-axis guider
+  ///
+  /// In en, this message translates to:
+  /// **'Guide focal length: {mm} mm (derived from the main optics).'**
+  String wizardGuidingOagFocal(int mm);
+
+  /// Wizard step 4 (guiding): field
+  ///
+  /// In en, this message translates to:
+  /// **'Guide scope focal length (mm)'**
+  String get wizardGuidingScopeFocal;
+
+  /// Wizard step 4 (guiding): heading above Shortest and Longest
+  ///
+  /// In en, this message translates to:
+  /// **'Guide exposure range'**
+  String get wizardGuidingRange;
+
+  /// Wizard step 4 (guiding): list: the shortest guide exposure
+  ///
+  /// In en, this message translates to:
+  /// **'Shortest'**
+  String get wizardGuidingShortest;
+
+  /// Wizard step 4 (guiding): list: the longest guide exposure
+  ///
+  /// In en, this message translates to:
+  /// **'Longest'**
+  String get wizardGuidingLongest;
+
+  /// Wizard step 4 (guiding): under the exposure range
+  ///
+  /// In en, this message translates to:
+  /// **'Shortest exposure must not exceed the longest.'**
+  String get wizardGuidingRangeBad;
+
+  /// Wizard step 4 (guiding): under the exposure range
+  ///
+  /// In en, this message translates to:
+  /// **'One choice, two consumers: the dark library covers exactly this range, and guiding stays within it — they can never disagree. Fast mounts (iOptron-class) often guide best short (0.5–2 s); slower mounts may want 2–4 s.'**
+  String get wizardGuidingRangeNote;
+
+  /// Wizard step 4 (guiding): field under Advanced
+  ///
+  /// In en, this message translates to:
+  /// **'Guide pixel size (µm)'**
+  String get wizardGuidingPixelSize;
+
+  /// Wizard step 4 (guiding): under the guide pixel size field
+  ///
+  /// In en, this message translates to:
+  /// **'Normally read from the camera driver — only needed for a non-Alpaca guide camera.'**
+  String get wizardGuidingPixelSizeNote;
+
+  /// Wizard step 4 (guiding): field under Advanced
+  ///
+  /// In en, this message translates to:
+  /// **'Dither (main-camera pixels)'**
+  String get wizardGuidingDither;
+
+  /// Wizard step 4 (guiding): field under Advanced
+  ///
+  /// In en, this message translates to:
+  /// **'Settle tolerance (arc-seconds)'**
+  String get wizardGuidingSettleTolerance;
+
+  /// Wizard step 4 (guiding): field under Advanced
+  ///
+  /// In en, this message translates to:
+  /// **'Settle time (s)'**
+  String get wizardGuidingSettleTime;
 
   /// Plan sheet caption above the last targets imaged or searched (uppercase)
   ///

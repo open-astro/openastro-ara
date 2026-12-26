@@ -217,7 +217,9 @@ namespace OpenAstroAra.Test {
         public Func<bool>? SlewingScript;
         public Action? OnCommand;
         public bool Slewing { get { ThrowIfReadFails(); return SlewingScript?.Invoke() ?? false; } }
-        public double Azimuth => 180;
+        /// <summary>Where the dome stands, whatever it was told.</summary>
+        public double StandsAt { get; init; } = 180;
+        public double Azimuth => StandsAt;
         public ShutterState ShutterStatus => ShutterState.Closed;
         public bool AtHome => false;
         public bool AtPark => true;

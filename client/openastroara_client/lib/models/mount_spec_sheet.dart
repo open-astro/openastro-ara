@@ -1,3 +1,5 @@
+import '../l10n/l10n.dart';
+
 /// #1264 stage 1 — the mount's spec sheet as AlpacaBridge #815 publishes it
 /// and the daemon relays it in the telescope capabilities (`mount_specs`):
 /// the two tracking figures Ara needs (worm period, periodic error) plus the
@@ -63,15 +65,18 @@ class MountSpecSheet {
 
   /// The readiness fact: "Periodic error 25″ p-p over 638 s · manufacturer",
   /// or what the sheet does say when a figure is missing.
-  String get trackingFact {
+  String trackingFact(AppLocalizations l) {
     final pe = periodicErrorPpArcsec;
     final worm = wormPeriodS;
+    String figure(double v) => l.decimalSign(_fmt(v));
     final head = hasEncoders
-        ? 'Encoders (no periodic error)'
+        ? l.mountSpecEncoders
         : pe == null
-        ? 'Periodic error unknown'
-        : 'Periodic error ${_fmt(pe)}″ p-p${worm == null ? '' : ' over ${_fmt(worm)} s'}';
-    return source == null ? head : '$head · $source';
+        ? l.mountSpecErrorUnknown
+        : worm == null
+        ? l.mountSpecError(figure(pe))
+        : l.mountSpecErrorOver(figure(pe), figure(worm));
+    return source == null ? head : '$head · ${l.mountSpecSource(source!)}';
   }
 
   static String _fmt(double v) =>
