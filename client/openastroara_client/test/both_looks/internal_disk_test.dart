@@ -213,6 +213,36 @@ void main() {
         await closeLook(tester, container);
       },
     );
+
+    testWidgets(
+      '${look.title}: the Storage page of a rig whose disk list cannot be read does not warn of wear',
+      (tester) async {
+        final rig = _rig([_usbStore, _root]);
+        rig.answers.remove(_devices);
+        final container = await showLook(tester, look, rig);
+        expect(await follow(tester, look, _storage(look)), isNull);
+        expect(find.text('Internal storage'), findsNothing);
+        expect(_wears, findsNothing);
+        await closeLook(tester, container);
+      },
+    );
+
+    testWidgets(
+      '${look.title}: the Storage page of a rig whose disk is not plugged in says only that',
+      (tester) async {
+        final rig = _rig([_root]);
+        rig.answers['/api/v1/storage/space'] = {
+          'save_directory': '/media/openastroara',
+          'is_fallback': false,
+        };
+        final container = await showLook(tester, look, rig);
+        expect(await follow(tester, look, _storage(look)), isNull);
+        expect(find.textContaining('plugged in'), findsOneWidget);
+        expect(find.text('Internal storage'), findsNothing);
+        expect(_wears, findsNothing);
+        await closeLook(tester, container);
+      },
+    );
   }
 
   testWidgets(
