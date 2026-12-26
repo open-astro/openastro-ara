@@ -293,6 +293,27 @@ void main() {
     expect(fill('Bahtinov mask'), greaterThan(0));
   });
 
+  testWidgets('the locked exposure picker shows the time the readout runs with', (t) async {
+    await t.pumpWidget(_harness(bahtinov: BahtinovFocusLive(status: _running([2.5]), frame: _png, frameSeq: 1)));
+    await t.pump();
+    final picker = find.byType(SegmentedButton<double>);
+    expect(t.widget<SegmentedButton<double>>(picker).onSelectionChanged, isNull);
+    double fill(String label) => t
+        .widget<Material>(
+          find
+              .ancestor(
+                of: find.descendant(of: picker, matching: find.text(label)),
+                matching: find.byType(Material),
+              )
+              .first,
+        )
+        .color
+        ?.a ?? 0;
+    // The app was opened, or this page came back, after the start (1 s).
+    expect(fill('1 s'), greaterThan(0));
+    expect(fill('2 s'), 0);
+  });
+
   testWidgets('a live readout shows the offset, the advice and the overlay', (t) async {
     final calls = <String>[];
     await t.pumpWidget(_harness(
