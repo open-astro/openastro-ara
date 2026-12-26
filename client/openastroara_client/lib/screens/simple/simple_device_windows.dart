@@ -822,14 +822,14 @@ Widget simpleWindowStepper({
   );
 }
 
+/// What a row says, after its name, dimmer than it as [PhoneRow.value].
+final kSimpleValue = kSimpleText.copyWith(color: AraColors.textSecondary);
+
 /// One height for every row of a device window (the 44 pt of its controls),
 /// so a text-only row keeps the rhythm. [id] (English) names its Key. Too
 /// narrow for label and control side by side, the control goes under the label.
 /// [labelInControl]: the control says the name
 /// to a screen reader, so the label isn't read a second time.
-/// What a row says, after its name, dimmer than it as [PhoneRow.value].
-final kSimpleValue = kSimpleText.copyWith(color: AraColors.textSecondary);
-
 Widget simpleWindowRow(
   String label,
   Widget value, {

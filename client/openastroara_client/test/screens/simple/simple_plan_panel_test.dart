@@ -2109,7 +2109,7 @@ void main() {
       String go(WidgetTester tester) =>
           (tester.widget<FilledButton>(find.byKey(const Key('simple-run-start'))).child! as Text).data!;
 
-      testWidgets('before dark the green button starts at dark; the plan waits on the rig, cooling 15 min early',
+      testWidgets('before dark the main button starts at dark; the plan waits on the rig, cooling 15 min early',
           (tester) async {
         final seq = _Seq();
         await _pump(tester, seq,

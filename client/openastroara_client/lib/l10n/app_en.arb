@@ -4527,15 +4527,15 @@
   },
   "preflightNextFocus": "Next: Focus",
   "@preflightNextFocus": {
-    "description": "Preflight plan step: green button, on to focusing"
+    "description": "Preflight plan step: main button, on to focusing"
   },
   "preflightNextPolarAlign": "Next: Polar align",
   "@preflightNextPolarAlign": {
-    "description": "Preflight plan step: green button, on to polar alignment"
+    "description": "Preflight plan step: main button, on to polar alignment"
   },
   "preflightStartImaging": "Start imaging",
   "@preflightStartImaging": {
-    "description": "Preflight plan step: green button when focus and polar alignment are done already"
+    "description": "Preflight plan step: main button when focus and polar alignment are done already"
   },
   "preflightImagingStartsAfter": "Imaging starts after focus and polar alignment.",
   "@preflightImagingStartsAfter": {
@@ -4543,7 +4543,7 @@
   },
   "preflightDoneStartImaging": "Done · Start imaging",
   "@preflightDoneStartImaging": {
-    "description": "Preflight: the last setup step's green Done, which starts imaging"
+    "description": "Preflight: the last setup step's Done, which starts imaging"
   },
   "shellGuideFocalLength": "Guide scope focal length",
   "shellGuidePixelSize": "Guide camera pixel size",
@@ -10192,7 +10192,7 @@
   },
   "polarAlignerResume": "Resume",
   "@polarAlignerResume": {
-    "description": "Polar Aligner block: green button that corrects with the motors again after a stop"
+    "description": "Polar Aligner block: main button that corrects with the motors again after a stop"
   },
   "polarAlignerLinkLostCaption": "Resume once it answers again. Home comes back then.",
   "@polarAlignerLinkLostCaption": {

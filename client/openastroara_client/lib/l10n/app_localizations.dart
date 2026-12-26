@@ -6126,19 +6126,19 @@ abstract class AppLocalizations {
   /// **'Guide'**
   String get focusScopeGuide;
 
-  /// Preflight plan step: green button, on to focusing
+  /// Preflight plan step: main button, on to focusing
   ///
   /// In en, this message translates to:
   /// **'Next: Focus'**
   String get preflightNextFocus;
 
-  /// Preflight plan step: green button, on to polar alignment
+  /// Preflight plan step: main button, on to polar alignment
   ///
   /// In en, this message translates to:
   /// **'Next: Polar align'**
   String get preflightNextPolarAlign;
 
-  /// Preflight plan step: green button when focus and polar alignment are done already
+  /// Preflight plan step: main button when focus and polar alignment are done already
   ///
   /// In en, this message translates to:
   /// **'Start imaging'**
@@ -6150,7 +6150,7 @@ abstract class AppLocalizations {
   /// **'Imaging starts after focus and polar alignment.'**
   String get preflightImagingStartsAfter;
 
-  /// Preflight: the last setup step's green Done, which starts imaging
+  /// Preflight: the last setup step's Done, which starts imaging
   ///
   /// In en, this message translates to:
   /// **'Done · Start imaging'**
@@ -13721,7 +13721,7 @@ abstract class AppLocalizations {
   /// **'Home'**
   String get polarAlignerHome;
 
-  /// Polar Aligner block: green button that corrects with the motors again after a stop
+  /// Polar Aligner block: main button that corrects with the motors again after a stop
   ///
   /// In en, this message translates to:
   /// **'Resume'**
