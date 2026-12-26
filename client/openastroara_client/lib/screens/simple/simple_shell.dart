@@ -2156,6 +2156,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // In the full picture it stands between the messages and the words at the
     // foot; many messages leave it room for its buttons.
     final fullFoot = stopFoot + _footHeight + AraSpace.s8;
+    final rigCardLowest = height - fullFoot - 160;
     final rigCard = Positioned(
       left: side
           // On the Sky Map in its corner, clear of the page's buttons.
@@ -2174,7 +2175,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                   kSimpleInset,
                   math.min(
                     edge + _messagesHeight + AraSpace.s8,
-                    height - fullFoot - 160,
+                    rigCardLowest,
                   ),
                 )),
       bottom: typingBottom ?? (panels ? aboveRow : fullFoot),
@@ -2293,7 +2294,10 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
               height -
                   keyboard -
                   pillsTop -
-                  aboveRow,
+                  // In the full picture down to the card of a lost rig.
+                  (noRig && !panels && !typing
+                      ? height - rigCardLowest + AraSpace.s8
+                      : aboveRow),
             ),
           ),
           child: Offstage(
