@@ -1,5 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/services/guider_api.dart' show GuideStartFailed;
+import 'package:openastroara/state/app_shell_state.dart';
+import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/plan_edit_lost_state.dart';
 
 import 'fake_rig.dart';
@@ -85,4 +88,147 @@ void main() {
     expect(find.text('Put the lens cap on.'), findsNothing);
     await closeLook(tester, shell);
   });
+
+  /// A wheel turned by hand that holds L, or [current], and waits for [pending].
+  Map<String, Object?> wheel({int? pending, int current = 0}) => {
+    'device_id': 'w',
+    'state': 'connected',
+    'name': 'Manual filter wheel',
+    'manual': true,
+    'slots': [
+      for (final (i, n) in ['L', 'Ha'].indexed) {'position': i, 'name': n},
+    ],
+    'runtime': {
+      'state': pending == null ? 'idle' : 'awaiting_user',
+      'current_slot': current,
+      'pending_slot': pending,
+    },
+  };
+  const wheelPath = '/api/v1/equipment/filterwheel';
+  final install = find.textContaining('Install the Ha filter');
+  final isIn = find.text('Ha is in').hitTestable();
+
+  /// The rig wants Ha while the app is open; an answer that is refused, one
+  /// that never arrives in a dropped link's time, and one that works.
+  Future<void> swapByHand(WidgetTester tester, Look look, {Size? size}) async {
+    final link = RigLink();
+    final rig = FakeRig({wheelPath: wheel()});
+    final shell = await showLook(tester, look, rig, socket: link.call, size: size);
+    expect(install, findsNothing);
+    rig.answers[wheelPath] = wheel(pending: 1);
+    link.send('equipment.filter_wheel.manual_swap', {
+      'device_type': 'filterwheel',
+      'pending_slot': 1,
+      'pending_name': 'Ha',
+      'current_slot': 0,
+      'current_name': 'L',
+    });
+    await settle(tester);
+    expect(install, findsOneWidget);
+    expect(find.byType(AlertDialog), look == Look.full ? findsOneWidget : findsNothing);
+    expect(rig.told.where((path) => path.startsWith(wheelPath)), isEmpty);
+
+    rig.refuse['$wheelPath/installed'] = (409, 'The filter wheel is busy.');
+    await tester.tap(isIn);
+    await settle(tester);
+    expect(find.textContaining('The filter wheel is busy.'), findsOneWidget);
+    expect(install, findsOneWidget, reason: 'the run still waits for it');
+    expect(isIn, findsOneWidget);
+
+    link.drop();
+    await tester.pump(const Duration(seconds: 1));
+    link.comeBack();
+    await tester.pump(const Duration(seconds: 15));
+    await settle(tester);
+    expect(install, findsOneWidget);
+
+    rig.refuse.clear();
+    rig.told.clear();
+    rig.answers[wheelPath] = wheel(current: 1);
+    await tester.tap(isIn);
+    await settle(tester);
+    expect(rig.told, contains('$wheelPath/installed'));
+    expect(rig.sent['$wheelPath/installed'], {'position': 1});
+    expect(install, findsNothing);
+    await closeLook(tester, shell);
+  }
+
+  testWidgets('Full: a filter to swap by hand is asked in a window until it is in', (tester) async {
+    await swapByHand(tester, Look.full);
+  });
+  testWidgets('Simple: a filter to swap by hand is asked in a pill until it is in', (tester) async {
+    await swapByHand(tester, Look.simple);
+  });
+  testWidgets('Simple on an upright phone: a filter to swap by hand is asked in a pill until it is in', (tester) async {
+    await swapByHand(tester, Look.phone);
+  });
+  testWidgets('Simple on a sideways phone: a filter to swap by hand is asked in a pill until it is in', (tester) async {
+    await swapByHand(tester, Look.phone, size: const Size(844, 390));
+  });
+
+  for (final look in Look.values) {
+    testWidgets('${look.title}: a hand swap that already waits when the app starts is asked', (tester) async {
+      final shell = await showLook(tester, look, FakeRig({wheelPath: wheel(pending: 1)}));
+      expect(install, findsOneWidget);
+      await closeLook(tester, shell);
+    });
+  }
+
+  const failed = GuideStartFailed('star did not move enough');
+  final notStarted = find.textContaining("Guiding didn't start: star did not move enough.");
+
+  testWidgets('Full: a guider start that failed late is told on the Setup tab', (tester) async {
+    final shell = await showLook(tester, Look.full, FakeRig(), tab: 1);
+    expect(shell.read(visitedTabsProvider), {1}, reason: 'the Live tab was never open');
+    shell.read(guideStartLateFailureProvider.notifier).report(failed);
+    await settle(tester);
+    expect(find.descendant(of: find.byType(AlertDialog), matching: notStarted), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await settle(tester);
+    expect(notStarted, findsNothing);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('Full: a late guider failure goes on the Setup tab when the rig guides again', (tester) async {
+    const guiderPath = '/api/v1/equipment/guider';
+    Map<String, Object?> guider(String runtime) => {
+      'device_id': 'g',
+      'state': 'connected',
+      'name': 'Guider',
+      'runtime': {'state': runtime},
+    };
+    final rig = FakeRig({guiderPath: guider('calibrating')});
+    final shell = await showLook(tester, Look.full, rig, tab: 1);
+    expect(shell.read(visitedTabsProvider), {1}, reason: 'nothing else reads the guider');
+    shell.read(guideStartLateFailureProvider.notifier).report(failed);
+    rig.answers[guiderPath] = guider('stopped');
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+    expect(notStarted, findsOneWidget);
+    rig.answers[guiderPath] = guider('guiding'); // the plan started it
+    await tester.pump(const Duration(seconds: 11));
+    await settle(tester);
+    expect(notStarted, findsNothing);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('Full: a guider start that failed late is told once on the Live tab too', (tester) async {
+    final shell = await showLook(tester, Look.full, FakeRig(), tab: 3);
+    expect(find.byKey(const Key('guide-toggle-button')), findsOneWidget);
+    shell.read(guideStartLateFailureProvider.notifier).report(failed);
+    await settle(tester);
+    expect(notStarted, findsOneWidget);
+    await closeLook(tester, shell);
+  });
+
+  for (final look in [Look.simple, Look.phone]) {
+    testWidgets('${look.title}: a guider start that failed late is told once, in a pill', (tester) async {
+      final shell = await showLook(tester, look, FakeRig());
+      shell.read(guideStartLateFailureProvider.notifier).report(failed);
+      await settle(tester);
+      expect(notStarted, findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      await closeLook(tester, shell);
+    });
+  }
 }

@@ -10792,7 +10792,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shutdownMountLost =>
-      'Ara has no contact with the mount now, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount is back. If the mount has no power, disconnect it in Ara first.';
+      'Ara has no contact with the mount now, so it cannot see that its tracking is off. Nothing can start here until the mount is back. If the mount has no power, disconnect it in Ara first.';
 
   @override
   String get shutdownWillWarm =>
@@ -11028,6 +11028,57 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get shutdownTipEnding =>
+      'Ending the night: press to see how far it is';
+
+  @override
+  String get shutdownKeepOnTitle => 'End the night';
+
+  @override
+  String get shutdownWillStayOn => 'The rig\'s computer stays on.';
+
+  @override
+  String get shutdownGoKeepOn => 'End the night';
+
+  @override
+  String get shutdownKeepOnInstead => 'Keep the computer on';
+
+  @override
+  String get shutdownEnding => 'Ending the night';
+
+  @override
+  String get shutdownCancelKeepOn => 'Cancel';
+
+  @override
+  String get shutdownLinkLostKeepOn =>
+      'Ara has no contact with the rig now. The rig goes on by itself, and its computer stays on. When Ara has contact again, this window says how it ended.';
+
+  @override
+  String get shutdownUnfinishedTitle => 'Not every step was done';
+
+  @override
+  String get shutdownAnewTitle => 'The rig started again';
+
+  @override
+  String get shutdownAnew =>
+      'Ara cannot see whether every step was done. Check the mount and the camera.';
+
+  @override
+  String get shutdownDoneTitle => 'The rig is done for the night';
+
+  @override
+  String get shutdownDone =>
+      'The rig\'s computer is still on. Before you cut its power, shut it down with Ara\'s power button.';
+
+  @override
+  String get shutdownDoneNoHelper =>
+      'The rig\'s computer is still on, and Ara cannot shut it down: a part of its software is missing. Do not cut its power while it runs. Update the rig\'s software, or install it again. Then you can shut the computer down with Ara\'s power button.';
+
+  @override
+  String get shutdownCover =>
+      'Put the cover on the telescope and switch the mount off.';
+
+  @override
   String equipmentWaiting(String device) {
     String _temp0 = intl.Intl.selectLogic(device, {
       'camera': 'Waiting for the camera',
@@ -11058,7 +11109,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shutdownMountWaiting =>
-      'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.';
+      'Ara is still waiting for the mount, so it cannot see that its tracking is off. Nothing can start here until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.';
 
   @override
   String get solveFrameButton => 'Solve frame';

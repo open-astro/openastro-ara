@@ -567,6 +567,38 @@ namespace OpenAstroAra.Test {
             });
         }
 
+        [Test]
+        public async Task With_the_host_kept_on_and_the_mount_left_the_rig_is_put_to_bed_and_no_power_step_is_sent() {
+            var sut = CreateSUT();
+            sut.Start(shutDownHost: false, EndNightMountChoices.Leave);
+            await FinishedAsync(sut);
+            var status = sut.GetStatus();
+
+            Assert.Multiple(() => {
+                Assert.That(Calls().Intersect(MountCalls), Is.Empty);
+                Assert.That(Calls().IndexOf("tracking-off"), Is.InRange(0, Calls().IndexOf("cooler-off")));
+                Assert.That(Calls(), Does.Contain("disconnect-camera").And.Not.Contain("poweroff").And.Not.Contain("restart"));
+                Assert.That(status.State, Is.EqualTo(EndNightStates.Complete));
+                Assert.That(status.ShutDownHost, Is.False);
+                Assert.That(StepState(status, EndNightStepIds.HostPoweroff), Is.EqualTo(EndNightStepStates.Skipped));
+                Assert.That(posted.Single().Title, Is.EqualTo("End Night finished"));
+                Assert.That(goingDown.IsGoingDown, Is.False, "a device lost now is still a fault");
+            });
+        }
+
+        // The host was to stay on anyway: that it does is not the news.
+        [Test]
+        public async Task With_the_host_kept_on_a_mount_that_is_not_at_rest_is_the_news_of_the_notice() {
+            offTicks = () => 0; // the driver took the write; no read of "not tracking" ever follows
+            var sut = CreateSUT();
+            sut.Start(shutDownHost: false, EndNightMountChoices.Leave);
+            await FinishedAsync(sut);
+
+            Assert.That(sut.GetStatus().State, Is.EqualTo(EndNightStates.Stopped));
+            Assert.That(posted.Single().Severity, Is.EqualTo(NotificationSeverity.Critical));
+            Assert.That(posted.Single().Title, Is.EqualTo("End Night stopped before its last step"));
+        }
+
         [TestCase("home", "find-home", "park")]
         [TestCase("park", "park", "find-home")]
         public async Task A_chosen_move_is_the_only_one_and_tracking_goes_off_after_it(string choice, string move, string other) {
