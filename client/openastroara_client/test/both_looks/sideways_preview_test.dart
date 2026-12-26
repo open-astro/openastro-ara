@@ -270,6 +270,23 @@ void main() {
     await closeLook(tester, shell);
   });
 
+  for (final (way, size) in [('sideways', _sideways), ('upright', _upright)]) {
+    testWidgets('on a phone $way Twilight sky says under the choice that the telescope will move', (tester) async {
+      final shell = await _phone(tester, FakeRig(_night({'L': 30, 'OIII': 0})), size: size);
+      await _calibration(tester);
+      final note = find.textContaining('The telescope moves then');
+      expect(note, findsNothing, reason: 'a panel moves nothing');
+      await _tap(tester, 'simple-calibration-light-sky');
+      expect(note.hitTestable(), findsOneWidget, reason: 'in view without a scroll');
+      if (size == _sideways) {
+        final (top, bottom) = (tester.getTopLeft(note).dy, tester.getBottomLeft(note).dy);
+        expect(top, greaterThanOrEqualTo(tester.getBottomLeft(_key('simple-calibration-light-sky')).dy), reason: 'under the choice');
+        expect(bottom, lessThanOrEqualTo(tester.getTopLeft(_key('simple-calibration-flat-L')).dy), reason: 'more filters would push it out of view');
+      }
+      await closeLook(tester, shell);
+    });
+  }
+
   testWidgets('on a phone sideways Calibration stops its own run, whose progress it shows', (tester) async {
     final rig = FakeRig(_night({'L': 30, 'OIII': 0}));
     final shell = await _phone(tester, rig, overrides: [

@@ -21,6 +21,7 @@ using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Globalization;
@@ -46,12 +47,19 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Utility {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            // With no site the sun's place says nothing: the go-to after this wait refuses for that.
+            var nextDawnOnly = NextDawnOnly.Applies(this) && (Data.Observer.Latitude != 0 || Data.Observer.Longitude != 0);
             do {
                 CalculateExpectedTime();
 
-                if (MustWait()) {
+                if (nextDawnOnly && Data.CurrentAltitude > -AstroUtil.SunUpperLimbApparentHorizonAltitude) {
+                    NextDawnOnly.End(this);
+                }
+                // The evening twilight is as bright as the dawn: until the sun has passed its lowest point this waits too.
+                // That holds also where the sun stays above the altitude asked for all night.
+                if (MustWait() || (nextDawnOnly && AstroUtil.GetSunAltitude(DateTime.Now.AddMinutes(1), Data.Observer) < Data.CurrentAltitude)) {
                     progress.Report(new ApplicationStatus() {
-                        Status = string.Format(CultureInfo.CurrentCulture, Loc.Instance["Lbl_SequenceItem_Utility_WaitForSunAltitude_Progress"],
+                        Status = nextDawnOnly ? "Waiting for the next dawn" : string.Format(CultureInfo.CurrentCulture, Loc.Instance["Lbl_SequenceItem_Utility_WaitForSunAltitude_Progress"],
                             Data.CurrentAltitude,
                             AttributeHelper.GetDescription(Data.Comparator),
                             Data.TargetAltitude)

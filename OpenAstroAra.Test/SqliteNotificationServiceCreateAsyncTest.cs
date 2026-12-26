@@ -172,6 +172,20 @@ namespace OpenAstroAra.Test {
                 "morning triage must see WHY the severity is higher than the event usually carries");
         }
 
+        // #1185 — the person has just pressed Start.
+        [Test]
+        public async Task At_night_the_notice_that_a_plan_ended_the_sky_flats_stays_a_warning() {
+            var svc = UnattendedAwareService(WinterMidnightUtc);
+            var id = Guid.NewGuid();
+            await svc.CreateAsync(Sample(id, NotificationSeverity.Warning, "Twilight flats canceled: another plan is running") with {
+                RelatedEntityType = "condition", RelatedEntityId = "flats.sky_other_plan",
+            }, CancellationToken.None);
+
+            var hit = (await svc.ListAsync(50, null, null, CancellationToken.None)).Items.First(x => x.Id == id);
+            Assert.That(hit.Severity, Is.EqualTo(NotificationSeverity.Warning));
+            Assert.That(hit.Message, Does.Not.Contain("unattended hours"));
+        }
+
         [Test]
         public async Task At_noon_the_same_warning_lands_untouched() {
             var svc = UnattendedAwareService(WinterNoonUtc);

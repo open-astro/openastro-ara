@@ -38,6 +38,9 @@ abstract final class RigCondition {
   static const clearanceLimit = 'mount.clearance_limit';
   static const emergencyStop = 'safety.emergency_stop';
   static const guiderLink = 'guider.link';
+  static const skyFlatsTooLate = 'flats.sky_too_late';
+  static const skyFlatsNoDawn = 'flats.sky_no_dawn';
+  static const skyFlatsOtherPlan = 'flats.sky_other_plan';
 
   /// Simple Mode asks or tells these from the rig's live state, with the
   /// button that helps, and takes them back when they are over.

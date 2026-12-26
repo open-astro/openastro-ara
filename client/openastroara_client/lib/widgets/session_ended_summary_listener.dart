@@ -13,6 +13,7 @@ import '../state/session/session_summary_state.dart';
 import '../state/simple_messages_state.dart';
 import '../state/settings/settings_nav.dart';
 import '../theme/ara_colors.dart';
+import '../util/notice_words.dart';
 import '../util/session_summary.dart';
 import 'notifications/notification_center.dart';
 
@@ -86,7 +87,7 @@ class _SessionEndedSummaryListenerState
           detail: [
             summary.headline(l10n),
             summary.framesLine(l10n),
-            for (final n in summary.worstIncidents) n.title,
+            for (final n in summary.worstIncidents) noticeWords(l10n, n).title,
           ].join('\n'),
           sticky: summary.hadErrors,
           actions: [
@@ -205,6 +206,7 @@ class _Incident extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final words = noticeWords(context.l10n, n);
     final local = n.postedUtc.toLocal();
     final hhmm =
         '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
@@ -220,12 +222,12 @@ class _Incident extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '$hhmm · ${n.title}',
+            '$hhmm · ${words.title}',
             style: theme.textTheme.bodyMedium?.copyWith(color: color),
           ),
-          if (n.message.trim().isNotEmpty)
+          if (words.message.trim().isNotEmpty)
             Text(
-              n.message,
+              words.message,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: AraColors.textSecondary,
               ),

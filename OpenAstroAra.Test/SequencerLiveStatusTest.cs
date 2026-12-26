@@ -210,6 +210,22 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void The_steps_that_point_for_sky_flats_read_in_plain_words() {
+            var factory = HeadlessSequencerFactory.WithDefaults();
+            T Step<T>() where T : class, ISequenceItem => (T)factory.Items.OfType<T>().First().Clone();
+            var point = Step<OpenAstroAra.Sequencer.SequenceItem.Telescope.SlewScopeToAltAz>();
+            point.Coordinates.AzDegrees = 90;
+            point.Coordinates.AltDegrees = 75;
+            var tracking = Step<OpenAstroAra.Sequencer.SequenceItem.Telescope.SetTracking>();
+            tracking.TrackingMode = OpenAstroAra.Equipment.Interfaces.TrackingMode.Stopped;
+
+            Assert.Multiple(() => {
+                Assert.That(SequencerService.DescribeLeaf(point), Is.EqualTo("Pointing the telescope 75° up, at azimuth 90°"));
+                Assert.That(SequencerService.DescribeLeaf(tracking), Is.EqualTo("Stopping tracking"));
+            });
+        }
+
+        [Test]
         public void Other_instructions_get_a_humanised_type_name() {
             Assert.That(SequencerService.DescribeLeaf(new OpenAstroAra.Sequencer.SequenceItem.Utility.WaitForTimeSpan()), Is.EqualTo("Wait for time span"));
         }

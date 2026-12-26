@@ -53,9 +53,10 @@ namespace OpenAstroAra.Server.Services;
 /// as the focuser/rotator/dome mediators do. The tracking writes are prompt synchronous calls.
 /// The §28 centering loop also drives <see cref="Sync(Coordinates)"/> (a real
 /// <c>SyncToCoordinates</c>, epoch-transformed + capability/parked-guarded), and the §58.4
-/// <see cref="MeridianFlip"/> is the pier-side hint + goto the flip executor runs (#1238). Members no
-/// registered consumer reaches (MoveAxis, PulseGuide, the topocentric slews, custom tracking rates,
-/// snap port) stay no-op stubs — each is documented at its declaration.
+/// <see cref="MeridianFlip"/> is the pier-side hint + goto the flip executor runs (#1238).
+/// <see cref="SlewToTopocentricCoordinates"/> aims twilight sky flats (#1185): an ordinary goto to an
+/// altitude and azimuth. Members no registered consumer reaches (MoveAxis, PulseGuide, custom tracking
+/// rates, snap port) stay no-op stubs — each is documented at its declaration.
 /// </summary>
 public sealed partial class TelescopeService : ITelescopeMediator {
 
@@ -352,6 +353,39 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         }
     }
 
+    // Test knob: the altitude and azimuth to RA/Dec conversion (a test stands in for a missing astronomy library).
+    internal Func<TopocentricCoordinates, Coordinates> ToEquatorial { get; set; } = coords => coords.Transform(Epoch.JNOW);
+
+    /// <summary>#1185 — a goto to an altitude and azimuth (SlewScopeToAltAz: twilight sky flats). The place becomes the RA/Dec
+    /// it has at this moment and goes the way of every goto, so the asker's Move Admission rules, the position limits, the
+    /// parked and clock checks and the settle apply. With nothing to work the place out from it is refused: never a guess.</summary>
+    public Task<bool> SlewToTopocentricCoordinates(TopocentricCoordinates coords, MoveAsker asker, CancellationToken token) {
+        ArgumentNullException.ThrowIfNull(coords);
+        if (ConnectedClientOrNull() is null) {
+            return Task.FromResult(false); // before the conversion, as in GotoAsync: it calls the native library
+        }
+        if (!HasSite(coords.Latitude.Degree, coords.Longitude.Degree)) {
+            throw AltAzRefused("The site has no location, so there is no way to tell where that part of the sky is. Set the location in Settings.");
+        }
+        Coordinates target;
+        try {
+            target = ToEquatorial(coords);
+        } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException
+                or BadImageFormatException or TypeInitializationException) {
+            throw AltAzRefused("The astronomy library is missing on the server, so there is no way to tell where that part of the sky is. Install the server again.", ex);
+        }
+        return SlewToCoordinatesAsync(target, asker, token);
+    }
+
+    [Obsolete("Use SlewToTopocentricCoordinates instead.")]
+    public Task<bool> SlewToCoordinatesAsync(TopocentricCoordinates coords, MoveAsker asker, CancellationToken token) =>
+        SlewToTopocentricCoordinates(coords, asker, token);
+
+    private SequenceEntityFailedException AltAzRefused(string reason, Exception? cause = null) {
+        LogSlewTargetRefused("telescope.slew", reason);
+        return cause is null ? new SequenceEntityFailedException(reason) : new SequenceEntityFailedException(reason, cause);
+    }
+
     // The goto alone: drive the slew and wait for arrival, no settle. The flip goto uses it directly —
     // MeridianFlipExecutor settles after it with MeridianFlipSettings.SettleTime. #2075 — every
     // mediator slew (sequence, centering, meridian flip) is range-checked here, after the
@@ -499,7 +533,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         // !Slewing matters here too: a motorised unpark can clear AtPark the moment the command is
         // accepted while the mount is still moving to its unpark position — returning early would
         // let a back-to-back slew/tracking change land mid-motion.
-        RunMountCommandAsync(CommandPolicy, "telescope.unpark", move: null, c => c.Unpark(),
+        RunMountCommandAsync(CommandPolicy, "telescope.unpark", move: null, c => { c.Unpark(); NoteOtherMotionTaken(); },
             c => !ReadAtPark(c) && !ReadSlewing(c), token);
 
     public Task<bool> FindHome(IProgress<ApplicationStatus> progress, MoveAsker asker, CancellationToken token) =>
@@ -668,8 +702,10 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             : w => w.NoteMotionCommanded());
         // #2066 — the move's checks are done: from here a raced GoTo keeps its second abort back for it (SendMotion,
         // on the call's thread, waits first for one already on its way).
+        PendingMotion? noted = null;
         if (motion is long sending) {
             _ = NoteMotionOnTheWire(sending);
+            noted = PendingMotionOf(sending);
         }
         // #2173 — the move (its call and the wait for its end) is Ara's own: no change it makes reads as a jump,
         // however long a slew, park or Home runs, and the quiet window counts from its end. A GoTo's target Dec stays
@@ -688,6 +724,11 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         } finally {
             // #2173 review — a move that failed or timed out: a GoTo's target no longer explains a later Dec.
             EndPoseMove(poseMove, arrived);
+            // A GoTo that arrived leaves its tracking on; a park or a Home that did leaves nothing.
+            if (LeftMoves.Current is { } left && noted is not null && (!arrived || op == "telescope.slew")) {
+                var last = new LeftMotion(noted, arrived) { TrackingWrites = TrackingWriteCount };
+                left.Add(mount: true, limit => StopLeftMotionAsync(last, limit));
+            }
         }
         return true;
     }
@@ -1140,19 +1181,11 @@ public sealed partial class TelescopeService : ITelescopeMediator {
 
     // ── Unconsumed mediator surface — documented no-op stubs ─────────────────────────────────────
     // No registered headless instruction reaches these: MoveAxis/PulseGuide are interactive-GUI /
-    // guider-calibration aids; the topocentric slews back SlewScopeToAltAz (not registered); custom
-    // tracking rates and the snap port have no headless consumer. Each reports "didn't succeed"
-    // like the stub.
+    // guider-calibration aids; custom tracking rates and the snap port have no headless consumer.
+    // Each reports "didn't succeed" like the stub.
 
     public void MoveAxis(TelescopeAxes axis, double rate) { }
     public void PulseGuide(GuideDirections direction, int duration) { }
-
-    [Obsolete("Use SlewToTopocentricCoordinates instead.")]
-    public Task<bool> SlewToCoordinatesAsync(TopocentricCoordinates coords, MoveAsker asker, CancellationToken token) =>
-        Task.FromResult(false);
-
-    public Task<bool> SlewToTopocentricCoordinates(TopocentricCoordinates coords, MoveAsker asker, CancellationToken token) =>
-        Task.FromResult(false);
 
     public bool SetCustomTrackingRate(SiderealShiftTrackingRate rate) => false;
     public bool SendToSnapPort(bool start) => false;

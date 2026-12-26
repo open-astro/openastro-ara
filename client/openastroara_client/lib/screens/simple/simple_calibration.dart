@@ -11,12 +11,14 @@ import '../../state/guider/guider_build_activity_state.dart';
 import '../../state/guider/guider_calibration_state.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
+import '../../state/settings/safety_policies_state.dart';
 import '../../state/simple_calibration_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../state/simple_run_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
+import '../../util/sky_flats_note.dart';
 import '../../widgets/inline_choices.dart' show InlineConfirm;
 import 'phone_pick.dart';
 import 'phone_sheet.dart';
@@ -36,6 +38,10 @@ List<String> _noFlats(CalibrationSession session) => [
   for (final f in session.filtersUsed)
     if (f.matchingFlatFrames == 0) f.filterName,
 ];
+
+/// Twilight sky flats: when they start, and that the telescope moves (#1185).
+String _skyNote(AppLocalizations l, WidgetRef ref) =>
+    '${l.calibrationLightSkyNote} ${skyFlatsMove(l, ref.watch(safetyPoliciesProvider).value)}';
 
 /// The state of the calibration run Simple Mode started for the plan that
 /// ended at [endUtc]; null: none, or the rig has not told of it yet. One that
@@ -195,9 +201,12 @@ class SimpleNightCalibration extends ConsumerWidget {
             l.calibrationStopped(info.framesCaptured, run.total),
             style: _dim,
           ),
-        if (need.flats)
-          row(l.calibrationFlatsMissing, _noFlats(session).join(', '), null)
-        else
+        if (need.flats) ...[
+          row(l.calibrationFlatsMissing, _noFlats(session).join(', '), null),
+          // The light picked in Calibration › Flats holds here too, unseen.
+          if (ref.watch(simpleFlatLightProvider) == SimpleFlatLight.sky)
+            Text(_skyNote(l, ref), style: _dim),
+        ] else
           row(l.calibrationFlatsOnFile, null, null),
         if (darks)
           row(
@@ -960,8 +969,9 @@ class _FlatsTab extends ConsumerWidget {
       (SimpleFlatLight.sky, l.calibrationLightSky, 'sky'),
     ];
     final onLight = ref.read(simpleFlatLightProvider.notifier).set;
-    final lightNote = light == SimpleFlatLight.sky
-        ? l.calibrationLightSkyNote
+    final sky = light == SimpleFlatLight.sky;
+    final lightNote = sky
+        ? _skyNote(l, ref)
         : panel
         ? l.calibrationLightPanelNote
         : l.calibrationLightScreenNote;
@@ -992,6 +1002,8 @@ class _FlatsTab extends ConsumerWidget {
             onPick: onLight,
           ),
         ),
+        // The telescope will move: said under the choice, not after a scroll.
+        if (sky) PhoneNote(lightNote),
       ],
       groups: [
         if (session.filtersUsed.isNotEmpty)
@@ -1006,7 +1018,7 @@ class _FlatsTab extends ConsumerWidget {
           ),
         // Clear of the foot, so no half line stands over it at rest.
         const PhoneLoose(child: SizedBox(height: 1)),
-        _sideNote(lightNote),
+        if (!sky) _sideNote(lightNote),
         _sideNote(l.calibrationReshootAllNote),
       ],
       foot: [

@@ -554,8 +554,15 @@ Ara assumes you're asleep while it works:
   Calibration**). Answer "Panel flats at end" and, when the run completes, ARA generates a
   matching-flats sequence from tonight's session — each filter at tonight's exact focus, gain,
   and offset — and starts it immediately (light your panel when notified); "Sky flats at
-  twilight" generates a **sky-flat** sequence and starts it too — it opens by waiting for dawn
-  twilight, so you can leave it parked on the wait and it fires itself when the sky is right.
+  twilight" generates a **sky-flat** sequence and starts it too — it opens by waiting for the next
+  dawn and goes on by itself when the sky is right. The telescope moves then, so the mount
+  must not be parked (see **Twilight sky flats** below). When the run ends after sunrise it is too
+  late: Ara starts nothing, does not move the telescope, and says so. Start the flats from
+  Calibration in the evening instead. The same holds when these flats paused at dawn and you press
+  Resume after sunrise. Another plan also cancels them, because both use the telescope and the camera:
+  one that you start while they wait, or one that still runs when the night ends. Ara says so. When the
+  telescope still turns for the flats, Ara stops it before your plan begins; it never stops a move that you
+  made. If that takes more than 30 seconds, your plan does not start and says why.
   Tick "remember my choice" to stop the prompt. You can always capture matching flats later from
   the Image Library instead.
 - **Bias again**: with matching bias on file, the flats window leaves Bias unticked. Tick it to shoot
@@ -569,12 +576,19 @@ Ara assumes you're asleep while it works:
   hand-built plans (manual EL panels work too — the probe measures whatever light is there).
 - **Twilight sky flats**: prefer the sky to a panel? The **Sky Flats** step captures against the
   dawn sky. The generated sky sequence waits for the sun to reach the altitude you set (about
-  −9° / nautical twilight by default), slews to a blank patch of sky, then re-probes the sky
-  before **every** frame because twilight brightness drifts minute to minute — and stops honestly
+  −9° / nautical twilight by default, −1° at most), turns the telescope to a blank patch of sky, stops
+  tracking, then re-probes the sky before **every** frame because twilight brightness drifts minute to minute — and stops honestly
   if the sky climbs above or falls below the usable brightness window before the set finishes.
   Set the target ADU, frames per filter, the sky patch (azimuth/altitude), the stop-above/below
   bounds, and the wait-for sun altitude under **Settings → Session → Calibration**; the step is
-  also in the sequence editor's Calibration category for hand-built plans.
+  also in the sequence editor's Calibration category for hand-built plans. Wherever you choose sky
+  flats, Ara says that the telescope will move and where it will point. Ara does not unpark the
+  mount for them. When the mount is parked, or cannot reach that part of the sky, the run pauses
+  and says why, and takes no flats until you press Resume. Guiding and tracking stop when the
+  run starts, so the mount rests while it waits. When you start them from Calibration by day, the run
+  waits for the sun to set before it cools the camera or moves the telescope. Ara never turns the
+  telescope for sky flats while the sun is up: press Resume after sunrise, and the run pauses again
+  until you press it at twilight.
 - **Emergency stop**: the red **Emergency Stop** button is on every page, in both looks: on the
   status bar at the bottom of Standard, in the bar of Simple Mode and of its pages, and at the bottom of Standard's
   pages that cover the status bar (the Image Library, Stats, Calibration, the set-up wizard). The safety alarm

@@ -6978,6 +6978,30 @@
   "@calibrationLightSkyNote": {
     "description": "Calibration panel, Flats: twilight sky flats"
   },
+  "calibrationSkyMoves": "The telescope moves then: it points {altitude}° up, toward the {direction}. If the mount is parked, unpark it first.",
+  "@calibrationSkyMoves": {
+    "description": "At every place that offers twilight sky flats, after a sentence that says when they start: the telescope will move, and where it will point. {direction} is a whole word from compassWord. Ara never unparks the mount for flats",
+    "placeholders": {
+      "altitude": {
+        "type": "int"
+      },
+      "direction": {
+        "type": "String"
+      }
+    }
+  },
+  "calibrationSkyMovesUnread": "The telescope moves then. If the mount is parked, unpark it first.",
+  "@calibrationSkyMovesUnread": {
+    "description": "As calibrationSkyMoves, while the place in the settings is not read from the rig yet"
+  },
+  "calibrationAfterRunQuestion": "When this sequence completes, Ara can take matching flats from tonight's session: every filter at tonight's focus, gain and offset. Panel flats start by themselves at the end (light your panel when notified). When the run ends after sunrise, it is too late for sky flats and Ara does not take them. Otherwise they start by themselves at the next dawn.",
+  "@calibrationAfterRunQuestion": {
+    "description": "Standard's question at the start of a run, 'Capture calibration frames tonight?'. calibrationSkyMoves follows it"
+  },
+  "calibrationAfterRunAbout": "When a sequence completes, Ara can take matching flats from that night's own session: every filter at the night's focus, gain and offset. \"Ask\" asks once at each sequence start. Panel flats start by themselves when the run ends (light your panel when notified). When the run ends after sunrise, it is too late for sky flats and Ara does not take them. Otherwise they start by themselves at the next dawn.",
+  "@calibrationAfterRunAbout": {
+    "description": "Settings, Calibration: what the setting 'Capture calibration after a sequence' does. calibrationSkyMoves follows it"
+  },
   "calibrationLightPrompt": "Put the screen or light box over the scope, then press Resume to take the flats.",
   "@calibrationLightPrompt": {
     "description": "The calibration run's first step with no flat panel: the question its pill asks before the flats"
@@ -11135,6 +11159,18 @@
   "@noticesCategorySafety": {"description": "Notifications list: what a notification is about"},
   "noticesCategoryAlarm": "Alarm",
   "@noticesCategoryAlarm": {"description": "Notifications list: what a notification is about"},
+  "noticeSkyFlatsTooLate": "Too late for twilight flats this morning",
+  "@noticeSkyFlatsTooLate": {"description": "Notification: the run ended after sunrise, or a paused sky-flats run was resumed then. Ara starts such flats by itself only at dawn"},
+  "noticeSkyFlatsTooLateDetail": "The sun is up, so Ara did not take them and the telescope did not move. You can start them from Calibration in the evening.",
+  "@noticeSkyFlatsTooLateDetail": {"description": "The text under noticeSkyFlatsTooLate"},
+  "noticeSkyFlatsNoDawn": "No dawn for sky flats today",
+  "@noticeSkyFlatsNoDawn": {"description": "Notification: in a polar night the sun does not get high enough for twilight flats within a day, so Ara did not start them"},
+  "noticeSkyFlatsNoDawnDetail": "The sun stays too low here today, so Ara did not take them and the telescope did not move. You can take flats with a panel or screen from Calibration.",
+  "@noticeSkyFlatsNoDawnDetail": {"description": "The text under noticeSkyFlatsNoDawn"},
+  "noticeSkyFlatsOtherPlan": "Twilight flats canceled: another plan is running",
+  "@noticeSkyFlatsOtherPlan": {"description": "Notification: twilight flats that Ara starts by itself after a night were not started, or were ended, because another plan runs"},
+  "noticeSkyFlatsOtherPlanDetail": "You can start them from Calibration when the other plan is over.",
+  "@noticeSkyFlatsOtherPlanDetail": {"description": "The text under noticeSkyFlatsOtherPlan"},
   "rigNoticesReview": "Review",
   "@rigNoticesReview": {"description": "Button on a message: opens the list of the rig's notifications"},
   "surveyPictureCredit": "DSS2 color survey (CDS hips2fits)",
