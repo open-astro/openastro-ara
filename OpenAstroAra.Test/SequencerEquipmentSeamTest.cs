@@ -50,6 +50,8 @@ namespace OpenAstroAra.Test {
         // The roles that have moved to a narrow port, or that no instruction takes. Add a role here when its mediator goes.
         [TestCase("WeatherData")]
         [TestCase("FlatDevice")]
+        [TestCase("SafetyMonitor")]
+        [TestCase("Switch")]
         public void A_retired_role_has_no_mediator_left(string role) {
             string[] retired = { $"I{role}Mediator", $"I{role}Consumer", $"Headless{role}Mediator" };
             var assemblies = new[] {

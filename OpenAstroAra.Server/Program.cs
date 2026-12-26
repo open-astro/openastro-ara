@@ -514,9 +514,8 @@ public partial class Program {
         // until each device's connect path lands). Connects to a discovered Alpaca
         // SafetyMonitor and reports live state + IsSafe; covered by the
         // alpaca-sim-integration CI job. One singleton backs BOTH the REST
-        // ISafetyMonitorService and the Sequencer's ISafetyMonitorMediator (§8.1), so
-        // WaitUntilSafe reads the live device (the mediator wiring is below; this
-        // replaces the HeadlessSafetyMonitorMediator stub).
+        // ISafetyMonitorService and the Sequencer's ISafetyMonitorRole (registered below), so
+        // WaitUntilSafe reads the live device.
         builder.Services.AddSingleton<SafetyMonitorService>();
         builder.Services.AddSingleton<ISafetyMonitorService>(sp => sp.GetRequiredService<SafetyMonitorService>());
         // §14e — seventh real device service: live flat device / CoverCalibrator (cover + light)
@@ -1185,7 +1184,7 @@ public partial class Program {
                 // monitor and safety reaction (weather limits too) it asks before it moves the mount. By
                 // hand, like the rest: left out, Resume moves nothing.
                 () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
-                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ISafetyMonitorMediator>(),
+                () => sp.GetService<OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole>(),
                 () => sp.GetService<SafetyReactionService>(),
                 // 2026-12-03 — a user's Resume re-arms the mount's tracking watch, and turns tracking
                 // back on after a hold for a tracking stop.
@@ -1360,15 +1359,14 @@ public partial class Program {
         // The factory ships with structural container prototypes (§38k-3),
         // utility instructions (§38k-4), no-equipment conditions (§38k-7),
         // and the first equipment-bound instruction (§38k-9: WaitUntilSafe
-        // backed by HeadlessSafetyMonitorMediator). Real Alpaca-backed
+        // backed by the SafetyMonitorService). Real Alpaca-backed
         // mediators swap in at this DI registration point as Phase 14e
         // simulator pinning lands; SequenceBodyDeserializer is safe to
         // consume now — unknown $type values still gracefully degrade to
         // UnknownSequenceContainer for unregistered instruction types.
-        // §14e — SafetyMonitor's mediator is the REAL service (registered above), so
-        // WaitUntilSafe reads the live Alpaca device. The other devices remain headless
-        // stubs until their real services land.
-        builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.ISafetyMonitorMediator>(
+        // #1545 / ADR 0023 — the Sequencer's safety monitor is the real SafetyMonitorService
+        // (registered above), so WaitUntilSafe reads the live Alpaca device.
+        builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole>(
             sp => sp.GetRequiredService<SafetyMonitorService>());
         // §14e — the real TelescopeService backs ITelescopeMediator too (replaces
         // HeadlessTelescopeMediator), so SetTracking, Park/UnparkScope, FindHome and
@@ -1437,7 +1435,7 @@ public partial class Program {
                 sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<StoreBackedProfileService>>()));
         builder.Services.AddSingleton<OpenAstroAra.Sequencer.ISequencerFactory>(sp =>
             HeadlessSequencerFactory.WithDefaults(
-                sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ISafetyMonitorMediator>(),
+                sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFocuserMediator>(),

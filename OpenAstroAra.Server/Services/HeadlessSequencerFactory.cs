@@ -170,7 +170,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
     /// dependency tree gets DI-wired.
     /// </summary>
     public static HeadlessSequencerFactory WithDefaults(
-            ISafetyMonitorMediator? safetyMonitorMediator = null,
+            ISafetyMonitorRole? safetyMonitor = null,
             ITelescopeMediator? telescopeMediator = null,
             IGuiderMediator? guiderMediator = null,
             IFocuserMediator? focuserMediator = null,
@@ -193,7 +193,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             OpenAstroAra.Sequencer.Interfaces.IFrameSolveFeed? frameSolveFeed = null,
             OpenAstroAra.Sequencer.Interfaces.IGuidingRestartRecenter? guidingRestartRecenter = null,
             IEquipmentConnections? equipmentConnections = null) =>
-        Build(safetyMonitorMediator, telescopeMediator, guiderMediator, focuserMediator, cameraMediator, rotatorMediator,
+        Build(safetyMonitor, telescopeMediator, guiderMediator, focuserMediator, cameraMediator, rotatorMediator,
             switches, domeMediator, domeFollower, filterWheelMediator,
             profileService, imagingMediator, meridianFlipExecutor, centeringExecutor, autofocusExecutor, imageHistory,
             autofocusConditionGate, flatCaptureExecutor, trackingProbeExecutor, frameQualityFeed, frameSolveFeed,
@@ -206,7 +206,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
         Justification = "The NighttimeCalculator behind the time sources lives as long as the factory, a daemon singleton; its only resource is a 10-minute reference-date timer.")]
     private static HeadlessSequencerFactory Build(
-            ISafetyMonitorMediator? safetyMonitorMediator = null,
+            ISafetyMonitorRole? safetyMonitor = null,
             ITelescopeMediator? telescopeMediator = null,
             IGuiderMediator? guiderMediator = null,
             IFocuserMediator? focuserMediator = null,
@@ -242,7 +242,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         // Prototypes never execute, so a default ActiveProfile + no-op events
         // suffice; reconciling the real user-edited profile (IProfileStore /
         // profile.json) is an execution-engine concern decided later.
-        safetyMonitorMediator ??= new HeadlessSafetyMonitorMediator();
+        safetyMonitor ??= new NoSafetyMonitor();
         telescopeMediator ??= new HeadlessTelescopeMediator();
         guiderMediator ??= new HeadlessGuiderMediator();
         focuserMediator ??= new HeadlessFocuserMediator();
@@ -293,12 +293,9 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // to drop through the twilight altitude); profile-only dep for the observer site.
             [typeof(WaitForSunAltitude)] = () => new WaitForSunAltitude(profileService),
             // §38k-9 — first equipment-bound instruction prototype.
-            // WaitUntilSafe polls ISafetyMonitorMediator.GetInfo() until
-            // IsSafe transitions true; with the headless stub it reports
-            // "not connected" so the JSON path still works for
-            // serialization round-trip + validation while the real
-            // Alpaca-backed wiring is pending.
-            [typeof(WaitUntilSafe)] = () => new WaitUntilSafe(safetyMonitorMediator),
+            // WaitUntilSafe polls ISafetyMonitorRole.GetReading() until
+            // it reads Safe.
+            [typeof(WaitUntilSafe)] = () => new WaitUntilSafe(safetyMonitor),
             // §38k-10 — second equipment-mediator + telescope-bound
             // instruction. SetTracking calls telescopeMediator.SetTrackingMode
             // at Execute time; the headless stub no-ops.
@@ -464,6 +461,11 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             triggers: Instantiate(SequenceKinds.All.Where(e => e.Role == SequenceNodeRole.Trigger), constructors).Cast<ISequenceTrigger>().ToList(),
             // A body naming a provider (the full UI's editor does) resolves through this list.
             dateTimeProviders: timeSources);
+    }
+
+    // The default when no safety monitor is handed in: the prototype constructs, and nothing reads safe.
+    private sealed class NoSafetyMonitor : ISafetyMonitorRole {
+        public SafetyReading GetReading() => SafetyReading.NotConnected;
     }
 
     // The default when no switches are handed in: the prototype constructs, and a run refuses.

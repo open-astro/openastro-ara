@@ -16,10 +16,10 @@ using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
-using OpenAstroAra.Equipment.Equipment.MySafetyMonitor;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.PlateSolving;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem.Telescope;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
@@ -321,8 +321,12 @@ namespace OpenAstroAra.Test {
                         return true;
                     });
 
-                var safety = new Mock<ISafetyMonitorMediator>();
-                safety.Setup(s => s.GetInfo()).Returns(() => new SafetyMonitorInfo { Connected = SkyIsSafe is not null, IsSafe = SkyIsSafe == true });
+                var safety = new Mock<ISafetyMonitorRole>();
+                safety.Setup(s => s.GetReading()).Returns(() => SkyIsSafe switch {
+                    null => SafetyReading.NotConnected,
+                    true => SafetyReading.Safe,
+                    false => SafetyReading.Unsafe,
+                });
 
                 var weather = new Mock<IObservingConditionsService>();
                 weather.Setup(w => w.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => new ObservingConditionsDto(

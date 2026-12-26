@@ -457,7 +457,7 @@ namespace OpenAstroAra.Test {
             Assert.That(reconnector.BootConnectFor(ManualFilterWheelService.Descriptor), Is.Null);
         }
 
-        [Test] public void SafetyMonitor_mediator_is_the_live_service() => AssertLive<ISafetyMonitorMediator, SafetyMonitorService>();
+        [Test] public void The_safety_monitor_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole, SafetyMonitorService>();
         [Test]
         public void The_autofocus_gate_watches_the_live_mount() {
             var gate = app.Services.GetRequiredService<OpenAstroAra.Sequencer.Interfaces.IAutofocusConditionGate>();
@@ -552,7 +552,7 @@ namespace OpenAstroAra.Test {
         public void The_REST_services_and_their_mediator_aliases_are_one_singleton() {
             // Playbook §8.1: one singleton backs both the REST service and the mediator, so a REST
             // connect is what the sequencer sees. A second registration path would split them.
-            AssertSame<ISafetyMonitorService, ISafetyMonitorMediator>();
+            AssertSame<ISafetyMonitorService, OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole>();
             AssertSame<ITelescopeService, ITelescopeMediator>();
             AssertSame<IGuiderService, IGuiderMediator>();
             AssertSame<IFocuserService, IFocuserMediator>();
