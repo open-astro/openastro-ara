@@ -64,10 +64,10 @@ namespace OpenAstroAra.Test {
                 UnattendedShutdownService? unattendedShutdown = null,
                 IProfileStore? profileStore = null, ICalibrationService? calibration = null,
                 INotificationService? notifications = null, string? templateOrigin = null, ICameraService? camera = null,
-                IPolarAlignService? polarAlign = null, ITelescopeService? telescope = null) {
+                IPolarAlignService? polarAlign = null, ITelescopeService? telescope = null, (Guid Id, JsonElement Body)? otherPlan = null) {
             factory ??= HeadlessSequencerFactory.WithDefaults();
             var deserializer = new SequenceBodyDeserializer(factory);
-            var fake = new FakeSequenceService(id, body, templateOrigin);
+            var fake = new FakeSequenceService(id, body, templateOrigin, otherPlan);
             var told = ws is null ? null : new RunEventLog(ws);
             var svc = new SequencerService(deserializer, ws: told, sequencesResolver: () => fake, checkpoint: null,
                 frames: frames, unattendedShutdown: unattendedShutdown,
@@ -1292,13 +1292,16 @@ namespace OpenAstroAra.Test {
         // What the daemon hears of its sky flats after a night: the notices it posts, and the plan it asked for.
         private sealed class SkyFlatsAfterARun {
             public Guid FlatsId { get; } = Guid.NewGuid();
+            /// <summary>Another plan of the user, stored beside the flats.</summary>
+            public Guid OtherPlanId { get; } = Guid.NewGuid();
             public SequencerService Service { get; }
+            private readonly RecordingWsBroadcaster _ws = new();
             private readonly Guid _sessionId = Guid.NewGuid();
             private readonly List<NotificationDto> _said = [];
             private readonly List<MatchingFlatsRequestDto> _asked = [];
 
             /// <param name="site">Null: no site is set.</param>
-            public SkyFlatsAfterARun((double Latitude, double Longitude)? site, double sunSetting = -9, int frames = 30, JsonElement? body = null, HeadlessSequencerFactory? factory = null) {
+            public SkyFlatsAfterARun((double Latitude, double Longitude)? site, double sunSetting = -9, int frames = 30, JsonElement? body = null, HeadlessSequencerFactory? factory = null, double otherPlanSeconds = 3600) {
                 var profile = ProfileWithCaptureDefault("sky_at_twilight");
                 var policies = profile.Object.GetSafetyPolicies() with { SkyFlatSunAltitude = sunSetting };
                 profile.Setup(p => p.GetSafetyPolicies()).Returns(policies);
@@ -1314,13 +1317,17 @@ namespace OpenAstroAra.Test {
                 var notifications = new Mock<INotificationService>();
                 notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
                     .Callback<NotificationDto, CancellationToken>((n, _) => { lock (_said) { _said.Add(n); } }).Returns(Task.CompletedTask);
-                Service = BuildService(FlatsId, body ?? BuildBody(c => c.Items.Add(new Annotation { Name = "one" })), new RecordingWsBroadcaster(),
-                    profileStore: profile.Object, calibration: calibration.Object, notifications: notifications.Object, factory: factory);
+                Service = BuildService(FlatsId, body ?? BuildBody(c => c.Items.Add(new Annotation { Name = "one" })), _ws,
+                    profileStore: profile.Object, calibration: calibration.Object, notifications: notifications.Object, factory: factory,
+                    otherPlan: (OtherPlanId, BuildBody(c => c.Items.Add(new WaitForTimeSpan { Time = otherPlanSeconds }))));
             }
 
             public Task TheNightEnds(DateTimeOffset? at = null) => Service.ExecuteAutoFlatsAsync(Guid.NewGuid(), _sessionId, "sky_at_twilight", at);
             public NotificationDto[] Said { get { lock (_said) { return [.. _said]; } } }
             public MatchingFlatsRequestDto Asked => _asked.Single();
+            /// <summary>When the flats and the other plan began and ended, in order.</summary>
+            public string Told => string.Join(", ", _ws.Records.Where(r => r.Type is "sequence.started" or "sequence.stopped" or "sequence.complete")
+                .Select(r => (r.Payload.GetProperty("sequence_id").GetString() == FlatsId.ToString() ? "flats " : "plan ") + r.Type["sequence.".Length..]));
         }
 
         [TestCase(-5, false, "is running — the telescope moves")]
@@ -1409,6 +1416,63 @@ namespace OpenAstroAra.Test {
                 Assert.That(end.ReasonText, Does.StartWith("Too late for twilight flats this morning."));
                 Assert.That(night.Said.Count(n => n.RelatedEntityId == "flats.sky_too_late"), Is.EqualTo(1));
             });
+        }
+
+        // A short run ends at dusk, its flats wait all night, and the user starts the main plan: at dawn the flats would turn the
+        // telescope away from it.
+        [Test]
+        public async Task A_plan_that_starts_ends_the_sky_flats_that_Ara_started_before_its_own_first_step() {
+            var factory = HeadlessSequencerFactory.WithDefaults();
+            factory.Items.Add(new SlowToStopItem());
+            var night = new SkyFlatsAfterARun(SkyFlatsPlanTest.WhereTheSunIsAt(-5, evening: true), factory: factory,
+                body: BuildBody(c => c.Items.Add(new SlowToStopItem()), factory), otherPlanSeconds: 0);
+            await night.TheNightEnds();
+            await WaitForInstructionInFlightAsync(night.Service, night.FlatsId, 0);
+
+            await night.Service.StartAsync(night.OtherPlanId, StartReq, null, CancellationToken.None);
+            await WaitForTerminalAsync(night.Service, night.OtherPlanId);
+
+            Assert.That(night.Told, Is.EqualTo("flats started, flats stopped, plan started, plan complete"), "the flats let go of the mount and the camera first");
+            Assert.That(night.Said.Length, Is.EqualTo(2), "the flats are armed, then canceled");
+            Assert.That(night.Said[1].Title, Is.EqualTo("Twilight flats canceled: another plan is running"));
+        }
+
+        // Two plans run, and the first one ends: its flats would stop the guiding and the tracking of the other at once.
+        [Test]
+        public async Task A_night_that_ends_while_another_plan_runs_starts_no_sky_flats_and_says_so() {
+            var night = new SkyFlatsAfterARun(SkyFlatsPlanTest.WhereTheSunIsAt(-5));
+            await night.Service.StartAsync(night.OtherPlanId, StartReq, null, CancellationToken.None);
+            await WaitForStateAsync(night.Service, night.OtherPlanId, SequenceRunState.Running);
+
+            await night.TheNightEnds();
+
+            var notice = night.Said.Single();
+            var run = await night.Service.GetRunStateAsync(night.FlatsId, CancellationToken.None);
+            var other = await night.Service.GetRunStateAsync(night.OtherPlanId, CancellationToken.None);
+            await night.Service.AbortAsync(night.OtherPlanId, null, CancellationToken.None);
+            Assert.Multiple(() => {
+                Assert.That(run, Is.Null);
+                Assert.That(other!.State, Is.EqualTo(SequenceRunState.Running));
+                Assert.That(notice.Title, Is.EqualTo("Twilight flats canceled: another plan is running"));
+                Assert.That(notice.Message, Does.Contain("from Calibration when the other plan is over"));
+                Assert.That((notice.RelatedEntityType, notice.RelatedEntityId), Is.EqualTo(("condition", "flats.sky_other_plan")));
+                Assert.That(notice.Severity, Is.EqualTo(NotificationSeverity.Warning), "Simple shows nothing less");
+            });
+        }
+
+        [Test]
+        public async Task A_plan_that_starts_does_not_end_flats_that_a_person_started() {
+            var night = new SkyFlatsAfterARun(SkyFlatsPlanTest.WhereTheSunIsAt(-5), body: BuildBody(c => c.Items.Add(new WaitForTimeSpan { Time = 3600 })), otherPlanSeconds: 0);
+            await night.Service.StartAsync(night.FlatsId, StartReq, null, CancellationToken.None);
+            await WaitForStateAsync(night.Service, night.FlatsId, SequenceRunState.Running);
+
+            await night.Service.StartAsync(night.OtherPlanId, StartReq, null, CancellationToken.None);
+            await WaitForTerminalAsync(night.Service, night.OtherPlanId);
+
+            var flats = await night.Service.GetRunStateAsync(night.FlatsId, CancellationToken.None);
+            await night.Service.AbortAsync(night.FlatsId, null, CancellationToken.None);
+            Assert.That(flats!.State, Is.EqualTo(SequenceRunState.Running));
+            Assert.That(night.Said, Is.Empty);
         }
 
         [Test]
@@ -3135,18 +3199,20 @@ namespace OpenAstroAra.Test {
             private readonly Guid _id;
             private readonly JsonElement? _body;
             private readonly string? _templateOrigin;
-            public FakeSequenceService(Guid id, JsonElement? body, string? templateOrigin = null) {
+            private readonly (Guid Id, JsonElement Body)? _otherPlan;
+            public FakeSequenceService(Guid id, JsonElement? body, string? templateOrigin = null, (Guid Id, JsonElement Body)? otherPlan = null) {
                 _id = id;
                 _body = body;
                 _templateOrigin = templateOrigin;
+                _otherPlan = otherPlan;
             }
 
             public Task<SequenceDto?> GetAsync(Guid id, CancellationToken ct) {
-                if (id != _id || _body is null) return Task.FromResult<SequenceDto?>(null);
+                if ((id == _id ? _body : id == _otherPlan?.Id ? _otherPlan?.Body : null) is not { } body) return Task.FromResult<SequenceDto?>(null);
                 return Task.FromResult<SequenceDto?>(new SequenceDto(
                     Id: id, Name: "Test", Description: null,
                     CreatedUtc: DateTimeOffset.UnixEpoch, ModifiedUtc: DateTimeOffset.UnixEpoch,
-                    Body: _body.Value, TemplateOrigin: _templateOrigin));
+                    Body: body, TemplateOrigin: _templateOrigin));
             }
 
             public Task<CursorPage<SequenceListItemDto>> ListAsync(int limit, string? cursor, CancellationToken ct) => throw new NotSupportedException();
@@ -3233,6 +3299,24 @@ namespace OpenAstroAra.Test {
             }
 
             public override object Clone() => new FailsAfterTheUsersPauseItem(this);
+        }
+
+        /// <summary>A step that needs a moment to end after a Stop, as a mount that is turning does.</summary>
+        [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.OptIn)]
+        private sealed class SlowToStopItem : OpenAstroAra.Sequencer.SequenceItem.SequenceItem {
+            public SlowToStopItem() { }
+
+            private SlowToStopItem(SlowToStopItem cloneMe) : base(cloneMe) { }
+
+            public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+                try {
+                    await Task.Delay(Timeout.Infinite, token);
+                } finally {
+                    await Task.Delay(400, CancellationToken.None);
+                }
+            }
+
+            public override object Clone() => new SlowToStopItem(this);
         }
 
         private sealed class AlwaysThrowingItem : OpenAstroAra.Sequencer.SequenceItem.SequenceItem {

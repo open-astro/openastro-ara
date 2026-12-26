@@ -16,5 +16,9 @@ import '../state/notifications/rig_notices_state.dart';
     title: l.noticeSkyFlatsNoDawn,
     message: l.noticeSkyFlatsNoDawnDetail,
   ),
+  RigCondition.skyFlatsOtherPlan => (
+    title: l.noticeSkyFlatsOtherPlan,
+    message: l.noticeSkyFlatsOtherPlanDetail,
+  ),
   _ => (title: n.title, message: n.message),
 };

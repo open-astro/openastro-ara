@@ -8597,6 +8597,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'The sun stays too low here today, so Ara did not take them and the telescope did not move. You can take flats with a panel or screen from Calibration.';
 
   @override
+  String get noticeSkyFlatsOtherPlan =>
+      'Twilight flats canceled: another plan is running';
+
+  @override
+  String get noticeSkyFlatsOtherPlanDetail =>
+      'Both would use the telescope and the camera, so Ara does not take them. You can start them from Calibration when the other plan is over.';
+
+  @override
   String get rigNoticesReview => 'Review';
 
   @override

@@ -14160,6 +14160,18 @@ abstract class AppLocalizations {
   /// **'The sun stays too low here today, so Ara did not take them and the telescope did not move. You can take flats with a panel or screen from Calibration.'**
   String get noticeSkyFlatsNoDawnDetail;
 
+  /// Notification: twilight flats that Ara starts by itself after a night were not started, or were ended, because another plan runs
+  ///
+  /// In en, this message translates to:
+  /// **'Twilight flats canceled: another plan is running'**
+  String get noticeSkyFlatsOtherPlan;
+
+  /// The text under noticeSkyFlatsOtherPlan
+  ///
+  /// In en, this message translates to:
+  /// **'Both would use the telescope and the camera, so Ara does not take them. You can start them from Calibration when the other plan is over.'**
+  String get noticeSkyFlatsOtherPlanDetail;
+
   /// Button on a message: opens the list of the rig's notifications
   ///
   /// In en, this message translates to:

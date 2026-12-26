@@ -183,7 +183,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         // calibration frames tonight?" about it (and queuing flats of the flats) is the prompt that
         // met a user retaking flats for an earlier night.
         var calibrationRun = await IsCalibrationSequenceAsync(id, ct).ConfigureAwait(false);
-        return await StartCoreAsync(id, request, idempotencyKey, announceAutoFlats: !calibrationRun).ConfigureAwait(false);
+        StartCore(id, announceAutoFlats: !calibrationRun);
+        return PlaceholderEquipmentHelpers.Accepted("sequencer.start", idempotencyKey);
     }
 
     internal const string CalibrationTemplateOriginPrefix = "calibration:";
@@ -207,7 +208,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     // §48 — the auto-started end-of-session flats run must not itself announce
     // (a prompt asking whether to calibrate the calibration run, or a re-tagged
     // profile default re-executing against the flats-only session — #735 review).
-    internal Task<OperationAcceptedDto> StartCoreAsync(Guid id, SequenceStartRequestDto request, string? idempotencyKey, bool announceAutoFlats, bool nextDawnOnly = false) {
+    // False when no new run began: a live run already owns the slot (idempotent), or TryReserveRun refused it.
+    private bool StartCore(Guid id, bool announceAutoFlats, bool nextDawnOnly = false) {
         _unattendedShutdown?.NotifyUserActivity("sequencer.start");
         // Atomically reserve the run slot BEFORE any async work. Two concurrent
         // starts for the same id otherwise both pass a separate guard and both
@@ -215,13 +217,11 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         // takes this fresh run; a live (non-terminal) run keeps the slot; a
         // finished run is replaced (restart allowed). We own the run iff the
         // returned reference is ours.
-        var run = TryReserveRun(id);
+        var run = TryReserveRun(id, nextDawnOnly);
         if (run is null) {
-            // A live run already owns the slot — idempotent.
-            return Task.FromResult(PlaceholderEquipmentHelpers.Accepted("sequencer.start", idempotencyKey));
+            return false;
         }
         PruneTerminalRuns();
-        run.NextDawnOnly = nextDawnOnly;
 
         // Assign the worker synchronously — before any await — so
         // IHostedService.StopAsync always finds a Worker to await (closes the
@@ -243,7 +243,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             var runId = run.RunId;
             _ = Task.Run(() => EmitAutoFlatsAnnouncementAsync(id, runId, autoFlatsToken), CancellationToken.None);
         }
-        return Task.FromResult(PlaceholderEquipmentHelpers.Accepted("sequencer.start", idempotencyKey));
+        return true;
     }
 
     // Worker entry: load + deserialize the body, then drive it. Split from
@@ -283,6 +283,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             return;
         }
 
+        await EndOwnSkyFlatsAsync(id, run.Cts.Token);
         // §28 — checkpoint from start-of-run so the §28.2 reconciler can spot an
         // interrupted run. Claim ownership first so this run's writes/clear win.
         ClaimCheckpoint(run);
@@ -1159,12 +1160,18 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     /// installed (lost the race) is disposed here so its CTS never leaks — and
     /// because the disposal stays local to this helper, the run the caller uses is
     /// provably never disposed.
+    /// #1185 — sky flats that Ara starts by itself (<paramref name="nextDawnOnly"/>) get no slot while another run is
+    /// live. They look for one after they took the slot, so a plan that starts at the same moment either is seen here
+    /// or sees them (<see cref="EndOwnSkyFlatsAsync"/>).
     /// </summary>
-    private RunState? TryReserveRun(Guid id) {
-        var run = new RunState { EstimateCacheTtlMs = EstimateCacheTtlMsForTests };
+    private RunState? TryReserveRun(Guid id, bool nextDawnOnly) {
+        var run = new RunState { EstimateCacheTtlMs = EstimateCacheTtlMsForTests, NextDawnOnly = nextDawnOnly };
         var reserved = _runs.AddOrUpdate(id, run, (_, existing) => IsTerminal(existing.State) ? run : existing);
         if (ReferenceEquals(reserved, run)) {
-            return run;
+            if (!nextDawnOnly || !_runs.Any(kv => kv.Key != id && !IsTerminal(kv.Value.State))) {
+                return run;
+            }
+            _runs.TryRemove(new System.Collections.Generic.KeyValuePair<Guid, RunState>(id, run));
         }
         run.Dispose();
         return null;
@@ -2029,9 +2036,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             get => Volatile.Read(ref _autoFlatsChoice);
             set => Volatile.Write(ref _autoFlatsChoice, value);
         }
-        /// <summary>#1185 — sky flats that Ara started by itself (<see cref="SequenceRootContainer.NextDawnOnly"/>).
-        /// Set before the worker starts.</summary>
-        public bool NextDawnOnly { get; set; }
+        /// <summary>#1185 — sky flats that Ara started by itself (<see cref="SequenceRootContainer.NextDawnOnly"/>).</summary>
+        public bool NextDawnOnly { get; init; }
         public int? CurrentInstructionIndex { get; private set; }   // wired with instruction-level hooks (deferred)
         public string? CurrentInstructionDescription { get; private set; }
         public int InstructionsCompleted { get; private set; }            // wired with instruction-level hooks (deferred)

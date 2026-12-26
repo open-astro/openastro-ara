@@ -2341,6 +2341,8 @@
   "noticeSkyFlatsTooLateDetail": "O sol já nasceu: o Ara não fez os flats e o telescópio não se moveu. Você pode começá-los em Calibração ao anoitecer.",
   "noticeSkyFlatsNoDawn": "Hoje não há amanhecer para os flats de céu",
   "noticeSkyFlatsNoDawnDetail": "O sol fica baixo demais aqui hoje: o Ara não fez os flats e o telescópio não se moveu. Você pode fazer flats com um painel ou uma tela em Calibração.",
+  "noticeSkyFlatsOtherPlan": "Flats de crepúsculo cancelados: outro plano está em execução",
+  "noticeSkyFlatsOtherPlanDetail": "Os dois usariam o telescópio e a câmera, então o Ara não faz esses flats. Você pode começá-los em Calibração quando o outro plano terminar.",
   "rigNoticesReview": "Ver",
   "surveyPictureCredit": "Levantamento colorido DSS2 (CDS hips2fits)",
   "unsavedAsk": "Descartar suas alterações?",

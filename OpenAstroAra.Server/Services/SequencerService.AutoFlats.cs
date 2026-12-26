@@ -38,7 +38,8 @@ namespace OpenAstroAra.Server.Services;
 /// (since §48.4) "sky_at_twilight" generates the sky-flats sequence and ALSO starts it
 /// immediately — the sky sequence carries its own <c>WaitForSunAltitude</c> gate, so starting
 /// it just parks the run on the wait until the next dawn. A run that ends by day starts none
-/// (#1185): the telescope would move by itself in the evening, when nobody asked for it.
+/// (#1185): the telescope would move by itself in the evening, when nobody asked for it. Nor does a run that
+/// ends while another one is live, and a plan that starts ends such flats: both would use the one telescope.
 /// One singleton serves both
 /// <see cref="ISequencerService"/> and <see cref="IAutoFlatsService"/> (§8.1 pattern).
 /// </summary>
@@ -97,7 +98,7 @@ public sealed partial class SequencerService : IAutoFlatsService {
     }
 
     // Background WS announcement only — the run's choice was already set
-    // synchronously by StartCoreAsync.
+    // synchronously by StartCore.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Background announce boundary: a WS fault must never affect the run that just started; logged, never rethrown.")]
     private async Task EmitAutoFlatsAnnouncementAsync(Guid sequenceId, Guid runId, string token) {
@@ -172,9 +173,10 @@ public sealed partial class SequencerService : IAutoFlatsService {
             // wait until dawn brightens.
             // announce:false — the flats run must not prompt about calibrating the calibration,
             // nor re-tag itself for a second execute pass.
-            await StartCoreAsync(flatsId,
-                new SequenceStartRequestDto(DryRun: false, StartFromInstructionIndex: null, ContinueOnRecoverableErrors: false),
-                idempotencyKey: null, announceAutoFlats: false, nextDawnOnly: skyFlavor).ConfigureAwait(false);
+            if (!StartCore(flatsId, announceAutoFlats: false, nextDawnOnly: skyFlavor)) {
+                await SkyFlatsGiveWayAsync(flatsId).ConfigureAwait(false);
+                return;
+            }
             LogAutoFlatsStarted(sequenceId, flatsId, generated.TotalFlatFrames);
             if (skyFlavor) {
                 await NotifyAutoFlatsQuietlyAsync("Twilight sky flats armed",
@@ -238,6 +240,29 @@ public sealed partial class SequencerService : IAutoFlatsService {
             "The sun stays too low here today, so Ara did not take them and the telescope did not move. You can take flats with a panel or screen from Calibration.",
             NotificationConditions.SkyFlatsNoDawn)
         : NotifyAutoFlatsQuietlyAsync(SkyFlatsTooLateTitle, SkyFlatsTooLateMessage, NotificationConditions.SkyFlatsTooLate);
+
+    /// <summary>#1185 — a plan starts: sky flats that Ara started by itself end first, or they would turn the telescope away
+    /// from it at dawn. Comes back when their last step has let go of the mount and the camera, or when the new run is stopped.</summary>
+    private async Task EndOwnSkyFlatsAsync(Guid startedId, CancellationToken startedToken) {
+        foreach (var (id, flats) in _runs) {
+            if (id == startedId || !flats.NextDawnOnly) {
+                continue;
+            }
+            if (await RequestCancelAsync(id, SequenceRunState.Stopped).ConfigureAwait(false)) {
+                await SkyFlatsGiveWayAsync(id).ConfigureAwait(false);
+            }
+            if (flats.Worker is { } worker) {
+                await worker.WaitAsync(startedToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+        }
+    }
+
+    private Task SkyFlatsGiveWayAsync(Guid flatsId) {
+        LogAutoFlatsGiveWay(flatsId);
+        return NotifyAutoFlatsQuietlyAsync("Twilight flats canceled: another plan is running",
+            "Both would use the telescope and the camera, so Ara does not take them. You can start them from Calibration when the other plan is over.",
+            NotificationConditions.SkyFlatsOtherPlan);
+    }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Preference persistence is best-effort; a store fault must not fail the decision. Logged.")]
@@ -321,4 +346,7 @@ public sealed partial class SequencerService : IAutoFlatsService {
 
     [LoggerMessage(EventId = 4810, Level = LogLevel.Warning, Message = "§48 flats notification post failed (best-effort)")]
     private partial void LogAutoFlatsNotifyFailed(Exception exception);
+
+    [LoggerMessage(EventId = 4811, Level = LogLevel.Information, Message = "§48 sky flats {FlatsSequenceId} not taken: another plan is running")]
+    private partial void LogAutoFlatsGiveWay(Guid flatsSequenceId);
 }
