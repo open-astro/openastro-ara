@@ -845,9 +845,21 @@ only opens a window: nothing happens before you press **Shut down** in it.
   computer any more then, so wait longer if one of its lights still flickers. If the rig answers again,
   the window says that it did not shut down.
 
-**Restart instead** in the same window does the same, but restarts the computer. Ara connects again by
-itself after a minute or two and says that the rig is back. After five minutes without it, Ara says
-what to check.
+When the power may go, the window also reminds you to put the cover on the telescope and to switch the
+mount off.
+
+**Keep the computer on** in the same window ends the night in the same way, but the rig's computer
+stays on, for example to copy the night's pictures. The window then reads **End the night**, and so does
+its button. The mount choice, the warm-up, Cancel and Emergency Stop are the same. At the end the window
+says "The rig is done for the night" and what is left to do: cover the telescope and switch the mount
+off. The computer still runs, so shut it down with the power button before you cut its power. If the
+mount is not at rest, the rig stops there and says why, as with a shutdown. If Ara loses contact on the
+way, the rig goes on, and the window says how it ended when Ara has contact again. A rig that Ara cannot
+shut down, because a part of its software is missing, offers only this.
+
+**Restart instead** in the same window does the same as a shutdown, but restarts the computer. Ara
+connects again by itself after a minute or two and says that the rig is back. After five minutes
+without it, Ara says what to check.
 
 With no rig connected the button is off. A rig with older software cannot be shut down with it: it
 would move the mount without asking you, so Ara says that the rig needs an update.
