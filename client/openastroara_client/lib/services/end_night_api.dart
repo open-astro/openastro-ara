@@ -39,10 +39,14 @@ class EndNightApi {
   /// Throws a [Refusal] when the rig says no.
   Future<EndNightStatus> start({
     required ShutdownMount mount,
-    required bool restart,
+    required ShutdownThen then,
   }) => _send(_path, {
     'mount': mount.name,
-    if (restart) 'restart_host': true,
+    ...switch (then) {
+      ShutdownThen.shutDown => const {},
+      ShutdownThen.restart => const {'restart_host': true},
+      ShutdownThen.keepOn => const {'shut_down_host': false},
+    },
   });
 
   Future<EndNightStatus> cancel() => _send('$_path/cancel', null);

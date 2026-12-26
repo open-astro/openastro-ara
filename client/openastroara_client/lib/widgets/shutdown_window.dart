@@ -57,7 +57,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
 
   // Asked anew every time: the mount moves only when it was chosen for now.
   var _mount = ShutdownMount.leave;
-  var _restart = false;
+  var _then = ShutdownThen.shutDown;
 
   /// Runs for [_kDoublePress].
   Timer? _changed;
@@ -107,7 +107,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
       _justChanged();
       setState(() {
         _mount = ShutdownMount.leave;
-        _restart = false;
+        _then = ShutdownThen.shutDown;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _scope.requestFocus();
@@ -115,6 +115,8 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
     });
     ref.listen(shutdownProvider.select((s) => s.stage), (_, stage) {
       if (stage == ShutdownStage.steps) _justChanged();
+      // What it says now begins at the top, wherever the last text was read to.
+      if (_scroll.hasClients) _scroll.jumpTo(0);
     });
     // What an Emergency Stop did has to be read, and it shows under the window.
     ref.listen(emergencyStopInFlightProvider, (_, onItsWay) {
@@ -417,7 +419,11 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
       onPressed: _meant(_shutdown.hide),
       child: Text(l.shutdownClose),
     );
-    final going = now.restart ? l.shutdownRestarting : l.shutdownGoing;
+    final going = switch (now.then) {
+      ShutdownThen.shutDown => l.shutdownGoing,
+      ShutdownThen.restart => l.shutdownRestarting,
+      ShutdownThen.keepOn => l.shutdownEnding,
+    };
     final steps = _Steps(
       now,
       // Without a link the last reading is an old one.
@@ -439,7 +445,10 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
         [
           steps,
           if (!ref.watch(serverLinkUpProvider))
-            note(l.shutdownLinkLost, warn: true)
+            note(
+              now.keepsOn ? l.shutdownLinkLostKeepOn : l.shutdownLinkLost,
+              warn: true,
+            )
           else if (now.status?.cancelRequested ?? false)
             note(l.shutdownCancelling)
           else
@@ -457,9 +466,11 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
                 minimumSize: side ? const Size(44, 50) : null,
               ),
               onPressed: now.sending ? null : _meant(_shutdown.cancel),
-              child: Text(
-                now.restart ? l.shutdownCancelRestart : l.shutdownCancel,
-              ),
+              child: Text(switch (now.then) {
+                ShutdownThen.shutDown => l.shutdownCancel,
+                ShutdownThen.restart => l.shutdownCancelRestart,
+                ShutdownThen.keepOn => l.shutdownCancelKeepOn,
+              }),
             ),
           close,
         ],
@@ -469,9 +480,29 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
         [note(l.shutdownCancelled), steps],
         [close],
       ),
+      // How it ended went with the rig's restart.
+      ShutdownStage.stopped when now.cameBack => (
+        l.shutdownAnewTitle,
+        [note(l.shutdownAnew, warn: true)],
+        [close],
+      ),
       ShutdownStage.stopped => (
-        l.shutdownStoppedTitle,
+        now.keepsOn ? l.shutdownUnfinishedTitle : l.shutdownStoppedTitle,
         [..._whyStopped(l, now.status, note), steps],
+        [close],
+      ),
+      ShutdownStage.done => (
+        l.shutdownDoneTitle,
+        [
+          _Note(
+            l.shutdownDone,
+            icon: Icons.check_circle_outline,
+            color: AraColors.accentConnected,
+          ),
+          note(l.shutdownCover),
+          if (cold) note(l.shutdownMaybeCold, warn: true),
+          steps,
+        ],
         [close],
       ),
       ShutdownStage.goingDown => (
@@ -506,6 +537,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
             icon: Icons.check_circle_outline,
             color: AraColors.accentConnected,
           ),
+          note(l.shutdownCover),
           if (cold) note(l.shutdownMaybeCold, warn: true),
         ],
         [close],
@@ -563,10 +595,9 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
     Widget close, {
     bool side = false,
   }) {
-    final can = now.status?.hostActions;
-    final restart =
-        can != null && can.contains('restart') && (_restart || can.length == 1);
-    final title = restart ? l.shutdownRestartTitle : l.shutdownTitle;
+    final can = now.status?.choices ?? const <ShutdownThen>[];
+    final then = can.contains(_then) ? _then : can.firstOrNull;
+    final (title, go, icon) = _named(l, then);
     (String, List<Widget>, List<Widget>) only(String text) => (
       title,
       [Text(text, key: const Key('shutdown-no-start'), style: kSimpleText)],
@@ -577,8 +608,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
       return now.error == null ? only(l.shutdownAsking) : (title, [], [close]);
     }
     // ADR 0017 and the mount rule: an older daemon would move the mount unasked.
-    if (can == null) return only(l.shutdownOldRig);
-    if (can.isEmpty) return only(l.shutdownNoHelper);
+    if (then == null) return only(l.shutdownOldRig);
 
     final mount = ref.watch(mountProvider).value;
     final connected = mount?.isConnected ?? false;
@@ -633,13 +663,27 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
             if (camera.coolerOn) l.shutdownWillWarm,
           ] else if (camera != null && !camera.isDisconnected)
             l.shutdownCameraLost,
-          restart ? l.shutdownWillRestart : l.shutdownWillGoOff,
+          switch (then) {
+            ShutdownThen.shutDown => l.shutdownWillGoOff,
+            ShutdownThen.restart => l.shutdownWillRestart,
+            ShutdownThen.keepOn => l.shutdownWillStayOn,
+          },
     ];
+    // The computer can only stay on: why there is no more to choose.
+    final noHelper = can.length == 1
+        ? Text(l.shutdownNoHelper, style: kSimpleText)
+        : null;
+    final others = _instead(
+      l,
+      [for (final c in can) if (c != then) c],
+      enabled: !now.sending,
+    );
     if (side) {
       return (
         title,
         [
           ?_planWarning(l),
+          ?noHelper,
           if (choices)
             // Large text: a line each.
             MediaQuery.textScalerOf(context).scale(1) > 1.3
@@ -661,26 +705,16 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
                 ),
             ],
           ),
+          ?others,
         ],
         [
-          if (can.length > 1)
-            FilledButton(
-              key: const Key('shutdown-other'),
-              style: PhoneFoot.quiet,
-              onPressed: now.sending
-                  ? null
-                  : _meant(() => _chosen(() => _restart = !_restart)),
-              child: Text(
-                restart ? l.shutdownInstead : l.shutdownRestartInstead,
-              ),
-            ),
           FilledButton(
             key: const Key('shutdown-go'),
             style: PhoneFoot.main,
             onPressed: now.sending
                 ? null
-                : _meant(() => _shutdown.start(mount: move, restart: restart)),
-            child: Text(restart ? l.shutdownGoRestart : l.shutdownGo),
+                : _meant(() => _shutdown.start(mount: move, then: then)),
+            child: Text(go),
           ),
         ],
       );
@@ -689,6 +723,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
       title,
       [
         ?_planWarning(l),
+        ?noHelper,
         Text(l.shutdownWhatHappens, style: kSimpleText),
         _Happens(happens),
         if (choices) ...[
@@ -701,23 +736,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
           ),
           mountChoices,
         ],
-        if (can.length > 1)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              key: const Key('shutdown-other'),
-              onPressed: now.sending
-                  ? null
-                  : _meant(() => _chosen(() => _restart = !_restart)),
-              icon: Icon(
-                restart ? Icons.power_settings_new : Icons.restart_alt,
-                size: 18,
-              ),
-              label: Text(
-                restart ? l.shutdownInstead : l.shutdownRestartInstead,
-              ),
-            ),
-          ),
+        ?others,
       ],
       [
         close,
@@ -725,13 +744,60 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
           key: const Key('shutdown-go'),
           onPressed: now.sending
               ? null
-              : _meant(() => _shutdown.start(mount: move, restart: restart)),
-          icon: Icon(
-            restart ? Icons.restart_alt : Icons.power_settings_new,
-            size: 18,
-          ),
-          label: Text(restart ? l.shutdownGoRestart : l.shutdownGo),
+              : _meant(() => _shutdown.start(mount: move, then: then)),
+          icon: Icon(icon, size: 18),
+          label: Text(go),
         ),
+      ],
+    );
+  }
+
+  /// The window's title, its button and that one's icon.
+  (String, String, IconData) _named(AppLocalizations l, ShutdownThen? then) =>
+      switch (then) {
+        ShutdownThen.shutDown || null => (
+          l.shutdownTitle,
+          l.shutdownGo,
+          Icons.power_settings_new,
+        ),
+        ShutdownThen.restart => (
+          l.shutdownRestartTitle,
+          l.shutdownGoRestart,
+          Icons.restart_alt,
+        ),
+        ShutdownThen.keepOn => (
+          l.shutdownKeepOnTitle,
+          l.shutdownGoKeepOn,
+          Icons.bedtime_outlined,
+        ),
+      };
+
+  /// The quiet buttons that turn the whole window into one of [others].
+  Widget? _instead(
+    AppLocalizations l,
+    List<ShutdownThen> others, {
+    required bool enabled,
+  }) {
+    if (others.isEmpty) return null;
+    final simple = ref.watch(simpleModeActiveProvider);
+    return Wrap(
+      spacing: AraSpace.s8,
+      runSpacing: AraSpace.s8,
+      children: [
+        for (final other in others)
+          TextButton.icon(
+            key: Key('shutdown-instead-${other.name}'),
+            style: simple ? PhoneFoot.quiet : null,
+            onPressed: enabled
+                ? _meant(() => _chosen(() => _then = other))
+                : null,
+            icon: Icon(_named(l, other).$3, size: 18),
+            label: Text(switch (other) {
+              ShutdownThen.shutDown => l.shutdownInstead,
+              ShutdownThen.restart => l.shutdownRestartInstead,
+              ShutdownThen.keepOn => l.shutdownKeepOnInstead,
+            }),
+          ),
       ],
     );
   }
@@ -957,7 +1023,11 @@ class _Steps extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final steps = now.status?.steps ?? const [];
+    final steps = [
+      for (final s in now.status?.steps ?? const <EndNightStep>[])
+        // The rig lists it also when nobody asked for it.
+        if (!now.keepsOn || s.id != EndNightSteps.hostPoweroff) s,
+    ];
     final ended =
         now.stage == ShutdownStage.cancelled ||
         now.stage == ShutdownStage.stopped;

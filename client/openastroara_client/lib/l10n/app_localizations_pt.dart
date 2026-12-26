@@ -10198,6 +10198,53 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get shutdownTipEnding =>
+      'Ending the night: press to see how far it is';
+
+  @override
+  String get shutdownKeepOnTitle => 'End the night';
+
+  @override
+  String get shutdownWillStayOn => 'The rig\'s computer stays on.';
+
+  @override
+  String get shutdownGoKeepOn => 'End the night';
+
+  @override
+  String get shutdownKeepOnInstead => 'Keep the computer on';
+
+  @override
+  String get shutdownEnding => 'Ending the night';
+
+  @override
+  String get shutdownCancelKeepOn => 'Cancel';
+
+  @override
+  String get shutdownLinkLostKeepOn =>
+      'Ara has no contact with the rig now. The rig goes on by itself, and its computer stays on. When Ara has contact again, this window says how it ended.';
+
+  @override
+  String get shutdownUnfinishedTitle => 'Not every step was done';
+
+  @override
+  String get shutdownAnewTitle => 'The rig started again';
+
+  @override
+  String get shutdownAnew =>
+      'Ara cannot see whether every step was done. Check the mount and the camera.';
+
+  @override
+  String get shutdownDoneTitle => 'The rig is done for the night';
+
+  @override
+  String get shutdownDone =>
+      'The rig\'s computer is still on. Before you cut its power, shut it down with the power button.';
+
+  @override
+  String get shutdownCover =>
+      'Put the cover on the telescope and switch the mount off.';
+
+  @override
   String equipmentWaiting(String device) {
     String _temp0 = intl.Intl.selectLogic(device, {
       'camera': 'Waiting for the camera',
@@ -22878,6 +22925,53 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String shutdownFailed(String why) {
     return 'Não deu certo: $why';
   }
+
+  @override
+  String get shutdownTipEnding =>
+      'Encerrando a noite: toque para ver o andamento';
+
+  @override
+  String get shutdownKeepOnTitle => 'Encerrar a noite';
+
+  @override
+  String get shutdownWillStayOn => 'O computador do setup continua ligado.';
+
+  @override
+  String get shutdownGoKeepOn => 'Encerrar a noite';
+
+  @override
+  String get shutdownKeepOnInstead => 'Manter o computador ligado';
+
+  @override
+  String get shutdownEnding => 'Encerrando a noite';
+
+  @override
+  String get shutdownCancelKeepOn => 'Cancelar';
+
+  @override
+  String get shutdownLinkLostKeepOn =>
+      'O Ara está sem contato com o setup agora. O setup continua sozinho, e o computador dele fica ligado. Quando o Ara tiver contato de novo, esta janela diz como terminou.';
+
+  @override
+  String get shutdownUnfinishedTitle => 'Nem todas as etapas foram feitas';
+
+  @override
+  String get shutdownAnewTitle => 'O setup iniciou de novo';
+
+  @override
+  String get shutdownAnew =>
+      'O Ara não vê se todas as etapas foram feitas. Verifique a montagem e a câmera.';
+
+  @override
+  String get shutdownDoneTitle => 'O setup encerrou a noite';
+
+  @override
+  String get shutdownDone =>
+      'O computador do setup ainda está ligado. Antes de cortar a energia dele, desligue-o com o botão de energia.';
+
+  @override
+  String get shutdownCover =>
+      'Coloque a tampa no telescópio e desligue a montagem.';
 
   @override
   String equipmentWaiting(String device) {

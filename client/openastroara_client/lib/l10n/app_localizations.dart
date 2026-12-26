@@ -16631,6 +16631,90 @@ abstract class AppLocalizations {
   /// **'That did not work: {why}'**
   String shutdownFailed(String why);
 
+  /// Tooltip of the power button while the rig takes the steps of the end of the night and its computer stays on
+  ///
+  /// In en, this message translates to:
+  /// **'Ending the night: press to see how far it is'**
+  String get shutdownTipEnding;
+
+  /// Title of the shutdown window when the person chose to keep the rig's computer on, before anything starts
+  ///
+  /// In en, this message translates to:
+  /// **'End the night'**
+  String get shutdownKeepOnTitle;
+
+  /// The last step in the shutdown window's list, when the person chose to keep the computer on
+  ///
+  /// In en, this message translates to:
+  /// **'The rig\'s computer stays on.'**
+  String get shutdownWillStayOn;
+
+  /// The button that starts the steps of the end of the night; the rig's computer stays on
+  ///
+  /// In en, this message translates to:
+  /// **'End the night'**
+  String get shutdownGoKeepOn;
+
+  /// Turns the shutdown window into the one that leaves the rig's computer on; nothing is sent
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the computer on'**
+  String get shutdownKeepOnInstead;
+
+  /// Title of the shutdown window while the rig takes its steps and its computer stays on
+  ///
+  /// In en, this message translates to:
+  /// **'Ending the night'**
+  String get shutdownEnding;
+
+  /// Button while the steps run, when the rig's computer stays on
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get shutdownCancelKeepOn;
+
+  /// In the shutdown window when the link is lost while the rig still takes its steps and its computer stays on
+  ///
+  /// In en, this message translates to:
+  /// **'Ara has no contact with the rig now. The rig goes on by itself, and its computer stays on. When Ara has contact again, this window says how it ended.'**
+  String get shutdownLinkLostKeepOn;
+
+  /// Title of the shutdown window when the rig ended the steps by itself and its computer was to stay on anyway
+  ///
+  /// In en, this message translates to:
+  /// **'Not every step was done'**
+  String get shutdownUnfinishedTitle;
+
+  /// Title of the shutdown window when the rig restarted before Ara heard how the steps ended; its computer was to stay on
+  ///
+  /// In en, this message translates to:
+  /// **'The rig started again'**
+  String get shutdownAnewTitle;
+
+  /// Under shutdownAnewTitle
+  ///
+  /// In en, this message translates to:
+  /// **'Ara cannot see whether every step was done. Check the mount and the camera.'**
+  String get shutdownAnew;
+
+  /// Title of the shutdown window when every step ran and the rig's computer stays on, as chosen
+  ///
+  /// In en, this message translates to:
+  /// **'The rig is done for the night'**
+  String get shutdownDoneTitle;
+
+  /// Under shutdownDoneTitle. The power button is the one that opens this window
+  ///
+  /// In en, this message translates to:
+  /// **'The rig\'s computer is still on. Before you cut its power, shut it down with the power button.'**
+  String get shutdownDone;
+
+  /// Reminder in the shutdown window when the rig is done, or the power may go
+  ///
+  /// In en, this message translates to:
+  /// **'Put the cover on the telescope and switch the mount off.'**
+  String get shutdownCover;
+
   /// Both looks: the rig tries this device again by itself until it answers, usually after its computer started. device is the device's type
   ///
   /// In en, this message translates to:

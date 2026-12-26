@@ -9,6 +9,7 @@ import 'package:openastroara/state/last_place_state.dart';
 import 'package:openastroara/state/launch_gate_state.dart';
 import 'package:openastroara/state/shutdown_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
+import 'package:openastroara/state/software_state.dart' show rigAwayProvider;
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 import 'package:openastroara/widgets/switch_look.dart';
 
@@ -28,9 +29,11 @@ Map<String, Object?> _run(
   bool cancellable = true,
   bool cancelRequested = false,
   int? warmMinutes,
+  bool shutDownHost = true,
 }) => {
   'state': state,
   'run_id': 'r1',
+  'shut_down_host': shutDownHost,
   'cancellable': cancellable,
   'cancel_requested': cancelRequested,
   'steps': [
@@ -64,6 +67,9 @@ Finder _row(String id, String word) => find.descendant(
   of: find.byKey(Key('shutdown-step-$id')),
   matching: find.text(word),
 );
+
+/// The buttons that turn the window into another choice for the computer.
+final _choices = find.byWidgetPredicate((w) => '${w.key}'.contains('shutdown-instead-'));
 
 Finder _in(Finder what) => find.descendant(
   of: find.byKey(const Key('shutdown-window')),
@@ -234,7 +240,7 @@ void main() {
           await _open(tester);
           expect(_in(find.textContaining("The rig's software is too old")), findsOneWidget, reason: name);
           expect(find.byKey(const Key('shutdown-go')), findsNothing, reason: name);
-          expect(find.byKey(const Key('shutdown-other')), findsNothing, reason: name);
+          expect(_choices, findsNothing, reason: name);
           await closeLook(tester, shell);
         }
       });
@@ -246,7 +252,7 @@ void main() {
         await _open(tester);
         expect(_in(find.widgetWithText(FilledButton, 'Shut down')), findsOneWidget);
         expect(_in(find.widgetWithText(FilledButton, 'Restart')), findsNothing);
-        await _press(tester, 'shutdown-other');
+        await _press(tester, 'shutdown-instead-restart');
         expect(rig.told.where((p) => p.startsWith(_start)), isEmpty);
         expect(_in(find.text("Restart the rig's computer")), findsOneWidget);
         expect(_in(find.text("The rig's computer shuts down.")), findsNothing);
@@ -257,13 +263,173 @@ void main() {
         await closeLook(tester, shell);
       });
 
+      testWidgets('Keep the computer on is a separate choice, sends shut_down_host false and never the power step', (tester) async {
+        final link = RigLink();
+        final rig = _rig();
+        rig.replies[_start] = _run('running', _steps(warm: 'running'), shutDownHost: false);
+        final shell = await showLook(tester, look, rig, socket: link.call);
+        await _open(tester);
+        expect(_in(find.widgetWithText(FilledButton, 'Shut down')), findsOneWidget, reason: 'still the first choice');
+        await _press(tester, 'shutdown-instead-keepOn');
+        expect(rig.told.where((p) => p.startsWith(_start)), isEmpty);
+        expect(find.descendant(of: find.byKey(const Key('shutdown-title')), matching: find.text('End the night'), matchRoot: true), findsOneWidget);
+        expect(_in(find.text("The rig's computer stays on.")), findsOneWidget);
+        expect(_in(find.text("The rig's computer shuts down.")), findsNothing);
+        expect(_in(find.text('The mount stays where it is. Its tracking goes off.')), findsOneWidget);
+        // Back and forth between all three.
+        await _press(tester, 'shutdown-instead-shutDown');
+        expect(_in(find.text("Shut down the rig's computer")), findsOneWidget);
+        await _press(tester, 'shutdown-instead-keepOn');
+        await _press(tester, 'shutdown-go');
+        expect(rig.sent[_start], {'mount': 'leave', 'shut_down_host': false});
+        expect(_in(find.text('Ending the night')), findsOneWidget);
+        expect(find.byKey(const Key('shutdown-step-warm_cooler')), findsOneWidget);
+        expect(find.byKey(const Key('shutdown-step-host_poweroff')), findsNothing);
+        await _press(tester, 'shutdown-close');
+        expect(find.byTooltip(RegExp('^Ending the night')), findsOneWidget);
+
+        rig.answers[_statusPath] = _run('complete', _steps(warm: 'done', last: 'skipped'), cancellable: false, shutDownHost: false);
+        link.send('end_night.progress', {
+          'run_id': 'r1', 'state': 'complete', 'step': null,
+          'step_state': null, 'detail': null, 'cancellable': false,
+        });
+        await settle(tester);
+        expect(_in(find.text('The rig is done for the night')), findsOneWidget);
+        expect(_in(find.textContaining("The rig's computer is still on.")), findsOneWidget);
+        expect(_in(find.text('Put the cover on the telescope and switch the mount off.')), findsOneWidget);
+        expect(find.textContaining('You can switch the power off'), findsNothing);
+        expect(find.byKey(const Key('shutdown-step-host_poweroff')), findsNothing);
+        await _press(tester, 'shutdown-close');
+        await _open(tester);
+        expect(_in(find.text("Shut down the rig's computer")), findsOneWidget, reason: 'chosen anew every time');
+        await closeLook(tester, shell);
+      });
+
+      testWidgets('a camera that stayed cold is named when the computer stays on', (tester) async {
+        for (final warmed in [false, true]) {
+          final link = RigLink();
+          final rig = _rig();
+          rig.replies[_start] = _run('running', _steps(warm: 'running'), shutDownHost: false);
+          final shell = await showLook(tester, look, rig, socket: link.call);
+          await _open(tester);
+          await _press(tester, 'shutdown-instead-keepOn');
+          await _press(tester, 'shutdown-go');
+          for (final (step, at, state) in [
+            ('warm_cooler', warmed ? 'done' : 'failed', 'running'),
+            (null, null, 'complete'),
+          ]) {
+            link.send('end_night.progress', {
+              'run_id': 'r1', 'state': state, 'step': step, 'step_state': at,
+              'detail': null, 'cancellable': false,
+            });
+          }
+          await settle(tester);
+          expect(_in(find.text('The rig is done for the night')), findsOneWidget);
+          expect(_in(find.textContaining('It may still be cold.')), warmed ? findsNothing : findsOneWidget);
+          await closeLook(tester, shell);
+        }
+      });
+
+      testWidgets('with the computer kept on, a lost link is a lost rig, and the window says what goes on', (tester) async {
+        final link = RigLink();
+        final rig = _rig();
+        rig.replies[_start] = _run('running', _steps(warm: 'running'), shutDownHost: false);
+        final shell = await showLook(tester, look, rig, socket: link.call);
+        await _open(tester);
+        await _press(tester, 'shutdown-instead-keepOn');
+        await _press(tester, 'shutdown-go');
+        link.drop();
+        await settle(tester);
+        expect(_in(find.textContaining('and its computer stays on')), findsOneWidget);
+        expect(find.byKey(const Key('shutdown-cancel')), findsNothing);
+        expect(shell.read(rigAwayProvider), isNull);
+        await tester.pump(const Duration(seconds: 200));
+        await settle(tester);
+        expect(find.textContaining('switch the power off'), findsNothing);
+        await closeLook(tester, shell);
+      });
+
+      testWidgets('ended early with the computer kept on, the window does not call that news', (tester) async {
+        final link = RigLink();
+        final rig = _rig();
+        rig.replies[_start] = _run('running', _steps(warm: 'running'), shutDownHost: false);
+        final shell = await showLook(tester, look, rig, socket: link.call);
+        await _open(tester);
+        await _press(tester, 'shutdown-instead-keepOn');
+        await _press(tester, 'shutdown-go');
+        for (final (step, at, state) in [
+          ('stop_tracking', 'failed', 'running'),
+          (null, null, 'stopped'),
+        ]) {
+          link.send('end_night.progress', {
+            'run_id': 'r1', 'state': state, 'step': step, 'step_state': at,
+            'detail': null, 'cancellable': false,
+          });
+        }
+        await settle(tester);
+        expect(_in(find.text('Not every step was done')), findsOneWidget);
+        expect(_in(find.text("The rig's computer stays on")), findsNothing);
+        expect(_in(find.textContaining('did not confirm that its tracking is off')), findsOneWidget);
+        await closeLook(tester, shell);
+      });
+
+      testWidgets('a rig that started again before its end was heard says that nobody knows it', (tester) async {
+        final link = RigLink();
+        final rig = _rig();
+        rig.replies[_start] = _run('running', _steps(warm: 'running'), shutDownHost: false);
+        final shell = await showLook(tester, look, rig, socket: link.call);
+        await _open(tester);
+        await _press(tester, 'shutdown-instead-keepOn');
+        await _press(tester, 'shutdown-go');
+        link.drop();
+        await settle(tester);
+        link.comeBack();
+        await tester.pump(const Duration(seconds: 15));
+        await settle(tester);
+        expect(_in(find.text('The rig started again')), findsOneWidget);
+        expect(_in(find.textContaining('Check the mount and the camera.')), findsOneWidget);
+        await closeLook(tester, shell);
+      });
+
+      testWidgets('a rig that can neither shut down nor restart still ends the night, and says why there is no more', (tester) async {
+        final rig = _rig({
+          _statusPath: {'state': 'idle', 'steps': <Object?>[], 'host_actions': <Object?>[]},
+        });
+        rig.replies[_start] = _run('running', _steps(warm: 'running'), shutDownHost: false);
+        final shell = await showLook(tester, look, rig);
+        await _open(tester);
+        expect(_in(find.textContaining('cannot be shut down from the app')), findsOneWidget);
+        expect(_choices, findsNothing);
+        await _press(tester, 'shutdown-go');
+        expect(rig.sent[_start], {'mount': 'leave', 'shut_down_host': false});
+        await closeLook(tester, shell);
+      });
+
+      testWidgets('when the power may go, the window says to cover the scope and switch the mount off', (tester) async {
+        final link = RigLink();
+        final shell = await showLook(tester, look, _rig(), socket: link.call);
+        await _open(tester);
+        await _press(tester, 'shutdown-go');
+        final cover = _in(find.text('Put the cover on the telescope and switch the mount off.'));
+        _goDown(link);
+        await settle(tester);
+        link.drop();
+        await settle(tester);
+        expect(cover, findsNothing, reason: 'not before the power may go');
+        await tester.pump(const Duration(seconds: 100));
+        await settle(tester);
+        expect(_in(find.text('You can switch the power off')), findsOneWidget);
+        expect(cover, findsOneWidget);
+        await closeLook(tester, shell);
+      });
+
       testWidgets('a rig without the restart helper offers none', (tester) async {
         final shell = await showLook(tester, look, _rig({
           _statusPath: {'state': 'idle', 'steps': <Object?>[], 'host_actions': ['shut_down']},
         }));
         await _open(tester);
         expect(find.byKey(const Key('shutdown-go')), findsOneWidget);
-        expect(find.byKey(const Key('shutdown-other')), findsNothing);
+        expect(find.byKey(const Key('shutdown-instead-restart')), findsNothing);
         await closeLook(tester, shell);
       });
 
@@ -391,7 +557,7 @@ void main() {
         rig.replies[_start] = _run('running', _steps(restart: true, warm: 'running'));
         final shell = await showLook(tester, look, rig, socket: link.call);
         await _open(tester);
-        await _press(tester, 'shutdown-other');
+        await _press(tester, 'shutdown-instead-restart');
         await _press(tester, 'shutdown-go');
         _goDown(link, restart: true);
         await settle(tester);
@@ -592,11 +758,12 @@ void main() {
         for (final scale in [1.0, if (look == Look.phone) 2.0]) {
           tester.platformDispatcher.textScaleFactorTestValue = scale;
           addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-          for (final (press, mount, restarts) in [
-            ('shutdown-other', 'leave', true),
-            ('shutdown-mount-0', 'leave', false),
-            ('shutdown-mount-1', 'home', false),
-            ('shutdown-mount-2', 'park', false),
+          for (final (press, mount, then) in [
+            ('shutdown-instead-restart', 'leave', {'restart_host': true}),
+            ('shutdown-instead-keepOn', 'leave', {'shut_down_host': false}),
+            ('shutdown-mount-0', 'leave', <String, Object?>{}),
+            ('shutdown-mount-1', 'home', <String, Object?>{}),
+            ('shutdown-mount-2', 'park', <String, Object?>{}),
           ]) {
             // Nothing in the bottom row, which is not what this is about.
             final rig = _rig({
@@ -611,8 +778,7 @@ void main() {
             expect(rig.told, isNot(contains(_start)), reason: '$press at $scale starts nothing');
             await tester.pump(const Duration(seconds: 1));
             await _press(tester, 'shutdown-go');
-            final sent = rig.sent[_start]! as Map;
-            expect((sent['mount'], sent['restart_host'] ?? false), (mount, restarts), reason: '$press at $scale');
+            expect(rig.sent[_start], {'mount': mount, ...then}, reason: '$press at $scale');
             await closeLook(tester, shell);
           }
         }
@@ -820,6 +986,26 @@ void main() {
     await closeLook(tester, shell);
   });
 
+  testWidgets('a phone on its side shows the start of what the window says next, not its end', (tester) async {
+    final link = RigLink();
+    final rig = _rig();
+    rig.replies[_start] = _run('running', _steps(warm: 'running'), shutDownHost: false);
+    final shell = await showLook(tester, Look.phone, rig, size: const Size(844, 390), socket: link.call);
+    double scrolled() => tester.widget<Scrollbar>(_in(find.byType(Scrollbar))).controller!.offset;
+    await _open(tester);
+    await _press(tester, 'shutdown-instead-keepOn');
+    expect(scrolled(), greaterThan(0), reason: 'the choice is at the end');
+    await _press(tester, 'shutdown-go');
+    expect(scrolled(), 0);
+    link.send('end_night.progress', {
+      'run_id': 'r1', 'state': 'complete', 'step': null,
+      'step_state': null, 'detail': null, 'cancellable': false,
+    });
+    await settle(tester);
+    expect(_in(find.textContaining("The rig's computer is still on.")).hitTestable(), findsOneWidget);
+    await closeLook(tester, shell);
+  });
+
   testWidgets('the progress goes along when the look changes', (tester) async {
     final rig = _rig();
     final shell = await showLook(
@@ -866,6 +1052,42 @@ void main() {
     expect(find.byKey(const Key('simple-rig-card')), findsOneWidget);
     await closeLook(tester, shell);
   });
+
+  for (final (locale, scale, size) in [
+    (const Locale('en'), 1.0, const Size(360, 780)),
+    (const Locale('pt', 'BR'), 1.0, const Size(360, 780)),
+    (const Locale('pt', 'BR'), 2.0, const Size(360, 780)),
+    (const Locale('en'), 1.0, const Size(780, 360)),
+    (const Locale('pt', 'BR'), 1.0, const Size(780, 360)),
+    (const Locale('pt', 'BR'), 2.0, const Size(780, 360)),
+  ]) {
+    testWidgets('on a phone of ${size.width.round()} px at text ${scale}x in $locale the choices for the computer fit', (tester) async {
+      tester.platformDispatcher.localesTestValue = [locale];
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      // Nothing in the bottom row, which is not what this is about.
+      final rig = _rig({
+        '/api/v1/equipment/guider': {'device_id': 'd', 'state': 'disconnected', 'name': 'G'},
+      });
+      final shell = await showLook(tester, Look.phone, rig, size: size, frame: false);
+      await _open(tester);
+      for (final choice in ['keepOn', 'restart', 'shutDown']) {
+        final button = find.byKey(Key('shutdown-instead-$choice'));
+        await tester.ensureVisible(button);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        final window = tester.getRect(find.byKey(const Key('shutdown-window')));
+        expect(tester.getSize(button).height, greaterThanOrEqualTo(44));
+        expect(tester.getRect(button).left, greaterThan(window.left));
+        expect(tester.getRect(button).right, lessThan(window.right));
+        await _press(tester, 'shutdown-instead-$choice');
+        expect(find.byKey(const Key('shutdown-go')).hitTestable(), findsOneWidget);
+        expect(stopInReach(), isTrue);
+      }
+      await closeLook(tester, shell);
+    });
+  }
 
   for (final (locale, scale) in [(const Locale('en'), 1.0), (const Locale('pt', 'BR'), 2.0)]) {
     testWidgets('on a phone at text ${scale}x in $locale the window fits, its buttons and Stop in reach', (tester) async {
