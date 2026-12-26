@@ -41,9 +41,10 @@ String? _singleHint(AppLocalizations l, PolarAlignLive live) {
 
 /// P3 the live readout's steadiness, or null outside the live loop and when an
 /// older rig does not count its readings. In [single] nothing settles by
-/// itself: it says what to do, or that the photo is on its way. Pure —
-/// unit-tested.
+/// itself: it says what to do, or that the photo is on its way. Null too on
+/// numbers that count no more ([PolarAlignLive.shifted]). Pure — unit-tested.
 String? polarSteadyText(AppLocalizations l, PolarAlignLive live, {bool single = false}) {
+  if (live.shifted) return null;
   final adjusting = live.phase == PolarAlignStates.adjusting;
   if (single && (adjusting || live.phase == PolarAlignStates.paused)) {
     return _singleHint(l, live) ?? l.paReading;

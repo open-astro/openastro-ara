@@ -30,6 +30,8 @@ import '../equipment/mount_home_question.dart';
 /// Home…"); null on Ready and on the result. Pure — unit-tested.
 String? polarFlowLine(AppLocalizations l, PolarAlignLive live) =>
     switch (polarFlowStep(live)) {
+      PolarFlowStep.measuring when live.phase == PolarAlignStates.homing =>
+        l.polarPhaseHoming,
       PolarFlowStep.measuring => switch (live.measuringPoint) {
         final point? => l.polarMeasuringPoint(point, 3),
         null => l.polarMeasuring,
@@ -354,6 +356,102 @@ class PolarWorkingLine extends StatelessWidget {
   );
 }
 
+/// Numbers that count no more ([PolarAlignLive.shifted]) stay in view, faded.
+class PolarStale extends StatelessWidget {
+  const PolarStale({super.key, required this.live, required this.child});
+
+  final PolarAlignLive live;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      live.shifted ? Opacity(opacity: 0.4, child: child) : child;
+}
+
+/// More than the knobs moved ([PolarAlignLive.shifted]): what may have
+/// happened, that the numbers count no more, and Measure again. The mount
+/// moves only on that tap: hands are on the knobs.
+class PolarShiftNotice extends StatelessWidget {
+  const PolarShiftNotice({
+    super.key,
+    required this.onMeasureAgain,
+    required this.style,
+    this.buttonStyle,
+    this.beside = false,
+  });
+
+  /// The button beside the words, for a wide and low panel.
+  final bool beside;
+
+  /// Null while a command is on its way.
+  final VoidCallback? onMeasureAgain;
+  final TextStyle style;
+  final ButtonStyle? buttonStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final words = Semantics(
+      container: true,
+      liveRegion: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: AraSpace.s4,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AraSpace.s8,
+            children: [
+              const Icon(
+                Icons.warning_amber_outlined,
+                size: 20,
+                color: AraColors.accentBusy,
+              ),
+              Expanded(
+                child: Text(
+                  l10n.polarShiftTitle,
+                  style: style.copyWith(
+                    color: AraColors.accentBusy,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Text(
+            l10n.polarShiftBody,
+            style: style.copyWith(color: AraColors.textPrimary),
+          ),
+        ],
+      ),
+    );
+    final button = FilledButton(
+      key: const Key('polar-align-measure-again'),
+      style: buttonStyle,
+      onPressed: onMeasureAgain,
+      child: Text(l10n.polarMeasureAgain, textAlign: TextAlign.center),
+    );
+    return beside
+        ? Row(
+            key: const Key('polar-align-shifted'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AraSpace.s12,
+            children: [
+              Expanded(flex: 3, child: words),
+              Expanded(child: button),
+            ],
+          )
+        : Column(
+            key: const Key('polar-align-shifted'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AraSpace.s8,
+            children: [words, button],
+          );
+  }
+}
+
 /// The verdict of a run: the rating, the measured error with its 1σ, what it
 /// means, and both axes. #2072 the rating is on the error plus twice its 1σ,
 /// so a noisy measurement never reads Excellent. [compact] is Simple Mode's
@@ -456,11 +554,15 @@ class PolarVerdictView extends ConsumerWidget {
               fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
-          // #2082 a point of the measurement stayed scattered after its retake.
-          if (result.noisy)
+          for (final (id, note) in [
+            // Something gave way while the check turned the mount.
+            if (result.turnNotClean) ('not-clean', l10n.polarTurnNotClean),
+            // #2082 a point of the measurement stayed scattered after its retake.
+            if (result.noisy) ('noisy', l10n.polarNoisyMeasurement),
+          ])
             Text(
-              l10n.polarNoisyMeasurement,
-              key: const Key('polar-align-verdict-noisy'),
+              note,
+              key: Key('polar-align-verdict-$id'),
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 14,

@@ -562,7 +562,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         try {
             // §63.1: the guider runs as a systemd service. If it isn't reachable yet (e.g. it
             // hasn't finished booting, or is stopped), ask systemd to start it and wait briefly —
-            // ARA never spawns the guider itself. Off-systemd (dev/CI) RequestStart is a no-op, so
+            // ARA never spawns the guider itself. Off-systemd (dev/CI) the start is a no-op, so
             // this just probes; the bench's FakeGuider is already listening and passes immediately.
             // ct is cancelled if a newer connect or a disconnect supersedes this attempt.
             var reachable = await EnsureGuiderReachableAsync(knownLocal, ct).ConfigureAwait(false);
@@ -636,7 +636,9 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             return false;
         }
         LogGuiderNotReachableStarting(host, port);
-        _supervisor.RequestStart();
+        // Not awaited: the supervisor logs a refusal, and the wait below goes on either way (systemd may be
+        // bringing the unit up by itself).
+        _ = _supervisor.RequestStartAsync(ct);
         // Re-probe until the unit comes up, bounded by a ~10s wall-clock deadline (so the worst
         // case is the deadline, not iterations × per-probe-timeout) and cancelled the moment a
         // disconnect/reconnect supersedes this attempt.
