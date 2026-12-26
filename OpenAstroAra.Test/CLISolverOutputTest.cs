@@ -258,6 +258,9 @@ namespace OpenAstroAra.Test {
             protected override string GetArguments(string imageFilePath, string outputFilePath, PlateSolveParameter parameter,
                     PlateSolveImageProperties imageProperties) => $"\"{script}\"";
 
+            // Its own folder: BaseSolverWorkingDirectoryTest, beside this one, sweeps the shared one.
+            protected override string FrameDirectory => Path.GetDirectoryName(script)!;
+
             protected override string GetLocalizedPlateSolverName() => "fake";
 
             protected override string GetOutputPath(string imageFilePath) => imageFilePath + ".ini";
