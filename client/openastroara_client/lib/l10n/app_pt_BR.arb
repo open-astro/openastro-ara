@@ -1601,6 +1601,7 @@
   "serverRestartNowBody": "Qualquer sequência, captura ou guiagem em andamento para na hora. O Ara se reconecta sozinho quando o servidor volta (em geral, em alguns segundos).",
   "serverRestartNowConfirm": "Reiniciar agora",
   "actionResumeSequence": "retomar a sequência",
+  "actionChangeRunningPlan": "alterar o plano em andamento",
   "actionSave": "salvar isso",
   "actionSaveHorizon": "salvar o horizonte",
   "actionSaveSlotLabels": "salvar os nomes das posições",

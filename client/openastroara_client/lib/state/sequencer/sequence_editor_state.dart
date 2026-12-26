@@ -22,7 +22,10 @@ import '../../models/sequence/nina_dom.dart';
 import '../../models/sequence/run_index_map.dart';
 import '../../models/sequence/trigger_catalog.dart';
 import '../../models/sequence/sequence_summary.dart';
+import '../../l10n/l10n.dart';
 import '../../services/sequence_api.dart';
+import '../../util/friendly_error.dart';
+import '../app_locale_state.dart';
 import 'sequence_list_state.dart';
 
 const DeepCollectionEquality _bodyEquality = DeepCollectionEquality();
@@ -366,19 +369,14 @@ class SequenceEditorController extends Notifier<SequenceEditorState?> {
     }
   }
 
-  static String _liveReason(DioException e) {
+  String _liveReason(Object e) {
     debugPrint('[sequencer] live edit refused/failed: $e');
-    final data = e.response?.data;
-    final detail = data is Map<String, dynamic>
-        ? (data['detail'] ?? data['error'])
-        : null;
-    return detail is String && detail.isNotEmpty
-        ? detail
-        : "The running plan couldn't be changed. Check the connection and try again.";
+    final l10n = l10nFor(ref.read(appLocaleProvider));
+    return friendlyError(l10n, e, action: l10n.actionChangeRunningPlan);
   }
 
-  static const String _noConnectionNotice =
-      "The running plan couldn't be changed. Check the connection and try again.";
+  String get _noConnectionNotice =>
+      l10nFor(ref.read(appLocaleProvider)).shellRigNotConnected;
   static const String _busyNotice =
       'Hold on — the previous change is still being applied.';
 

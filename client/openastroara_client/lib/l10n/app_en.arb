@@ -6909,6 +6909,10 @@
   "@actionResumeSequence": {
     "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
   },
+  "actionChangeRunningPlan": "change the running plan",
+  "@actionChangeRunningPlan": {
+    "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
+  },
   "actionSave": "save that",
   "@actionSave": {
     "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"

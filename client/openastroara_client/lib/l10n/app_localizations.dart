@@ -9705,6 +9705,12 @@ abstract class AppLocalizations {
   /// Error message tail after "Couldn't " (friendlyError action); lower-case verb phrase, no period
   ///
   /// In en, this message translates to:
+  /// **'change the running plan'**
+  String get actionChangeRunningPlan;
+
+  /// Error message tail after "Couldn't " (friendlyError action); lower-case verb phrase, no period
+  ///
+  /// In en, this message translates to:
   /// **'save that'**
   String get actionSave;
 

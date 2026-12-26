@@ -5772,6 +5772,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get actionResumeSequence => 'resume the sequence';
 
   @override
+  String get actionChangeRunningPlan => 'change the running plan';
+
+  @override
   String get actionSave => 'save that';
 
   @override

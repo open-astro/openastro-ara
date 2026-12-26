@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/sequence/condition_catalog.dart';
 import 'package:openastroara/models/sequence/instruction_catalog.dart';
 import 'package:openastroara/models/sequence/nina_dom.dart';
@@ -651,6 +653,24 @@ void main() {
       expect(c.read(liveEditNoticeProvider), contains('must be above 0'));
     });
 
+    test("a live save the rig refuses for a cause the app knows says it in the app's own words", () async {
+      final c = liveContainer();
+      final n = await liveCtrl(c);
+      api.refuseWith = (409, {'reason': 'camera-busy', 'detail': "the daemon's own words"});
+      n.setNodeField(const [1, 0], 'ExposureTime', 180.0);
+      expect(await n.applyLiveEdits(), isFalse);
+      expect(c.read(liveEditNoticeProvider), l10nFor(const Locale('en')).refusalCameraBusy);
+    });
+
+    test('a live save that never reached the rig says what to check', () async {
+      final c = liveContainer();
+      final n = await liveCtrl(c);
+      api.noAnswer = true;
+      n.setNodeField(const [1, 0], 'ExposureTime', 180.0);
+      expect(await n.applyLiveEdits(), isFalse);
+      expect(c.read(liveEditNoticeProvider), startsWith("Couldn't change the running plan — your rig didn't answer."));
+    });
+
     test('adding a condition while running is refused with a notice', () async {
       final c = liveContainer();
       final n = await liveCtrl(c);
@@ -888,6 +908,8 @@ class _LiveFakeClient implements SequenceClient {
   final List<String?> sentBases = [];
   final List<String> resumed = [];
   String? refuseFields;
+  (int, Map<String, Object?>)? refuseWith;
+  bool noAnswer = false;
   // The daemon's copy: what every answer carries (sampleDetail's by default).
   Map<String, dynamic>? daemonBody;
   String modified = 't1';
@@ -922,6 +944,23 @@ class _LiveFakeClient implements SequenceClient {
           statusCode: 409,
           data: {'type': 'https://openastro.net/errors/sequence-plan-changed'},
         ),
+      );
+    }
+    if (noAnswer) {
+      throw DioException(
+        requestOptions: RequestOptions(path: '/run/fields'),
+        type: DioExceptionType.connectionError,
+      );
+    }
+    if (refuseWith case (final status, final body)) {
+      throw DioException(
+        requestOptions: RequestOptions(path: '/run/fields'),
+        response: Response(
+          requestOptions: RequestOptions(path: '/run/fields'),
+          statusCode: status,
+          data: body,
+        ),
+        type: DioExceptionType.badResponse,
       );
     }
     if (refuseFields != null) {
