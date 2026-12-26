@@ -12,6 +12,7 @@
 
 using Microsoft.Extensions.Logging;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
 using System.Diagnostics.CodeAnalysis;
@@ -173,6 +174,11 @@ public sealed partial class SequencerService : IAutoFlatsService {
                     $"Your sequence completed and \"{generated.GeneratedSequenceName}\" is now capturing {generated.TotalFlatFrames} matching flats — "
                     + "each filter replays tonight's focus position, gain, and offset. Light your flat panel if it isn't already on.").ConfigureAwait(false);
             }
+        } catch (RefusalException ex) when (ex.Cause == RefusalCatalog.AnotherPlanRunning) {
+            LogAutoFlatsExecuteFailed(ex, sequenceId, sessionId);
+            await NotifyAutoFlatsQuietlyAsync("The flats did not start",
+                "Another plan was started right after your sequence completed, so the matching flats did not start. "
+                + "Their plan is saved: run it when the other plan is over.").ConfigureAwait(false);
         } catch (Exception ex) {
             LogAutoFlatsExecuteFailed(ex, sequenceId, sessionId);
             await NotifyAutoFlatsQuietlyAsync("End-of-session flats could not be prepared",

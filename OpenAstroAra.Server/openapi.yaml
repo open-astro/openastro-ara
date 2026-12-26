@@ -3350,6 +3350,7 @@ paths:
     post:
       tags:
         - Sequences
+      summary: 'Starts a plan. One plan runs at a time: while the run of another plan is not over (paused, waiting for the person and stopping count), the answer is the another-plan-running refusal (ADR 0022), with running_sequence_id, running_sequence_name and running_state. A start of the plan that runs is accepted and starts nothing.'
       operationId: StartSequence
       parameters:
         - name: id
@@ -16571,6 +16572,7 @@ components:
         - capture-settings-unsupported
         - storage-unavailable
         - end-night-in-progress
+        - another-plan-running
         - below-horizon-limit
         - mount-position-unverified
         - counterweight-limit

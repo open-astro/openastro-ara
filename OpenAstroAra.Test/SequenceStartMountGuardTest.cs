@@ -56,14 +56,11 @@ namespace OpenAstroAra.Test {
             return mount;
         }
 
-        private static SequenceRunStateDto Running(Guid id) =>
-            new(id, Guid.NewGuid(), SequenceRunState.Running, 0, "M 31", DateTimeOffset.UtcNow, null, 0, 4, null);
-
         [Test]
         public async Task A_plan_that_moves_an_unverified_mount_is_refused_and_never_started() {
             var id = Guid.NewGuid();
             var sequencer = new Mock<ISequencerService>(MockBehavior.Strict);
-            sequencer.Setup(s => s.GetRunStateAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync((SequenceRunStateDto?)null);
+            sequencer.SetupGet(s => s.HasUnfinishedRun).Returns(false);
             sequencer.Setup(s => s.PlanMovesMountAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
             var refusal = await Assert.ThrowsAsync<RefusalException>(() => SequenceEndpoints.StartSequenceAsync(id, Start, null,
@@ -72,7 +69,7 @@ namespace OpenAstroAra.Test {
             Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.MountPositionUnverified), "the go-to's own answer, which the app words");
             Assert.That(refusal.Parameters["position_unverified_reason"], Is.EqualTo("at_home_on_connect"));
             Assert.That(refusal.Message, Does.Contain("press Home"), "the way out");
-            sequencer.Verify(s => s.GetRunStateAsync(id, It.IsAny<CancellationToken>()), Times.Once);
+            sequencer.VerifyGet(s => s.HasUnfinishedRun, Times.Once);
             sequencer.Verify(s => s.PlanMovesMountAsync(id, It.IsAny<CancellationToken>()), Times.Once);
             sequencer.VerifyNoOtherCalls();
         }
@@ -84,7 +81,7 @@ namespace OpenAstroAra.Test {
             var id = Guid.NewGuid();
             var accepted = new OperationAcceptedDto(Guid.NewGuid(), "sequencer.start", DateTimeOffset.UtcNow, null);
             var sequencer = new Mock<ISequencerService>(MockBehavior.Strict);
-            sequencer.Setup(s => s.GetRunStateAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(Running(id));
+            sequencer.SetupGet(s => s.HasUnfinishedRun).Returns(true);
             sequencer.Setup(s => s.PlanMovesMountAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
             sequencer.Setup(s => s.StartAsync(id, Start, null, It.IsAny<CancellationToken>())).ReturnsAsync(accepted);
 
@@ -103,7 +100,7 @@ namespace OpenAstroAra.Test {
             const string key = "start-7f3a";
             var accepted = new OperationAcceptedDto(Guid.NewGuid(), "sequencer.start", DateTimeOffset.UtcNow, key);
             var sequencer = new Mock<ISequencerService>(MockBehavior.Strict);
-            sequencer.Setup(s => s.GetRunStateAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(Running(id));
+            sequencer.SetupGet(s => s.HasUnfinishedRun).Returns(true);
             sequencer.Setup(s => s.PlanMovesMountAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
             sequencer.Setup(s => s.StartAsync(id, Start, key, It.IsAny<CancellationToken>())).ReturnsAsync(accepted);
 
@@ -120,8 +117,7 @@ namespace OpenAstroAra.Test {
             foreach (var finished in new[] { SequenceRunState.Completed, SequenceRunState.Failed, SequenceRunState.Stopped }) {
                 var id = Guid.NewGuid();
                 var sequencer = new Mock<ISequencerService>(MockBehavior.Strict);
-                sequencer.Setup(s => s.GetRunStateAsync(id, It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(Running(id) with { State = finished, CompletedUtc = DateTimeOffset.UtcNow });
+                sequencer.SetupGet(s => s.HasUnfinishedRun).Returns(!SequencerService.IsTerminal(finished));
                 sequencer.Setup(s => s.PlanMovesMountAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
                 var refusal = await Assert.ThrowsAsync<RefusalException>(() => SequenceEndpoints.StartSequenceAsync(id, Start, null,
@@ -140,7 +136,7 @@ namespace OpenAstroAra.Test {
             var id = Guid.NewGuid();
             var accepted = new OperationAcceptedDto(Guid.NewGuid(), "sequence.start", DateTimeOffset.UtcNow, null);
             var sequencer = new Mock<ISequencerService>(MockBehavior.Strict);
-            sequencer.Setup(s => s.GetRunStateAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync((SequenceRunStateDto?)null);
+            sequencer.SetupGet(s => s.HasUnfinishedRun).Returns(false);
             sequencer.Setup(s => s.PlanMovesMountAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
             sequencer.Setup(s => s.StartAsync(id, Start, null, It.IsAny<CancellationToken>())).ReturnsAsync(accepted);
 

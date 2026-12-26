@@ -214,11 +214,13 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         // spawn a worker (TOCTOU). AddOrUpdate is atomic per key: an absent slot
         // takes this fresh run; a live (non-terminal) run keeps the slot; a
         // finished run is replaced (restart allowed). We own the run iff the
-        // returned reference is ours.
-        var run = TryReserveRun(id);
+        // returned reference is ours. Another plan's run that is not over refuses this one.
+        var run = TryReserveOnlyRun(id, out var other);
         if (run is null) {
             // A live run already owns the slot — idempotent.
-            return Task.FromResult(PlaceholderEquipmentHelpers.Accepted("sequencer.start", idempotencyKey));
+            return other is { } running
+                ? RefuseSecondPlanAsync(running.Id, running.State)
+                : Task.FromResult(PlaceholderEquipmentHelpers.Accepted("sequencer.start", idempotencyKey));
         }
         PruneTerminalRuns();
 
@@ -1188,6 +1190,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // Worker reached terminal + disposed the CTS between the check above
             // and here — the run is already ending, nothing more to cancel.
         }
+        if (desired == SequenceRunState.Aborting) {
+            _ = EndStuckAbortAsync(id, run);
+        }
         return true;
     }
 
@@ -1531,7 +1536,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 run.State = SequenceRunState.Stopped;
                 await EmitAsync(WsEventCatalog.SequenceAborted, sequenceId, run);
             } else if (run.State == SequenceRunState.Stopped) {
-                await EmitAsync(WsEventCatalog.SequenceStopped, sequenceId, run);
+                if (!run.EndReported) {
+                    await EmitAsync(WsEventCatalog.SequenceStopped, sequenceId, run);
+                }
             } else if (run.Cts.IsCancellationRequested) {
                 // Defensive: cancelled but the Aborting/Stopped marker was lost
                 // to a race — treat as a stop rather than reporting completion.
@@ -1971,6 +1978,10 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         private readonly object _gate = new();
 
         public Guid RunId { get; } = Guid.NewGuid();
+
+        /// <summary>The end of the run was reported before its worker ended (<see cref="EndStuckAbortAsync"/>).</summary>
+        public bool EndReported { get => Volatile.Read(ref _endReported); set => Volatile.Write(ref _endReported, value); }
+        private bool _endReported;
 
         /// <summary>§35/§42.2 custody of the current pause. DaemonPaused: a daemon reaction armed it
         /// (PauseActiveRunsAsync), so a daemon resume may release it; the user's Pause and Resume clear

@@ -57,6 +57,10 @@ public static class RefusalCatalog {
 
     // Slice 2: End Night (#1901).
     public static readonly RefusalCause EndNightInProgress = new("end-night-in-progress", 409, "End Night is already running");
+    // #1185 — one plan at a time: another plan's run is not over (starting, running, paused, waiting for the person or
+    // stopping). The parameters name it, so the app can say which one to stop.
+    public static readonly RefusalCause AnotherPlanRunning = new("another-plan-running", 409, "Another plan is running",
+        "running_sequence_id", "running_sequence_name", "running_state");
     // #1901 — the host's poweroff or restart was asked for, and the package's helper for it is not on this host.
     public static readonly RefusalCause HostActionUnavailable = new("host-action-unavailable", 409, "The rig's computer cannot do that from the app");
     // #1901 — an update installs, or a drive is formatted or checked: the host must not go down in the middle of it.
@@ -105,7 +109,7 @@ public static class RefusalCatalog {
 
     public static readonly IReadOnlyList<RefusalCause> All = [
         NoCamera, CameraBusy, GateStuck, CenterInProgress, OpticsNotSet, SolverNotSet, CaptureSettingsUnsupported, StorageUnavailable,
-        EndNightInProgress, BelowHorizonLimit, MountPositionUnverified, CounterweightLimit,
+        EndNightInProgress, AnotherPlanRunning, BelowHorizonLimit, MountPositionUnverified, CounterweightLimit,
         PolarAlignMountParked, PolarAlignNotHome, PolarAlignNotSafeHere, PolarAlignMovingMount, PolarAlignMountBusy,
         FirstFlipNotCompleted, MountClockNotVerified,
         AboveClearanceLimit,

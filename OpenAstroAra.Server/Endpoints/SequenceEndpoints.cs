@@ -108,7 +108,8 @@ public static class SequenceEndpoints {
     /// mounted, or the disk is full under an abort/pause policy — 2026-10-16 a run started without its
     /// drive and failed every frame), 409 <c>mount-position-unverified</c> (ADR 0022) when the plan moves the mount
     /// and the mount's position is unverified and no run of it is under way (2026-12-03 a run started, its go-to was refused, the only target
-    /// was skipped and the run read "Completed"; the refusal says to press Home), else the run starts (202).</summary>
+    /// was skipped and the run read "Completed"; the refusal says to press Home), 409 <c>another-plan-running</c> while the
+    /// run of another plan is not over (#1185, decided by <c>StartAsync</c> itself), else the run starts (202).</summary>
     internal static async Task<IResult> StartSequenceAsync(Guid id, SequenceStartRequestDto request, string? key,
             ISequencerService svc, IBahtinovFocusService bahtinov, ICameraService camera, CancellationToken ct,
             IEquipmentIdentityReconciler? identity = null, ITelescopeService? telescope = null) {
@@ -120,10 +121,11 @@ public static class SequenceEndpoints {
         }
         // A Start on a run that is already under way (a second press, or a retry with the same Idempotency-Key whose
         // first reply was lost) gets StartAsync's 202 replay: the pose check below is for a run that would begin now.
+        // While another plan's run is, StartAsync refuses by that plan's name: "press Home" would move the mount under it.
         // Then the pose: a trusted or disconnected mount never loads the plan. NINA asks "start anyway?" over its
         // validation issues; here every go-to, park and Find Home of the run would be refused, so Start refuses
         // instead, with the go-to's own answer (as the no-disk check above and Polar Align's start do).
-        if (telescope is not null && !await RunIsLiveAsync(svc, id, ct).ConfigureAwait(false)
+        if (telescope is not null && !svc.HasUnfinishedRun
                 && await telescope.PositionUnverifiedRefusalAsync(ct).ConfigureAwait(false) is { } unverified
                 && await svc.PlanMovesMountAsync(id, ct).ConfigureAwait(false)) {
             throw unverified;
@@ -135,11 +137,6 @@ public static class SequenceEndpoints {
         }
         return Results.Accepted(value: await svc.StartAsync(id, request, key, ct));
     }
-
-    /// <summary>A run of <paramref name="id"/> holds the run slot (not completed, stopped or failed): Start then answers
-    /// 202 for it without starting another.</summary>
-    private static async Task<bool> RunIsLiveAsync(ISequencerService svc, Guid id, CancellationToken ct) =>
-        await svc.GetRunStateAsync(id, ct).ConfigureAwait(false) is { } run && !SequencerService.IsTerminal(run.State);
 
     public static IEndpointRouteBuilder MapSequenceEndpoints(this IEndpointRouteBuilder app) {
         var seq = app.MapGroup("/api/v1/sequences").WithTags("Sequences");
@@ -236,6 +233,7 @@ public static class SequenceEndpoints {
         seq.MapPost("/{id:guid}/start",
                 (Guid id, [FromBody] SequenceStartRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, ISequencerService svc, IBahtinovFocusService bahtinov, ICameraService camera, IEquipmentIdentityReconciler identity, ITelescopeService telescope, CancellationToken ct) =>
                     StartSequenceAsync(id, request, key, svc, bahtinov, camera, ct, identity, telescope))
+           .WithSummary("Starts a plan. One plan runs at a time: while the run of another plan is not over (paused, waiting for the person and stopping count), the answer is the another-plan-running refusal (ADR 0022), with running_sequence_id, running_sequence_name and running_state. A start of the plan that runs is accepted and starts nothing.")
            .Accepts<SequenceStartRequestDto>("application/json")
            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
            .ProducesProblem(StatusCodes.Status409Conflict)

@@ -3146,3 +3146,26 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Services/RigBusy.cs`, `Services/RigOccupancy.cs` (`RegisterGuidingStep`, `RegisterGuideDarks`), `Services/TelescopeService.cs` (`SlewWhileHoldingAsync`, `MotionReading`), `Services/GuiderService.DarkLibrary.cs` (`CalibrationBuildRunning`); tests `ServerBusyEndpointTest`, `RigBusyTest`, `RigOccupancyTest`, `EquipmentEndpointsSlewTest`, `GuiderServiceDarkLibraryProgressTest`.
 
 **Related:** ADR 0025, ADR 0026
+
+---
+
+## 2026-12-25 — One plan at a time: a start while another plan is not over is the `another-plan-running` refusal (#1185)
+
+**Endpoint(s) or area:** the 409 of `POST /api/v1/sequences/{id}/start`; one cause more in the `RefusalReason` schema. No new routes.
+
+**Decision:**
+- While the run of another plan is not over, a start answers 409 with the `reason` `another-plan-running` (ADR 0022), and nothing starts. Starting, running, paused, waiting for the person and aborting all count: a run holds the rig until it is over (ADR 0025 rule 3).
+- The parameters are `running_sequence_id`, `running_sequence_name` (null when it cannot be read) and `running_state` (as in the run state: `aborting` means that the plan was stopped already, so the answer is to wait).
+- The look at the other runs and the reservation of this one are one step. Of two plans started at the same moment, one starts and the other gets the refusal.
+- A start of the plan that runs is still answered 202 and starts nothing. A plan whose run is over starts again, also right after a restart of the daemon.
+- The matching flats at the end of a night start through the same check. Their own plan is over by then. When another plan was started in between, a notification says that the flats did not start, and that their plan is saved.
+- This refusal comes before `mount-position-unverified`: "press Home" would move the mount under the plan that runs.
+- An aborted run whose last step does not end is over after 5 minutes (`SequenceAborted` is sent, and a notification says to check the mount and the camera). Before, that state had no limit.
+
+**Reasoning:** both plans used the same mount, camera, filter wheel and guider. Nothing asks "stop the other one and start this one?": the person stops it first.
+
+**Compatibility:** a client that started a second plan beside the first now gets the 409. An older app shows its `detail`, which names the plan that runs.
+
+**Spec ref:** `Services/SequencerService.OneRun.cs`, `Services/SequencerService.AutoFlats.cs`, `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/SequenceEndpoints.cs` (`StartSequenceAsync`); client `lib/services/refusal.dart` (`anotherPlanOf`), `lib/state/sequencer/sequence_list_state.dart` (`openPlanInTheWay`). Tests `OnePlanAtATimeTest`, `SequenceStartMountGuardTest`.
+
+**Related:** #1185, ADR 0022, ADR 0025
