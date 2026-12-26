@@ -6579,7 +6579,7 @@ class _ThisRig extends ConsumerWidget {
             key: const Key('simple-rig-use-location'),
             onPressed: () => _useLocation(context, ref),
             icon: const Icon(Icons.my_location, size: 18),
-            label: Text(l10n.shellUseLocation(thisDeviceLabel(clientPlatform))),
+            label: Text(l10n.shellUseLocation(thisDeviceLabel(l10n, clientPlatform))),
           ),
         ),
     ];

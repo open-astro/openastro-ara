@@ -2730,6 +2730,32 @@ class AppLocalizationsPt extends AppLocalizations {
   String get focusCardFailedSeeLogs => 'Autofocus failed — see Support → Logs';
 
   @override
+  String get focuserAutofocusing => 'Autofocusing…';
+
+  @override
+  String focuserAutofocusingAt(int done, int total) {
+    return 'Autofocusing… ($done/$total)';
+  }
+
+  @override
+  String get focuserAutofocusLostContact =>
+      'Lost contact with the server while autofocusing — autofocus may still be running. Check the Focuser panel.';
+
+  @override
+  String get focuserAutofocusLostTrack =>
+      'Lost track of the sweep — the server may have restarted mid-autofocus. Check the focuser position before imaging.';
+
+  @override
+  String get focuserAutofocusComplete =>
+      'Autofocus complete — focuser is at the fitted best position.';
+
+  @override
+  String get focuserAutofocusFinished => 'Autofocus finished.';
+
+  @override
+  String get focuserAutofocusConnect => 'Connect a focuser to run autofocus.';
+
+  @override
   String focusCardBackAt(String position) {
     return 'The focuser is back at $position.';
   }
@@ -2900,6 +2926,21 @@ class AppLocalizationsPt extends AppLocalizations {
   String errorNoAnswer(String device) {
     return 'your rig didn\'t answer. Check it\'s powered on and on the same network as $device.';
   }
+
+  @override
+  String get thisDeviceMac => 'this Mac';
+
+  @override
+  String get thisDevicePc => 'this PC';
+
+  @override
+  String get thisDeviceComputer => 'this computer';
+
+  @override
+  String get thisDeviceAndroid => 'this Android device';
+
+  @override
+  String get thisDeviceApple => 'this iPhone or iPad';
 
   @override
   String get errorTooSlow =>
@@ -4544,6 +4585,136 @@ class AppLocalizationsPt extends AppLocalizations {
   String get deviceChooserRetry => 'Retry';
 
   @override
+  String get equipmentConnectingChip => 'Connecting';
+
+  @override
+  String get equipmentErrorChip => 'Error';
+
+  @override
+  String get equipmentBusy =>
+      'Another connect/disconnect is still in progress.';
+
+  @override
+  String equipmentUnread(String device, String reason) {
+    return 'Couldn\'t read the $device: $reason';
+  }
+
+  @override
+  String get equipmentOffline =>
+      'Server disconnected — device status is unavailable until the connection is restored.';
+
+  @override
+  String equipmentNonePrevious(String device) {
+    return 'No previous $device to reconnect — use Connect… first.';
+  }
+
+  @override
+  String get equipmentCancelConnecting => 'Cancel connecting';
+
+  @override
+  String equipmentRemoveTip(String device) {
+    return 'Remove this $device';
+  }
+
+  @override
+  String get equipmentNotConnected => 'Not connected.';
+
+  @override
+  String equipmentRemoveBody(String device) {
+    return 'The $device is dropped and will no longer auto-connect on boot. Connect it again any time via Connect….';
+  }
+
+  @override
+  String equipmentRemoveOld(String device) {
+    return 'The server could not remove this $device — it may need updating.';
+  }
+
+  @override
+  String get equipmentActionReconnect => 'reconnect';
+
+  @override
+  String get equipmentActionDisconnect => 'disconnect';
+
+  @override
+  String get equipmentActionRemove => 'remove';
+
+  @override
+  String get switchesTitle => 'Connected switches';
+
+  @override
+  String get switchesOffline =>
+      'Server disconnected — switch status is unavailable until the connection is restored.';
+
+  @override
+  String switchesStale(String reason) {
+    return 'Switch status may be stale: $reason';
+  }
+
+  @override
+  String switchesUnread(String reason) {
+    return 'Couldn\'t read the switch list: $reason';
+  }
+
+  @override
+  String get switchesNonePrevious =>
+      'No previous switches to reconnect — use “Add switch” first.';
+
+  @override
+  String get switchesActionReconnect => 'reconnect switches';
+
+  @override
+  String switchesActionConnectOne(String name) {
+    return 'connect $name';
+  }
+
+  @override
+  String switchUnnamed(int number) {
+    return 'Switch $number';
+  }
+
+  @override
+  String switchNumber(int number) {
+    return 'device #$number';
+  }
+
+  @override
+  String get switchRemoveTip => 'Remove this switch';
+
+  @override
+  String get switchNoPorts => 'No ports reported by this switch.';
+
+  @override
+  String get switchPortsLater => 'Ports appear once the switch is connected.';
+
+  @override
+  String get switchNotSent => 'The switch change wasn\'t sent — try again.';
+
+  @override
+  String switchActionSet(String port) {
+    return 'set $port';
+  }
+
+  @override
+  String equipmentRemoveTitle(String name) {
+    return 'Remove $name?';
+  }
+
+  @override
+  String get switchRemoveBody =>
+      'The switch is dropped from the list and will no longer auto-connect on boot. Reconnect it any time via Add switch.';
+
+  @override
+  String get switchReconnectOld =>
+      'The server could not reconnect this switch — it may need updating; otherwise use Add switch.';
+
+  @override
+  String get switchesNone => 'No switches connected';
+
+  @override
+  String get switchesNoneHint =>
+      'Use “Add switch” to discover and connect a power/relay box.';
+
+  @override
   String get deviceChooserNotConnected =>
       'Not connected — connect to your rig to save this.';
 
@@ -4669,6 +4840,20 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get filterSwapCouldntConfirm => 'Couldn\'t confirm the filter';
+
+  @override
+  String get manualWheelInstalled => 'Installed filter';
+
+  @override
+  String get manualWheelNoFilters =>
+      'No filters yet. Name them under Filters below.';
+
+  @override
+  String get manualWheelTap => 'Tap the filter that is in the train now.';
+
+  @override
+  String get manualWheelSwapped =>
+      'Swapped by hand? Tap the filter that is in now.';
 
   @override
   String get filterSwapCouldntCancel => 'Couldn\'t cancel the swap';
@@ -5991,6 +6176,107 @@ class AppLocalizationsPt extends AppLocalizations {
   String get calibrationGuideDefect => 'Bad-pixel map';
 
   @override
+  String get guiderCalBuildRunning =>
+      'Another calibration build is already running — wait for it to finish.';
+
+  @override
+  String get guiderCalNotConnected =>
+      'The guider is not connected — connect it and try again.';
+
+  @override
+  String get guiderCalRefused =>
+      'The guider server rejected the request — stop any active capture and try again.';
+
+  @override
+  String get guiderCalFailed =>
+      'The last guider request failed. Tap Refresh to recheck.';
+
+  @override
+  String get guiderCalConnectFirst =>
+      'Connect the guider to manage calibration.';
+
+  @override
+  String get guiderCalUnavailable =>
+      'Calibration status unavailable — tap Refresh.';
+
+  @override
+  String get guiderCalDefectMap => 'Defect map';
+
+  @override
+  String get guiderCalCoverTitle => 'Cover the scope';
+
+  @override
+  String guiderCalCoverBody(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'Building the defect map',
+      'other': 'Building the dark library',
+    });
+    return '$_temp0 captures dark frames — cap the guide scope (or close the flip-flat) first. Any light reaching the sensor silently corrupts every frame in the build.';
+  }
+
+  @override
+  String get guiderCalCovered => 'It\'s covered — build';
+
+  @override
+  String guiderCalDeleteTitle(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'Delete the defect map?',
+      'other': 'Delete the dark library?',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String guiderCalDeleteBody(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'defect map',
+      'other': 'dark library',
+    });
+    return 'This removes the stored $_temp0 from the guider profile. Rebuilding it needs a covered scope and several minutes of capture.';
+  }
+
+  @override
+  String guiderCalDarks(int count) {
+    return '$count darks';
+  }
+
+  @override
+  String get guiderCalCameraChanged =>
+      'Guide camera changed — the dark library may be stale. Rebuild recommended.';
+
+  @override
+  String get guiderCalNotBuilt => 'Not built';
+
+  @override
+  String get guiderCalLoaded => 'Loaded';
+
+  @override
+  String get guiderCalBuiltNotLoaded => 'Built (not loaded)';
+
+  @override
+  String guiderCalAutoLoad(String what) {
+    return '$what auto-load';
+  }
+
+  @override
+  String get guiderCalKeepCovered => 'Building — keep the scope covered.';
+
+  @override
+  String get guiderCalBuildFailed => 'Build failed';
+
+  @override
+  String get guiderCalBuild => 'Build';
+
+  @override
+  String guiderCalDeleteLabel(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'Delete defect map',
+      'other': 'Delete dark library',
+    });
+    return '$_temp0';
+  }
+
+  @override
   String get calibrationGuideCover => 'Cover the guide scope, then build.';
 
   @override
@@ -6659,6 +6945,80 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get checklistConnect => 'Connect equipment';
+
+  @override
+  String get checklistMountCameraConnected => 'Mount and camera connected';
+
+  @override
+  String get checklistMountCameraNotConnected =>
+      'Mount and camera not connected';
+
+  @override
+  String get checklistCameraNotConnected => 'Camera not connected';
+
+  @override
+  String get checklistMountNotConnected => 'Mount not connected';
+
+  @override
+  String checklistInFocusAt(String hfr, String position) {
+    return 'In focus — HFR $hfr at $position';
+  }
+
+  @override
+  String get checklistFocusFailed => 'Autofocus failed — see the panel';
+
+  @override
+  String get checklistFocusPending => 'Main scope and guide camera';
+
+  @override
+  String checklistAlignedAt(String error) {
+    return 'Aligned — $error′ from the pole';
+  }
+
+  @override
+  String get checklistAligned => 'Aligned';
+
+  @override
+  String get checklistAligning => 'Alignment in progress…';
+
+  @override
+  String get checklistAlignFailed => 'Alignment failed — see the panel';
+
+  @override
+  String get checklistNotAligned => 'Not aligned this session';
+
+  @override
+  String get checklistCalibration => 'Calibration frames';
+
+  @override
+  String get checklistCalibrationAbout =>
+      'Optional — darks, flats & the dark library';
+
+  @override
+  String get checklistSleepUnread => 'Could not read the checklist';
+
+  @override
+  String get checklistSleepPending => 'The pre-flight check, once before bed';
+
+  @override
+  String get checklistSleepFailure =>
+      'Something needs attention — see the panel';
+
+  @override
+  String get checklistSleepAnsweredWarnings =>
+      'Answered tonight, with warnings';
+
+  @override
+  String get checklistSleepGood => 'All good tonight';
+
+  @override
+  String get checklistSleepWarnings => 'Warnings to look at before bed';
+
+  @override
+  String get checklistSleepOk => 'Everything checks out';
+
+  @override
   String faultGroupCount(int count) {
     return '$count times';
   }
@@ -6996,6 +7356,17 @@ class AppLocalizationsPt extends AppLocalizations {
   String wizardSavedLocally(String name) {
     return '\"$name\" is saved on this device. It will be applied to your rig the next time you connect.';
   }
+
+  @override
+  String get wizardActionSaveProfile => 'save the profile';
+
+  @override
+  String get wizardSaveFailed =>
+      'Couldn\'t save the profile. Please try again.';
+
+  @override
+  String get wizardSaveLocallyFailed =>
+      'Couldn\'t save the profile on this device. Please try again.';
 
   @override
   String get wizardSaveProfile => 'Save Profile';
@@ -7629,6 +8000,104 @@ class AppLocalizationsPt extends AppLocalizations {
       'AlpacaBridge is ARA\'s equipment hub. It should have been installed alongside ARA Core via apt. If it wasn\'t, install it on Ara host, then retry:';
 
   @override
+  String wizardDiscoveryGear(String device, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count cameras',
+      one: '1 camera',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count mounts',
+      one: '1 mount',
+    );
+    String _temp2 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count focusers',
+      one: '1 focuser',
+    );
+    String _temp3 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count filter wheels',
+      one: '1 filter wheel',
+    );
+    String _temp4 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count rotators',
+      one: '1 rotator',
+    );
+    String _temp5 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count flat panels',
+      one: '1 flat panel',
+    );
+    String _temp6 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count domes',
+      one: '1 dome',
+    );
+    String _temp7 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count weather devices',
+      one: '1 weather device',
+    );
+    String _temp8 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count safety monitors',
+      one: '1 safety monitor',
+    );
+    String _temp9 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count switches',
+      one: '1 switch',
+    );
+    String _temp10 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count devices',
+      one: '1 device',
+    );
+    String _temp11 = intl.Intl.selectLogic(device, {
+      'camera': '$_temp0',
+      'mount': '$_temp1',
+      'focuser': '$_temp2',
+      'filterWheel': '$_temp3',
+      'rotator': '$_temp4',
+      'flatPanel': '$_temp5',
+      'dome': '$_temp6',
+      'weather': '$_temp7',
+      'safetyMonitor': '$_temp8',
+      'switchDevice': '$_temp9',
+      'other': '$_temp10',
+    });
+    return '$_temp11';
+  }
+
+  @override
+  String wizardDiscoveryAnd(String first, String last) {
+    return '$first and $last';
+  }
+
+  @override
+  String wizardDiscoveryFound(String list) {
+    return 'AlpacaBridge found — offering $list. Each one is checked when you connect it on the next steps.';
+  }
+
+  @override
+  String get wizardDiscoveryFoundNone =>
+      'AlpacaBridge found — no devices yet. Plug in your gear and press Retry detection, or continue and add it later.';
+
+  @override
   String wizardDiscoveryDetails(String details) {
     return 'Details: $details';
   }
@@ -7975,7 +8444,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String wizardGuidingTestNoAnswer(String address) {
-    return 'No OpenAstro Guider answered at $address within 10 s. Check that OpenAstro Guider is running on that machine and its server is enabled (Tools → Enable Server).';
+    return 'No OpenAstro Guider answered at $address within 10 s. Check that OpenAstro Guider is running on that machine.';
   }
 
   @override
@@ -11960,6 +12429,66 @@ class AppLocalizationsPt extends AppLocalizations {
   String get profilesImport => 'Import';
 
   @override
+  String get profileImportNoRig =>
+      'Connect to your rig first to import a profile.';
+
+  @override
+  String get profileImportPick => 'Choose a shared profile file';
+
+  @override
+  String get profileImportActionPick => 'open the file picker';
+
+  @override
+  String get profileImportUnreadable => 'Couldn\'t read the selected file.';
+
+  @override
+  String get profileImportTooLarge =>
+      'That file is too large to be a profile share.';
+
+  @override
+  String get profileImportNotShare => 'That file isn\'t a profile share.';
+
+  @override
+  String get profileImportActionRead => 'read that share file';
+
+  @override
+  String get profileImportActionImport => 'import that profile';
+
+  @override
+  String profileImportDone(String name) {
+    return 'Imported \"$name\" — make it active, then set up your equipment in the wizard.';
+  }
+
+  @override
+  String profileImportTitle(String name) {
+    return 'Import \"$name\"?';
+  }
+
+  @override
+  String get profileImportAsk =>
+      'Import this shared profile as a new template?';
+
+  @override
+  String get profileImportYouSetUp =>
+      'You\'ll set these up yourself after importing:';
+
+  @override
+  String get profileImportExpired =>
+      'This preview has expired — pick the file again to import.';
+
+  @override
+  String profileImportExpires(int minutes) {
+    String _temp0 = intl.Intl.pluralLogic(
+      minutes,
+      locale: localeName,
+      other: 'about $minutes minutes',
+      one: 'about a minute',
+      zero: 'less than a minute',
+    );
+    return 'Import within $_temp0 — this preview expires after that.';
+  }
+
+  @override
   String get profilesAdd => 'Add profile';
 
   @override
@@ -13822,7 +14351,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get deviceCouldntSyncRotator =>
-      'Não foi possível sincronizar o rotacionador';
+      'Não foi possível sincronizar o rotador';
 
   @override
   String get devicePlanRunningSync =>
@@ -13838,15 +14367,13 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get deviceMechanicalAngle => 'Ângulo mecânico';
 
   @override
-  String get deviceCouldntMoveRotator =>
-      'Não foi possível mover o rotacionador';
+  String get deviceCouldntMoveRotator => 'Não foi possível mover o rotador';
 
   @override
-  String get deviceCouldntStopRotator =>
-      'Não foi possível parar o rotacionador';
+  String get deviceCouldntStopRotator => 'Não foi possível parar o rotador';
 
   @override
-  String get deviceStopRotator => 'Parar o rotacionador';
+  String get deviceStopRotator => 'Parar o rotador';
 
   @override
   String get devicePlanRunningRotate =>
@@ -13925,11 +14452,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get previewStopGuideFrames =>
-      'Pare os quadros da câmera guia primeiro.';
+      'Pare os quadros da câmera de guiagem primeiro.';
 
   @override
   String get previewGuideEmpty =>
-      'Toque no obturador para ver os quadros da câmera guia';
+      'Toque no obturador para ver os quadros da câmera de guiagem';
 
   @override
   String get previewCamera => 'Câmera';
@@ -14419,6 +14946,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$count quadros',
       one: '1 quadro',
+      zero: '0 quadros',
     );
     return '$_temp0';
   }
@@ -14572,7 +15100,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get shellSwitches => 'Interruptores';
 
   @override
-  String get shellRotator => 'Rotacionador';
+  String get shellRotator => 'Rotador';
 
   @override
   String get shellFlatPanel => 'Painel de flat';
@@ -14805,7 +15333,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String shellUseLocation(String device) {
-    return 'Usar local e hora de $device';
+    return 'Obter local e hora com $device';
   }
 
   @override
@@ -15352,6 +15880,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$count quadros',
       one: '1 quadro',
+      zero: '0 quadros',
     );
     return '$_temp0';
   }
@@ -15447,6 +15976,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: 'alvos',
       one: 'alvo',
+      zero: 'alvos',
     );
     return 'FILA · $count $_temp0 · $duration';
   }
@@ -15759,7 +16289,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get estopFailRotator =>
-      'FALHA AO PARAR O ROTACIONADOR — ele pode ainda estar girando';
+      'FALHA AO PARAR O ROTADOR — ele pode ainda estar girando';
 
   @override
   String get estopFailFlatPanel => 'FALHA AO DESLIGAR A LUZ DO PAINEL DE FLAT';
@@ -15770,7 +16300,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get estopFailGuideFocus =>
-      'O LOOP DE FOCO DA CÂMERA GUIA PODE AINDA ESTAR RODANDO (falha ao parar)';
+      'O LOOP DE FOCO DA CÂMERA DE GUIAGEM PODE AINDA ESTAR RODANDO (falha ao parar)';
 
   @override
   String get estopFailBahtinov =>
@@ -15809,6 +16339,33 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get focusCardFailedSeeLogs =>
       'O foco automático falhou — veja Suporte → Logs';
+
+  @override
+  String get focuserAutofocusing => 'Foco automático em andamento…';
+
+  @override
+  String focuserAutofocusingAt(int done, int total) {
+    return 'Foco automático em andamento… ($done/$total)';
+  }
+
+  @override
+  String get focuserAutofocusLostContact =>
+      'Contato com o servidor perdido durante o foco automático — ele pode ainda estar em andamento. Verifique o painel do Focalizador.';
+
+  @override
+  String get focuserAutofocusLostTrack =>
+      'O Ara perdeu a varredura de vista — o servidor pode ter reiniciado durante o foco automático. Verifique a posição do focalizador antes de fotografar.';
+
+  @override
+  String get focuserAutofocusComplete =>
+      'Foco automático concluído — o focalizador está na melhor posição calculada.';
+
+  @override
+  String get focuserAutofocusFinished => 'O foco automático terminou.';
+
+  @override
+  String get focuserAutofocusConnect =>
+      'Conecte um focalizador para executar o foco automático.';
 
   @override
   String focusCardBackAt(String position) {
@@ -15981,6 +16538,21 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String errorNoAnswer(String device) {
     return 'seu setup não respondeu. Verifique se ele está ligado e na mesma rede que $device.';
   }
+
+  @override
+  String get thisDeviceMac => 'este Mac';
+
+  @override
+  String get thisDevicePc => 'este PC';
+
+  @override
+  String get thisDeviceComputer => 'este computador';
+
+  @override
+  String get thisDeviceAndroid => 'este dispositivo Android';
+
+  @override
+  String get thisDeviceApple => 'este iPhone ou iPad';
 
   @override
   String get errorTooSlow =>
@@ -16498,7 +17070,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get focusTapShutterGuide =>
-      'Toque no obturador para iniciar o foco ao vivo da câmera de guia';
+      'Toque no obturador para iniciar o foco ao vivo da câmera de guiagem';
 
   @override
   String focusWeakFitShort(String r2) {
@@ -16561,11 +17133,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get guideFocusConnectGuider =>
-      'Conecte a guiagem primeiro — os quadros vêm por ela.';
+      'Conecte o guia primeiro — os quadros vêm por ele.';
 
   @override
   String get guideFocusStopGuider =>
-      'Pare a guiagem primeiro; ela usa a câmera enquanto faz loop, guia, calibra ou está pausada.';
+      'Pare o guia primeiro; ele usa a câmera enquanto faz loop, guia, calibra ou está pausado.';
 
   @override
   String get guideFocusNoStars => 'Sem estrelas';
@@ -16682,16 +17254,16 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get focusFrames => 'Quadros';
 
   @override
-  String get focusStartGuide => 'Iniciar o foco ao vivo da câmera de guia';
+  String get focusStartGuide => 'Iniciar o foco ao vivo da câmera de guiagem';
 
   @override
-  String get focusStopGuide => 'Parar o foco ao vivo da câmera de guia';
+  String get focusStopGuide => 'Parar o foco ao vivo da câmera de guiagem';
 
   @override
-  String get previewGuideLoopStart => 'Repetir os quadros da câmera de guia';
+  String get previewGuideLoopStart => 'Repetir os quadros da câmera de guiagem';
 
   @override
-  String get previewGuideLoopStop => 'Parar os quadros da câmera de guia';
+  String get previewGuideLoopStop => 'Parar os quadros da câmera de guiagem';
 
   @override
   String get focusScopeMain => 'Principal';
@@ -16719,7 +17291,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get shellGuideFocalLength => 'Distância focal da luneta guia';
 
   @override
-  String get shellGuidePixelSize => 'Pixel da câmera de guia';
+  String get shellGuidePixelSize => 'Pixel da câmera de guiagem';
 
   @override
   String get shellMainSensor => 'Sensor da câmera principal';
@@ -16850,6 +17422,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: 'Aplicar $count sugestões',
       one: 'Aplicar 1 sugestão',
+      zero: 'Aplicar 0 sugestões',
     );
     return '$_temp0';
   }
@@ -16941,6 +17514,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: 'Gráfico de calibração, $count passos',
       one: 'Gráfico de calibração, 1 passo',
+      zero: 'Gráfico de calibração, 0 passos',
     );
     return '$_temp0';
   }
@@ -17303,11 +17877,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get guiderNoCameraWarning =>
-      'Nenhuma câmera de guiagem escolhida. Um guiador novo não tem câmera própria; por isso, a guiagem, o foco da câmera de guiagem e o alinhamento polar falham até você escolher uma. Escolha \"Nenhuma\" (\"None\") se este setup não tem câmera de guiagem.';
+      'Nenhuma câmera de guiagem escolhida. Um guia novo não tem câmera própria; por isso, a guiagem, o foco da câmera de guiagem e o alinhamento polar falham até você escolher uma. Escolha \"Nenhuma\" (\"None\") se este setup não tem câmera de guiagem.';
 
   @override
   String get wizardDarksSkippedPushFailed =>
-      'Biblioteca de darks não iniciada: o guiador não aceitou o novo perfil. Crie-a no painel do Guiador depois que o envio do perfil funcionar.';
+      'Biblioteca de darks não iniciada: o guia não aceitou o novo perfil. Crie-a no painel do Guia depois que o envio do perfil funcionar.';
 
   @override
   String get shellStorageSavedTo => 'Os quadros são salvos em';
@@ -17638,6 +18212,138 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get deviceChooserRetry => 'Tentar de novo';
 
   @override
+  String get equipmentConnectingChip => 'Conectando';
+
+  @override
+  String get equipmentErrorChip => 'Erro';
+
+  @override
+  String get equipmentBusy =>
+      'Outra conexão ou desconexão ainda está em andamento.';
+
+  @override
+  String equipmentUnread(String device, String reason) {
+    return 'Não foi possível ler este dispositivo: $reason';
+  }
+
+  @override
+  String get equipmentOffline =>
+      'Servidor desconectado — o estado do dispositivo fica indisponível até a conexão voltar.';
+
+  @override
+  String equipmentNonePrevious(String device) {
+    return 'Nenhum dispositivo anterior para reconectar — conecte um primeiro.';
+  }
+
+  @override
+  String get equipmentCancelConnecting => 'Cancelar conexão';
+
+  @override
+  String equipmentRemoveTip(String device) {
+    return 'Remover este dispositivo';
+  }
+
+  @override
+  String get equipmentNotConnected => 'Não conectado.';
+
+  @override
+  String equipmentRemoveBody(String device) {
+    return 'O dispositivo sai do setup e não se conecta mais sozinho ao ligar. Conecte-o de novo quando quiser.';
+  }
+
+  @override
+  String equipmentRemoveOld(String device) {
+    return 'O servidor não conseguiu remover este dispositivo — ele pode precisar de atualização.';
+  }
+
+  @override
+  String get equipmentActionReconnect => 'reconectar';
+
+  @override
+  String get equipmentActionDisconnect => 'desconectar';
+
+  @override
+  String get equipmentActionRemove => 'remover';
+
+  @override
+  String get switchesTitle => 'Switches conectados';
+
+  @override
+  String get switchesOffline =>
+      'Servidor desconectado — o estado dos switches fica indisponível até a conexão voltar.';
+
+  @override
+  String switchesStale(String reason) {
+    return 'O estado dos switches pode estar desatualizado: $reason';
+  }
+
+  @override
+  String switchesUnread(String reason) {
+    return 'Não foi possível ler a lista de switches: $reason';
+  }
+
+  @override
+  String get switchesNonePrevious =>
+      'Nenhum switch anterior para reconectar — use “Adicionar switch” primeiro.';
+
+  @override
+  String get switchesActionReconnect => 'reconectar os switches';
+
+  @override
+  String switchesActionConnectOne(String name) {
+    return 'conectar $name';
+  }
+
+  @override
+  String switchUnnamed(int number) {
+    return 'Switch $number';
+  }
+
+  @override
+  String switchNumber(int number) {
+    return 'dispositivo nº $number';
+  }
+
+  @override
+  String get switchRemoveTip => 'Remover este switch';
+
+  @override
+  String get switchNoPorts => 'Este switch não informou nenhuma porta.';
+
+  @override
+  String get switchPortsLater =>
+      'As portas aparecem quando o switch se conecta.';
+
+  @override
+  String get switchNotSent =>
+      'A mudança no switch não foi enviada — tente de novo.';
+
+  @override
+  String switchActionSet(String port) {
+    return 'ajustar $port';
+  }
+
+  @override
+  String equipmentRemoveTitle(String name) {
+    return 'Remover $name?';
+  }
+
+  @override
+  String get switchRemoveBody =>
+      'O switch sai da lista e não se conecta mais sozinho ao ligar o setup. Reconecte-o quando quiser em Adicionar switch.';
+
+  @override
+  String get switchReconnectOld =>
+      'O servidor não conseguiu reconectar este switch — ele pode precisar de atualização; se não for isso, use Adicionar switch.';
+
+  @override
+  String get switchesNone => 'Nenhum switch conectado';
+
+  @override
+  String get switchesNoneHint =>
+      'Use “Adicionar switch” para encontrar e conectar uma caixa de energia ou de relés.';
+
+  @override
   String get deviceChooserNotConnected =>
       'Não conectado — conecte-se ao seu setup para salvar.';
 
@@ -17763,6 +18469,20 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get filterSwapCouldntConfirm => 'Não foi possível confirmar o filtro';
+
+  @override
+  String get manualWheelInstalled => 'Filtro colocado';
+
+  @override
+  String get manualWheelNoFilters =>
+      'Nenhum filtro ainda. Dê nome a eles em Filtros, abaixo.';
+
+  @override
+  String get manualWheelTap => 'Toque no filtro que está no trem óptico agora.';
+
+  @override
+  String get manualWheelSwapped =>
+      'Trocou à mão? Toque no filtro que está colocado agora.';
 
   @override
   String get filterSwapCouldntCancel => 'Não foi possível cancelar a troca';
@@ -17981,7 +18701,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get stopMountBody =>
-      'Qualquer sequência em execução pausa; um quadro ou conjunto de flats em andamento termina antes. A refrigeração, o guiador e os outros dispositivos continuam ligados. Confirme que a montagem está em uma posição segura antes de retomar.';
+      'Qualquer sequência em execução pausa; um quadro ou conjunto de flats em andamento termina antes. A refrigeração, o guia e os outros dispositivos continuam ligados. Confirme que a montagem está em uma posição segura antes de retomar.';
 
   @override
   String get stopMountVerify => 'Verificar posição — quero ver uma imagem';
@@ -18070,6 +18790,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$count estrelas em donut',
       one: '1 estrela em donut',
+      zero: '0 estrelas em donut',
     );
     return 'Centro da sombra da obstrução deslocado $offset % do diâmetro do donut na direção $_temp0 na imagem (antes de qualquer espelhamento), medido em $_temp1.';
   }
@@ -18979,7 +19700,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get calibrationTabDarks => 'Darks e bias';
 
   @override
-  String get calibrationTabGuide => 'Câmera guia';
+  String get calibrationTabGuide => 'Câmera de guiagem';
 
   @override
   String calibrationChipMissing(int count) {
@@ -19041,11 +19762,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get calibrationTapShutterGuideDarks =>
-      'Toque no obturador para fazer os darks da câmera de guia';
+      'Toque no obturador para fazer os darks da câmera de guiagem';
 
   @override
   String get calibrationTapShutterGuideDefects =>
-      'Toque no obturador para mapear pixels ruins da guia';
+      'Toque no obturador para mapear os pixels ruins';
 
   @override
   String get calibrationNothingMissing => 'Nada faltando.';
@@ -19066,15 +19787,15 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get calibrationGuideNotBuilt => 'Não montado';
 
   @override
-  String get calibrationGuideChecking => 'Verificando os arquivos do guiador…';
+  String get calibrationGuideChecking => 'Verificando os arquivos do guia…';
 
   @override
   String get calibrationGuideUnread =>
-      'Não foi possível ler os arquivos do guiador';
+      'Não foi possível ler os arquivos do guia';
 
   @override
   String get calibrationGuideUnreadNote =>
-      'O guiador pode estar reiniciando. O Ara lê de novo quando ele voltar.';
+      'O guia pode estar reiniciando. O Ara lê de novo quando ele voltar.';
 
   @override
   String get calibrationGuideRetry => 'Tentar de novo';
@@ -19104,6 +19825,114 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get calibrationGuideDefect => 'Mapa de pixels ruins';
 
   @override
+  String get guiderCalBuildRunning =>
+      'Outra criação de calibração já está em andamento — espere terminar.';
+
+  @override
+  String get guiderCalNotConnected =>
+      'O guia não está conectado — conecte-o e tente de novo.';
+
+  @override
+  String get guiderCalRefused =>
+      'O servidor do guia recusou o pedido — pare qualquer captura em andamento e tente de novo.';
+
+  @override
+  String get guiderCalFailed =>
+      'O último pedido ao guia falhou. Toque em Atualizar para verificar de novo.';
+
+  @override
+  String get guiderCalConnectFirst =>
+      'Conecte o guia para gerenciar a calibração.';
+
+  @override
+  String get guiderCalUnavailable =>
+      'Estado da calibração indisponível — toque em Atualizar.';
+
+  @override
+  String get guiderCalDefectMap => 'Mapa de pixels ruins';
+
+  @override
+  String get guiderCalCoverTitle => 'Tampe a luneta guia';
+
+  @override
+  String guiderCalCoverBody(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'Montar o mapa de pixels ruins',
+      'other': 'Montar a biblioteca de darks',
+    });
+    return '$_temp0 captura quadros escuros — tampe antes a luneta guia (ou feche o flip-flat). Qualquer luz que chegue ao sensor estraga todos os quadros sem aviso.';
+  }
+
+  @override
+  String get guiderCalCovered => 'Está tampada — montar';
+
+  @override
+  String guiderCalDeleteTitle(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'Apagar o mapa de pixels ruins?',
+      'other': 'Apagar a biblioteca de darks?',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String guiderCalDeleteBody(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'O mapa de pixels ruins guardado',
+      'other': 'A biblioteca de darks guardada',
+    });
+    return '$_temp0 sai do perfil do guia. Para montar de novo é preciso tampar a luneta guia e capturar por vários minutos.';
+  }
+
+  @override
+  String guiderCalDarks(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count darks',
+      one: '1 dark',
+      zero: '0 darks',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get guiderCalCameraChanged =>
+      'A câmera de guiagem mudou — a biblioteca de darks pode não servir mais. É melhor montar de novo.';
+
+  @override
+  String get guiderCalNotBuilt => 'Não montado';
+
+  @override
+  String get guiderCalLoaded => 'Em uso';
+
+  @override
+  String get guiderCalBuiltNotLoaded => 'Montado (sem uso agora)';
+
+  @override
+  String guiderCalAutoLoad(String what) {
+    return '$what: uso automático';
+  }
+
+  @override
+  String get guiderCalKeepCovered => 'Montando — deixe a luneta guia tampada.';
+
+  @override
+  String get guiderCalBuildFailed => 'Falha ao montar';
+
+  @override
+  String get guiderCalBuild => 'Montar';
+
+  @override
+  String guiderCalDeleteLabel(String what) {
+    String _temp0 = intl.Intl.selectLogic(what, {
+      'defects': 'Apagar o mapa de pixels ruins',
+      'other': 'Apagar a biblioteca de darks',
+    });
+    return '$_temp0';
+  }
+
+  @override
   String get calibrationGuideCover => 'Tampe a luneta guia e depois monte.';
 
   @override
@@ -19129,7 +19958,8 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get calibrationActionBuildLibrary => 'montar a biblioteca de darks';
 
   @override
-  String get calibrationActionGuide => 'alterar a calibração da câmera guia';
+  String get calibrationActionGuide =>
+      'alterar a calibração da câmera de guiagem';
 
   @override
   String get searchCalibrationWords =>
@@ -19543,6 +20373,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$frames quadros',
       one: '1 quadro',
+      zero: '0 quadros',
     );
     return '$age · $_temp0';
   }
@@ -19580,7 +20411,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Estrela guia escolhida. Toque nela de novo para limpar';
 
   @override
-  String get guideAdvancedSettings => 'Configurações avançadas da guia…';
+  String get guideAdvancedSettings => 'Configurações avançadas do guia…';
 
   @override
   String get planGuiding => 'Guiagem';
@@ -19682,6 +20513,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$count arquivos removidos da Biblioteca: $target.',
       one: '1 arquivo removido da Biblioteca: $target.',
+      zero: 'Nenhum arquivo removido da Biblioteca: $target.',
     );
     return '$_temp0';
   }
@@ -19728,7 +20560,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get rigSetupGuideScopeAction => 'Definir luneta de guiagem';
 
   @override
-  String get rigSetupCalibration => 'Calibração do guiador';
+  String get rigSetupCalibration => 'Calibração do guia';
 
   @override
   String get rigSetupCalibrationMissing =>
@@ -19736,10 +20568,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get rigSetupCalibrationConnect =>
-      'Conecte a Câmera (guiagem) em Ajustes › Dispositivos para verificar a calibração da guiagem.';
+      'Conecte a Câmera (guiagem) em Ajustes › Dispositivos para verificar a calibração do guia.';
 
   @override
-  String get rigSetupCalibrationAction => 'Abrir modo Guiagem';
+  String get rigSetupCalibrationAction => 'Abrir modo Guia';
 
   @override
   String get rigSetupItemDone => 'Pronto';
@@ -19761,7 +20593,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get rigSetupDonePill => 'Setup configurado';
 
   @override
-  String get rigSetupGuiderAction => 'Abrir a guiagem';
+  String get rigSetupGuiderAction => 'Abrir o guia';
 
   @override
   String rigSetupAlsoInChecklist(int count) {
@@ -19773,6 +20605,80 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     );
     return '$_temp0';
   }
+
+  @override
+  String get checklistConnect => 'Conectar os dispositivos';
+
+  @override
+  String get checklistMountCameraConnected => 'Montagem e câmera conectadas';
+
+  @override
+  String get checklistMountCameraNotConnected =>
+      'Montagem e câmera não conectadas';
+
+  @override
+  String get checklistCameraNotConnected => 'Câmera não conectada';
+
+  @override
+  String get checklistMountNotConnected => 'Montagem não conectada';
+
+  @override
+  String checklistInFocusAt(String hfr, String position) {
+    return 'Em foco — HFR $hfr em $position';
+  }
+
+  @override
+  String get checklistFocusFailed => 'O foco automático falhou — veja o painel';
+
+  @override
+  String get checklistFocusPending =>
+      'Telescópio principal e câmera de guiagem';
+
+  @override
+  String checklistAlignedAt(String error) {
+    return 'Alinhado — a $error′ do polo';
+  }
+
+  @override
+  String get checklistAligned => 'Alinhado';
+
+  @override
+  String get checklistAligning => 'Alinhamento em andamento…';
+
+  @override
+  String get checklistAlignFailed => 'O alinhamento falhou — veja o painel';
+
+  @override
+  String get checklistNotAligned => 'Não alinhado nesta sessão';
+
+  @override
+  String get checklistCalibration => 'Quadros de calibração';
+
+  @override
+  String get checklistCalibrationAbout =>
+      'Opcional — darks, flats e a biblioteca de darks';
+
+  @override
+  String get checklistSleepUnread => 'Não foi possível ler a verificação';
+
+  @override
+  String get checklistSleepPending =>
+      'A verificação pré-voo, uma vez antes de dormir';
+
+  @override
+  String get checklistSleepFailure => 'Algo precisa de atenção — veja o painel';
+
+  @override
+  String get checklistSleepAnsweredWarnings => 'Respondida hoje, com avisos';
+
+  @override
+  String get checklistSleepGood => 'Tudo certo esta noite';
+
+  @override
+  String get checklistSleepWarnings => 'Há avisos para ver antes de dormir';
+
+  @override
+  String get checklistSleepOk => 'Nenhum problema encontrado';
 
   @override
   String faultGroupCount(int count) {
@@ -20112,12 +21018,23 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get wizardNoteGuiderNotPushed =>
-      'O perfil não foi enviado ao guiador. Quando ele responder, envie-o em Configurações → OpenAstro Guider (o botão do guiador na barra superior).';
+      'O perfil não foi enviado ao guia. Quando ele responder, envie-o em Configurações → OpenAstro Guider (o botão do guia na barra superior).';
 
   @override
   String wizardSavedLocally(String name) {
     return '\"$name\" foi salvo neste dispositivo. Ele será aplicado ao seu setup na próxima vez que você se conectar.';
   }
+
+  @override
+  String get wizardActionSaveProfile => 'salvar o perfil';
+
+  @override
+  String get wizardSaveFailed =>
+      'Não foi possível salvar o perfil. Tente de novo.';
+
+  @override
+  String get wizardSaveLocallyFailed =>
+      'Não foi possível salvar o perfil neste dispositivo. Tente de novo.';
 
   @override
   String get wizardSaveProfile => 'Salvar perfil';
@@ -20524,6 +21441,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$count passos',
       one: '1 passo',
+      zero: '0 passos',
     );
     return '$_temp0';
   }
@@ -20751,6 +21669,104 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get wizardDiscoveryNotDetectedBody =>
       'O AlpacaBridge é o hub de equipamentos do ARA. Ele deveria ter sido instalado junto com o ARA Core via apt. Se não foi, instale-o no host do Ara e tente de novo:';
+
+  @override
+  String wizardDiscoveryGear(String device, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count câmeras',
+      one: '1 câmera',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count montagens',
+      one: '1 montagem',
+    );
+    String _temp2 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count focalizadores',
+      one: '1 focalizador',
+    );
+    String _temp3 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count rodas de filtros',
+      one: '1 roda de filtros',
+    );
+    String _temp4 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count rotadores',
+      one: '1 rotador',
+    );
+    String _temp5 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count painéis de flat',
+      one: '1 painel de flat',
+    );
+    String _temp6 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count cúpulas',
+      one: '1 cúpula',
+    );
+    String _temp7 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count estações do clima',
+      one: '1 estação do clima',
+    );
+    String _temp8 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count monitores de segurança',
+      one: '1 monitor de segurança',
+    );
+    String _temp9 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count switches',
+      one: '1 switch',
+    );
+    String _temp10 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count dispositivos',
+      one: '1 dispositivo',
+    );
+    String _temp11 = intl.Intl.selectLogic(device, {
+      'camera': '$_temp0',
+      'mount': '$_temp1',
+      'focuser': '$_temp2',
+      'filterWheel': '$_temp3',
+      'rotator': '$_temp4',
+      'flatPanel': '$_temp5',
+      'dome': '$_temp6',
+      'weather': '$_temp7',
+      'safetyMonitor': '$_temp8',
+      'switchDevice': '$_temp9',
+      'other': '$_temp10',
+    });
+    return '$_temp11';
+  }
+
+  @override
+  String wizardDiscoveryAnd(String first, String last) {
+    return '$first e $last';
+  }
+
+  @override
+  String wizardDiscoveryFound(String list) {
+    return 'AlpacaBridge encontrado — oferece $list. Cada um é verificado quando você o conecta nas próximas etapas.';
+  }
+
+  @override
+  String get wizardDiscoveryFoundNone =>
+      'AlpacaBridge encontrado — nenhum dispositivo ainda. Conecte seu equipamento e toque em Detectar de novo, ou continue e adicione depois.';
 
   @override
   String wizardDiscoveryDetails(String details) {
@@ -21099,7 +22115,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String wizardGuidingTestNoAnswer(String address) {
-    return 'Nenhum OpenAstro Guider respondeu em $address em 10 s. Verifique se o OpenAstro Guider está em execução nessa máquina e se o servidor dele está ativado (Tools → Enable Server).';
+    return 'Nenhum OpenAstro Guider respondeu em $address em 10 s. Verifique se o OpenAstro Guider está em execução nessa máquina.';
   }
 
   @override
@@ -21116,7 +22132,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
-  String get wizardGuidingKeepCurrent => '(manter o atual do guiador)';
+  String get wizardGuidingKeepCurrent => '(manter o atual do guia)';
 
   @override
   String get wizardGuidingNone => 'Nenhuma';
@@ -21330,6 +22346,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: 'Dentro da sua tolerância de $tolerance′ após $moves movimentos.',
       one: 'Dentro da sua tolerância de $tolerance′ após 1 movimento.',
+      zero: 'Dentro da sua tolerância de $tolerance′ sem nenhum movimento.',
     );
     return '$_temp0 Termine com Concluir. Se o erro sair da tolerância, os motores corrigem de novo.';
   }
@@ -21341,6 +22358,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: 'Dentro da sua tolerância após $moves movimentos.',
       one: 'Dentro da sua tolerância após 1 movimento.',
+      zero: 'Dentro da sua tolerância sem nenhum movimento.',
     );
     return '$_temp0 Se o erro sair da tolerância, os motores corrigem de novo.';
   }
@@ -21619,6 +22637,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: 'Mostrar $count alvos',
       one: 'Mostrar 1 alvo',
+      zero: 'Mostrar 0 alvos',
     );
     return '$_temp0';
   }
@@ -21957,7 +22976,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
           'Uma calibração dos offsets de foco está em andamento.',
       'autofocus': 'O foco automático está em andamento.',
       'bahtinov': 'A leitura de Bahtinov está em andamento.',
-      'guide_focus': 'O foco ao vivo da câmera de guia está em andamento.',
+      'guide_focus': 'O foco ao vivo da câmera de guiagem está em andamento.',
       'guide_darks': 'A criação dos darks de guiagem está em andamento.',
       'rotation': 'A leitura de Girar câmera está em andamento.',
       'live_view': 'O Live View está em andamento.',
@@ -21999,7 +23018,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get refusalGuideCameraInUse =>
-      'Essa é a câmera de guia, e o guiador a está usando. Dois programas na mesma câmera quebram a guiagem. Escolha outra câmera ou desconecte o guiador primeiro. Para focar a câmera de guia, use o foco ao vivo dela.';
+      'Essa é a câmera de guiagem, e o Guia a está usando. Dois programas na mesma câmera quebram a guiagem. Escolha outra câmera ou desconecte o Guia primeiro. Para focar a câmera de guiagem, use o foco ao vivo dela.';
 
   @override
   String get refusalOffsetCalibrationNotRunning =>
@@ -22337,6 +23356,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$count quadros',
       one: '1 quadro',
+      zero: '0 quadros',
     );
     return 'Live Stack · $_temp0';
   }
@@ -22604,11 +23624,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get paResidualReasonNoCalibration =>
-      'Não foi possível ler os dados de calibração do guiador.';
+      'Não foi possível ler os dados de calibração do guia.';
 
   @override
   String get paResidualReasonNoPixelScale =>
-      'O guiador não informou sua escala de pixel.';
+      'O guia não informou sua escala de pixel.';
 
   @override
   String get paResidualReasonNoFit =>
@@ -22616,7 +23636,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String paResidualDetailFigure(String duration, String value) {
-    return 'Número da guiagem: o alinhamento polar que restou após o Align, lido das correções em Dec do guiador em $duration de guiagem: pelo menos $value.';
+    return 'Número da guiagem: o alinhamento polar que restou após o Align, lido das correções em Dec do guia em $duration de guiagem: pelo menos $value.';
   }
 
   @override
@@ -22625,7 +23645,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     String value,
     String sigma,
   ) {
-    return 'Número da guiagem: o alinhamento polar que restou após o Align, lido das correções em Dec do guiador em $duration de guiagem: pelo menos $value (± $sigma).';
+    return 'Número da guiagem: o alinhamento polar que restou após o Align, lido das correções em Dec do guia em $duration de guiagem: pelo menos $value (± $sigma).';
   }
 
   @override
@@ -22913,7 +23933,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get noticesNoneDetail =>
-      'O que o Ara decide sozinho (um guider que desistiu, uma execução que parou antes) fica aqui à sua espera.';
+      'O que o Ara decide sozinho (um guia que desistiu, uma execução que parou antes) fica aqui à sua espera.';
 
   @override
   String noticesTruncated(int count) {
@@ -22936,6 +23956,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: 'há $count minutos',
       one: 'há 1 minuto',
+      zero: 'há menos de 1 minuto',
     );
     return '$_temp0';
   }
@@ -23831,10 +24852,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     String _temp0 = intl.Intl.selectLogic(device, {
       'camera': 'Aguardando a câmera',
       'mount': 'Aguardando a montagem',
-      'guider': 'Aguardando o guiador',
+      'guider': 'Aguardando o guia',
       'focuser': 'Aguardando o focalizador',
       'filterWheel': 'Aguardando a roda de filtros',
-      'rotator': 'Aguardando o rotacionador',
+      'rotator': 'Aguardando o rotador',
       'flatPanel': 'Aguardando o painel de flat',
       'dome': 'Aguardando a cúpula',
       'weather': 'Aguardando a estação do clima',
@@ -24291,12 +25312,12 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String stepCheckBinningSet(String bin) {
-    return 'A câmera de guia agora usa binning $bin×$bin: seus pixels são mais finos do que a guiagem precisa.';
+    return 'A câmera de guiagem agora usa binning $bin×$bin: seus pixels são mais finos do que a guiagem precisa.';
   }
 
   @override
   String stepCheckBinningNoDarks(String bin) {
-    return 'Binning $bin×$bin na câmera de guia combinaria com este setup. Faça darks de guia em $bin×$bin antes.';
+    return 'Binning $bin×$bin na câmera de guiagem combinaria com este setup. Faça darks de guiagem em $bin×$bin antes.';
   }
 
   @override
@@ -24458,17 +25479,17 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String unitsDitherHint(String arcsec, String guidePx) {
-    return '= $arcsec″ no céu, $guidePx px da câmera de guia';
+    return '= $arcsec″ no céu, $guidePx px da câmera de guiagem';
   }
 
   @override
   String unitsSettleHint(String guidePx) {
-    return '= $guidePx px da câmera de guia';
+    return '= $guidePx px da câmera de guiagem';
   }
 
   @override
   String get unitsNeedOptics =>
-      'Informe a óptica principal e a de guia para ver isto em pixels da câmera de guia';
+      'Informe a óptica principal e a de guia para ver isto em pixels da câmera de guiagem';
 
   @override
   String get frameGuidingTitle => 'Guiagem';
@@ -24685,7 +25706,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get darksWizardNotStarted =>
-      'Os darks de guiagem não foram feitos. Conecte o guiador e faça-os pela Configuração do setup ou pela etapa de Guiagem.';
+      'Os darks de guiagem não foram feitos. Conecte o guia e faça-os pela Configuração do setup ou pela etapa de Guiagem.';
 
   @override
   String get darksWizardDoneBody =>
@@ -25130,6 +26151,68 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get profilesImport => 'Importar';
+
+  @override
+  String get profileImportNoRig =>
+      'Conecte-se ao seu setup primeiro para importar um perfil.';
+
+  @override
+  String get profileImportPick => 'Escolha um arquivo de perfil compartilhado';
+
+  @override
+  String get profileImportActionPick => 'abrir o seletor de arquivos';
+
+  @override
+  String get profileImportUnreadable =>
+      'Não foi possível ler o arquivo escolhido.';
+
+  @override
+  String get profileImportTooLarge =>
+      'Esse arquivo é grande demais para ser um perfil compartilhado.';
+
+  @override
+  String get profileImportNotShare =>
+      'Esse arquivo não é um perfil compartilhado.';
+
+  @override
+  String get profileImportActionRead => 'ler esse arquivo de perfil';
+
+  @override
+  String get profileImportActionImport => 'importar esse perfil';
+
+  @override
+  String profileImportDone(String name) {
+    return '\"$name\" importado — ative-o e depois configure seus dispositivos no assistente.';
+  }
+
+  @override
+  String profileImportTitle(String name) {
+    return 'Importar \"$name\"?';
+  }
+
+  @override
+  String get profileImportAsk =>
+      'Importar este perfil compartilhado como um novo modelo?';
+
+  @override
+  String get profileImportYouSetUp =>
+      'Você configura estes itens depois de importar:';
+
+  @override
+  String get profileImportExpired =>
+      'Esta prévia expirou — escolha o arquivo de novo para importar.';
+
+  @override
+  String profileImportExpires(int minutes) {
+    String _temp0 = intl.Intl.pluralLogic(
+      minutes,
+      locale: localeName,
+      other: 'cerca de $minutes minutos',
+      one: 'cerca de um minuto',
+      zero: 'menos de um minuto',
+    );
+    return 'Importe em $_temp0 — depois disso esta prévia expira.';
+  }
 
   @override
   String get profilesAdd => 'Adicionar perfil';
@@ -25635,6 +26718,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$count conectados',
       one: '1 conectado',
+      zero: '0 conectados',
     );
     return '$_temp0';
   }
@@ -25698,6 +26782,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$count quadros',
       one: '1 quadro',
+      zero: '0 quadros',
     );
     return '$_temp0';
   }

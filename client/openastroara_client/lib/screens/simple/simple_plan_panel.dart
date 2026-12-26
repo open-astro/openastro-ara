@@ -4346,7 +4346,7 @@ class _VerifyPositionState extends ConsumerState<_VerifyPosition> {
     try {
       final api = ref.read(plateSolveApiProvider);
       if (api == null) {
-        error = l10n.stopMountNoServer;
+        error = l10n.stopMountVerifyNoServer;
       } else {
         lines = (await api.verifyPosition()).lines(l10n);
       }

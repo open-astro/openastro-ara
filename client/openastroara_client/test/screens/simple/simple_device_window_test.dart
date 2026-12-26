@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/camera_status.dart';
 import 'package:openastroara/services/equipment_driver_api.dart';
 import 'package:openastroara/screens/simple/simple_device_windows.dart';
@@ -109,6 +110,12 @@ Future<(ProviderContainer, _Camera)> _pump(
 }
 
 void main() {
+  test('a temperature has a comma in Brazilian Portuguese (#1751)', () {
+    final pt = lookupAppLocalizations(const Locale('pt', 'BR')), en = lookupAppLocalizations(const Locale('en'));
+    expect([for (final c in [-9.8, 8.4, -10.0]) simpleCelsius(pt, c)], ['−9,8 °C', '8,4 °C', '−10 °C']);
+    expect([for (final c in [-9.8, 8.4, -10.0]) simpleCelsius(en, c)], ['−9.8 °C', '8.4 °C', '−10 °C']);
+  });
+
   testWidgets('a cooler tap dropped while the last command runs says so in a pill (ALP-4982)', (tester) async {
     final (c, camera) = await _pump(tester, _wire());
     camera.busy = true;

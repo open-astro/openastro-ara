@@ -471,7 +471,7 @@ void main() {
 
   for (final (button, words) in [
     ('simple-bell', ['Notificações']),
-    ('simple-gear-button', ['Rotacionador', 'Interruptores']),
+    ('simple-gear-button', ['Rotador', 'Interruptores']),
     ('simple-guide-bar', ['Correções']),
   ]) {
     testWidgets('sideways what $button opens has whole words in Portuguese on a small phone', (

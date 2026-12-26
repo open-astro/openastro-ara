@@ -160,11 +160,9 @@ class SimpleNotConnected extends StatelessWidget {
   );
 }
 
-/// A °C value as the windows show it: a real minus sign, no ".0".
-String simpleCelsius(double c) {
-  final rounded = c == c.roundToDouble()
-      ? c.toStringAsFixed(0)
-      : c.toStringAsFixed(1);
+/// A °C value as the windows show it: a real minus sign, the language's decimal sign, no ".0".
+String simpleCelsius(AppLocalizations l, double c) {
+  final rounded = l.decimal(c, c == c.roundToDouble() ? 0 : 1);
   return '${rounded.replaceFirst('-', '−')} °C';
 }
 
@@ -210,7 +208,7 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
     } else {
       final caps = s.capabilities;
       final now = [
-        if (s.ccdTemperature != null) simpleCelsius(s.ccdTemperature!),
+        if (s.ccdTemperature != null) simpleCelsius(context.l10n, s.ccdTemperature!),
         if (s.coolerPowerPct != null)
           context.l10n.devicePowerPercent(s.coolerPowerPct!.round()),
       ].join(' · ');
@@ -278,7 +276,7 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
             max: hi,
             divisions: ((hi - lo) / SimpleCameraWindow.targetStep).round(),
             value: target.clamp(lo, hi),
-            label: simpleCelsius(target),
+            label: simpleCelsius(context.l10n, target),
             onChanged: (v) => setState(() => _dragTarget = v),
             onChangeEnd: (v) {
               setState(() => _dragTarget = null);
@@ -289,8 +287,8 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
             children.add(
               SideSlide(
                 label: context.l10n.deviceTargetShort,
-                value: simpleCelsius(target),
-                widest: simpleCelsius(lo),
+                value: simpleCelsius(context.l10n, target),
+                widest: simpleCelsius(context.l10n, lo),
                 slider: slider,
               ),
             );
@@ -300,7 +298,7 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
                 _row(
                   'Target',
                   context.l10n.deviceTarget,
-                  Text(simpleCelsius(target), style: kSimpleValue),
+                  Text(simpleCelsius(context.l10n, target), style: kSimpleValue),
                 ),
               )
               ..add(slider);
@@ -438,7 +436,7 @@ String? simpleCameraReading(BuildContext context, CameraStatus? s) {
   }
   final l10n = context.l10n;
   final line = [
-    if (s.ccdTemperature != null) simpleCelsius(s.ccdTemperature!),
+    if (s.ccdTemperature != null) simpleCelsius(l10n, s.ccdTemperature!),
     if (s.coolerPowerPct != null)
       l10n.devicePowerPercent(s.coolerPowerPct!.round()),
   ].join(' · ');
@@ -2476,7 +2474,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
   String _sharpHint(KeepFocusSharp? sharp) => sharp == KeepFocusSharp.custom
       ? context.l10n.deviceKeepSharpCustomHint
       : context.l10n.deviceKeepSharpHint(
-          simpleCelsius(sharp!.tempC),
+          simpleCelsius(context.l10n, sharp!.tempC),
           sharp.hfrPct.round().toString(),
           sharp.hours.toString(),
         );
@@ -2685,7 +2683,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
                     ),
                     WholeWords(
                       child: Text(
-                        _oneLine(simpleCelsius(s.temperature!)),
+                        _oneLine(simpleCelsius(l10n, s.temperature!)),
                         style: kPhoneText.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
@@ -2835,7 +2833,7 @@ class _SimpleFocuserWindowState extends ConsumerState<SimpleFocuserWindow> {
                   if (s.temperature != null) ...[
                     const SizedBox(height: AraSpace.s8),
                     Text(l10n.deviceTemperature, style: AraText.caption),
-                    Text(simpleCelsius(s.temperature!), style: kSimpleText),
+                    Text(simpleCelsius(l10n, s.temperature!), style: kSimpleText),
                   ],
                 ],
               ),
