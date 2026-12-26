@@ -778,6 +778,8 @@ class _PolarProfile implements PolarAlignClient {
   @override
   Future<void> requestCapture() async {}
   @override
+  Future<void> measureAgain() async {}
+  @override
   Future<Uint8List?> getLiveFrame() async => null;
   @override
   void close() {}

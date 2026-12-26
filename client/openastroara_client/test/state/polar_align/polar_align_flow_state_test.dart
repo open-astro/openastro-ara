@@ -51,6 +51,11 @@ void main() {
     expect(at(PolarAlignStates.adjusting), PolarFlowStep.adjusting);
     expect(at(PolarAlignStates.paused), PolarFlowStep.adjusting);
     expect(at(PolarAlignStates.homing), PolarFlowStep.goingHome);
+    expect(
+      polarFlowStep(const PolarAlignLive(phase: PolarAlignStates.homing, stage: PolarAlignStages.align)),
+      PolarFlowStep.measuring,
+      reason: 'Measure again: the way back is part of the new measurement, not of the check',
+    );
     expect(at(PolarAlignStates.checking), PolarFlowStep.checking);
     expect(
       at(PolarAlignStates.homing, result: _result),
