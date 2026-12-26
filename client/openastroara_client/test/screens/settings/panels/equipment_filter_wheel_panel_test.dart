@@ -460,14 +460,22 @@ void main() {
     motor.refuse = 'filter-wheel-not-connected';
     await tester.tap(find.text('Hα'));
     await tester.pumpAndSettle();
-    expect(find.textContaining(l.refusalFilterWheelNotConnected), findsOneWidget);
+    expect(find.text('${l.deviceCouldntChangeFilter}: ${l.refusalFilterWheelNotConnected}'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     final byHand = await _pump(tester, _manual(currentSlot: 0, pendingSlot: 1), locale: locale);
     byHand.refuse = 'not-manual-filter-wheel';
-    await tester.tap(find.widgetWithText(FilledButton, 'Hα is in'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining(l.refusalNotManualFilterWheel), findsOneWidget);
+    for (final (answer, failure) in [
+      (find.widgetWithText(FilledButton, 'Hα is in'), l.filterSwapCouldntConfirm),
+      (find.text('Cancel swap'), l.filterSwapCouldntCancel),
+      (find.byKey(const ValueKey('manual-slot-1')), l.filterSwapCouldntConfirm),
+    ]) {
+      await tester.tap(answer);
+      await tester.pumpAndSettle();
+      expect(find.text('$failure: ${l.refusalNotManualFilterWheel}'), findsOneWidget);
+      ScaffoldMessenger.of(tester.element(answer)).removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets('selecting shows an instant spinner on the pending row',

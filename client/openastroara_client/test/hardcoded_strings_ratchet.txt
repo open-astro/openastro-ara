@@ -59,7 +59,7 @@ lib/widgets/command_palette.dart 12
 lib/widgets/equipment/alpaca_chooser_dialog.dart 3
 lib/widgets/equipment/alpaca_device_row.dart 3
 lib/widgets/equipment/cooler_controls.dart 8
-lib/widgets/equipment/equipment_connection_card.dart 23
+lib/widgets/equipment/equipment_connection_card.dart 22
 lib/widgets/equipment/equipment_status_chip.dart 11
 lib/widgets/equipment/fan_switch_row.dart 4
 lib/widgets/equipment/guider_calibration_dialog.dart 25
