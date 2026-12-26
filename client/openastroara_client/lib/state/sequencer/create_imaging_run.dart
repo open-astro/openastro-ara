@@ -154,6 +154,10 @@ Future<ImagingRunResult?> createImagingRun(
   double? exposureSeconds,
   int? frameCount,
   bool appendToOpen = true,
+  // Simple Mode: the plan on the rig to add to, open or not; null = the open
+  // one. [open] false: a new plan is not opened (another one's run is, #1185).
+  String? appendTo,
+  bool open = true,
   // Simple Mode: every target centres, whatever Settings → Plate Solving says.
   bool alwaysCenter = false,
   // Simple Mode: the plan's own gain (seeded from the camera's); null = the
@@ -200,6 +204,8 @@ Future<ImagingRunResult?> createImagingRun(
       exposureOverride: exposureSeconds,
       frameCountOverride: frameCount,
       appendToOpen: appendToOpen,
+      appendTo: appendTo,
+      open: open,
       alwaysCenter: alwaysCenter,
       gainOverride: gain,
       stopAtDawn: stopAtDawn,
@@ -231,6 +237,8 @@ Future<ImagingRunResult?> _createImagingRunPinned(
   double? exposureOverride,
   int? frameCountOverride,
   bool appendToOpen = true,
+  String? appendTo,
+  bool open = true,
   // Simple Mode: every target centres, whatever Settings → Plate Solving says.
   bool alwaysCenter = false,
   int? gainOverride,
@@ -466,7 +474,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
       ? math.max(1, ((af.everyNHours * 3600.0) / exposureSeconds).ceil())
       : null;
 
-  final selectedId = container.read(selectedSequenceIdProvider);
+  final selectedId = appendTo ?? container.read(selectedSequenceIdProvider);
   // A selected local draft can't take a daemon-side append — fall through to
   // creating a fresh sequence on the daemon instead.
   if (appendToOpen && selectedId != null && !isDraftSequenceId(selectedId)) {
@@ -619,7 +627,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
     final draftId = await container
         .read(draftSequencesProvider.notifier)
         .create(targetName, body, pushKey: createKey);
-    container.read(selectedSequenceIdProvider.notifier).select(draftId);
+    if (open) container.read(selectedSequenceIdProvider.notifier).select(draftId);
     if (jumpToRun) {
       container.read(selectedTabIndexProvider.notifier).select(kRunTabIndex);
     }
@@ -632,7 +640,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
   // select the new sequence (the Run tab listens and loads it), then bring the
   // Run tab forward so "Create Run" lands the user ON the run it created.
   container.invalidate(sequenceListProvider);
-  container.read(selectedSequenceIdProvider.notifier).select(id);
+  if (open) container.read(selectedSequenceIdProvider.notifier).select(id);
   if (jumpToRun) {
     container.read(selectedTabIndexProvider.notifier).select(kRunTabIndex);
   }

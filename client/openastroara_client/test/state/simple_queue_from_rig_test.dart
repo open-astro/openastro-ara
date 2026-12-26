@@ -60,6 +60,17 @@ const _m42 = PlanetariumSelection(
   maxAltDeg: 45,
 );
 
+const _m45 = PlanetariumSelection(
+  name: 'M45',
+  kind: 'Cluster',
+  raHours: 3.81,
+  decDeg: 24.19,
+  raJ2000Hours: 3.79,
+  decJ2000Deg: 24.12,
+  altDeg: 60,
+  maxAltDeg: 70,
+);
+
 const _m42Framed = PlanFraming(
   on: true,
   raDeg: 84.1,
@@ -77,6 +88,7 @@ class _Sel extends PlanetariumSelectionNotifier {
 class _Rig implements SequenceClient {
   final bodies = <String, Map<String, dynamic>>{};
   final descriptions = <String, String?>{};
+  final names = <String, String>{};
   final changed = <String, DateTime>{};
   final runs = <String, SequenceRunState>{};
   final began = <String, DateTime>{};
@@ -107,7 +119,7 @@ class _Rig implements SequenceClient {
   Future<SequenceDetail> getSequenceDetail(String id) async {
     final body = bodies[id]!;
     whileReading?.call();
-    return SequenceDetail(id: id, body: body);
+    return SequenceDetail(id: id, name: names[id] ?? '', body: body);
   }
 
   @override
@@ -158,12 +170,13 @@ class _Rig implements SequenceClient {
   final starts = <String>[];
 
   /// One plan at a time, as the rig has it (#1185). A plan that runs already is
-  /// answered as if it had just started.
+  /// answered as if it had just started. False: a rig from before that.
+  bool onePlan = true;
   @override
   Future<String> start(String id) async {
     starts.add(id);
     for (final MapEntry(key: other, value: state) in runs.entries) {
-      if (other != id && state.isActive) {
+      if (onePlan && other != id && state.isActive) {
         final request = RequestOptions(path: '/api/v1/sequences/$id/start');
         throw DioException.badResponse(
           statusCode: 409,
@@ -174,7 +187,7 @@ class _Rig implements SequenceClient {
             data: {
               'reason': 'another-plan-running',
               'running_sequence_id': other,
-              'running_sequence_name': 'M31 night',
+              'running_sequence_name': names[other],
               'running_state': state.name,
             },
           ),
@@ -825,9 +838,15 @@ void main() {
       phone.read(sequenceRunStateProvider).value,
     );
 
+    Map<String, dynamic> calibrationBlock() => {
+      ...instructionForType(sequentialContainerType)!.build(),
+      'Name': kCalibrationBlockName,
+    };
+
     /// The plan another device made and started, open on this one or not.
     Future<void> otherRuns({required bool open}) async {
       rig.bodies['other'] = rig.bodies['seq-1'] ?? const {};
+      rig.names['other'] = 'M31 night';
       rig.runs['other'] = SequenceRunState.running;
       if (open) phone.read(selectedSequenceIdProvider.notifier).select('other');
       await pumpEventQueue();
@@ -853,10 +872,28 @@ void main() {
 
       expect(await phone.read(simpleRunProvider.notifier).startQueue(), isFalse);
       await pumpEventQueue();
-      expect(rig.starts, ['seq-1']);
       expect(pills(), [says]);
       expect(phone.read(simpleRunProvider).started, isFalse);
       expect(phone.read(selectedSequenceIdProvider), 'other');
+    });
+
+    test('a rig that would start the list beside it gets no Start', () async {
+      rig.onePlan = false;
+      await _queue(phone, _m31, _oiii);
+      await otherRuns(open: true);
+      final list = phone.read(simpleRunProvider.notifier);
+
+      expect(await list.startQueue(), isFalse);
+      await pumpEventQueue();
+      expect(rig.starts, isEmpty);
+      expect(pills(), [says]);
+      expect(phone.read(simpleRunProvider).started, isFalse);
+      expect(phone.read(selectedSequenceIdProvider), 'other');
+
+      rig.runs['other'] = SequenceRunState.aborting;
+      expect(await list.start(), isFalse);
+      expect(rig.starts, isEmpty);
+      expect(pills().first, 'Not started: the plan "M31 night" is still stopping. Try again in a moment.');
     });
 
     test('calibration frames wait in a list that is not started', () async {
@@ -864,13 +901,62 @@ void main() {
 
       final id = await phone
           .read(simpleRunProvider.notifier)
-          .runCalibration(instructionForType(sequentialContainerType)!.build());
+          .runCalibration(calibrationBlock());
       await pumpEventQueue();
       expect(id, isNull);
       expect(pills(), [says]);
       final list = phone.read(simpleRunProvider);
       expect((list.targets.single.calibration, list.started), (true, false));
       expect(phone.read(selectedSequenceIdProvider), 'other');
+    });
+
+    test('calibration frames do not go into a list that is over', () async {
+      final list = phone.read(simpleRunProvider.notifier);
+      await _queue(phone, _m31, _oiii);
+      expect(await list.start(), isTrue);
+      rig.runs['seq-1'] = SequenceRunState.completed;
+      await phone.read(sequenceRunStateProvider.notifier).refresh();
+      await otherRuns(open: true);
+
+      expect(await list.addCalibration(calibrationBlock()), isFalse);
+      expect(pills(), ['Queue a target first: the darks and bias run after it.']);
+      expect(rig.blocks('seq-1'), ['Andromeda Galaxy']);
+
+      expect(await list.runCalibration(calibrationBlock()), isNull);
+      await pumpEventQueue();
+      expect(pills().first, says);
+      final own = phone.read(simpleRunProvider);
+      expect(own.sequenceId, isNot('seq-1'), reason: 'a list of their own');
+      expect((own.targets.single.calibration, own.started), (true, false));
+      expect(rig.blocks('seq-1'), ['Andromeda Galaxy']);
+      expect(phone.read(selectedSequenceIdProvider), 'other');
+    });
+
+    test('calibration frames join the waiting list, which says that it waits', () async {
+      await _queue(phone, _m31, _oiii);
+      await otherRuns(open: true);
+
+      expect(await phone.read(simpleRunProvider.notifier).runCalibration(calibrationBlock()), isNull);
+      await pumpEventQueue();
+      final said = phone.read(simpleMessagesProvider).single;
+      expect(
+        said.title,
+        'The calibration frames are in the queue after your targets. '
+        'Start the queue when the plan that runs now is over.',
+      );
+      expect(said.actions, isEmpty, reason: 'the rig would refuse the start');
+      expect(phone.read(simpleRunProvider).targets.last.calibration, isTrue);
+      expect(rig.live, isEmpty);
+      expect(rig.starts, isEmpty);
+      expect(phone.read(selectedSequenceIdProvider), 'other');
+    });
+
+    test('a new list does not take its place on the screen', () async {
+      await otherRuns(open: true);
+      await _queue(phone, _m31, _oiii);
+      expect(phone.read(simpleRunProvider).targets.single.name, 'Andromeda Galaxy');
+      expect(phone.read(selectedSequenceIdProvider), 'other');
+      expect(phase(), SimpleRunPhase.imaging);
     });
 
     test('once it is over, Start starts the list and shows it', () async {
@@ -930,6 +1016,8 @@ void main() {
         expect(rig.blocks('seq-1'), names);
         expect(rig.live, isEmpty);
         expect(pills(), [says], reason: 'nothing failed after the refusal');
+        expect(phone.read(selectedSequenceIdProvider), 'other');
+        expect(phase(), SimpleRunPhase.imaging, reason: 'its Pause and Stop stay on the screen');
       }
 
       test('lets a target go', () async {
@@ -951,13 +1039,38 @@ void main() {
         expect(_rows(phone.read(simpleRunProvider).targets.first), [('', 60, 200)]);
       });
 
+      test('takes a target back with Undo', () async {
+        final list = await refused();
+        final gone = phone.read(simpleRunProvider).targets.first;
+        await list.remove(0);
+        expect(await list.restore(gone, 0), isTrue);
+        onRigToo(['Andromeda Galaxy', 'M42']);
+      });
+
+      test('takes one more target, and a mosaic', () async {
+        final list = await refused();
+        await _queue(phone, _m45, _oiii);
+        onRigToo(['Andromeda Galaxy', 'M42', 'M45']);
+        expect(
+          await list.addMosaic(
+            const SimpleMosaic(
+              name: 'M 33',
+              raDeg: 23.46,
+              decDeg: 30.66,
+              rotationDeg: 0,
+              panels: [(raDeg: 23, decDeg: 30.66), (raDeg: 24, decDeg: 30.66)],
+            ),
+          ),
+          isTrue,
+        );
+        expect(rig.blocks('seq-1'), ['Andromeda Galaxy', 'M42', 'M45', 'M 33 1/2', 'M 33 2/2']);
+        expect(phone.read(selectedSequenceIdProvider), 'other');
+        expect(phase(), SimpleRunPhase.imaging);
+      });
+
       test('takes calibration frames', () async {
         final list = await refused();
-        final block = {
-          ...instructionForType(sequentialContainerType)!.build(),
-          'Name': kCalibrationBlockName,
-        };
-        expect(await list.addCalibration(block), isTrue);
+        expect(await list.addCalibration(calibrationBlock()), isTrue);
         expect(shown(), ['Andromeda Galaxy', 'M42', kCalibrationBlockName]);
         expect(indexOfTargetBlock(rig.bodies['seq-1']!, kCalibrationBlockName), greaterThan(0));
         expect(rig.live, isEmpty);

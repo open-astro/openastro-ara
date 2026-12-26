@@ -1617,6 +1617,7 @@
   "calibrationLibraryNoCamera": "câmera não registrada",
   "calibrationStartQueue": "Os quadros de calibração estão na fila após os seus alvos. Iniciar a fila agora?",
   "calibrationStartQueueNow": "Iniciar fila",
+  "calibrationQueueWaits": "Os quadros de calibração estão na fila após os seus alvos. Inicie a fila quando o plano em andamento terminar.",
   "imagingMosaicHelp": "Classifica o enquadramento do Céu desta noite para um mosaico com esta quantidade de painéis ({min}–{max} em cada direção). 1×1 é um único quadro.",
   "imagingMosaicTilesAcross": "Painéis do mosaico na horizontal (Céu desta noite)",
   "imagingMosaicTilesDown": "Painéis do mosaico na vertical (Céu desta noite)",

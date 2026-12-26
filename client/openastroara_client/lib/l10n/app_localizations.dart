@@ -9798,6 +9798,12 @@ abstract class AppLocalizations {
   /// **'Start queue'**
   String get calibrationStartQueueNow;
 
+  /// Result pill (#1185): calibration was added to a queue whose targets haven't started, while another plan is not over; the rig runs one plan at a time
+  ///
+  /// In en, this message translates to:
+  /// **'The calibration frames are in the queue after your targets. Start the queue when the plan that runs now is over.'**
+  String get calibrationQueueWaits;
+
   /// Settings, Imaging defaults: caption above the two Tonight's Sky mosaic size rows; min and max are the allowed tiles per side
   ///
   /// In en, this message translates to:

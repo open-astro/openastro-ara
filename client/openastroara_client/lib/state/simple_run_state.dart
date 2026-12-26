@@ -9,7 +9,7 @@ import '../models/sequence/queued_targets.dart';
 import '../models/sequence/sequence_summary.dart';
 import '../models/server.dart';
 import '../services/mount_pose_reason.dart' show MountHomeAsk;
-import '../services/refusal.dart' show Refusal;
+import '../services/refusal.dart' show Refusal, RefusalCause;
 import '../services/sequence_api.dart' show SequenceClient;
 import 'equipment/filter_wheel_state.dart';
 import 'guider/guider_state.dart' show guiderStatusProvider;
@@ -907,6 +907,13 @@ enum SimpleRunPhase { none, ready, imaging, pausing, paused, done }
 bool simpleRunPaused(SequenceRunState? s) =>
     s == SequenceRunState.paused || s == SequenceRunState.pausedAwaitingUser;
 
+/// The run ended: finished, stopped or failed.
+bool simpleRunOver(SequenceRunState? s) => const {
+  SequenceRunState.completed,
+  SequenceRunState.stopped,
+  SequenceRunState.failed,
+}.contains(s);
+
 /// A finished run in which a step failed (`instruction_failed`) or that
 /// stopped on an error (`run_failed`): the daemon's reason text says why.
 bool simpleRunHadErrors(String? reasonCode) =>
@@ -933,12 +940,7 @@ SimpleRunPhase simpleRunPhase(SimpleRun run, SequenceRunStateInfo? info) {
   if (run.sequenceId == null) return SimpleRunPhase.none;
   if (!run.started) return SimpleRunPhase.ready;
   final ended =
-      info?.sequenceId == run.sequenceId &&
-      const {
-        SequenceRunState.completed,
-        SequenceRunState.stopped,
-        SequenceRunState.failed,
-      }.contains(info?.state);
+      info?.sequenceId == run.sequenceId && simpleRunOver(info?.state);
   return ended ? SimpleRunPhase.done : SimpleRunPhase.ready;
 }
 
@@ -1263,6 +1265,46 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     return ref.read(simpleRunPlanProvider);
   }
 
+  /// The run of another plan than [id] that is open here, or null.
+  SequenceRunStateInfo? _otherOpenRun(String? id) {
+    final info = ref.read(sequenceRunStateProvider).value;
+    return (info?.state?.isActive ?? false) && info!.sequenceId != id
+        ? info
+        : null;
+  }
+
+  /// The refusal of a Start of [id] while the run of another plan is open here
+  /// and not over, as the rig words it (#1185). The rig is asked: this app may
+  /// not have heard of its end.
+  Future<Refusal?> _planInTheWay(SequenceClient api, String? id) async {
+    final open = _otherOpenRun(id)?.sequenceId;
+    if (open == null) return null;
+    final run = (await api.getRunState(open))?.state;
+    if (!(run?.isActive ?? false)) return null;
+    String? name;
+    try {
+      name = (await api.getSequenceDetail(open)).name;
+    } catch (_) {} // said without its name
+    return Refusal(
+      cause: RefusalCause.anotherPlanRunning,
+      reason: RefusalCause.anotherPlanRunning.token,
+      detail: null,
+      parameters: {
+        'running_sequence_id': open,
+        'running_sequence_name': name,
+        'running_state': run!.name.toLowerCase(),
+      },
+    );
+  }
+
+  /// Opens the list [id], unless the run of another plan is open: its Pause and
+  /// Stop stay on the screen (#1185). A Start that the rig takes opens the list.
+  void _openList(String id) {
+    if (_otherOpenRun(id) == null) {
+      ref.read(selectedSequenceIdProvider.notifier).select(id);
+    }
+  }
+
   /// Add to queue: the picked target joins the end of the queue (the one
   /// sequence; live when it is imaging), or makes it. [first] puts it at the
   /// front instead (Start now). A new queue stops at dawn when it starts in
@@ -1313,10 +1355,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           );
     state = state.copyWith(busy: true);
     try {
-      // The append goes to the selected sequence.
-      if (queue != null) {
-        ref.read(selectedSequenceIdProvider.notifier).select(queue);
-      }
+      if (queue != null) _openList(queue);
       final r = await createImagingRun(
         null,
         container: ref.container,
@@ -1327,6 +1366,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         jumpToRun: false,
         alwaysCenter: true,
         appendToOpen: queue != null,
+        appendTo: queue,
+        open: _otherOpenRun(queue) == null,
         filterPlan: steps.first.filterName.isEmpty ? null : steps,
         exposureSeconds: steps.first.exposureSeconds,
         frameCount: steps.first.frameCount,
@@ -1449,9 +1490,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         : null;
     state = state.copyWith(busy: true);
     try {
-      if (queue != null) {
-        ref.read(selectedSequenceIdProvider.notifier).select(queue);
-      }
+      if (queue != null) _openList(queue);
       final r = await createImagingRun(
         null,
         container: ref.container,
@@ -1464,6 +1503,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         jumpToRun: false,
         alwaysCenter: true,
         appendToOpen: queue != null,
+        appendTo: queue,
+        open: _otherOpenRun(queue) == null,
         filterPlan: steps.first.filterName.isEmpty ? null : steps,
         exposureSeconds: steps.first.exposureSeconds,
         frameCount: steps.first.frameCount,
@@ -1599,7 +1640,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       // would replace: ask before the removal.
       await requireRunSections(ref.container);
       await _removeBlock(api, id, t.name);
-      ref.read(selectedSequenceIdProvider.notifier).select(id);
+      _openList(id);
       final r = await createImagingRun(
         null,
         pauseForFilterSwap: false,
@@ -1610,7 +1651,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         targetName: t.name,
         jumpToRun: false,
         alwaysCenter: true,
-        appendToOpen: true,
+        appendTo: id,
+        open: _otherOpenRun(id) == null,
         filterPlan: steps.first.filterName.isEmpty ? null : steps,
         exposureSeconds: steps.first.exposureSeconds,
         frameCount: steps.first.frameCount,
@@ -1694,7 +1736,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     if (id == null || state.busy || t.steps.isEmpty) return false;
     state = state.copyWith(busy: true);
     try {
-      ref.read(selectedSequenceIdProvider.notifier).select(id);
+      _openList(id);
       final r = await createImagingRun(
         null,
         pauseForFilterSwap: false,
@@ -1705,7 +1747,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         targetName: t.name,
         jumpToRun: false,
         alwaysCenter: true,
-        appendToOpen: true,
+        appendTo: id,
+        open: _otherOpenRun(id) == null,
         filterPlan: t.steps.first.filterName.isEmpty ? null : t.steps,
         exposureSeconds: t.steps.first.exposureSeconds,
         frameCount: t.steps.first.frameCount,
@@ -1836,13 +1879,26 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// square like everything that takes a while (user, 2026-11-12). With no
   /// queue, or a finished one, it is a queue of its own and starts. Queued
   /// targets not started yet go first: it joins them and asks whether to
-  /// start. A queue imaging takes it after its targets. Returns the sequence
+  /// start, or says that they wait while another plan is not over. A queue
+  /// imaging takes it after its targets. Returns the sequence
   /// it runs in when it started a queue of its own, else null.
   Future<String?> runCalibration(Map<String, dynamic> block) async {
     final api = ref.read(sequenceApiProvider);
     if (api == null || state.busy) return null;
-    final phase = simpleRunPhase(state, ref.read(sequenceRunStateProvider).value);
-    if (state.sequenceId == null || phase == SimpleRunPhase.done) {
+    // What the queue's own run says: the one open here can be another plan's
+    // (#1185), and the queue can have ended while that one was.
+    final queue = state.sequenceId;
+    final SequenceRunStateInfo? run;
+    final Refusal? other;
+    try {
+      run = queue == null ? null : await api.getRunState(queue);
+      other = queue == null ? null : await _planInTheWay(api, queue);
+    } catch (e) {
+      _fail(_why(e, (l) => l.calibrationActionShoot));
+      return null;
+    }
+    if (state.busy || state.sequenceId != queue) return null;
+    if (queue == null || simpleRunOver(run?.state)) {
       state = const SimpleRun().copyWith(busy: true);
       try {
         final id = await api.create(
@@ -1850,7 +1906,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           calibrationQueueBody(block),
           description: kSimpleQueueDescription,
         );
-        ref.read(selectedSequenceIdProvider.notifier).select(id);
+        _openList(id);
         final time = calibrationBlockTime(block);
         state = SimpleRun(
           sequenceId: id,
@@ -1864,8 +1920,18 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       }
     }
     if (!await addCalibration(block)) return null;
-    if (phase == SimpleRunPhase.ready) {
-      final l = l10nFor(ref.read(appLocaleProvider));
+    if (run?.state?.isActive ?? false) return null;
+    final l = l10nFor(ref.read(appLocaleProvider));
+    if (other != null) {
+      // No question: the rig would refuse the start until that plan is over.
+      ref
+          .read(simpleMessagesProvider.notifier)
+          .show(
+            SimpleMessageKind.result,
+            l.calibrationQueueWaits,
+            origin: SimpleStatusOrigin.plan,
+          );
+    } else {
       ref
           .read(simpleMessagesProvider.notifier)
           .show(
@@ -1915,7 +1981,12 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     state = state.copyWith(busy: true);
     try {
       final body = (await api.getSequenceDetail(id)).body;
-      if (await _queueRuns(api, id)) {
+      final run = (await api.getRunState(id))?.state;
+      if (simpleRunOver(run)) {
+        _fail(l.calibrationNoQueue); // nothing would start them there
+        return false;
+      }
+      if (run?.isActive ?? false) {
         await api.addRunItem(
           id,
           parentPath: const [],
@@ -2056,7 +2127,11 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   Future<bool> _start() async {
     if (!await _settlePlan()) return false;
     return _op(
-      (api, id) => api.start(id),
+      (api, id) async {
+        // A rig from before #1185 starts the list beside the plan that runs.
+        if (await _planInTheWay(api, id) case final refusal?) throw refusal;
+        return api.start(id);
+      },
       (l) => l.planActionStart,
       before: state.copyWith(started: true),
       ownQueue: true,

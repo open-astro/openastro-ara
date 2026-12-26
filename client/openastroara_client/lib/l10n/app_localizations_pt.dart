@@ -5862,6 +5862,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get calibrationStartQueueNow => 'Start queue';
 
   @override
+  String get calibrationQueueWaits =>
+      'The calibration frames are in the queue after your targets. Start the queue when the plan that runs now is over.';
+
+  @override
   String imagingMosaicHelp(int min, int max) {
     return 'Ranks Tonight\'s Sky framing for a mosaic of this many tiles ($min–$max each way). 1×1 is a single frame.';
   }
@@ -17540,6 +17544,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get calibrationStartQueueNow => 'Iniciar fila';
+
+  @override
+  String get calibrationQueueWaits =>
+      'Os quadros de calibração estão na fila após os seus alvos. Inicie a fila quando o plano em andamento terminar.';
 
   @override
   String imagingMosaicHelp(int min, int max) {

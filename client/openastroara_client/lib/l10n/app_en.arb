@@ -7121,6 +7121,10 @@
   "@calibrationStartQueueNow": {
     "description": "Question pill action: start the queue (targets first, then the calibration frames)"
   },
+  "calibrationQueueWaits": "The calibration frames are in the queue after your targets. Start the queue when the plan that runs now is over.",
+  "@calibrationQueueWaits": {
+    "description": "Result pill (#1185): calibration was added to a queue whose targets haven't started, while another plan is not over; the rig runs one plan at a time"
+  },
   "imagingMosaicHelp": "Ranks Tonight's Sky framing for a mosaic of this many tiles ({min}–{max} each way). 1×1 is a single frame.",
   "@imagingMosaicHelp": {
     "description": "Settings, Imaging defaults: caption above the two Tonight's Sky mosaic size rows; min and max are the allowed tiles per side",
