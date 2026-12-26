@@ -1,3 +1,25 @@
+import 'package:intl/intl.dart' show NumberFormat;
+
+import '../l10n/l10n.dart';
+
+/// A figure with [digits] decimals, with the decimal mark of the app's language.
+String _decimal(AppLocalizations l, double value, int digits) =>
+    NumberFormat('0.${'0' * digits}', l.localeName).format(value);
+
+/// A position as Stop Mount and its position check write it ("RA 9.92h, Dec
+/// +69.1°"); null when either figure is missing.
+String? positionText(
+  AppLocalizations l,
+  double? raHours,
+  double? decDegrees, {
+  required int decDigits,
+}) => raHours == null || decDegrees == null
+    ? null
+    : l.poseCheckPosition(
+        '${_decimal(l, raHours, 2)}h',
+        '${decDegrees >= 0 ? '+' : ''}${_decimal(l, decDegrees, decDigits)}°',
+      );
+
 /// §57.4 — `POST /api/v1/platesolve/verify-position`: where the mount actually
 /// points after a Stop Mount. The solve beside what the mount reports and where
 /// the last slew was aimed; separations in arcminutes.
@@ -60,33 +82,39 @@ class VerifyPositionResult {
     );
   }
 
-  /// The lines the post-stop modal shows, in order. Pure — unit-tested.
-  List<String> get lines {
-    String pos(double? ra, double? dec) => ra == null || dec == null
-        ? 'unknown'
-        : 'RA ${ra.toStringAsFixed(2)}h, Dec ${dec >= 0 ? '+' : ''}${dec.toStringAsFixed(2)}°';
-    String sep(double? arcmin) => arcmin == null
-        ? ''
-        : arcmin < 1
-        ? ' (${(arcmin * 60).round()}″ off)'
-        : arcmin < 120
-        ? ' (${arcmin.toStringAsFixed(1)}′ off)'
-        : ' (${(arcmin / 60).toStringAsFixed(1)}° off)';
-    // Offsets only make sense against a solve.
-    final mountSep = success ? sep(solvedToMountArcmin) : '';
-    final intendedSep = success ? sep(solvedToIntendedArcmin) : '';
+  /// The lines the post-stop modal shows, in order: first whether the image
+  /// solved. [note] is the daemon's own words. Pure — unit-tested.
+  List<String> lines(AppLocalizations l) {
+    String pos(double? ra, double? dec) =>
+        positionText(l, ra, dec, decDigits: 2) ?? l.verifyUnknown;
     // The mount's frame, when it is not the solve's J2000: the raw lines can
     // differ by ~20′ of precession next to a tiny offset.
     final frame = mountEpoch == 'JNOW' ? ' (JNow)' : '';
-    final mount = '${pos(mountRaHours, mountDecDegrees)}$frame';
-    final intended = '${pos(intendedRaHours, intendedDecDegrees)}$frame';
+    String compared(double? ra, double? dec, double? arcmin) {
+      final position = '${pos(ra, dec)}$frame';
+      // Offsets only make sense against a solve.
+      if (!success || arcmin == null) return position;
+      return l.verifyOffset(
+        position,
+        arcmin < 1
+            ? '${(arcmin * 60).round()}″'
+            : arcmin < 120
+            ? '${_decimal(l, arcmin, 1)}′'
+            : '${_decimal(l, arcmin / 60, 1)}°',
+      );
+    }
+
     return [
-      if (success)
-        'Image solved: ${pos(solvedRaHours, solvedDecDegrees)}'
-      else
-        'Image did not solve.',
-      'Mount reports: $mount$mountSep',
-      if (intendedRaHours != null) 'Slew was aimed at: $intended$intendedSep',
+      success
+          ? l.verifySolved(pos(solvedRaHours, solvedDecDegrees))
+          : l.verifyNotSolved,
+      l.verifyMountReports(
+        compared(mountRaHours, mountDecDegrees, solvedToMountArcmin),
+      ),
+      if (intendedRaHours != null)
+        l.verifyAimedAt(
+          compared(intendedRaHours, intendedDecDegrees, solvedToIntendedArcmin),
+        ),
       ?note,
     ];
   }
