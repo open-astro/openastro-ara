@@ -334,6 +334,17 @@ const features = <Feature>[
     covers: ['ShutdownWindow'],
   ),
   Feature(
+    "End the night and keep the rig's computer on",
+    simple: Way([
+      'tip:Shut down',
+      '#shutdown-instead-keepOn',
+    ], shows: 'End the night'),
+    full: Way([
+      'tip:Shut down',
+      '#shutdown-instead-keepOn',
+    ], shows: 'End the night'),
+  ),
+  Feature(
     'Emergency Stop on the pages that cover the main screen',
     simple: ByItself(
       'you open one of them',

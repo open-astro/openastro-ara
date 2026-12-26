@@ -10323,7 +10323,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get shutdownMountLost =>
-      'Ara has no contact with the mount now, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount is back. If the mount has no power, disconnect it in Ara first.';
+      'Ara has no contact with the mount now, so it cannot see that its tracking is off. Nothing can start here until the mount is back. If the mount has no power, disconnect it in Ara first.';
 
   @override
   String get shutdownWillWarm =>
@@ -10559,6 +10559,57 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get shutdownTipEnding =>
+      'Ending the night: press to see how far it is';
+
+  @override
+  String get shutdownKeepOnTitle => 'End the night';
+
+  @override
+  String get shutdownWillStayOn => 'The rig\'s computer stays on.';
+
+  @override
+  String get shutdownGoKeepOn => 'End the night';
+
+  @override
+  String get shutdownKeepOnInstead => 'Keep the computer on';
+
+  @override
+  String get shutdownEnding => 'Ending the night';
+
+  @override
+  String get shutdownCancelKeepOn => 'Cancel';
+
+  @override
+  String get shutdownLinkLostKeepOn =>
+      'Ara has no contact with the rig now. The rig goes on by itself, and its computer stays on. When Ara has contact again, this window says how it ended.';
+
+  @override
+  String get shutdownUnfinishedTitle => 'Not every step was done';
+
+  @override
+  String get shutdownAnewTitle => 'The rig started again';
+
+  @override
+  String get shutdownAnew =>
+      'Ara cannot see whether every step was done. Check the mount and the camera.';
+
+  @override
+  String get shutdownDoneTitle => 'The rig is done for the night';
+
+  @override
+  String get shutdownDone =>
+      'The rig\'s computer is still on. Before you cut its power, shut it down with Ara\'s power button.';
+
+  @override
+  String get shutdownDoneNoHelper =>
+      'The rig\'s computer is still on, and Ara cannot shut it down: a part of its software is missing. Do not cut its power while it runs. Update the rig\'s software, or install it again. Then you can shut the computer down with Ara\'s power button.';
+
+  @override
+  String get shutdownCover =>
+      'Put the cover on the telescope and switch the mount off.';
+
+  @override
   String equipmentWaiting(String device) {
     String _temp0 = intl.Intl.selectLogic(device, {
       'camera': 'Waiting for the camera',
@@ -10589,7 +10640,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get shutdownMountWaiting =>
-      'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.';
+      'Ara is still waiting for the mount, so it cannot see that its tracking is off. Nothing can start here until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.';
 
   @override
   String get solveFrameButton => 'Solve frame';
@@ -23381,7 +23432,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get shutdownMountLost =>
-      'O Ara está sem contato com a montagem agora, então não vê se o rastreamento dela está desligado. O computador do setup continua ligado até a montagem voltar. Se a montagem estiver sem energia, desconecte-a no Ara primeiro.';
+      'O Ara está sem contato com a montagem agora, então não vê se o rastreamento dela está desligado. Nada pode ser iniciado aqui até a montagem voltar. Se a montagem estiver sem energia, desconecte-a no Ara primeiro.';
 
   @override
   String get shutdownWillWarm =>
@@ -23618,6 +23669,57 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
+  String get shutdownTipEnding =>
+      'Encerrando a noite: toque para ver o andamento';
+
+  @override
+  String get shutdownKeepOnTitle => 'Encerrar a noite';
+
+  @override
+  String get shutdownWillStayOn => 'O computador do setup continua ligado.';
+
+  @override
+  String get shutdownGoKeepOn => 'Encerrar a noite';
+
+  @override
+  String get shutdownKeepOnInstead => 'Manter o computador ligado';
+
+  @override
+  String get shutdownEnding => 'Encerrando a noite';
+
+  @override
+  String get shutdownCancelKeepOn => 'Cancelar';
+
+  @override
+  String get shutdownLinkLostKeepOn =>
+      'O Ara está sem contato com o setup agora. O setup continua sozinho, e o computador dele fica ligado. Quando o Ara tiver contato de novo, esta janela diz como terminou.';
+
+  @override
+  String get shutdownUnfinishedTitle => 'Nem todas as etapas foram feitas';
+
+  @override
+  String get shutdownAnewTitle => 'O setup iniciou de novo';
+
+  @override
+  String get shutdownAnew =>
+      'O Ara não vê se todas as etapas foram feitas. Verifique a montagem e a câmera.';
+
+  @override
+  String get shutdownDoneTitle => 'O setup encerrou a noite';
+
+  @override
+  String get shutdownDone =>
+      'O computador do setup ainda está ligado. Antes de cortar a energia dele, desligue-o com o botão de energia do Ara.';
+
+  @override
+  String get shutdownDoneNoHelper =>
+      'O computador do setup ainda está ligado, e o Ara não pode desligá-lo: falta uma parte do software dele. Não corte a energia dele enquanto ele estiver ligado. Atualize o software do setup ou instale-o de novo. Depois você pode desligar o computador com o botão de energia do Ara.';
+
+  @override
+  String get shutdownCover =>
+      'Coloque a tampa no telescópio e desligue a montagem.';
+
+  @override
   String equipmentWaiting(String device) {
     String _temp0 = intl.Intl.selectLogic(device, {
       'camera': 'Aguardando a câmera',
@@ -23648,7 +23750,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get shutdownMountWaiting =>
-      'O Ara ainda está aguardando a montagem, então não vê se o rastreamento dela está desligado. O computador do setup continua ligado até a montagem responder. Se ela não for responder, toque antes em “Parar de aguardar” na montagem, em Ajustes.';
+      'O Ara ainda está aguardando a montagem, então não vê se o rastreamento dela está desligado. Nada pode ser iniciado aqui até a montagem responder. Se ela não for responder, toque antes em “Parar de aguardar” na montagem, em Ajustes.';
 
   @override
   String get solveFrameButton => 'Resolver quadro';
