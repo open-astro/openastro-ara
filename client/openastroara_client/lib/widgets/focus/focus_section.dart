@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/l10n.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../fit_pane.dart';
@@ -63,11 +64,13 @@ class FocusSection extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    title.toUpperCase(),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: AraColors.textSecondary,
-                      letterSpacing: 1.1,
+                  Flexible(
+                    child: Text(
+                      title.toUpperCase(),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: AraColors.textSecondary,
+                        letterSpacing: 1.1,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 2),
@@ -116,7 +119,7 @@ class FocusSection extends StatelessWidget {
                   children: [words, const SizedBox(height: 12), actions],
                 );
               }
-              // The actions take their natural width (up to 60 %) so they stay
+              // The actions take their natural width (up to 65 %) so they stay
               // on one line at the right; the words wrap in what is left.
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
@@ -124,7 +127,7 @@ class FocusSection extends StatelessWidget {
                   Expanded(child: words),
                   const SizedBox(width: 16),
                   ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: c.maxWidth * 0.6),
+                    constraints: BoxConstraints(maxWidth: c.maxWidth * 0.65),
                     child: actions,
                   ),
                 ],
@@ -282,6 +285,7 @@ class InlineNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final words = Text(text, style: theme.textTheme.bodyMedium);
     return Container(
       padding: AraBreakpoints.isShort(context)
           ? const EdgeInsets.fromLTRB(14, 8, 14, 8)
@@ -294,8 +298,14 @@ class InlineNotice extends StatelessWidget {
         children: [
           Icon(icon, size: 18, color: tint),
           const SizedBox(width: 10),
-          Expanded(child: Text(text, style: theme.textTheme.bodyMedium)),
-          if (action != null) ...[const SizedBox(width: 10), action!],
+          Expanded(
+            // On a narrow card the action goes under the text, which needs the width.
+            child: action == null
+                ? words
+                : LayoutBuilder(builder: (context, c) => c.maxWidth < 420
+                    ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [words, action!])
+                    : Row(children: [Expanded(child: words), const SizedBox(width: 10), action!])),
+          ),
         ],
       ),
     );
@@ -319,9 +329,11 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return SizedBox(
-      height: height,
+    // At least [height]: large text makes the box grow, not run out of it.
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: height),
       child: Center(
+        heightFactor: 1,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -363,23 +375,26 @@ class DetailsDisclosure extends StatelessWidget {
           childrenPadding: const EdgeInsets.only(bottom: 4),
           dense: true,
           title: Text(
-            'Details',
+            context.l10n.stepDetails,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: AraColors.textSecondary,
             ),
           ),
           children: [
             for (final (label, value) in rows)
-              Padding(
+              Container(
+                width: double.infinity,
                 padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
+                // A value with no room beside its label goes under it.
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
                   children: [
-                    Expanded(
-                      child: Text(
-                        label,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: AraColors.textSecondary,
-                        ),
+                    Text(
+                      label,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: AraColors.textSecondary,
                       ),
                     ),
                     Text(
