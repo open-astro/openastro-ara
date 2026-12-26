@@ -10238,7 +10238,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shutdownDone =>
-      'The rig\'s computer is still on. Before you cut its power, shut it down with the power button.';
+      'The rig\'s computer is still on. Before you cut its power, shut it down with Ara\'s power button.';
+
+  @override
+  String get shutdownDoneNoHelper =>
+      'The rig\'s computer is still on, and Ara cannot shut it down: a part of its software is missing. Do not cut its power while it runs. Update the rig\'s software, or install it again. Then you can shut the computer down with Ara\'s power button.';
 
   @override
   String get shutdownCover =>

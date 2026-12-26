@@ -852,10 +852,13 @@ mount off.
 stays on, for example to copy the night's pictures. The window then reads **End the night**, and so does
 its button. The mount choice, the warm-up, Cancel and Emergency Stop are the same. At the end the window
 says "The rig is done for the night" and what is left to do: cover the telescope and switch the mount
-off. The computer still runs, so shut it down with the power button before you cut its power. If the
+off. The computer still runs, so shut it down with Ara's power button before you cut its power. If the
 mount is not at rest, the rig stops there and says why, as with a shutdown. If Ara loses contact on the
-way, the rig goes on, and the window says how it ended when Ara has contact again. A rig that Ara cannot
-shut down, because a part of its software is missing, offers only this.
+way, the rig goes on, and the window says how it ended when Ara has contact again.
+
+If a part of the rig's software is missing, Ara cannot shut its computer down, and the power button
+offers no **Shut down**. You can still end the night with it, but do not cut the computer's power while
+it runs. Update the rig's software, or install it again: then the button can shut the computer down.
 
 **Restart instead** in the same window does the same as a shutdown, but restarts the computer. Ara
 connects again by itself after a minute or two and says that the rig is back. After five minutes

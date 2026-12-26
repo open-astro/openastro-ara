@@ -30,6 +30,7 @@ Map<String, Object?> _run(
   bool cancelRequested = false,
   int? warmMinutes,
   bool shutDownHost = true,
+  List<String> hostActions = const ['shut_down', 'restart'],
 }) => {
   'state': state,
   'run_id': 'r1',
@@ -40,7 +41,7 @@ Map<String, Object?> _run(
     for (final MapEntry(:key, :value) in steps.entries)
       {'id': key, 'state': value, 'detail': null},
   ],
-  'host_actions': ['shut_down', 'restart'],
+  'host_actions': hostActions,
   'warm_minutes_left': ?warmMinutes,
 };
 
@@ -295,7 +296,7 @@ void main() {
         });
         await settle(tester);
         expect(_in(find.text('The rig is done for the night')), findsOneWidget);
-        expect(_in(find.textContaining("The rig's computer is still on.")), findsOneWidget);
+        expect(_in(find.text("The rig's computer is still on. Before you cut its power, shut it down with Ara's power button.")), findsOneWidget);
         expect(_in(find.text('Put the cover on the telescope and switch the mount off.')), findsOneWidget);
         expect(find.textContaining('You can switch the power off'), findsNothing);
         expect(find.byKey(const Key('shutdown-step-host_poweroff')), findsNothing);
@@ -403,6 +404,31 @@ void main() {
         await _press(tester, 'shutdown-go');
         expect(rig.sent[_start], {'mount': 'leave', 'shut_down_host': false});
         await closeLook(tester, shell);
+      });
+
+      testWidgets('a rig that Ara cannot shut down is not told at the end to shut down with the power button', (tester) async {
+        for (final can in [<String>[], ['restart']]) {
+          final link = RigLink();
+          final rig = _rig({
+            _statusPath: {'state': 'idle', 'steps': <Object?>[], 'host_actions': can},
+          });
+          rig.replies[_start] = _run('running', _steps(warm: 'running'), shutDownHost: false, hostActions: can);
+          final shell = await showLook(tester, look, rig, socket: link.call);
+          await _open(tester);
+          if (can.isNotEmpty) await _press(tester, 'shutdown-instead-keepOn');
+          await _press(tester, 'shutdown-go');
+          link.send('end_night.progress', {
+            'run_id': 'r1', 'state': 'complete', 'step': null,
+            'step_state': null, 'detail': null, 'cancellable': false,
+          });
+          await settle(tester);
+          expect(_in(find.text('The rig is done for the night')), findsOneWidget, reason: '$can');
+          expect(_in(find.textContaining('Before you cut its power')), findsNothing, reason: '$can');
+          expect(_in(find.textContaining('still on, and Ara cannot shut it down')), findsOneWidget, reason: '$can');
+          expect(_in(find.textContaining('Do not cut its power while it runs.')), findsOneWidget, reason: '$can');
+          expect(_in(find.textContaining("Update the rig's software, or install it again.")), findsOneWidget, reason: '$can');
+          await closeLook(tester, shell);
+        }
       });
 
       testWidgets('when the power may go, the window says to cover the scope and switch the mount off', (tester) async {

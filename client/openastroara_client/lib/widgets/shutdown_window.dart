@@ -494,11 +494,15 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
       ShutdownStage.done => (
         l.shutdownDoneTitle,
         [
-          _Note(
-            l.shutdownDone,
-            icon: Icons.check_circle_outline,
-            color: AraColors.accentConnected,
-          ),
+          // Without its helper, the power button offers no shutdown.
+          if (now.status?.choices.contains(ShutdownThen.shutDown) ?? false)
+            _Note(
+              l.shutdownDone,
+              icon: Icons.check_circle_outline,
+              color: AraColors.accentConnected,
+            )
+          else
+            note(l.shutdownDoneNoHelper, warn: true),
           note(l.shutdownCover),
           if (cold) note(l.shutdownMaybeCold, warn: true),
           steps,

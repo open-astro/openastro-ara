@@ -1,6 +1,6 @@
 ### Added
 
-- **End the night and keep the rig's computer on** (#1901): the window behind the power button has a third choice, "Keep the computer on", in Simple Mode, on a phone and in Standard. The rig stops guiding, does with the mount only what you choose, warms the camera and disconnects the devices, but its computer stays on, for example to copy the night's pictures. The window shows each step and says at the end that the rig is done and that its computer still runs. It never says that you can switch the power off. Shut down stays the first choice. A rig that cannot be shut down from the app can now end the night too. English and Brazilian Portuguese.
+- **End the night and keep the rig's computer on** (#1901): the window behind the power button has a third choice, "Keep the computer on", in Simple Mode, on a phone and in Standard. The rig stops guiding, does with the mount only what you choose, warms the camera and disconnects the devices, but its computer stays on, for example to copy the night's pictures. The window shows each step and says at the end that the rig is done and that its computer still runs. It never says that you can switch the power off. Shut down stays the first choice. A rig that cannot be shut down from the app can now end the night too, and the window says at the end what to do about its computer. English and Brazilian Portuguese.
 - **A reminder to cover the telescope and switch the mount off** (#1901): the window shows it when the rig is done, or when you can switch the power off.
 
 ### Changed

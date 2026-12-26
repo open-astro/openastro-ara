@@ -10238,7 +10238,11 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get shutdownDone =>
-      'The rig\'s computer is still on. Before you cut its power, shut it down with the power button.';
+      'The rig\'s computer is still on. Before you cut its power, shut it down with Ara\'s power button.';
+
+  @override
+  String get shutdownDoneNoHelper =>
+      'The rig\'s computer is still on, and Ara cannot shut it down: a part of its software is missing. Do not cut its power while it runs. Update the rig\'s software, or install it again. Then you can shut the computer down with Ara\'s power button.';
 
   @override
   String get shutdownCover =>
@@ -22967,7 +22971,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get shutdownDone =>
-      'O computador do setup ainda está ligado. Antes de cortar a energia dele, desligue-o com o botão de energia.';
+      'O computador do setup ainda está ligado. Antes de cortar a energia dele, desligue-o com o botão de energia do Ara.';
+
+  @override
+  String get shutdownDoneNoHelper =>
+      'O computador do setup ainda está ligado, e o Ara não pode desligá-lo: falta uma parte do software dele. Não corte a energia dele enquanto ele estiver ligado. Atualize o software do setup ou instale-o de novo. Depois você pode desligar o computador com o botão de energia do Ara.';
 
   @override
   String get shutdownCover =>

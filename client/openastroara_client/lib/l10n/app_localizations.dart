@@ -16703,11 +16703,17 @@ abstract class AppLocalizations {
   /// **'The rig is done for the night'**
   String get shutdownDoneTitle;
 
-  /// Under shutdownDoneTitle. The power button is the one that opens this window
+  /// Under shutdownDoneTitle. Ara's power button is the one in the app that opens this window, not one on the computer
   ///
   /// In en, this message translates to:
-  /// **'The rig\'s computer is still on. Before you cut its power, shut it down with the power button.'**
+  /// **'The rig\'s computer is still on. Before you cut its power, shut it down with Ara\'s power button.'**
   String get shutdownDone;
+
+  /// Under shutdownDoneTitle, in place of shutdownDone, on a rig whose computer cannot be shut down from the app
+  ///
+  /// In en, this message translates to:
+  /// **'The rig\'s computer is still on, and Ara cannot shut it down: a part of its software is missing. Do not cut its power while it runs. Update the rig\'s software, or install it again. Then you can shut the computer down with Ara\'s power button.'**
+  String get shutdownDoneNoHelper;
 
   /// Reminder in the shutdown window when the rig is done, or the power may go
   ///
