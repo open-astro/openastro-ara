@@ -184,7 +184,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
         await Task.Run(() => client.Halt(), CancellationToken.None).ConfigureAwait(false);
         // Stopped short of the move's target: the drift watch must not re-issue that move.
         ResetDriftIfLive(client);
-        _lifecycle.Refresh();
+        _lifecycle.RequestRefresh();
         return Accepted("rotator.halt", idempotencyKey);
     }
 
@@ -196,7 +196,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
             Interlocked.Increment(ref _moveStamp); // and one planned while the driver was still switching over
             Volatile.Write(ref _leg, null);
             ResetDriftIfLive(client); // reverse remaps the angle domains — the old expectation is stale
-            _lifecycle.Refresh();
+            _lifecycle.RequestRefresh();
         } catch (Exception ex) {
             LogReverseFailed(ex, reverse);
         }
@@ -208,7 +208,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
         try {
             client.Sync(angle);
             ResetDriftIfLive(client); // sync redefines the sky-angle frame — the old expectation is stale
-            _lifecycle.Refresh();
+            _lifecycle.RequestRefresh();
         } catch (Exception ex) {
             LogSyncFailed(ex, angle);
         }
@@ -226,7 +226,7 @@ public sealed partial class RotatorService : IRotatorService, IRetainedDeviceSou
                 client.MoveMechanical(target);
             }
             RecordMoveIfLive(client, target, mechanical: !useSkyAngle);
-            _lifecycle.Refresh();
+            _lifecycle.RequestRefresh();
         } catch (Exception ex) {
             ResetDriftIfLive(client); // the move failed — where the rotator sits now is unknown
             LogMoveFailed(ex, target);

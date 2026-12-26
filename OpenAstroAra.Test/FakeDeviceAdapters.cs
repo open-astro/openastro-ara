@@ -32,6 +32,9 @@ namespace OpenAstroAra.Test {
         public volatile Exception? ReadThrows;
         // When set, the essential read waits for it: a refresh tick stays in flight.
         public ManualResetEventSlim? HoldReads;
+        // Every essential read so far, a held one included.
+        private int _reads;
+        public int Reads => Volatile.Read(ref _reads);
         // When set, each failed essential read first waits for a permit, so a test lets exactly N of them through.
         public SemaphoreSlim? ReadPermits;
         // When set, each failed probe first waits for a permit, so a test lets exactly N of them through.
@@ -64,7 +67,9 @@ namespace OpenAstroAra.Test {
         public void Dispose() => Disposed = true;
 
         protected void ThrowIfReadFails() {
-            HoldReads?.Wait(TimeSpan.FromSeconds(10));
+            var hold = HoldReads; // before the count: a test that saw the read may stop holding the next ones
+            Interlocked.Increment(ref _reads);
+            hold?.Wait(TimeSpan.FromSeconds(10));
             if (ReadThrows is { } thrown) {
                 Interlocked.Increment(ref _failedReads);
                 throw thrown;
@@ -84,20 +89,36 @@ namespace OpenAstroAra.Test {
         }
     }
 
+    /// <summary>Tells when the background task that made a device call is over, with all it does after the call.
+    /// <see cref="Mark"/> is called inside the device call: the value it sets leaves the thread together with the task.</summary>
+    internal sealed class BackgroundTaskEnd {
+        private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly AsyncLocal<bool> _inside;
+        public BackgroundTaskEnd() => _inside = new(change => {
+            if (change is { ThreadContextChanged: true, PreviousValue: true, CurrentValue: false }) {
+                _ended.TrySetResult();
+            }
+        });
+        public void Mark() => _inside.Value = true;
+        public Task Ended => _ended.Task;
+    }
+
     internal sealed class FakeRotatorDevice : FakeDeviceAdapter, IRotatorDevice {
         // Scripts: IsMovingScript answers (or throws) each IsMoving read; OnMove runs inside a move call
-        // (block it, or throw from it).
+        // (block it, or throw from it); OnCommand inside a Reverse write or a Sync.
         public Func<bool>? IsMovingScript;
         public Action<float>? OnMove;
+        public Action? OnCommand;
+        private bool _reverse;
         public bool IsMoving => IsMovingScript?.Invoke() ?? false;
         public float MechanicalPosition => 10f;
         public float Position { get { ThrowIfReadFails(); return 10f; } }
-        public bool Reverse { get; set; }
+        public bool Reverse { get => _reverse; set { OnCommand?.Invoke(); _reverse = value; } }
         public bool CanReverse => true;
         public float StepSize => 0.1f;
         public void MoveAbsolute(float position) => OnMove?.Invoke(position);
         public void MoveMechanical(float position) => OnMove?.Invoke(position);
-        public void Sync(float position) { }
+        public void Sync(float position) => OnCommand?.Invoke();
         public void Halt() { }
     }
 
@@ -221,7 +242,9 @@ namespace OpenAstroAra.Test {
         public CalibratorStatus CalibratorState => CalibratorStatus.Off;
         public int Brightness => 0;
         public int MaxBrightness => 255;
-        public void OpenCover() { }
+        // Runs inside an OpenCover call.
+        public Action? OnCommand;
+        public void OpenCover() => OnCommand?.Invoke();
         public void CloseCover() { }
         public void CalibratorOn(int brightness) { }
         public void CalibratorOff() { }
