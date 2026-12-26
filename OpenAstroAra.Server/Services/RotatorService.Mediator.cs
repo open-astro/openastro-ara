@@ -175,8 +175,8 @@ public sealed partial class RotatorService : IRotatorMediator {
     }
 
     // A move has come to rest: where the rotator stands, read directly and shown from now on. A refresh cannot do it, as
-    // one from before may be under way. After a newer move the runtime is no longer this move's to write. If neither
-    // this read nor the cache is available, answers 0 ("unknown") rather than the requested target.
+    // one from before may be under way. After a newer move the runtime is no longer this move's to write. An angle that
+    // cannot be read is unknown until the next refresh, as the one from before the move is wrong now: answers 0 then.
     private float ReportSettled(IRotatorDevice client, bool useMechanical) {
         int changes;
         lock (_gate) {
@@ -190,7 +190,7 @@ public sealed partial class RotatorService : IRotatorMediator {
             }
         }
         _lifecycle.RequestRefresh(); // the drift watch looks at refreshes only
-        return (float?)(useMechanical ? settled.MechanicalAngleDeg : settled.SkyAngleDeg) ?? CachedAngle(useMechanical);
+        return (float)((useMechanical ? settled.MechanicalAngleDeg : settled.SkyAngleDeg) ?? 0);
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
