@@ -55,17 +55,29 @@ CalibrationSession? _nightSession(
       : calibrationSessionWithin(sessions, startUtc, endUtc);
 }
 
-/// Whether [SimpleNightCalibration] offers Take flats for the run from
-/// [startUtc] to [endUtc]: flats are missing, and no calibration run of ours
-/// is shooting or done. Take flats is then Night done's one main button, as
-/// flats can't wait until the telescope is packed away (#1826).
-bool simpleNightNeedsFlats(WidgetRef ref, DateTime startUtc, DateTime endUtc) {
+/// Takes the flats of the run from [startUtc] to [endUtc]. Null when none are
+/// missing, or a calibration run of ours is shooting or done. Take flats is
+/// Night done's one main button while there is something to take, as flats
+/// can't wait until the telescope is packed away (#1826).
+VoidCallback? simpleNightTakeFlats(
+  WidgetRef ref,
+  DateTime startUtc,
+  DateTime endUtc,
+) {
   final session = _nightSession(ref, startUtc, endUtc);
   final run = _ownRun(ref)?.state;
-  return session != null &&
-      calibrationNeed(session).flats &&
-      !(run?.isActive ?? false) &&
-      run != SequenceRunState.completed;
+  if (session == null ||
+      !calibrationNeed(session).flats ||
+      (run?.isActive ?? false) ||
+      run == SequenceRunState.completed) {
+    return null;
+  }
+  final calibration = ref.read(simpleCalibrationProvider.notifier);
+  return () => calibration.shoot(session, (
+    flats: true,
+    darks: false,
+    bias: false,
+  ));
 }
 
 /// Night done's calibration rows (#1563, round 2): flats every night, and
@@ -77,11 +89,15 @@ class SimpleNightCalibration extends ConsumerWidget {
     super.key,
     required this.startUtc,
     required this.endUtc,
+    this.flatsInFoot = false,
   });
 
   /// The run's start and end: the session whose lights fall in them counts.
   final DateTime startUtc;
   final DateTime endUtc;
+
+  /// The panel's foot has Take flats: the row only says what is missing.
+  final bool flatsInFoot;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -132,6 +148,7 @@ class SimpleNightCalibration extends ConsumerWidget {
       );
     }
     final darks = need.darks || need.bias;
+    final takeFlats = simpleNightTakeFlats(ref, startUtc, endUtc);
     return Column(
       key: const Key('simple-calibration'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -142,20 +159,18 @@ class SimpleNightCalibration extends ConsumerWidget {
             l.calibrationStopped(info.framesCaptured, run.total),
             style: _dim,
           ),
-        if (simpleNightNeedsFlats(ref, startUtc, endUtc))
+        if (takeFlats != null)
           row(
             l.calibrationFlatsMissing,
             _noFlats(session).join(', '),
-            FilledButton(
-              key: const Key('simple-calibration-take-flats'),
-              style: phoneFootButton(),
-              onPressed: () => calibration.shoot(session, (
-                flats: true,
-                darks: false,
-                bias: false,
-              )),
-              child: Text(l.calibrationTakeFlats),
-            ),
+            flatsInFoot
+                ? null
+                : FilledButton(
+                    key: const Key('simple-calibration-take-flats'),
+                    style: phoneFootButton(),
+                    onPressed: takeFlats,
+                    child: Text(l.calibrationTakeFlats),
+                  ),
           )
         else
           row(l.calibrationFlatsOnFile, null, null),

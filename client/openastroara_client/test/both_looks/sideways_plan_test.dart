@@ -2,6 +2,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/models/calibration/calibration_models.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/screens/simple/phone_sheet.dart';
@@ -169,6 +170,39 @@ class _FlatsRunState extends SimpleCalibrationRunStateNotifier {
     SequenceRunStateInfo(sequenceId: 'flats', state: run, framesCaptured: 9),
   );
 }
+
+/// Notes what it is asked to shoot, and shoots nothing.
+class _FlatsAsked extends SimpleCalibrationNotifier {
+  final asked = <(String, CalibrationNeed)>[];
+
+  @override
+  Future<bool> shoot(
+    CalibrationSession session,
+    CalibrationNeed need, {
+    bool reshoot = false,
+  }) async {
+    asked.add((session.id, need));
+    return true;
+  }
+}
+
+/// A night on one target, through so many [filters].
+SimpleRun _doneWith(int filters) => SimpleRun(
+  sequenceId: 'night',
+  started: true,
+  targets: [
+    SimpleTarget(
+      name: 'Orion Nebula',
+      tag: 'M42',
+      raDeg: 83.8,
+      decDeg: -5.39,
+      steps: [
+        for (final name in ['L', 'R', 'G', 'B', 'Ha', 'OIII', 'SII'].take(filters))
+          FilterPlanStep(filterName: name, exposureSeconds: 120, frameCount: 6),
+      ],
+    ),
+  ],
+);
 
 /// The panel's buttons in the blue of a main button, by their keys.
 List<String> _mainButtons(WidgetTester tester) => [
@@ -491,6 +525,45 @@ void main() {
         await closeLook(tester, shell);
       });
     }
+  }
+
+  for (final (what, size, filters, text) in const [
+    ('seven filters', Size(844, 390), 7, 1.0),
+    ('one filter and text twice as large', Size(844, 390), 1, 2.0),
+    ('seven filters and text twice as large', Size(667, 375), 7, 2.0),
+  ]) {
+    testWidgets('on a phone sideways Night done keeps Take flats in view, $what', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = text;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final flats = _FlatsAsked();
+      final shell = await _open(
+        tester,
+        size: size,
+        queue: _doneWith(filters),
+        run: SequenceRunState.completed,
+        pick: false,
+        rig: _flats(onFile: false),
+        overrides: [simpleCalibrationProvider.overrideWith(() => flats)],
+      );
+      expect(find.text('Flats missing'), findsOneWidget);
+      // Once in the panel, and no scroll to it.
+      final take = _key('simple-calibration-take-flats');
+      expect(take, findsOneWidget);
+      expect(take.hitTestable(), findsOneWidget);
+      expect(
+        tester.getRect(_key('simple-run-new-plan').hitTestable()).right,
+        lessThan(tester.getRect(take).left),
+        reason: 'the main button is the last one',
+      );
+      expect(_mainButtons(tester), ['simple-calibration-take-flats']);
+      _expectWholeWords(tester);
+      await tester.tap(take);
+      await settle(tester);
+      expect(flats.asked, [
+        ('night', (flats: true, darks: false, bias: false)),
+      ]);
+      await closeLook(tester, shell);
+    });
   }
 
   testWidgets('Night done: New plan is the main button while the flats are shot and once they are done', (tester) async {

@@ -81,7 +81,7 @@ import '../../widgets/sequencer/run_completion_sheet.dart'
     show runFramesPerFilter;
 import '../../state/simple_preflight_state.dart';
 import 'simple_calibration.dart'
-    show SimpleNightCalibration, simpleNightNeedsFlats;
+    show SimpleNightCalibration, simpleNightTakeFlats;
 import 'simple_device_windows.dart' show SimpleGainSlider;
 import 'simple_preview_panel.dart'
     show
@@ -3312,23 +3312,28 @@ class _NightDone extends ConsumerWidget {
           ),
       ],
     ];
+    final sideways = PhoneLook.sidewaysOf(context);
     final calibration = <Widget>[
       if (info.startedUtc case final from?)
         if (info.completedUtc case final to?)
-          SimpleNightCalibration(startUtc: from, endUtc: to),
+          SimpleNightCalibration(
+            startUtc: from,
+            endUtc: to,
+            flatsInFoot: sideways,
+          ),
     ];
-    // One main button: Take flats in the rows above while it is there.
-    final flatsFirst = switch ((info.startedUtc, info.completedUtc)) {
-      (final from?, final to?) => simpleNightNeedsFlats(ref, from, to),
-      _ => false,
+    // One main button: Take flats while there are flats to take.
+    final takeFlats = switch ((info.startedUtc, info.completedUtc)) {
+      (final from?, final to?) => simpleNightTakeFlats(ref, from, to),
+      _ => null,
     };
     Widget again(ButtonStyle main, ButtonStyle quiet) => FilledButton(
       key: const Key('simple-run-new-plan'),
-      style: flatsFirst ? quiet : main,
+      style: takeFlats == null ? main : quiet,
       onPressed: ref.read(simpleRunProvider.notifier).newPlan,
       child: Text(context.l10n.planNewPlan),
     );
-    if (PhoneLook.sidewaysOf(context)) {
+    if (sideways) {
       Widget card(List<Widget> lines) => PhoneGroup(
         rows: [
           PhoneCell(
@@ -3357,7 +3362,19 @@ class _NightDone extends ConsumerWidget {
             children: [card(frames), if (calibration.isNotEmpty) card(calibration)],
           ),
         ],
-        foot: SideFoot(buttons: [again(SideFoot.main, SideFoot.quiet)]),
+        // The rows over it scroll, so the main button is here.
+        foot: SideFoot(
+          buttons: [
+            again(SideFoot.main, SideFoot.quiet),
+            if (takeFlats != null)
+              FilledButton(
+                key: const Key('simple-calibration-take-flats'),
+                style: SideFoot.main,
+                onPressed: takeFlats,
+                child: Text(context.l10n.calibrationTakeFlats),
+              ),
+          ],
+        ),
       );
     }
     return Column(
