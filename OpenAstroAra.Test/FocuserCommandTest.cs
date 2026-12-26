@@ -47,7 +47,9 @@ namespace OpenAstroAra.Test {
 
         // Built from the production declaration, so the device type and the optional-flag rule under test
         // are the Focuser's own; only the timings shrink to milliseconds.
-        private static DeviceCommandPolicy Policy(int maxPolls = 40, double hardTimeoutMs = 100, double pollMs = 1) =>
+        // A test about a call that never returns sets a short hard timeout. The others make calls that return at once, and a
+        // short one can run out on a busy machine before such a call has even started.
+        private static DeviceCommandPolicy Policy(int maxPolls = 40, double hardTimeoutMs = 10_000, double pollMs = 1) =>
             FocuserService.MovePolicy with {
                 HardTimeout = TimeSpan.FromMilliseconds(hardTimeoutMs),
                 PollInterval = TimeSpan.FromMilliseconds(pollMs),
@@ -75,6 +77,21 @@ namespace OpenAstroAra.Test {
         private static Task<int> Move(FocuserService svc, CancellationToken ct = default) =>
             ((IFocuserMediator)svc).MoveFocuser(700, ct);
 
+        // Starts a move that does not end, and returns in the middle of the wait for it: the focuser has the move and was read
+        // three times since (the service's own regular reading can be one of them).
+        private static async Task<Task<int>> MoveUnderWayAsync(FocuserService svc, FakeFocuserDevice focuser, CancellationToken ct = default) {
+            var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var reads = int.MinValue;
+            focuser.OnMove = _ => Volatile.Write(ref reads, 0);
+            focuser.IsMovingScript = () => {
+                if (Interlocked.Increment(ref reads) == 3) { waiting.SetResult(); }
+                return true;
+            };
+            var move = Move(svc, ct);
+            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+            return move;
+        }
+
         [Test]
         public async Task A_focuser_Move_that_never_returns_fails_with_one_StallTimeout_and_the_abandoned_call_is_observed() {
             // The handler is process-wide: count only this call's exception, not a stray task from another test.
@@ -91,7 +108,7 @@ namespace OpenAstroAra.Test {
             using var focuser = new FakeFocuserDevice {
                 OnMove = _ => { release.Wait(TimeSpan.FromSeconds(10)); thrown.Set(); throw new InvalidOperationException(Marker); },
             };
-            using var svc = await ConnectedAsync(focuser, Policy());
+            using var svc = await ConnectedAsync(focuser, Policy(hardTimeoutMs: 100));
             try {
                 await Assert.ThrowsAsync<SequenceEntityFailedException>(() => Move(svc));
                 Assert.That(_faults.Faults.Single().Kind, Is.EqualTo(EquipmentFaultKind.StallTimeout));
@@ -146,8 +163,7 @@ namespace OpenAstroAra.Test {
             using var focuser = new FakeFocuserDevice { IsMovingScript = () => true };
             using var svc = await ConnectedAsync(focuser, Policy(maxPolls: 2000));
             await Assert.ThrowsAsync<SequenceEntityFailedException>(async () => {
-                var move = Move(svc);
-                await Task.Delay(30);
+                var move = await MoveUnderWayAsync(svc, focuser);
                 await svc.DisconnectAsync(null, CancellationToken.None);
                 await move;
             });
@@ -160,8 +176,7 @@ namespace OpenAstroAra.Test {
             using var svc = await ConnectedAsync(focuser, Policy(maxPolls: 2000));
             await Assert.ThrowsAsync<TaskCanceledException>(async () => {
                 using var cts = new CancellationTokenSource();
-                var move = Move(svc, cts.Token);
-                await Task.Delay(30);
+                var move = await MoveUnderWayAsync(svc, focuser, cts.Token);
                 await cts.CancelAsync();
                 await move;
             });

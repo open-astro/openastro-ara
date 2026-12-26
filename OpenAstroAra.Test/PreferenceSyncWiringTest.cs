@@ -13,17 +13,18 @@
 #endregion "copyright"
 
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using OpenAstroAra.Server;
 using OpenAstroAra.Server.Services;
+using OpenAstroAra.TestHarness.Net;
 using System;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
-using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -45,6 +46,7 @@ namespace OpenAstroAra.Test {
         private string profileDir = null!;
         private string? previousProfileDir;
         private string? previousPort;
+        private HeldPort port = null!;
         private WebApplication app = null!;
         private HttpClient http = null!;
 
@@ -55,14 +57,15 @@ namespace OpenAstroAra.Test {
             previousProfileDir = Environment.GetEnvironmentVariable("OPENASTROARA_PROFILE_DIR");
             previousPort = Environment.GetEnvironmentVariable("OPENASTROARA_PORT");
             Environment.SetEnvironmentVariable("OPENASTROARA_PROFILE_DIR", profileDir);
-            using var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-            Environment.SetEnvironmentVariable("OPENASTROARA_PORT", port.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            app = Program.BuildApp([], TestHostSeams.Replace);
+            port = new HeldPort();
+            Environment.SetEnvironmentVariable("OPENASTROARA_PORT", port.Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            app = Program.BuildApp([], services => {
+                TestHostSeams.Replace(services);
+                // The daemon listens on the port that is held for it, so nobody can take it in between.
+                services.Configure<SocketTransportOptions>(o => o.CreateBoundListenSocket = _ => port.Bind());
+            });
             await app.StartAsync();
-            http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+            http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port.Port}") };
         }
 
         [OneTimeTearDown]
@@ -71,6 +74,7 @@ namespace OpenAstroAra.Test {
             OpenAstroAra.Core.Utility.Notification.Notifier.Use(null);
             await app.StopAsync();
             await app.DisposeAsync();
+            port.Dispose();
             await Serilog.Log.CloseAndFlushAsync();
             Environment.SetEnvironmentVariable("OPENASTROARA_PROFILE_DIR", previousProfileDir);
             Environment.SetEnvironmentVariable("OPENASTROARA_PORT", previousPort);

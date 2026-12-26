@@ -12,6 +12,7 @@ using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.TestHarness.Alpaca;
+using OpenAstroAra.TestHarness.Net;
 using System;
 using System.Linq;
 using System.Text.Json;
@@ -35,15 +36,17 @@ namespace OpenAstroAra.Test {
              "settleSeconds":2.5,"someFutureField":{"x":1}}
             """;
 
-        private static DiscoveredDeviceDto Device(ScriptedAlpacaDevice box) => new(
+        private static DiscoveredDeviceDto Device(Uri box) => new(
             UniqueId: "pa-box", Name: "Bench PA", Type: DeviceType.Switch,
-            HostName: box.BaseUri.Host, IpAddress: box.BaseUri.Host, IpPort: box.BaseUri.Port,
+            HostName: box.Host, IpAddress: box.Host, IpPort: box.Port,
             AlpacaDeviceNumber: 0, UseHttps: false);
 
         // The Alpaca reply carries the action's text as a JSON string Value.
         private static string Reply(string text) => JsonSerializer.Serialize(text);
 
-        private static (ISwitchDevice Device, PolarAlignActionsAligner Aligner) Over(ScriptedAlpacaDevice box) {
+        private static (ISwitchDevice Device, PolarAlignActionsAligner Aligner) Over(ScriptedAlpacaDevice box) => Over(box.BaseUri);
+
+        private static (ISwitchDevice Device, PolarAlignActionsAligner Aligner) Over(Uri box) {
             var device = AlpacaSwitchDevice.Create(Device(box));
             var carrier = new LiveDriverActions(LiveDriverActions.Read(() => device.SupportedActions), () => true, device.Action);
             return (device, new PolarAlignActionsAligner(carrier));
@@ -82,7 +85,7 @@ namespace OpenAstroAra.Test {
         public async Task The_carrier_reads_the_supported_actions_the_driver_lists() {
             await using var box = ScriptedAlpacaDevice.Start(
                 path => path.EndsWith("/supportedactions", StringComparison.Ordinal) ? """["polaralign:info","Other"]""" : null);
-            using var device = AlpacaSwitchDevice.Create(Device(box));
+            using var device = AlpacaSwitchDevice.Create(Device(box.BaseUri));
 
             Assert.That(PolarAlignActionsAligner.IsOfferedBy(device.SupportedActions), Is.True);
         }
@@ -162,10 +165,9 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task A_dead_socket_is_a_lost_link() {
-            var box = ScriptedAlpacaDevice.Start();
-            var (device, aligner) = Over(box);
-            await box.DisposeAsync();
+        public void A_dead_socket_is_a_lost_link() {
+            using var dead = new HeldPort(); // nothing listens on it
+            var (device, aligner) = Over(new Uri($"http://127.0.0.1:{dead.Port}/"));
             using (device) {
                 var ex = Assert.Throws<PolarAlignerException>(() => aligner.Stop());
                 Assert.That(ex!.Failure, Is.EqualTo(PolarAlignerFailure.LinkLost));

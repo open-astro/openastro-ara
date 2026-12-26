@@ -426,8 +426,7 @@ namespace OpenAstroAra.Test {
             var camera = new AlignerRigCamera(aligner);
             var ws = new WsRecorder();
             using var svc = NewService(NewFake(), camera, null, ws, aligner: aligner);
-            svc.AlignerPoll = TimeSpan.FromMilliseconds(5);
-            svc.AlignerStopWindow = TimeSpan.FromMilliseconds(60);
+            QuickAlignerStops(svc);
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
             await AlignerEventAsync(ws, PolarAlignCorrectionStates.Converged).ConfigureAwait(false);
 
@@ -458,10 +457,9 @@ namespace OpenAstroAra.Test {
             var camera = new AlignerRigCamera(aligner);
             var ws = new WsRecorder();
             using var svc = NewService(NewFake(), camera, null, ws, aligner: aligner);
-            svc.AlignerPoll = TimeSpan.FromMilliseconds(5);
-            svc.AlignerStopWindow = TimeSpan.FromMilliseconds(60);
+            QuickAlignerStops(svc);
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
-            await AlignerEventAsync(ws, PolarAlignCorrectionStates.Probing).ConfigureAwait(false);
+            await ProbingMoveSentAsync(ws, aligner).ConfigureAwait(false);
             await svc.StopAlignerAsync(null, CancellationToken.None).ConfigureAwait(false);
             await AlignerEventAsync(ws, PolarAlignCorrectionStates.Stopped).ConfigureAwait(false);
             var moves = aligner.Moves.Length;
@@ -504,8 +502,7 @@ namespace OpenAstroAra.Test {
             var ws = new WsRecorder();
             var store = NewStore();
             var svc = NewService(NewFake(), camera, null, ws, store, aligner: aligner);
-            svc.AlignerPoll = TimeSpan.FromMilliseconds(5);
-            svc.AlignerStopWindow = TimeSpan.FromMilliseconds(60);
+            QuickAlignerStops(svc);
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
             await AlignerEventAsync(ws, PolarAlignCorrectionStates.Converged).ConfigureAwait(false);
             aligner.StopFails = stopFails;
@@ -568,8 +565,7 @@ namespace OpenAstroAra.Test {
             var ws = new WsRecorder();
             var mount = NewMount();
             using var svc = NewService(NewFake(), camera, mount, ws, aligner: aligner);
-            svc.AlignerPoll = TimeSpan.FromMilliseconds(5);
-            svc.AlignerStopWindow = TimeSpan.FromMilliseconds(60);
+            QuickAlignerStops(svc);
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
             await AlignerEventAsync(ws, PolarAlignCorrectionStates.Converged).ConfigureAwait(false);
             aligner.StopFails = true;

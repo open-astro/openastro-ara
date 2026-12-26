@@ -49,6 +49,7 @@ public sealed partial class DewFormationAdvisor : IHostedService, IDisposable {
     // Cancels the tick in flight when the host stops: a weather read that hangs (an Alpaca station
     // that stopped answering) must not hold the daemon's shutdown.
     private readonly CancellationTokenSource _ticks = new();
+    private readonly CancellationToken _stopping; // read once: a disposed source gives no token any more
     private Timer? _timer;
     private bool _episodeOpen;
     private bool _disposed;
@@ -71,6 +72,7 @@ public sealed partial class DewFormationAdvisor : IHostedService, IDisposable {
         _diagnostics = diagnostics;
         _notifications = notifications;
         _logger = logger ?? NullLogger<DewFormationAdvisor>.Instance;
+        _stopping = _ticks.Token;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken) {
@@ -86,9 +88,13 @@ public sealed partial class DewFormationAdvisor : IHostedService, IDisposable {
             }
         }
         if (_weather is not null && _history is not null) {
-            _timer = new Timer(_ => _ = CheckOnceAsync(_ticks.Token), null, PollInterval, PollInterval);
+            _timer = new Timer(_ => OnTimer(), null, PollInterval, PollInterval);
         }
     }
+
+    // The timer's callback can run after Dispose (it was queued just before), and an exception out of it ends the
+    // daemon: it must throw nothing. CheckOnceAsync keeps its own exceptions in its task.
+    internal void OnTimer() => _ = CheckOnceAsync(_stopping);
 
     public async Task StopAsync(CancellationToken cancellationToken) {
         _timer?.Change(Timeout.Infinite, Timeout.Infinite);

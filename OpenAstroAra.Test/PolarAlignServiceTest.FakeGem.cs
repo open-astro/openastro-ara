@@ -185,6 +185,7 @@ namespace OpenAstroAra.Test {
             mount.MoveAxisStopIgnored = int.MaxValue;
             var ws = new WsRecorder();
             using var svc = NewGemService(mount, ws, NewStore(), benchMotors: false);
+            svc.StopVerifyWindow = GivesUpSoon;
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
             await mount.FirstMove.Task.WaitAsync(SignalTimeout).ConfigureAwait(false);
 

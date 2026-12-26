@@ -141,9 +141,13 @@ namespace OpenAstroAra.PlateSolving.Solvers {
             }
         }
 
-        protected static async Task<string> PrepareAndSaveImage(IImageData source, CancellationToken cancelToken) {
+        /// <summary>Where the frame for the solver goes. Overridden by a test: any other process that starts to solve
+        /// sweeps the shared working directory.</summary>
+        protected virtual string FrameDirectory => WORKING_DIRECTORY;
+
+        protected async Task<string> PrepareAndSaveImage(IImageData source, CancellationToken cancelToken) {
             FileSaveInfo fileSaveInfo = new FileSaveInfo {
-                FilePath = WORKING_DIRECTORY,
+                FilePath = FrameDirectory,
                 FilePattern = Path.GetRandomFileName(),
                 FileType = FileType.FITS
             };

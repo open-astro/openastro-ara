@@ -158,6 +158,9 @@ namespace OpenAstroAra.Test {
 
         private static readonly TimeSpan SignalTimeout = TimeSpan.FromSeconds(20);
 
+        /// <summary>The stop window of a test whose mount never confirms its stop: it waits for the whole of it.</summary>
+        private static readonly TimeSpan GivesUpSoon = TimeSpan.FromMilliseconds(500);
+
         /// <summary>The in-process Guider: an ASI120-class guide camera (§45.4) unless the test says otherwise;
         /// <paramref name="noFrameSize"/> = a daemon without get_camera_frame_size; <paramref name="answerCaptures"/>
         /// false = a capture is accepted and never completes, which parks the routine on the capture-complete wait
@@ -369,7 +372,8 @@ namespace OpenAstroAra.Test {
                 StopVerifyStillFor = TimeSpan.Zero,
                 StopVerifyNotBefore = TimeSpan.Zero,
                 StopResendAfter = TimeSpan.FromMilliseconds(20),
-                StopVerifyWindow = TimeSpan.FromMilliseconds(500),
+                // A stop that is confirmed never waits for this: it is long, so that a busy machine does not end it early.
+                StopVerifyWindow = TimeSpan.FromSeconds(10),
                 ShutdownGrace = TimeSpan.FromSeconds(2),
                 Clock = clock,
             };
@@ -1771,6 +1775,7 @@ namespace OpenAstroAra.Test {
             var solver = new ScriptedSolver();
             solver.Enqueue(SolveA, SolveB, SolveC);
             using var svc = NewService(NewFake(), solver, mount, ws);
+            svc.StopVerifyWindow = GivesUpSoon;
             svc.TrackingConfirmTimeout = TimeSpan.FromMinutes(5); // a wait for the confirm would time the test out
 
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
@@ -1792,6 +1797,7 @@ namespace OpenAstroAra.Test {
             solver.Enqueue(SolveA, SolveB, SolveC);
             var ws = new WsRecorder();
             using var svc = NewService(NewFake(), solver, mount, ws);
+            svc.StopVerifyWindow = GivesUpSoon;
 
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
             Assert.That((await PollStateAsync(svc, "adjusting", "failed").ConfigureAwait(false)).State, Is.EqualTo("adjusting"));
@@ -2013,10 +2019,13 @@ namespace OpenAstroAra.Test {
             await WaitForChainStateAsync(ws, "checking").ConfigureAwait(false); // Done's row is written before the verify stage is announced
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
 
-            var ids = logger.Entries.Select(e => e.EventId).ToList();
+            // Up to Done's final error: the check after Done logs solves of its own, as many as it gets in before the Stop.
+            var measured = logger.Entries.TakeWhile(e => e.EventId != 4530).ToList();
+            Assert.That(logger.Entries.Select(e => e.EventId), Does.Contain(4530));
+            var ids = measured.Select(e => e.EventId).ToList();
             Assert.That(ids.Count(i => i == 4527), Is.EqualTo(3), "all three seed solves");
-            Assert.That(ids, Does.Contain(4528).And.Contain(4529).And.Contain(4530));
-            Assert.That(logger.Entries.Single(e => e.EventId == 4528).Message, Does.Contain("axis RA").And.Contain("seed error"));
+            Assert.That(ids, Does.Contain(4528).And.Contain(4529));
+            Assert.That(measured.Single(e => e.EventId == 4528).Message, Does.Contain("axis RA").And.Contain("seed error"));
         }
 
         [Test]

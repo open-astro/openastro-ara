@@ -12,8 +12,10 @@
 
 #endregion "copyright"
 
+using System;
 using System.Net;
-using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace OpenAstroAra.TestHarness.Net;
 
@@ -22,19 +24,13 @@ namespace OpenAstroAra.TestHarness.Net;
 /// bench's loopback HTTP servers (the Alpaca fault proxy, test stubs).
 /// </summary>
 /// <remarks>
-/// <see cref="HttpListener"/> cannot bind port 0, so the port must be chosen first
-/// (probe-bind a <see cref="TcpListener"/> on :0, read the OS-assigned port, release
-/// it). That leaves an inherent TOCTOU window — under parallel <c>dotnet test</c>
-/// another worker can steal the freed port before <see cref="HttpListener.Start"/>
-/// grabs it. <see cref="Bind"/> closes that gap with a bounded retry: on a bind
-/// collision it picks a fresh port and tries again.
+/// <see cref="HttpListener"/> cannot bind port 0, so the port must be chosen first. A <see cref="HeldPort"/> keeps it this
+/// listener's until the listener is up: nobody can be given it in between. The start can still collide with a child
+/// process that another test starts at that moment (it has a copy of every open socket until its program runs), so
+/// <see cref="Bind"/> then takes a fresh port, a bounded number of times.
 /// </remarks>
 public static class LoopbackListener {
     private const int MaxAttempts = 8;
-    // EADDRINUSE as the managed HttpListener reports it (raw errno); any other teardown failure
-    // still fails the test.
-    private const int EaddrinuseMacOs = 48;
-    private const int EaddrinuseLinux = 98;
 
     /// <summary>
     /// Returns a started <see cref="HttpListener"/> bound to <c>http://127.0.0.1:{port}/</c>
@@ -42,38 +38,48 @@ public static class LoopbackListener {
     /// </summary>
     public static (HttpListener Listener, int Port) Bind() {
         for (var attempt = 1; ; attempt++) {
-            var port = FreePort();
+            using var port = new HeldPort();
             var listener = new HttpListener();
-            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+            listener.Prefixes.Add($"http://127.0.0.1:{port.Port}/");
             try {
                 listener.Start();
-                return (listener, port);
+                return (listener, port.Port);
             } catch (HttpListenerException) when (attempt < MaxAttempts) {
-                // Port stolen between the probe release and Start() — try a fresh one.
-                listener.Close();
+                Close(listener);
+                listener.Close(); // ended already: this only tells the analyzer so
             }
         }
     }
 
     /// <summary>
-    /// Closes a listener at teardown. On macOS and Linux (the managed <see cref="HttpListener"/>)
-    /// <see cref="HttpListener.Stop"/> already released the endpoint, and <see cref="HttpListener.Close"/>
-    /// releases it again by looking it up, which re-binds the port: if a parallel fixture took the
-    /// freed port in between, Close throws "Address already in use". The listener is finished either
-    /// way, so that throw is not the test's failure.
+    /// The next request, or null when the fake closes: <paramref name="closing"/> is cancelled or the listener has ended.
     /// </summary>
-    public static void Close(HttpListener listener) {
+    /// <remarks>
+    /// The token is needed. On macOS and Linux an accept that begins while <see cref="Close"/> runs can come after the
+    /// listener has ended its waiting accepts and before it says that it is closed. Nothing ends that accept, and a fake
+    /// that waits for its loop then waits for ever.
+    /// </remarks>
+    public static async Task<HttpListenerContext?> AcceptAsync(HttpListener listener, CancellationToken closing) {
         ArgumentNullException.ThrowIfNull(listener);
         try {
-            listener.Close();
-        } catch (HttpListenerException ex) when (ex.ErrorCode is EaddrinuseMacOs or EaddrinuseLinux) {
-            // The port was reused by another fixture; nothing of ours is left bound.
+            return await listener.GetContextAsync().WaitAsync(closing).ConfigureAwait(false);
+        } catch (Exception ex) when (ex is OperationCanceledException or HttpListenerException or ObjectDisposedException) {
+            return null;
         }
     }
 
-    private static int FreePort() {
-        using var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        return ((IPEndPoint)probe.LocalEndpoint).Port;
+    /// <summary>
+    /// Ends a listener and frees its port. A fake first cancels the token of its <see cref="AcceptAsync"/>, then calls
+    /// this alone, without <see cref="HttpListener.Stop"/> before it.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="HttpListener.Abort"/>, not <see cref="HttpListener.Close"/>: on macOS and Linux (the managed listener) a
+    /// Close of a listener that is not started, after a Stop or a failed Start, binds the port once more. It failed by
+    /// chance then: "Address already in use" when somebody else had the port, and an <see cref="ArgumentNullException"/>
+    /// from inside the runtime when a client dialed at that moment.
+    /// </remarks>
+    public static void Close(HttpListener listener) {
+        ArgumentNullException.ThrowIfNull(listener);
+        listener.Abort();
     }
 }
