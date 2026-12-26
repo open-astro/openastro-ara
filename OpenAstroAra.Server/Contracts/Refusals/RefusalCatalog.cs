@@ -53,6 +53,20 @@ public static class RefusalCatalog {
     public static readonly RefusalCause BahtinovFocusActive = new("bahtinov-focus-active", 409, "The Bahtinov focus readout is running");
     // A skip of the whole target while the plan is on none: not running, in its own start or end steps, or between two.
     public static readonly RefusalCause NoTargetInHand = new("no-target-in-hand", 409, "The plan is not on a target");
+    // Take One on a daemon that runs without its frame catalog: a frame could not be filed, so none is taken.
+    public static readonly RefusalCause FrameCatalogUnavailable = new("frame-catalog-unavailable", 409, "The rig cannot file frames");
+
+    // One focus routine at a time (#1675): autofocus, guide-camera focus, the Bahtinov readout and a second calibration
+    // are refused while a focus offset calibration runs, also between its autofocus runs.
+    public static readonly RefusalCause OffsetCalibrationActive = new("offset-calibration-active", 409, "A focus offset calibration is running");
+    // The other way round: a plan or another routine holds a camera or the focuser. The detail names it.
+    public static readonly RefusalCause AnotherRoutineRunning = new("another-routine-running", 409, "Another routine is running");
+    public static readonly RefusalCause FocuserNotConnected = new("focuser-not-connected", 409, "No focuser is connected");
+    public static readonly RefusalCause FilterWheelNotConnected = new("filter-wheel-not-connected", 409, "No filter wheel is connected");
+    // What a focus offset calibration cannot run with: a wheel turned by hand, a focuser without positions, one filter alone.
+    public static readonly RefusalCause OffsetCalibrationManualWheel = new("offset-calibration-manual-wheel", 409, "The filter wheel is a manual one");
+    public static readonly RefusalCause OffsetCalibrationRelativeFocuser = new("offset-calibration-relative-focuser", 409, "The focuser is a relative one");
+    public static readonly RefusalCause OffsetCalibrationNoFilter = new("offset-calibration-no-filter", 409, "No filter to calibrate");
 
     // Slice 2: a GoTo under the profile's horizon limit (#2044).
     public static readonly RefusalCause BelowHorizonLimit = new("below-horizon-limit", 409, "The target is below the horizon limit", "altitude_deg", "limit_deg");
@@ -118,18 +132,8 @@ public static class RefusalCatalog {
         AboveClearanceLimit,
         PoseCheckNotNeeded, PoseSyncNotOffered, MountNotConnected, HostActionUnavailable, HostBusy,
         RotatorOutOfRange, RotatorAngleUnreadable,
-        StorageFull, BahtinovFocusActive, NoTargetInHand,
+        StorageFull, BahtinovFocusActive, NoTargetInHand, FrameCatalogUnavailable,
+        OffsetCalibrationActive, AnotherRoutineRunning, FocuserNotConnected, FilterWheelNotConnected,
+        OffsetCalibrationManualWheel, OffsetCalibrationRelativeFocuser, OffsetCalibrationNoFilter,
     ];
-}
-
-/// <summary>The tokens that three refusals had as their problem <c>title</c> before they carried a <c>reason</c> (#1847).
-/// An app from before that opens Storage by <c>store_unavailable</c>, so these answers keep the token as
-/// <see cref="RefusalException.OldTitle"/>. A new refusal never gets one.</summary>
-public static class OldRefusalTitles {
-    /// <summary>Sequence start and Take One: the storage drive is missing, or full.</summary>
-    public const string StoreUnavailable = "store_unavailable";
-    /// <summary>Sequence start and autofocus while the Bahtinov readout runs.</summary>
-    public const string BahtinovFocusActive = "bahtinov_focus_active";
-    /// <summary>Skip this target.</summary>
-    public const string NoTargetInHand = "no_target_in_hand";
 }

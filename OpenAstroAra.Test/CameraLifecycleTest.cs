@@ -146,6 +146,17 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task An_exposure_without_a_frame_catalog_is_refused_as_frame_catalog_unavailable() {
+            using var svc = Build();
+            await ConnectAsync(svc, Cam);
+            await ConnectedAsync(svc);
+
+            var refusal = Assert.Throws<RefusalException>(
+                () => { _ = svc.StartExposureAsync(new ExposureRequestDto(1.0, Gain: null), null, CancellationToken.None); });
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.FrameCatalogUnavailable));
+        }
+
+        [Test]
         public async Task The_desired_connection_follows_the_users_connect_and_disconnect_and_a_fault() {
             using var svc = Build();
             Assert.That(svc.DesiredConnection, Is.Null, "nothing selected yet");

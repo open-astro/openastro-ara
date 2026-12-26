@@ -406,7 +406,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
             throw new RefusalException(RefusalCatalog.NoCamera, "camera is not connected");
         }
         if (_frames is null) {
-            throw new InvalidOperationException("frame catalog is not configured; captures cannot be stored");
+            throw new RefusalException(RefusalCatalog.FrameCatalogUnavailable, "frame catalog is not configured; captures cannot be stored");
         }
         // One capture at a time: two concurrent StartExposure calls against the same ASCOM device
         // are undefined behavior for most drivers (and would corrupt the second download). The flag
@@ -1771,11 +1771,11 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     /// <inheritdoc />
     public RefusalException? StoreRefusal() {
         if (StoreEjected(out var ejectedDir)) {
-            return new RefusalException(RefusalCatalog.StorageUnavailable, StoreEjectedRefusal(ejectedDir)) { OldTitle = OldRefusalTitles.StoreUnavailable };
+            return new RefusalException(RefusalCatalog.StorageUnavailable, StoreEjectedRefusal(ejectedDir));
         }
         if (PreCaptureDiskBlocked(out var freeBytes)) {
             return new RefusalException(RefusalCatalog.StorageFull, DiskFullRefusal(freeBytes),
-                new Dictionary<string, object?> { ["free_gb"] = Math.Round(freeBytes / 1e9, 1) }) { OldTitle = OldRefusalTitles.StoreUnavailable };
+                new Dictionary<string, object?> { ["free_gb"] = Math.Round(freeBytes / 1e9, 1) });
         }
         return null;
     }

@@ -37,7 +37,15 @@ enum RefusalCause {
   rotatorAngleUnreadable('rotator-angle-unreadable'),
   storageFull('storage-full'),
   bahtinovFocusActive('bahtinov-focus-active'),
-  noTargetInHand('no-target-in-hand');
+  noTargetInHand('no-target-in-hand'),
+  frameCatalogUnavailable('frame-catalog-unavailable'),
+  offsetCalibrationActive('offset-calibration-active'),
+  anotherRoutineRunning('another-routine-running'),
+  focuserNotConnected('focuser-not-connected'),
+  filterWheelNotConnected('filter-wheel-not-connected'),
+  offsetCalibrationManualWheel('offset-calibration-manual-wheel'),
+  offsetCalibrationRelativeFocuser('offset-calibration-relative-focuser'),
+  offsetCalibrationNoFilter('offset-calibration-no-filter');
 
   const RefusalCause(this.token);
 
@@ -77,8 +85,8 @@ class Refusal implements Exception {
   final Map<String, Object?> parameters;
   final int? status;
 
-  /// The problem's own title: a sentence, or on a few answers the token that a
-  /// rig from before the reasons (ADR 0022) sent instead of one.
+  /// The problem's own title: a sentence, or from a rig from before the reasons
+  /// (ADR 0022) a token instead of one.
   final String? title;
 
   static const _problemFields = {

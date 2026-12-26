@@ -22,7 +22,7 @@ namespace OpenAstroAra.Server.Endpoints;
 
 /// <summary>
 /// ADR 0022 — the one place a <see cref="RefusalException"/> becomes an answer: problem+json with the cause's
-/// status and title (or the token an older app looks for, <see cref="RefusalException.OldTitle"/>), the message as <c>detail</c>, and <c>reason</c> (the cause's token) plus the refusal's
+/// status and title, the message as <c>detail</c>, and <c>reason</c> (the cause's token) plus the refusal's
 /// parameters as extensions. Any other exception is left alone, so a fault keeps its own 5xx path.
 /// </summary>
 public static class RefusalHandler {
@@ -33,7 +33,7 @@ public static class RefusalHandler {
         } catch (RefusalException refusal) when (!http.Response.HasStarted) {
             // Once the headers are out no problem body can follow, so a late refusal leaves as it came.
             var extensions = new Dictionary<string, object?>(refusal.Parameters) { ["reason"] = refusal.Cause.Token };
-            await Results.Problem(detail: refusal.Message, statusCode: refusal.Cause.Status, title: refusal.OldTitle ?? refusal.Cause.Title,
+            await Results.Problem(detail: refusal.Message, statusCode: refusal.Cause.Status, title: refusal.Cause.Title,
                 extensions: extensions).ExecuteAsync(http);
         }
     }

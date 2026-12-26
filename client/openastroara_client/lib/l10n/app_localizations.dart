@@ -12815,6 +12815,36 @@ abstract class AppLocalizations {
   /// **'The plan is not on a target right now, so there is none to skip.'**
   String get refusalNoTargetInHand;
 
+  /// Refusal (frame-catalog-unavailable): a frame was asked for while the daemon runs without the catalog that lists its frames
+  ///
+  /// In en, this message translates to:
+  /// **'Ara on your rig cannot add frames to its library right now. Restart Ara on your rig, then try again.'**
+  String get refusalFrameCatalogUnavailable;
+
+  /// Refusal (offset-calibration-active): autofocus, guide-camera focus, the Bahtinov readout or a second calibration was started while the filters' focus offsets are being calibrated
+  ///
+  /// In en, this message translates to:
+  /// **'A focus offset calibration is running. Stop it, or let it finish, then try again.'**
+  String get refusalOffsetCalibrationActive;
+
+  /// Refusal (another-routine-running): the focus offset calibration was started while a plan, polar alignment, autofocus or another routine holds a camera or the focuser
+  ///
+  /// In en, this message translates to:
+  /// **'A plan or another routine is using a camera or the focuser. Stop it, or let it finish, then try again.'**
+  String get refusalAnotherRoutineRunning;
+
+  /// Refusal (focuser-not-connected): the focus offset calibration was started with no focuser connected
+  ///
+  /// In en, this message translates to:
+  /// **'No focuser is connected. Connect it, then try again.'**
+  String get refusalFocuserNotConnected;
+
+  /// Refusal (filter-wheel-not-connected): the focus offset calibration was started with no filter wheel connected
+  ///
+  /// In en, this message translates to:
+  /// **'No filter wheel is connected. Connect it, then try again.'**
+  String get refusalFilterWheelNotConnected;
+
   /// Title of the dialog when Run is refused because the storage disk is missing or full; the text under it says which
   ///
   /// In en, this message translates to:

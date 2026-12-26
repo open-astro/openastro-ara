@@ -7693,6 +7693,26 @@ class AppLocalizationsEn extends AppLocalizations {
       'The plan is not on a target right now, so there is none to skip.';
 
   @override
+  String get refusalFrameCatalogUnavailable =>
+      'Ara on your rig cannot add frames to its library right now. Restart Ara on your rig, then try again.';
+
+  @override
+  String get refusalOffsetCalibrationActive =>
+      'A focus offset calibration is running. Stop it, or let it finish, then try again.';
+
+  @override
+  String get refusalAnotherRoutineRunning =>
+      'A plan or another routine is using a camera or the focuser. Stop it, or let it finish, then try again.';
+
+  @override
+  String get refusalFocuserNotConnected =>
+      'No focuser is connected. Connect it, then try again.';
+
+  @override
+  String get refusalFilterWheelNotConnected =>
+      'No filter wheel is connected. Connect it, then try again.';
+
+  @override
   String get runNowhereToSaveTitle => 'Can\'t save frames';
 
   @override

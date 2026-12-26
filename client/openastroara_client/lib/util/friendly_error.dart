@@ -108,6 +108,17 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     ),
     RefusalCause.bahtinovFocusActive => l.refusalBahtinovFocusActive,
     RefusalCause.noTargetInHand => l.refusalNoTargetInHand,
+    RefusalCause.frameCatalogUnavailable => l.refusalFrameCatalogUnavailable,
+    RefusalCause.offsetCalibrationActive => l.refusalOffsetCalibrationActive,
+    RefusalCause.anotherRoutineRunning => l.refusalAnotherRoutineRunning,
+    RefusalCause.focuserNotConnected => l.refusalFocuserNotConnected,
+    RefusalCause.filterWheelNotConnected => l.refusalFilterWheelNotConnected,
+    // The words that Simple shows before a start too.
+    RefusalCause.offsetCalibrationManualWheel =>
+      l.focusOffsetsNeedsMotorisedWheel,
+    RefusalCause.offsetCalibrationRelativeFocuser =>
+      l.focusOffsetsNeedsAbsoluteFocuser,
+    RefusalCause.offsetCalibrationNoFilter => l.focusOffsetsPickOne,
     RefusalCause.belowHorizonLimit => l.refusalBelowHorizonLimit(
       _degrees(r.parameters['altitude_deg']),
       _degrees(r.parameters['limit_deg']),

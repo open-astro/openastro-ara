@@ -37,7 +37,7 @@ public static class BahtinovFocusEndpoints {
     internal static void ThrowIfMaskOn(IBahtinovFocusService bahtinov, string before) {
         if (bahtinov.IsActive) {
             throw new RefusalException(RefusalCatalog.BahtinovFocusActive,
-                $"The Bahtinov focus readout is running. Finish it and remove the mask before {before}.") { OldTitle = OldRefusalTitles.BahtinovFocusActive };
+                $"The Bahtinov focus readout is running. Finish it and remove the mask before {before}.");
         }
     }
 
@@ -45,9 +45,7 @@ public static class BahtinovFocusEndpoints {
     internal static async System.Threading.Tasks.Task<IResult> StartAsync(BahtinovFocusStartRequestDto request, IBahtinovFocusService svc,
             FilterOffsetCalibrationService? offsets, CancellationToken ct) {
         // #1675 — one focus routine at a time.
-        if (EquipmentEndpoints.OffsetCalibrationConflict(offsets, "starting the Bahtinov readout") is { } calibrating) {
-            return calibrating;
-        }
+        EquipmentEndpoints.ThrowIfCalibratingOffsets(offsets, "starting the Bahtinov readout");
         try {
             await svc.StartAsync(request, ct);
             return Results.Accepted();
@@ -67,6 +65,7 @@ public static class BahtinovFocusEndpoints {
             .Produces(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("While a focus offset calibration runs, the 409 problem carries the `reason` `offset-calibration-active` (ADR 0022).")
             .WithName("StartBahtinovFocus")
             .WithSummary("Start the Bahtinov mask focus readout on the main camera.");
 

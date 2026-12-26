@@ -193,13 +193,12 @@ void main() {
           ),
         )?.nowhereToSave ??
         false;
-    // A rig of today, and one that no longer sends the old title.
-    expect(of({'title': 'store_unavailable', 'reason': 'storage-unavailable'}), isTrue);
     expect(of({'title': 'The storage disk is missing', 'reason': 'storage-unavailable'}), isTrue);
     expect(of({'title': 'The storage disk is full', 'reason': 'storage-full', 'free_gb': 0.4}), isTrue);
     // An older rig has no reason.
     expect(of({'title': 'store_unavailable', 'detail': 'No storage disk'}), isTrue);
-    expect(of({'title': 'bahtinov_focus_active', 'reason': 'bahtinov-focus-active'}), isFalse);
+    expect(of({'title': 'bahtinov_focus_active', 'detail': 'The mask is on.'}), isFalse);
+    expect(of({'title': 'The Bahtinov focus readout is running', 'reason': 'bahtinov-focus-active'}), isFalse);
     expect(of({'detail': 'The run is being stopped.'}), isFalse);
     expect(of({'title': 'store_unavailable'}, status: 500), isFalse);
   });

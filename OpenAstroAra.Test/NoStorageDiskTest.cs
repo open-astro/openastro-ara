@@ -131,11 +131,10 @@ namespace OpenAstroAra.Test {
             Assert.That((result as Accepted<ExposureResponseDto>)?.Value, Is.SameAs(response));
         }
 
-        /// <summary>#1847 — the camera's own refusal (busy, not connected) goes on to the refusal handler with its cause;
-        /// the 409 for an undeclared state conflict below would drop it.</summary>
+        /// <summary>#1847 — the camera service's own refusal goes on to the refusal handler with its cause.</summary>
         [Test]
         public async Task Take_one_on_a_busy_or_missing_camera_keeps_the_declared_cause() {
-            foreach (var cause in new[] { RefusalCatalog.CameraBusy, RefusalCatalog.NoCamera }) {
+            foreach (var cause in new[] { RefusalCatalog.CameraBusy, RefusalCatalog.NoCamera, RefusalCatalog.FrameCatalogUnavailable }) {
                 var camera = new Mock<ICameraService>();
                 camera.Setup(c => c.StoreRefusal()).Returns((RefusalException?)null);
                 camera.Setup(c => c.StartExposureAsync(It.IsAny<ExposureRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
@@ -147,21 +146,19 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        /// <summary>#1584 — any other state conflict is a 409, not a 500.</summary>
+        /// <summary>ADR 0022 rule 2 — every state conflict of Take One is a declared refusal now, so the endpoint builds
+        /// no 409 of its own: anything else is a fault and keeps its 5xx path.</summary>
         [Test]
-        public async Task Take_one_with_no_frame_catalog_is_a_409_with_the_message() {
+        public async Task Take_one_that_fails_for_another_reason_builds_no_answer() {
+            var fault = new InvalidOperationException("the driver gave up");
             var camera = new Mock<ICameraService>();
             camera.Setup(c => c.StoreRefusal()).Returns((RefusalException?)null);
             camera.Setup(c => c.StartExposureAsync(It.IsAny<ExposureRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ThrowsAsync(new InvalidOperationException("frame catalog is not configured; captures cannot be stored"));
+                .ThrowsAsync(fault);
 
-            var result = await EquipmentEndpoints.StartExposureAsync(new ExposureRequestDto(1.0, Gain: null), null,
-                camera.Object, CancellationToken.None);
-
-            var problem = result as ProblemHttpResult;
-            Assert.That(problem, Is.Not.Null);
-            Assert.That(problem!.StatusCode, Is.EqualTo(StatusCodes.Status409Conflict));
-            Assert.That(problem.ProblemDetails.Detail, Does.StartWith("frame catalog is not configured"));
+            var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => EquipmentEndpoints.StartExposureAsync(
+                new ExposureRequestDto(1.0, Gain: null), null, camera.Object, CancellationToken.None));
+            Assert.That(thrown, Is.SameAs(fault));
         }
 
         /// <summary>#1589 field report — a gain the camera cannot take is the caller's mistake: a 400 with the

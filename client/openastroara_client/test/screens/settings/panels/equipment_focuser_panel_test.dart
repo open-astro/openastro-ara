@@ -373,7 +373,7 @@ void main() {
     const locale = Locale('pt', 'BR');
     final af = _FakeAutofocusApi(
       startError: _refused({
-        'title': 'bahtinov_focus_active',
+        'title': 'The Bahtinov focus readout is running',
         'reason': 'bahtinov-focus-active',
         'detail': 'THE DAEMON SENTENCE',
       }),

@@ -309,7 +309,7 @@ paths:
     post:
       tags:
         - Equipment
-      description: 'A 409 problem carries a stable `reason` (ADR 0022): `storage-unavailable`, `storage-full` (with `free_gb`), `no-camera` or `camera-busy`. The first two keep the token that older apps look for as the `title`.'
+      description: 'A 409 problem carries a stable `reason` (ADR 0022): `storage-unavailable`, `storage-full` (with `free_gb`), `no-camera`, `camera-busy` or `frame-catalog-unavailable`.'
       parameters:
         - name: Idempotency-Key
           in: header
@@ -902,7 +902,7 @@ paths:
     post:
       tags:
         - Equipment
-      description: 'While the Bahtinov readout runs, the 409 problem carries the `reason` `bahtinov-focus-active` (ADR 0022), and keeps the older token as the `title`.'
+      description: 'A 409 problem carries a stable `reason` (ADR 0022): `offset-calibration-active` while a focus offset calibration runs, or `bahtinov-focus-active` while the Bahtinov readout runs.'
       operationId: RunAutofocus
       responses:
         '202':
@@ -1034,6 +1034,7 @@ paths:
     post:
       tags:
         - Equipment
+      description: 'A 409 problem carries a stable `reason` (ADR 0022): `offset-calibration-active`, `another-routine-running`, `no-camera`, `focuser-not-connected`, `filter-wheel-not-connected`, `offset-calibration-manual-wheel`, `offset-calibration-relative-focuser` or `offset-calibration-no-filter`.'
       operationId: CalibrateFilterOffsets
       requestBody:
         content:
@@ -1855,6 +1856,7 @@ paths:
     post:
       tags:
         - Equipment
+      description: 'While a focus offset calibration runs, the 409 problem carries the `reason` `offset-calibration-active` (ADR 0022).'
       operationId: StartGuideFocus
       requestBody:
         content:
@@ -3073,6 +3075,7 @@ paths:
       tags:
         - Bahtinov focus
       summary: Start the Bahtinov mask focus readout on the main camera.
+      description: 'While a focus offset calibration runs, the 409 problem carries the `reason` `offset-calibration-active` (ADR 0022).'
       operationId: StartBahtinovFocus
       requestBody:
         content:
@@ -3375,7 +3378,7 @@ paths:
     post:
       tags:
         - Sequences
-      description: 'A 409 problem carries a stable `reason` (ADR 0022): `bahtinov-focus-active`, `storage-unavailable`, `storage-full` (with `free_gb`) or `mount-position-unverified`. The first three keep the token that older apps look for as the `title`.'
+      description: 'A 409 problem carries a stable `reason` (ADR 0022): `bahtinov-focus-active`, `storage-unavailable`, `storage-full` (with `free_gb`) or `mount-position-unverified`.'
       operationId: StartSequence
       parameters:
         - name: id
@@ -3512,7 +3515,7 @@ paths:
     post:
       tags:
         - Sequences
-      description: 'The 409 problem carries the `reason` `no-target-in-hand` (ADR 0022), and keeps the older token as the `title`.'
+      description: The 409 problem carries the `reason` `no-target-in-hand` (ADR 0022).
       operationId: SkipTarget
       parameters:
         - name: id
@@ -16626,6 +16629,14 @@ components:
         - storage-full
         - bahtinov-focus-active
         - no-target-in-hand
+        - frame-catalog-unavailable
+        - offset-calibration-active
+        - another-routine-running
+        - focuser-not-connected
+        - filter-wheel-not-connected
+        - offset-calibration-manual-wheel
+        - offset-calibration-relative-focuser
+        - offset-calibration-no-filter
       type: string
       description: 'The cause of a refusal: the `reason` extension of a 409 or 422 problem. See ADR 0022.'
     ReleaseNotesDto:

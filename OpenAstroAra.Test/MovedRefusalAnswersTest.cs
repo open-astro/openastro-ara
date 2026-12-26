@@ -19,7 +19,6 @@ using NUnit.Framework;
 using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
 using OpenAstroAra.Server;
 using OpenAstroAra.Server.Contracts;
-using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Endpoints;
 using OpenAstroAra.Server.Services;
 using System;
@@ -31,13 +30,12 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Test {
 
     /// <summary>
-    /// #1847 — three refusals carried a token as the problem's <c>title</c> before they carried a <c>reason</c>
-    /// (ADR 0022). An app from then finds its "Open Storage" by <c>store_unavailable</c>, so a rig that is newer than
-    /// the app sends the old title beside the new reason. Asserts the wire of the real endpoint bodies, through the one
-    /// refusal handler.
+    /// #1847 — sequence start, Take One and autofocus answered a refusal with a token as the problem's <c>title</c>. Now
+    /// the cause is the <c>reason</c> and the title is a human one (ADR 0022 rule 3). Asserts the wire of the real endpoint
+    /// bodies, through the one refusal handler.
     /// </summary>
     [TestFixture]
-    public class OldRefusalTitlesTest {
+    public class MovedRefusalAnswersTest {
 
         private static readonly SequenceStartRequestDto Start =
             new(DryRun: false, StartFromInstructionIndex: null, ContinueOnRecoverableErrors: false);
@@ -76,44 +74,37 @@ namespace OpenAstroAra.Test {
             return doc.RootElement.Clone();
         }
 
-        private static void AssertWire(JsonElement body, string reason, string oldTitle, string detail) {
+        private static void AssertWire(JsonElement body, string reason, string title, string detail) {
             Assert.Multiple(() => {
                 Assert.That(body.GetProperty("reason").GetString(), Is.EqualTo(reason));
-                Assert.That(body.GetProperty("title").GetString(), Is.EqualTo(oldTitle), "the token an older app looks for");
+                Assert.That(body.GetProperty("title").GetString(), Is.EqualTo(title), "a human title, never a token");
                 Assert.That(body.GetProperty("detail").GetString(), Does.StartWith(detail), "the sentence an older app shows");
             });
         }
 
-        [TestCase(false, "storage-unavailable", "No storage disk")]
-        [TestCase(true, "storage-full", "The storage disk is full")]
-        public async Task A_run_start_and_Take_One_with_nowhere_to_save_keep_the_old_title(bool full, string reason, string detail) {
+        [TestCase(false, "storage-unavailable", "The storage disk is missing", "No storage disk")]
+        [TestCase(true, "storage-full", "The storage disk is full", "The storage disk is full")]
+        public async Task A_run_start_and_Take_One_with_nowhere_to_save_answer_the_cause_with_a_human_title(bool full, string reason, string title, string detail) {
             using var camera = Camera(full);
             var start = await AnswerAsync(() => SequenceEndpoints.StartSequenceAsync(Guid.NewGuid(), Start, null,
                 new Mock<ISequencerService>(MockBehavior.Strict).Object, Readout(active: false), camera, CancellationToken.None));
             var takeOne = await AnswerAsync(() => EquipmentEndpoints.StartExposureAsync(
                 new ExposureRequestDto(1.0, Gain: null), null, camera, CancellationToken.None));
 
-            AssertWire(start, reason, "store_unavailable", detail);
-            AssertWire(takeOne, reason, "store_unavailable", detail);
+            AssertWire(start, reason, title, detail);
+            AssertWire(takeOne, reason, title, detail);
             Assert.That(start.TryGetProperty("free_gb", out _), Is.EqualTo(full), "only a full disk says how much is free");
         }
 
         [Test]
-        public async Task A_run_start_and_an_autofocus_through_the_mask_keep_the_old_title() {
+        public async Task A_run_start_and_an_autofocus_through_the_mask_answer_the_cause_with_a_human_title() {
             var start = await AnswerAsync(() => SequenceEndpoints.StartSequenceAsync(Guid.NewGuid(), Start, null,
                 new Mock<ISequencerService>(MockBehavior.Strict).Object, Readout(active: true), new Mock<ICameraService>().Object, CancellationToken.None));
             var autofocus = await AnswerAsync(() => Task.FromResult(EquipmentEndpoints.RunAutofocus(new Mock<IAutofocusExecutor>().Object,
                 new Mock<IBatchJobService>(MockBehavior.Strict).Object, new InMemoryProfileStore(), new AutofocusRunTracker(), Readout(active: true))));
 
-            AssertWire(start, "bahtinov-focus-active", "bahtinov_focus_active", "The Bahtinov focus readout is running.");
-            AssertWire(autofocus, "bahtinov-focus-active", "bahtinov_focus_active", "The Bahtinov focus readout is running.");
-        }
-
-        [Test]
-        public async Task The_same_cause_on_a_route_that_never_had_a_token_answers_the_human_title() {
-            // Check answers storage-unavailable too, and its title was a sentence from the start.
-            var body = await AnswerAsync(() => throw new RefusalException(RefusalCatalog.StorageUnavailable, "No storage disk"));
-            Assert.That(body.GetProperty("title").GetString(), Is.EqualTo(RefusalCatalog.StorageUnavailable.Title));
+            AssertWire(start, "bahtinov-focus-active", "The Bahtinov focus readout is running", "The Bahtinov focus readout is running.");
+            AssertWire(autofocus, "bahtinov-focus-active", "The Bahtinov focus readout is running", "The Bahtinov focus readout is running.");
         }
     }
 }

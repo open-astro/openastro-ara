@@ -186,7 +186,7 @@ public static partial class EquipmentEndpoints {
 
     /// <summary>#1450 — POST /equipment/camera/exposure: refused when there is nowhere to save the frame (the
     /// store drive is not mounted, or the disk is full under an abort/pause policy), the same refusal as
-    /// sequence start; <c>no-camera</c> or <c>camera-busy</c> (#1847) when the camera is not connected or exposes. Before this Take One got a 202, the capture was dropped in the background and the
+    /// sequence start; <c>no-camera</c>, <c>camera-busy</c> or <c>frame-catalog-unavailable</c> (#1847) from the camera service. Before this Take One got a 202, the capture was dropped in the background and the
     /// client waited out exposure + 20 s for a frame that was never taken.</summary>
     internal static async Task<IResult> StartExposureAsync(ExposureRequestDto request, string? key, ICameraService svc, CancellationToken ct) {
         if (svc.StoreRefusal() is { } noStore) {
@@ -197,9 +197,6 @@ public static partial class EquipmentEndpoints {
         } catch (ArgumentOutOfRangeException ex) {
             // A gain, offset, binning or exposure the camera cannot take is a bad request, not a 500.
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-        } catch (InvalidOperationException ex) when (ex is not (ObjectDisposedException or RefusalException)) {
-            // #1584: a state conflict, not a 500. A declared Refusal goes on to the refusal handler, with its reason.
-            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         }
     }
 
@@ -329,7 +326,7 @@ public static partial class EquipmentEndpoints {
             Results.Accepted(value: await svc.DisconnectAsync(key, ct)));
         camera.MapPost("/exposure", async ([FromBody] ExposureRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, ICameraService svc, CancellationToken ct) =>
             await StartExposureAsync(request, key, svc, ct))
-            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `storage-unavailable`, `storage-full` (with `free_gb`), `no-camera` or `camera-busy`. The first two keep the token that older apps look for as the `title`.")
+            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `storage-unavailable`, `storage-full` (with `free_gb`), `no-camera`, `camera-busy` or `frame-catalog-unavailable`.")
             .Produces<ExposureResponseDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -513,7 +510,7 @@ public static partial class EquipmentEndpoints {
                 FilterOffsetCalibrationService offsets) => RunAutofocus(autofocus, jobs, profiles, tracker, bahtinov, offsets))
             .Produces<BatchJobDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status409Conflict)
-            .WithDescription("While the Bahtinov readout runs, the 409 problem carries the `reason` `bahtinov-focus-active` (ADR 0022), and keeps the older token as the `title`.")
+            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `offset-calibration-active` while a focus offset calibration runs, or `bahtinov-focus-active` while the Bahtinov readout runs.")
             .WithName("RunAutofocus");
 
         // ─── FilterWheel ───
@@ -707,6 +704,7 @@ public static partial class EquipmentEndpoints {
             .Produces(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("While a focus offset calibration runs, the 409 problem carries the `reason` `offset-calibration-active` (ADR 0022).")
             .WithName("StartGuideFocus");
         guider.MapPost("/focus/stop", async (IGuideFocusService focus) => {
             await focus.StopAsync();
@@ -1013,24 +1011,20 @@ public static partial class EquipmentEndpoints {
         }
     }
 
-    internal const string OffsetCalibrationRefusedTitle = "offset_calibration_refused";
-
-    /// <summary>#1675 — the other focus routines' refusal while an offset calibration runs, including between its
-    /// autofocus runs (it moves the wheel and focuser there). Null when none runs. <paramref name="before"/>
-    /// finishes "Stop it before …".</summary>
-    internal static IResult? OffsetCalibrationConflict(FilterOffsetCalibrationService? offsets, string before) =>
-        offsets is { IsRunning: true }
-            ? Results.Problem(title: OffsetCalibrationRefusedTitle,
-                detail: $"A focus offset calibration is running. Stop it before {before}.",
-                statusCode: StatusCodes.Status409Conflict)
-            : null;
+    /// <summary>#1675 — the other focus routines' refusal while an offset calibration runs, <c>offset-calibration-active</c>,
+    /// also between its autofocus runs (it moves the wheel and focuser there). <paramref name="before"/> finishes
+    /// "Stop it before …".</summary>
+    internal static void ThrowIfCalibratingOffsets(FilterOffsetCalibrationService? offsets, string before) {
+        if (offsets is { IsRunning: true }) {
+            throw new RefusalException(RefusalCatalog.OffsetCalibrationActive,
+                $"A focus offset calibration is running. Stop it before {before}.");
+        }
+    }
 
     /// <summary>The body of <c>POST /equipment/guider/focus/start</c>.</summary>
     internal static async Task<IResult> StartGuideFocusAsync(GuideFocusStartRequestDto request, IGuideFocusService focus,
             FilterOffsetCalibrationService? offsets, CancellationToken ct) {
-        if (OffsetCalibrationConflict(offsets, "focusing the guide camera") is { } calibrating) {
-            return calibrating;
-        }
+        ThrowIfCalibratingOffsets(offsets, "focusing the guide camera");
         try {
             await focus.StartAsync(request, ct);
             return Results.Accepted();
@@ -1114,6 +1108,7 @@ public static partial class EquipmentEndpoints {
             .Produces<BatchJobDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `offset-calibration-active`, `another-routine-running`, `no-camera`, `focuser-not-connected`, `filter-wheel-not-connected`, `offset-calibration-manual-wheel`, `offset-calibration-relative-focuser` or `offset-calibration-no-filter`.")
             .WithName("CalibrateFilterOffsets");
         // The running calibration or its results waiting for Save or Discard; 404 when there are none.
         filterwheel.MapGet("/offsets/calibration", (FilterOffsetCalibrationService svc) =>
@@ -1147,13 +1142,11 @@ public static partial class EquipmentEndpoints {
             return Results.Accepted($"/api/v1/jobs/{job.JobId}", job);
         } catch (ArgumentOutOfRangeException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-        } catch (InvalidOperationException ex) when (ex is not ObjectDisposedException) {
-            return Results.Problem(title: OffsetCalibrationRefusedTitle, detail: ex.Message, statusCode: StatusCodes.Status409Conflict);
         }
     }
 
-    /// <summary>The body of <c>POST /equipment/focuser/autofocus</c>: the <c>bahtinov-focus-active</c> Refusal while the Bahtinov readout runs, else
-    /// the sweep enqueued as a background job (202).</summary>
+    /// <summary>The body of <c>POST /equipment/focuser/autofocus</c>: refused (ADR 0022) as <c>offset-calibration-active</c> while a focus offset
+    /// calibration runs and as <c>bahtinov-focus-active</c> while the Bahtinov readout runs, else the sweep enqueued as a background job (202).</summary>
     internal static IResult RunAutofocus(
             OpenAstroAra.Sequencer.SequenceItem.Autofocus.IAutofocusExecutor autofocus,
             IBatchJobService jobs,
@@ -1162,9 +1155,7 @@ public static partial class EquipmentEndpoints {
             IBahtinovFocusService bahtinov,
             FilterOffsetCalibrationService? offsets = null) {
         // #1675 — one focus routine at a time.
-        if (OffsetCalibrationConflict(offsets, "running autofocus") is { } calibrating) {
-            return calibrating;
-        }
+        ThrowIfCalibratingOffsets(offsets, "running autofocus");
         // #1299 — the Bahtinov readout has the camera, and the mask is probably still on: a sweep through
         // it would fit diffraction spikes. The user finishes (and takes the mask off) first.
         BahtinovFocusEndpoints.ThrowIfMaskOn(bahtinov, "running autofocus");

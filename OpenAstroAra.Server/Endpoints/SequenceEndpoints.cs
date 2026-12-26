@@ -236,7 +236,7 @@ public static class SequenceEndpoints {
            .Accepts<SequenceStartRequestDto>("application/json")
            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
            .ProducesProblem(StatusCodes.Status409Conflict)
-           .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `bahtinov-focus-active`, `storage-unavailable`, `storage-full` (with `free_gb`) or `mount-position-unverified`. The first three keep the token that older apps look for as the `title`.")
+           .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `bahtinov-focus-active`, `storage-unavailable`, `storage-full` (with `free_gb`) or `mount-position-unverified`.")
            .WithName("StartSequence");
 
         // #2172 — the body is optional: absent = pause now (the exposure in progress stops and is taken
@@ -274,10 +274,10 @@ public static class SequenceEndpoints {
                 async (Guid id, [FromHeader(Name = "Idempotency-Key")] string? key, ISequencerService svc, CancellationToken ct) =>
                     Results.Accepted(value: await svc.SkipTargetAsync(id, key, ct)
                         ?? throw new RefusalException(RefusalCatalog.NoTargetInHand,
-                            "The plan is not on a target right now, so there is none to skip.") { OldTitle = OldRefusalTitles.NoTargetInHand }))
+                            "The plan is not on a target right now, so there is none to skip.")))
            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
            .ProducesProblem(StatusCodes.Status409Conflict)
-           .WithDescription("The 409 problem carries the `reason` `no-target-in-hand` (ADR 0022), and keeps the older token as the `title`.")
+           .WithDescription("The 409 problem carries the `reason` `no-target-in-hand` (ADR 0022).")
            .WithName("SkipTarget");
 
         // §38.9 — live mid-run editing: add / remove / reorder PENDING items while

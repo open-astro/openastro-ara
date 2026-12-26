@@ -2472,7 +2472,7 @@ void main() {
     expect(c.read(simpleRunProvider).busy, isFalse);
   });
 
-  // What a rig of today answers: the reason, and the title of before it.
+  // What a rig of today answers: the reason, and a title that nothing reads.
   for (final (reason, said, body) in [
     ('storage-unavailable', _en.refusalStorageUnavailable, const <String, Object>{}),
     ('storage-full', _en.refusalStorageFull('0.4'), const <String, Object>{'free_gb': 0.4}),
@@ -2482,7 +2482,7 @@ void main() {
         ..startError = DioException(
           requestOptions: RequestOptions(),
           response: Response(requestOptions: RequestOptions(), statusCode: 409, data: {
-            'title': 'store_unavailable',
+            'title': 'A human title',
             'reason': reason,
             'detail': 'THE DAEMON SENTENCE',
             ...body,
@@ -3222,7 +3222,7 @@ void main() {
         seq.skipError = DioException(
           requestOptions: RequestOptions(),
           response: Response(requestOptions: RequestOptions(), statusCode: 409, data: const {
-            'title': 'no_target_in_hand',
+            'title': 'The plan is not on a target',
             'reason': 'no-target-in-hand',
             'detail': 'THE DAEMON SENTENCE',
           }),

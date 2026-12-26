@@ -342,7 +342,7 @@ void main() {
         ..headers.contentType =
             ContentType('application', 'problem+json', charset: 'utf-8')
         ..write(jsonEncode({
-          'title': 'store_unavailable',
+          'title': 'The storage disk is full',
           'status': 409,
           'reason': 'storage-full',
           'free_gb': 0.4,

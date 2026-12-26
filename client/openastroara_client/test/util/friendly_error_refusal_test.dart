@@ -151,6 +151,21 @@ void main() {
     expect(failureReason(_en, _known(RefusalCause.storageUnavailable)), isNot(contains('back in')));
   });
 
+  test('a refused focus offset calibration says what it needs', () {
+    for (final (cause, needs) in [
+      (RefusalCause.noCamera, 'camera'),
+      (RefusalCause.focuserNotConnected, 'No focuser'),
+      (RefusalCause.filterWheelNotConnected, 'No filter wheel'),
+      (RefusalCause.offsetCalibrationManualWheel, 'motorised filter wheel'),
+      (RefusalCause.offsetCalibrationRelativeFocuser, 'absolute focuser'),
+      (RefusalCause.offsetCalibrationNoFilter, 'at least one filter'),
+      (RefusalCause.anotherRoutineRunning, 'another routine'),
+      (RefusalCause.offsetCalibrationActive, 'calibration is running'),
+    ]) {
+      expect(failureReason(_en, _known(cause)), contains(needs));
+    }
+  });
+
   test('the below-horizon sentence names the altitude and the limit', () {
     for (final l in [_en, _pt]) {
       final words = failureReason(l, _known(RefusalCause.belowHorizonLimit));
