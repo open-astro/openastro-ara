@@ -1,0 +1,9 @@
+### Changed (every string in pt-BR)
+
+- **The focus pages of Standard speak Brazilian Portuguese** (#1751): the Smart Focus page with its result tiles, charts and details, the Bahtinov mask page, the guide camera page and the collimation card. The words the rig sends about a run (curve fit, mode, what started it) are translated too.
+- **Focus numbers have a decimal comma in Brazilian Portuguese** (#1751), in Standard and in Simple: "HFR 1,42", not "HFR 1.42". English keeps the point.
+- Three English sentences on the focus pages now have US spelling: "Autofocus was canceled.", "Center spike" and "the center of the X" (#1751).
+
+### Fixed (focus)
+
+- **The Autofocus / Bahtinov mask switch is readable on a narrow page** (#1751): a label that did not fit was cut in half. It now stays on one line and gets smaller.
