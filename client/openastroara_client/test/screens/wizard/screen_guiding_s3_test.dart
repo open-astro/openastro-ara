@@ -430,11 +430,11 @@ void main() {
         c.read(wizardControllerProvider).draft.guider.setupType = 'oag';
       });
       await tester.pumpAndSettle();
-      expect(find.text('Distância focal da guiagem: vem da ótica principal — corrija antes a distância focal do telescópio na tela Seu equipamento.'), findsOneWidget);
+      expect(find.text('Distância focal da guiagem: vem da óptica principal — corrija antes a distância focal do telescópio na tela Seu equipamento.'), findsOneWidget);
       container.read(wizardControllerProvider).draft.telescope.focalLengthMm = 530;
       tester.element(find.byType(ScreenGuider)).markNeedsBuild();
       await tester.pumpAndSettle();
-      expect(find.text('Distância focal da guiagem: 530 mm (vem da ótica principal).'), findsOneWidget);
+      expect(find.text('Distância focal da guiagem: 530 mm (vem da óptica principal).'), findsOneWidget);
     });
 
     testWidgets('the guiding page fits a 390 px phone in Brazilian Portuguese', (tester) async {

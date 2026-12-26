@@ -19395,11 +19395,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get wizardGuidingOagNoFocal =>
-      'Distância focal da guiagem: vem da ótica principal — corrija antes a distância focal do telescópio na tela Seu equipamento.';
+      'Distância focal da guiagem: vem da óptica principal — corrija antes a distância focal do telescópio na tela Seu equipamento.';
 
   @override
   String wizardGuidingOagFocal(int mm) {
-    return 'Distância focal da guiagem: $mm mm (vem da ótica principal).';
+    return 'Distância focal da guiagem: $mm mm (vem da óptica principal).';
   }
 
   @override
