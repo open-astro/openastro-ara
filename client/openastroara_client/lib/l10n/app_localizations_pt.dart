@@ -7617,11 +7617,11 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get refusalStorageUnavailable =>
-      'The storage disk is missing. Plug it back in, then try again.';
+      'There is no storage disk. Plug in your disk, or choose one in Storage settings, then try again.';
 
   @override
   String refusalStorageFull(String free) {
-    return 'The storage disk is full: $free GB free. Free some space or plug in another drive, then try again.';
+    return 'The storage disk is full: $free GB free. Free some space, or choose another disk in Storage settings, then try again.';
   }
 
   @override
@@ -7634,6 +7634,16 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get runNowhereToSaveTitle => 'Can\'t save frames';
+
+  @override
+  String get paletteActionStartTracking => 'start tracking';
+
+  @override
+  String get paletteActionCoolerOff => 'switch the cooler off';
+
+  @override
+  String get paletteDeviceNotReady =>
+      'the device is not connected, or busy with another command.';
 
   @override
   String refusalBelowHorizonLimit(String altitude, String limit) {
@@ -18757,11 +18767,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get refusalStorageUnavailable =>
-      'O disco de armazenamento não foi encontrado. Reconecte-o e tente de novo.';
+      'Não há disco de armazenamento. Conecte o seu disco, ou escolha um em Configurações de armazenamento, e tente de novo.';
 
   @override
   String refusalStorageFull(String free) {
-    return 'O disco de armazenamento está cheio: $free GB livres. Libere espaço ou conecte outro disco e tente de novo.';
+    return 'O disco de armazenamento está cheio: $free GB livres. Libere espaço, ou escolha outro disco em Configurações de armazenamento, e tente de novo.';
   }
 
   @override
@@ -18774,6 +18784,16 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get runNowhereToSaveTitle => 'Não é possível salvar os quadros';
+
+  @override
+  String get paletteActionStartTracking => 'iniciar o rastreamento';
+
+  @override
+  String get paletteActionCoolerOff => 'desligar a refrigeração';
+
+  @override
+  String get paletteDeviceNotReady =>
+      'o dispositivo não está conectado, ou está ocupado com outro comando.';
 
   @override
   String refusalBelowHorizonLimit(String altitude, String limit) {

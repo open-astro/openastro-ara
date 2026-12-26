@@ -141,6 +141,16 @@ void main() {
     expect(failureReason(_en, _known(RefusalCause.storageFull)), isNot(contains('missing')));
   });
 
+  // A drive that was never chosen on the Storage page is "missing" too, and so is a new one after a full
+  // one: plugging it in does not help before it is chosen there. Take One has no button that goes there.
+  test('a missing and a full disk both say to choose a disk in the Storage settings', () {
+    for (final cause in [RefusalCause.storageUnavailable, RefusalCause.storageFull]) {
+      expect(failureReason(_en, _known(cause)), contains('in Storage settings'));
+      expect(failureReason(_pt, _known(cause)), contains('em Configurações de armazenamento'));
+    }
+    expect(failureReason(_en, _known(RefusalCause.storageUnavailable)), isNot(contains('back in')));
+  });
+
   test('the below-horizon sentence names the altitude and the limit', () {
     for (final l in [_en, _pt]) {
       final words = failureReason(l, _known(RefusalCause.belowHorizonLimit));

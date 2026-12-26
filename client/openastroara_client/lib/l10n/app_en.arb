@@ -9435,9 +9435,9 @@
   "@refusalSolverNotSet": {"description": "Refusal (solver-not-set): the plate solver is missing, wrong or too old"},
   "refusalCaptureSettingsUnsupported": "The camera cannot take that exposure or binning. Try a different one.",
   "@refusalCaptureSettingsUnsupported": {"description": "Refusal (capture-settings-unsupported): the exposure or binning is outside the camera's range"},
-  "refusalStorageUnavailable": "The storage disk is missing. Plug it back in, then try again.",
-  "@refusalStorageUnavailable": {"description": "Refusal (storage-unavailable): the disk frames are saved to is gone"},
-  "refusalStorageFull": "The storage disk is full: {free} GB free. Free some space or plug in another drive, then try again.",
+  "refusalStorageUnavailable": "There is no storage disk. Plug in your disk, or choose one in Storage settings, then try again.",
+  "@refusalStorageUnavailable": {"description": "Refusal (storage-unavailable): the disk frames are saved to is unplugged or ejected, or none was ever chosen on the Storage page. Not every screen that shows it has an Open Storage button"},
+  "refusalStorageFull": "The storage disk is full: {free} GB free. Free some space, or choose another disk in Storage settings, then try again.",
   "@refusalStorageFull": {
     "description": "Refusal (storage-full): a plan or Take One was refused because the disk that frames are saved to is there, but critically full; free is the free space left, e.g. 0.4",
     "placeholders": {"free": {"type": "String"}}
@@ -9448,6 +9448,12 @@
   "@refusalNoTargetInHand": {"description": "Refusal (no-target-in-hand): Skip this target was pressed while the plan is in its start or end steps, between two targets, or not running"},
   "runNowhereToSaveTitle": "Can't save frames",
   "@runNowhereToSaveTitle": {"description": "Title of the dialog when Run is refused because the storage disk is missing or full; the text under it says which"},
+  "paletteActionStartTracking": "start tracking",
+  "@paletteActionStartTracking": {"description": "Command palette (⌘K): what failed, lower case, inside \"Couldn't {action}\""},
+  "paletteActionCoolerOff": "switch the cooler off",
+  "@paletteActionCoolerOff": {"description": "Command palette (⌘K): what failed, lower case, inside \"Couldn't {action}\""},
+  "paletteDeviceNotReady": "the device is not connected, or busy with another command.",
+  "@paletteDeviceNotReady": {"description": "Command palette (⌘K): why, after \"Couldn't park the mount — \", when the command was not sent"},
   "refusalBelowHorizonLimit": "That target is at {altitude}°, below your {limit}° horizon limit. Pick a higher target, or lower the horizon limit.",
   "@refusalBelowHorizonLimit": {
     "description": "Refusal (below-horizon-limit): a GoTo to a target under the profile's horizon; altitude and limit are degrees with one decimal",

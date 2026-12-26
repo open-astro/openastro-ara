@@ -7617,11 +7617,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get refusalStorageUnavailable =>
-      'The storage disk is missing. Plug it back in, then try again.';
+      'There is no storage disk. Plug in your disk, or choose one in Storage settings, then try again.';
 
   @override
   String refusalStorageFull(String free) {
-    return 'The storage disk is full: $free GB free. Free some space or plug in another drive, then try again.';
+    return 'The storage disk is full: $free GB free. Free some space, or choose another disk in Storage settings, then try again.';
   }
 
   @override
@@ -7634,6 +7634,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get runNowhereToSaveTitle => 'Can\'t save frames';
+
+  @override
+  String get paletteActionStartTracking => 'start tracking';
+
+  @override
+  String get paletteActionCoolerOff => 'switch the cooler off';
+
+  @override
+  String get paletteDeviceNotReady =>
+      'the device is not connected, or busy with another command.';
 
   @override
   String refusalBelowHorizonLimit(String altitude, String limit) {

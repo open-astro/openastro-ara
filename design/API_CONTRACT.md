@@ -3141,7 +3141,7 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - A missing drive and a full disk were one answer. Now `storage-unavailable` means that the drive is not there, and `storage-full` that it is there and critically full. The checks behind them do not change.
 - Exception to the 2026-11-18 entry ("`title` is never a token"): where one of these answers had a token as its `title`, the token stays beside the new `reason`. These are `store_unavailable` (start and Take One, for both storage causes), `bahtinov_focus_active` (start and autofocus) and `no_target_in_hand`. `OldRefusalTitles` holds them, and a new refusal never gets one. The same cause on a route that never had a token, for example Check, keeps its human title. Do not match on the token: read `reason`.
 - `detail` does not change.
-- The autofocus 409 while a filter offset calibration runs has no `reason` yet.
+- The autofocus 409 while a filter offset calibration runs has no `reason` yet. Its `title` is still the token `offset_calibration_refused`.
 
 **Reasoning:** the app can word a refusal in the person's language only when it knows the cause. With one answer for two causes its ready sentence for a missing disk would have been wrong for a full one (the dialog in the full look already said "No storage disk" for both).
 

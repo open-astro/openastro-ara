@@ -12695,16 +12695,16 @@ abstract class AppLocalizations {
   /// **'The camera cannot take that exposure or binning. Try a different one.'**
   String get refusalCaptureSettingsUnsupported;
 
-  /// Refusal (storage-unavailable): the disk frames are saved to is gone
+  /// Refusal (storage-unavailable): the disk frames are saved to is unplugged or ejected, or none was ever chosen on the Storage page. Not every screen that shows it has an Open Storage button
   ///
   /// In en, this message translates to:
-  /// **'The storage disk is missing. Plug it back in, then try again.'**
+  /// **'There is no storage disk. Plug in your disk, or choose one in Storage settings, then try again.'**
   String get refusalStorageUnavailable;
 
   /// Refusal (storage-full): a plan or Take One was refused because the disk that frames are saved to is there, but critically full; free is the free space left, e.g. 0.4
   ///
   /// In en, this message translates to:
-  /// **'The storage disk is full: {free} GB free. Free some space or plug in another drive, then try again.'**
+  /// **'The storage disk is full: {free} GB free. Free some space, or choose another disk in Storage settings, then try again.'**
   String refusalStorageFull(String free);
 
   /// Refusal (bahtinov-focus-active): a plan or autofocus was started while the Bahtinov mask readout runs, so the mask is still on the telescope
@@ -12724,6 +12724,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Can\'t save frames'**
   String get runNowhereToSaveTitle;
+
+  /// Command palette (⌘K): what failed, lower case, inside "Couldn't {action}"
+  ///
+  /// In en, this message translates to:
+  /// **'start tracking'**
+  String get paletteActionStartTracking;
+
+  /// Command palette (⌘K): what failed, lower case, inside "Couldn't {action}"
+  ///
+  /// In en, this message translates to:
+  /// **'switch the cooler off'**
+  String get paletteActionCoolerOff;
+
+  /// Command palette (⌘K): why, after "Couldn't park the mount — ", when the command was not sent
+  ///
+  /// In en, this message translates to:
+  /// **'the device is not connected, or busy with another command.'**
+  String get paletteDeviceNotReady;
 
   /// Refusal (below-horizon-limit): a GoTo to a target under the profile's horizon; altitude and limit are degrees with one decimal
   ///
