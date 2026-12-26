@@ -3165,3 +3165,23 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `OpenAstroAra.Server/Services/ShutdownLadder.cs` (`AsWarmAsTheNight`, `WarmCoolerAsync`), `Services/EndNightService.cs`, `Contracts/EndNightDtos.cs`; tests `EndNightServiceTest`.
 
 **Related:** #1901, #1187, #1210
+
+---
+
+## 2026-12-25 — Sky flats that the daemon starts by itself are for the next dawn only (#1185)
+
+**Endpoint(s) or area:** the run that `sky_at_twilight` (`POST /api/v1/sequences/{id}/auto-flats-decision`, or `calibration_capture_default`) starts after a night, and two new notification conditions. No new routes or keys; `openapi.yaml` does not change.
+
+**Decision:**
+- Such a run waits for the next dawn, also when the night ended at dusk. While the sun sinks it does not move the mount, whatever the sun's altitude is.
+- When the sun is up as the night ends, the daemon stores and starts no flats sequence. It posts one `warning` of category `sequence` with `related_entity_id` `flats.sky_too_late`. When no dawn comes within a day (a polar night) the id is `flats.sky_no_dawn`.
+- When such a run finds the sun up later (a Resume after sunrise), it ends `completed` with `reason_code` `target_skipped` and posts the same `flats.sky_too_late`. It moves nothing, and does not pause. The rest of its plan is skipped, a park too; a camera that it cooled still warms.
+- The same sequence started by a person (`POST /api/v1/sequences/{id}/start`) waits for the evening, as before.
+
+**Reasoning:** the mount must not move by itself hours later, when nobody expects it. A person who starts the flats asks for them at that moment.
+
+**Compatibility:** additive. An older client shows the notification in the rig's own words (English). The app has the words of the two conditions in its own languages.
+
+**Spec ref:** `OpenAstroAra.Sequencer/Utility/NextDawnOnly.cs`, `OpenAstroAra.Server/Services/SequencerService.AutoFlats.cs`, `Contracts/NotificationConditions.cs`; client `lib/util/notice_words.dart`; tests `SequencerServiceTest`, `SkyFlatsPlanTest`.
+
+**Related:** #1185, #1846
