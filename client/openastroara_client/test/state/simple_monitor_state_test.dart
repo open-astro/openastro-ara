@@ -319,6 +319,23 @@ Future<_Rig> _rig({
 }
 
 void main() {
+  test('a frame that the rig shortened counts down its own length on Monitor too (#1911)', () async {
+    final rig = await _rig(
+      run: const SequenceRunStateInfo(
+        sequenceId: 'seq-1',
+        runId: 'r1',
+        state: SequenceRunState.running,
+        framesCaptured: 1,
+        currentInstructionDescription: 'Exposure 60 s LIGHT — 2/3',
+      ),
+      plan: const SimpleRun(sequenceId: 'seq-1', started: true, targets: [_ic434]),
+      cam: _cam(runtime: 'exposing', pct: 50),
+    );
+    final now = rig.read().now;
+    expect((now.frame, now.frameSeconds), (2, 60));
+    expect(now.frameEndsAt!.difference(rig.now), const Duration(seconds: 30));
+  });
+
   test('a stop on its way leads the top line, with the link up or lost (#1911)', () async {
     final rig = await _rig(run: _running(), safe: false);
     expect(rig.read().verdict.kind, MonitorVerdictKind.unsafe);

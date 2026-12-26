@@ -576,9 +576,10 @@ void main() {
     expect(opened, isEmpty, reason: 'there is no page about it');
     fake.hold!.complete();
     await tester.pump();
-    await tester.pump(const Duration(seconds: 2));
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
     expect(line, findsNothing, reason: 'the outcome is a message now');
+    // The button's own timers run out.
+    await tester.pump(const Duration(seconds: 3));
   });
 
   group('Simple Mode: keyboard and screen readers press again, no dialog', () {

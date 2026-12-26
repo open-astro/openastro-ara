@@ -222,6 +222,13 @@ void main() {
     expect(_lines(), contains('Frame 22 of 30 · M 31 · 30 s left'));
   });
 
+  testWidgets('a frame that the rig shortened counts down its own length', (
+    tester,
+  ) async {
+    await _pump(tester, _info('Exposure 60 s LIGHT — 4/30'));
+    expect(_lines(), contains('Frame 4 of 30 · M 31 · 21 s left'));
+  });
+
   testWidgets(
     'between two frames the line keeps the frame and the target, and shows no time',
     (tester) async {
@@ -266,6 +273,11 @@ void main() {
       'The mount stopped tracking',
     ),
     ('a pause', _info(_raw, state: SequenceRunState.paused), _raw),
+    (
+      'a plan whose frames were changed elsewhere',
+      _info('Exposure 120 s LIGHT — 4/40'),
+      'Exposure 120 s LIGHT — 4/40',
+    ),
     ('a run started elsewhere', _info(_raw, sequenceId: 'other'), _raw),
   ]) {
     testWidgets("$what does not show a frame on Plan's line", (

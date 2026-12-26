@@ -2219,6 +2219,8 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
           l10n.estopUnderWay,
           AraColors.accentInfo,
           ring: true,
+          // The outcome is out: not a second longer.
+          holds: false,
         ),
       if (stopping)
         _PillData(

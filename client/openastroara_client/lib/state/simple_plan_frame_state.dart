@@ -48,16 +48,35 @@ int simpleCurrentStep(SimpleTarget t, List<int> done) {
   return math.max(0, t.steps.length - 1);
 }
 
+/// What the daemon says while it takes a light frame, "Exposure 120 s LIGHT —
+/// 4/30" (DescribeLeaf, pinned by OpenAstroAra.Test/SequencerLiveStatusTest.cs):
+/// the frame's length and how many the row has. It is the only word on which
+/// step runs, and it is not translated. Null for every other step.
+({double seconds, int count})? _lightFrame(String? rigStep) =>
+    switch (RegExp(
+      r'^Exposure (\d+(?:\.\d+)?) s LIGHT — \d+/(\d+)$',
+    ).firstMatch(rigStep ?? '')) {
+      final m? => (seconds: double.parse(m[1]!), count: int.parse(m[2]!)),
+      null => null,
+    };
+
 /// The frame in hand of [target], which has [done] frames per row: its row,
 /// its number over all rows, its length, and how long it still takes by the
 /// camera's own progress (null while [camera] does not expose or says none).
-/// Null for a target with no rows.
+/// Null for a target with no rows. [rigStep]: the daemon's own text, whose
+/// length counts before the plan's (an unguided run may shorten its frames).
 ({int step, int frame, int frames, double seconds, Duration? left})?
-simpleFrameInHand(SimpleTarget target, List<int> done, CameraStatus? camera) {
+simpleFrameInHand(
+  SimpleTarget target,
+  List<int> done,
+  CameraStatus? camera,
+  String? rigStep,
+) {
   final step = simpleCurrentStep(target, done);
   if (step < 0) return null;
   final frames = simplePlanTotal(target.steps);
-  final seconds = target.steps[step].exposureSeconds;
+  final seconds =
+      _lightFrame(rigStep)?.seconds ?? target.steps[step].exposureSeconds;
   final pct = camera?.runtimeState == 'exposing'
       ? camera?.exposureProgressPct
       : null;
@@ -79,32 +98,33 @@ simpleFrameInHand(SimpleTarget target, List<int> done, CameraStatus? camera) {
 /// The frame the running plan takes, in numbers.
 typedef PlanFrame = ({int frame, int frames, String target, int? secondsLeft});
 
-/// What the daemon says while it takes a light frame: "Exposure 120 s LIGHT —
-/// 4/30" (DescribeLeaf, pinned by OpenAstroAra.Test/SequencerLiveStatusTest.cs).
-/// It is the only word on which step runs, and it is not translated.
-final _lightFrame = RegExp(r'^Exposure [\d.]+ s LIGHT\b');
-
 /// The frame in hand while the plan this app knows images. Null for every
 /// other step (a slew, a flip, a hold with its reason), for a paused run and
 /// for a run started elsewhere: there the rig's own text says it.
 final planFrameProvider = Provider.autoDispose<PlanFrame?>((ref) {
   final info = ref.watch(sequenceRunStateProvider).value;
-  if (info?.state != SequenceRunState.running ||
+  final light = _lightFrame(info?.currentInstructionDescription);
+  if (light == null ||
+      info?.state != SequenceRunState.running ||
       info!.reasonText != null ||
       info.meridianWaitLeft != null ||
       info.meridianFlip?.state == 'flipping' ||
       info.meridianFlipUnconfirmed ||
-      !_lightFrame.hasMatch(info.currentInstructionDescription ?? '') ||
       ref.watch(simpleRunProvider.select((r) => r.pausing))) {
     return null;
   }
   final at = ref.watch(simpleRunAtProvider);
   final target = at.target;
-  if (target == null) return null;
+  // No row of that many frames: the plan was edited elsewhere since this app
+  // read it, and its counts are old.
+  if (target == null || !target.steps.any((s) => s.frameCount == light.count)) {
+    return null;
+  }
   final inHand = simpleFrameInHand(
     target,
     at.rows,
     ref.watch(cameraStatusProvider).value,
+    info.currentInstructionDescription,
   );
   if (inHand == null) return null;
   return (

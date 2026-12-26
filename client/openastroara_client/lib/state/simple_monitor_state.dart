@@ -755,7 +755,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
 
     // The frame in hand, from the camera's own progress (#1755).
     final exposing = active && !paused && !awaitingUser && cam != null && cam.runtimeState == 'exposing';
-    final inHand = target == null ? null : simpleFrameInHand(target, done, exposing ? cam : null);
+    final inHand = target == null ? null : simpleFrameInHand(target, done, exposing ? cam : null, info?.currentInstructionDescription);
     final step = inHand?.step ?? -1;
     final sub = inHand?.seconds;
     final frameEndsAt = inHand?.left == null ? null : now.add(inHand!.left!);
