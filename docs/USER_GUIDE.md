@@ -560,7 +560,9 @@ Ara assumes you're asleep while it works:
   late: Ara starts nothing, does not move the telescope, and says so. Start the flats from
   Calibration in the evening instead. The same holds when these flats paused at dawn and you press
   Resume after sunrise. Another plan also cancels them, because both use the telescope and the camera:
-  one that you start while they wait, or one that still runs when the night ends. Ara says so.
+  one that you start while they wait, or one that still runs when the night ends. Ara says so. When the
+  telescope still turns for the flats, Ara stops it before your plan begins; it never stops a move that you
+  made. If that takes more than 30 seconds, your plan does not start and says why.
   Tick "remember my choice" to stop the prompt. You can always capture matching flats later from
   the Image Library instead.
 - **Bias again**: with matching bias on file, the flats window leaves Bias unticked. Tick it to shoot
