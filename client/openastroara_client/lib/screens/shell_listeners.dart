@@ -11,6 +11,7 @@ import '../widgets/guiding_assistant_tip_listener.dart';
 import '../widgets/manual_filter_swap_listener.dart';
 import '../widgets/monitor_trends_listener.dart';
 import '../widgets/pending_profile_replay_listener.dart';
+import '../widgets/plan_from_rig_listener.dart';
 import '../widgets/preference_sync_listener.dart';
 import '../widgets/preflight_checklist_listener.dart';
 import '../widgets/rig_prompts_listener.dart';
@@ -35,7 +36,7 @@ class ShellListeners extends StatelessWidget {
     // session transferred) listen here, at the always-alive shell level.
     // §48 — the "capture calibration tonight?" prompt nests inside for the
     // same reason: it must fire no matter which tab is showing.
-    return PendingProfileReplayListener(
+    return PlanFromRigListener(child: PendingProfileReplayListener(
       // §58.14 / #1138 — the bedtime card: the pre-sleep checklist, once per
       // night after dark with a sequence running, whatever tab is showing.
       child: PreflightChecklistListener(
@@ -95,6 +96,6 @@ class ShellListeners extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ));
   }
 }

@@ -98,8 +98,6 @@ import '../../state/equipment/mount_state.dart';
 import '../../state/equipment/rotator_state.dart';
 import '../../state/equipment/weather_state.dart';
 import '../../state/ws/ws_providers.dart';
-import '../../models/ws_event_types.dart';
-import '../../services/ws_event_stream.dart' show WsConnectionState;
 import '../../state/settings/loaded_section.dart';
 import '../../state/settings/optics_settings_state.dart';
 import '../../widgets/page_with_stop.dart';
@@ -442,33 +440,13 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         readOpticsOnConnect, fireImmediately: true);
     // #2044 — kept alive with the shell: a meridian stop shows its pill on any screen.
     ref.listenManual(simpleMountLimitProvider, (_, _) {});
-    // Record 0010 — the list of the night is the rig's: read when Simple Mode
-    // opens, when the rig answers again, when Plan opens, and when another
-    // device starts it or changes it.
-    void readQueue() => WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(ref.read(simpleRunProvider.notifier).readFromRig());
-    });
-    readQueue();
-    ref.listenManual(wsConnectionStateProvider, (was, now) {
-      if (now.value == WsConnectionState.connected &&
-          was?.value != WsConnectionState.connected) {
-        readQueue();
-      }
-    });
-    ref.listenManual(activeServerProvider, (was, now) {
-      if (was != null && now != null && was != now) readQueue();
-    });
+    // Record 0010 — the list of the night is the rig's: read when Plan opens
+    // too, beside what [PlanFromRigListener] reads it at.
     ref.listenManual(simpleShowingProvider, (was, now) {
-      if (now == SimpleModeScreen.plan && was != now) readQueue();
-    });
-    ref.listenManual(wsEventsProvider, (_, next) {
-      final type = next.value?.type;
-      if (type == WsEventTypes.sequenceRunItemsChanged ||
-          (type == WsEventTypes.sequenceStarted &&
-              next.value!.payload['sequence_id'] !=
-                  ref.read(simpleRunProvider).sequenceId)) {
-        readQueue();
-      }
+      if (now != SimpleModeScreen.plan || was == now) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(ref.read(simpleRunProvider.notifier).readFromRig());
+      });
     });
     ref.listenManual(noticeListAskedProvider, (_, _) => unawaited(_openNotices()));
     // #1756 — a Guider start that failed after calibration began: the pill a quick failure shows.
