@@ -6173,6 +6173,9 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
   /// The dial's target, waiting for its play; whole degrees.
   int? _target;
 
+  /// A move said, since the last Stop, that following is off.
+  bool _saidUnfollowed = false;
+
   /// The drawing and the dial, each at most.
   static const double _art = 150;
 
@@ -6729,6 +6732,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
           onSent: () {
             // The daemon turned following off with the move: say so once.
             if (wasFollowing && !target.isShutter) {
+              _saidUnfollowed = true;
               notify(l10n.deviceStoppedFollowingMount);
             }
           },
@@ -6767,15 +6771,15 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
     final l10n = context.l10n;
     final command = ref.read(domeCommandProvider.notifier);
     final wasFollowing = ref.read(domeProvider).value?.following ?? false;
+    _saidUnfollowed = false;
     try {
-      final performed = await ref.read(domeProvider.notifier).abortSlew();
-      if (!performed) {
-        _sayBusy(ref, l10n);
-        return;
-      }
+      await ref.read(domeProvider.notifier).abortSlew();
       command.stopped();
-      // The daemon turned following off with the stop: say so once.
-      if (wasFollowing) notify(l10n.deviceStoppedFollowingMount);
+      // The daemon turned following off with the stop: say so once. The move it
+      // stops can have said so while the stop was on its way.
+      if (wasFollowing && !_saidUnfollowed) {
+        notify(l10n.deviceStoppedFollowingMount);
+      }
     } catch (e) {
       notify(
         l10n.deviceCouldntStopDome,

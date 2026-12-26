@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/dome_status.dart';
@@ -71,7 +73,19 @@ class DomeNotifier extends EquipmentDeviceNotifier<DomeStatus> {
   Future<bool> findHome() => performAction((api) => api.command('findhome'));
 
   /// §57-style stop for a rotating dome — always available while connected.
-  Future<bool> abortSlew() => performAction((api) => api.command('abort'));
+  /// Bypasses the [performAction] re-entrancy guard like the mount's abortSlew:
+  /// a stop must never be dropped because another command is still in flight.
+  /// True if dispatched (false only when no active server); a transport failure
+  /// throws so the caller can say so.
+  Future<bool> abortSlew() async {
+    final api = readClient();
+    if (api == null) return false;
+    await api.command('abort');
+    // Not waited for: the stop is sent. While another command is out this read
+    // is dropped, and that command reads the dome once it is answered.
+    unawaited(refresh());
+    return true;
+  }
 
   /// Store the CURRENT position as the park position (no motion).
   Future<bool> setPark() => performAction((api) => api.command('setpark'));

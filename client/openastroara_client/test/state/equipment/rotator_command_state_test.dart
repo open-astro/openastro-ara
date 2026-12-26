@@ -28,6 +28,7 @@ RotatorStatus _rotator({
 class _Rotator extends RotatorNotifier {
   final sent = <String>[];
   bool answer = true;
+  Duration answerTakes = Duration.zero;
   Object? error;
   int refreshes = 0;
 
@@ -45,6 +46,7 @@ class _Rotator extends RotatorNotifier {
     sent.add(
       'move ${targetAngleDeg.toStringAsFixed(1)}${useSkyAngle ? ' sky' : ''}',
     );
+    if (answerTakes > Duration.zero) await Future<void>.delayed(answerTakes);
     if (error case final e?) throw e;
     return answer;
   }
@@ -653,6 +655,35 @@ void main() {
       });
     },
   );
+
+  test('a move answered while its window is covered gets its 3 s check once the window shows again', () {
+    fakeAsync((async) {
+      final rotator = _Rotator()..answerTakes = const Duration(seconds: 1);
+      final c = ProviderContainer(
+        overrides: [
+          rotatorProvider.overrideWith(() => rotator),
+          sequenceRunStateProvider.overrideWith(() => _Run(false)),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.listen(rotatorProvider, (_, _) {});
+      final shown = c.listen(rotatorCommandProvider, (_, _) {});
+      async.flushMicrotasks();
+      c.read(rotatorCommandProvider.notifier).request(_to75);
+      async.flushMicrotasks();
+      shown.pause();
+      async.elapse(const Duration(seconds: 2));
+      expect(async.pendingTimers, isEmpty);
+      shown.resume();
+      async.elapse(const Duration(milliseconds: 2900));
+      expect(c.read(rotatorCommandProvider).phase, DeviceCommandPhase.moving);
+      async.elapse(const Duration(milliseconds: 200));
+      expect(
+        c.read(rotatorCommandProvider).refusal,
+        DeviceCommandRefusal.didntMove,
+      );
+    });
+  });
 
   test('a window covered and shown while the 3 s check finds the rotator turning leaves no timer once closed', () {
     fakeAsync((async) {

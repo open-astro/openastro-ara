@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
@@ -34,6 +36,9 @@ class _Dome extends DomeNotifier {
   /// The dome refuses the next command.
   bool refuse = false;
 
+  /// Commands the rig has not answered yet, by name.
+  final held = <String, Completer<void>>{};
+
   @override
   Future<DomeStatus?> build() async => DomeStatus.fromJson(json);
 
@@ -43,6 +48,7 @@ class _Dome extends DomeNotifier {
 
   Future<bool> _call(String name) async {
     calls.add(name);
+    await held[name]?.future;
     if (refuse) throw StateError('Shutter jammed');
     return !busy;
   }
@@ -975,6 +981,30 @@ void main() {
     expect(dome.calls, ['abort', 'abort']);
     expect(c.read(simpleMessagesProvider), hasLength(1));
     await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('a Stop before the move is answered says once that following is '
+      'off, whichever the rig answers first', (tester) async {
+    for (final order in [
+      ['park', 'abort'],
+      ['abort', 'park'],
+    ]) {
+      final (c, dome) = await _pump(tester, _wire(following: true));
+      dome.held.addAll({for (final name in order) name: Completer<void>()});
+      await tester.tap(_key('park'));
+      await tester.pump();
+      await tester.tap(_key('hub'));
+      await tester.pump();
+      expect(dome.calls, ['park', 'abort']);
+      for (final name in order) {
+        dome.held[name]!.complete();
+        await tester.pump();
+      }
+      expect(c.read(simpleMessagesProvider).map((m) => m.title), [
+        'The dome no longer follows the mount',
+      ], reason: '${order.first} answered first');
+      await tester.pump(const Duration(seconds: 11));
+    }
   });
 
   testWidgets('the follower turning the dome reads Following the mount…, '

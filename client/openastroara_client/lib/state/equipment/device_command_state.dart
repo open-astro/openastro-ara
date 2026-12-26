@@ -100,15 +100,18 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
   /// On target. [motionSeen] is true once motion was seen during this move.
   bool landed(S s, T target, {required bool motionSeen});
 
-  /// No motion seen in this long fails the move; motion seen arms [backstop].
+  /// No motion seen in this long after [send] was answered fails the move;
+  /// motion seen arms [backstop].
   Duration firstStall(T target);
   Duration backstop(T target);
 
   /// False: the move lands as soon as [send] returns true, with no timers.
   bool expectsMotion(T target) => true;
 
-  /// False: a device that goes still off its target may have the command yet to
-  /// carry out (a light waits for the cover), so it gets [firstStall] again.
+  /// True: a device that goes still off its target ends the move with nothing
+  /// to say, the presentations show where it stopped. False: it may have the
+  /// command yet to carry out (a light waits for the cover), so it gets
+  /// [firstStall] again, and then it did not make the move.
   bool get endsWhereItStops => true;
 
   /// True: timers stop while nothing listens and resume with a listener.
@@ -119,6 +122,13 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
   Timer? _reconcile;
   bool _sawTurning = false;
   bool _sawMotion = false;
+
+  // Counts the moves sent or stopped: an answer or a read that comes back after
+  // its move is over says nothing about the next one.
+  int _move = 0;
+
+  // False while the call of the move in flight is still out.
+  bool _answered = false;
 
   /// The target the timers watch, kept apart from [state]: life-cycle
   /// callbacks such as onResume may not read [state] (Riverpod asserts).
@@ -201,11 +211,15 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
 
   /// The user stopped the device: a move in flight ends with nothing to say.
   void stopped() {
-    if (state.phase == DeviceCommandPhase.moving) _end(null);
+    if (state.phase != DeviceCommandPhase.moving) return;
+    _move++;
+    _end(null);
   }
 
   Future<void> _send(T target, {Object? by}) async {
     final onSent = _onSent;
+    final move = ++_move;
+    _answered = false;
     // A light sent while the cover moves waits for it from the start.
     final now = ref.read(device).value;
     _sawTurning = _sawMotion = !endsWhereItStops && now != null && moving(now);
@@ -214,30 +228,31 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
       target: target,
       by: by,
     );
-    final expects = expectsMotion(target);
-    if (expects) {
-      _armStall(target);
-      _armReconcile();
-    }
     final bool performed;
     try {
       performed = await send(target);
     } catch (e) {
-      if (_stillMoving) _end(DeviceCommandRefusal.failed, error: e);
+      if (_stillMoving(move)) _end(DeviceCommandRefusal.failed, error: e);
       return;
     }
+    if (!ref.mounted || move != _move) return;
+    _answered = true;
     if (performed) onSent?.call();
     // A poll may have ended the move while the call was out (send re-reads).
-    if (!_stillMoving) return;
+    if (!_stillMoving(move)) return;
     if (!performed) {
       _end(DeviceCommandRefusal.busy);
-    } else if (!expects) {
+    } else if (expectsMotion(target)) {
+      _watch(target);
+    } else {
       _land();
     }
   }
 
-  bool get _stillMoving =>
-      ref.mounted && state.phase == DeviceCommandPhase.moving;
+  bool _stillMoving(int move) =>
+      ref.mounted &&
+      move == _move &&
+      state.phase == DeviceCommandPhase.moving;
 
   void _follow(S? s) {
     if (state.phase != DeviceCommandPhase.moving) return;
@@ -259,13 +274,22 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
       _end(null);
     } else if (_sawTurning) {
       _sawTurning = _sawMotion = false;
-      _armStall(target);
-      _armReconcile();
+      _watch(target);
     }
   }
 
-  void _armStall(T target) {
+  /// Starts the timers of a move the device took. Not before: until [send] is
+  /// answered it says itself how the move went, a rig that is slow to answer or
+  /// does not answer included.
+  void _watch(T target) {
+    if (!_answered) return;
     _timed = target;
+    if (pausesWithoutListeners && ref.isPaused) return; // onResume arms them
+    _armStall(target);
+    _armReconcile();
+  }
+
+  void _armStall(T target) {
     _stall?.cancel();
     _stall = Timer(firstStall(target), () {
       if (_sawMotion) {
@@ -295,12 +319,13 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
   /// A landing no poll saw is still a landing: ask the device before failing.
   Future<void> _stallHard({required bool afterBackstop}) async {
     if (state.phase != DeviceCommandPhase.moving) return;
+    final move = _move;
     try {
       await refresh();
     } catch (_) {
       // The read failed; no news.
     }
-    if (!_stillMoving) return;
+    if (!_stillMoving(move)) return;
     final target = state.target;
     if (target == null) return;
     final s = ref.read(device).value;

@@ -1,14 +1,18 @@
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/models/discovered_device.dart';
 import 'package:openastroara/models/dome_status.dart';
 import 'package:openastroara/models/equipment_device_status.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/models/ws_event.dart';
+import 'package:openastroara/services/equipment_device_api.dart';
 import 'package:openastroara/state/equipment/device_command_state.dart';
 import 'package:openastroara/state/equipment/dome_command_state.dart';
 import 'package:openastroara/state/equipment/dome_shutter_state.dart';
 import 'package:openastroara/state/equipment/dome_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 
 DomeStatus _dome({
   String runtime = 'idle',
@@ -39,6 +43,7 @@ class _Dome extends DomeNotifier {
 
   /// What a refresh reads; null reads nothing new.
   DomeStatus? onRefresh;
+  Duration refreshTakes = Duration.zero;
 
   @override
   Future<DomeStatus?> build() async => start;
@@ -64,10 +69,71 @@ class _Dome extends DomeNotifier {
 
   @override
   Future<void> refresh([client]) async {
+    if (refreshTakes > Duration.zero) await Future<void>.delayed(refreshTakes);
     if (onRefresh case final s?) state = AsyncData(s);
   }
 
   void report(DomeStatus? s) => state = AsyncData(s);
+}
+
+/// A rig that takes its time over a move: the real dome notifier runs over it.
+class _SlowRig implements EquipmentDeviceClient<DomeStatus> {
+  _SlowRig(FakeAsync async) {
+    c = ProviderContainer(
+      overrides: [
+        domeApiProvider.overrideWithValue(this),
+        wsEventsProvider.overrideWith((ref) => const Stream<WsEvent>.empty()),
+        sequenceRunStateProvider.overrideWith(() => _Run(false)),
+      ],
+    );
+    addTearDown(c.dispose);
+    c.listen(domeProvider, (_, _) {});
+    c.listen(domeCommandProvider, (_, _) {});
+    async.flushMicrotasks();
+  }
+
+  late final ProviderContainer c;
+  Duration answerTakes = Duration.zero;
+  Duration readTakes = Duration.zero;
+  Object? error;
+  DomeStatus reads = _dome();
+  final got = <String>[];
+
+  /// What the one who asked was told.
+  final told = <Object?>[];
+
+  DeviceCommand<DomeTarget> get now => c.read(domeCommandProvider);
+
+  void askPark() => c
+      .read(domeCommandProvider.notifier)
+      .request(
+        DomeTarget.park,
+        onSent: () => told.add('sent'),
+        onRefused: (refusal, error) => told.add((refusal, error)),
+      );
+
+  @override
+  Future<DomeStatus?> getStatus() async {
+    if (readTakes > Duration.zero) await Future<void>.delayed(readTakes);
+    return reads;
+  }
+
+  @override
+  Future<void> command(String subpath, [Map<String, dynamic>? body]) async {
+    got.add(subpath);
+    if (subpath == 'abort') return;
+    await Future<void>.delayed(answerTakes);
+    if (error case final e?) throw e;
+  }
+
+  @override
+  Future<void> connect(DiscoveredDevice device) async {}
+  @override
+  Future<void> disconnect() async {}
+  @override
+  Future<void> forget() async {}
+  @override
+  void close() {}
 }
 
 /// Shutter times kept in memory, not on disk.
@@ -334,6 +400,104 @@ void main() {
       ask();
       async.flushMicrotasks();
       expect(sent, 1);
+    });
+  });
+
+  test('a rig that does not answer is what is said, not that the dome stood still', () {
+    fakeAsync((async) {
+      final silent = StateError('the rig did not answer');
+      final rig = _SlowRig(async)
+        ..answerTakes = const Duration(seconds: 5)
+        ..error = silent
+        ..askPark();
+      async.elapse(const Duration(milliseconds: 4900));
+      expect(rig.now.inFlight, DomeTarget.park);
+      async.elapse(const Duration(seconds: 10));
+      expect(rig.told, [(DeviceCommandRefusal.failed, silent)]);
+    });
+  });
+
+  test('a dome that turns before its rig answers after 4 s is followed until it parks', () {
+    fakeAsync((async) {
+      final rig = _SlowRig(async)
+        ..answerTakes = const Duration(seconds: 4)
+        ..askPark();
+      async.flushMicrotasks();
+      rig.reads = _dome(runtime: 'slewing', azimuth: 100);
+      async.elapse(const Duration(seconds: 30));
+      expect(rig.now.inFlight, DomeTarget.park);
+      rig.reads = _dome(runtime: 'parked', azimuth: 0, parked: true);
+      async.elapse(const Duration(seconds: 2));
+      expect(rig.now.phase, DeviceCommandPhase.landed);
+      expect(rig.told, ['sent']);
+    });
+  });
+
+  test('the 3 s to start moving run from the answer, not from the tap', () {
+    fakeAsync((async) {
+      final rig = _SlowRig(async)
+        ..answerTakes = const Duration(seconds: 4)
+        ..askPark();
+      async.elapse(const Duration(milliseconds: 6900));
+      expect(rig.now.inFlight, DomeTarget.park);
+      async.elapse(const Duration(milliseconds: 200));
+      expect(rig.told, ['sent', (DeviceCommandRefusal.didntMove, null)]);
+    });
+  });
+
+  test('Stop reaches the rig while the move or its re-read is still out', () {
+    for (final tapped in const [200, 600]) {
+      fakeAsync((async) {
+        final rig = _SlowRig(async)
+          ..answerTakes = const Duration(milliseconds: 400)
+          ..readTakes = const Duration(milliseconds: 400)
+          ..askPark();
+        async.elapse(Duration(milliseconds: tapped));
+        bool? stopped;
+        rig.c.read(domeProvider.notifier).abortSlew().then((s) => stopped = s);
+        async.flushMicrotasks();
+        expect(rig.got, ['park', 'abort'], reason: 'at $tapped ms');
+        expect(stopped, isTrue);
+      });
+    }
+  });
+
+  test('a Stop reads the dome again at once', () {
+    fakeAsync((async) {
+      final rig = _SlowRig(async);
+      rig.reads = _dome(azimuth: 190);
+      rig.c.read(domeProvider.notifier).abortSlew();
+      async.flushMicrotasks();
+      expect(rig.c.read(domeProvider).value?.azimuthDeg, 190);
+    });
+  });
+
+  test('the answer of a move that was stopped says nothing', () {
+    for (final error in [null, StateError('the rig did not answer')]) {
+      fakeAsync((async) {
+        final rig = _SlowRig(async)
+          ..answerTakes = const Duration(seconds: 1)
+          ..error = error
+          ..askPark();
+        async.elapse(const Duration(milliseconds: 200));
+        rig.c.read(domeCommandProvider.notifier).stopped();
+        async.elapse(const Duration(seconds: 10));
+        expect(rig.told, isEmpty, reason: 'answered with $error');
+        expect(rig.now.phase, DeviceCommandPhase.idle);
+      });
+    }
+  });
+
+  test('a 3 s check that reads the dome past a Stop does not judge the next move', () {
+    fakeAsync((async) {
+      final rig = _Rig(async);
+      rig.dome.refreshTakes = const Duration(seconds: 1);
+      rig.cmd.request(DomeTarget.park);
+      async.elapse(const Duration(milliseconds: 3100));
+      rig.cmd.stopped();
+      rig.cmd.request(DomeTarget.home);
+      async.elapse(const Duration(milliseconds: 1500));
+      expect(rig.now.inFlight, DomeTarget.home);
     });
   });
 
