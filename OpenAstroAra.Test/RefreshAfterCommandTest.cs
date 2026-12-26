@@ -23,6 +23,7 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -245,11 +246,14 @@ namespace OpenAstroAra.Test {
             public required (string Plan, string Newer, string Unread) Expected { get; init; }
             public void Dispose() => Service.Dispose();
 
+            /// <summary>Sends off the test's thread, so that a held read of the command cannot stop the test.</summary>
+            public Task Start(CancellationToken ct) => Task.Run(() => Send(ct), CancellationToken.None);
+
             /// <summary>Connects and starts one more refresh, which is held with the old state.</summary>
             public async Task<(HeldRead Hold, Task Refresh)> WithRefreshUnderWayAsync(CancellationToken ct) {
                 await Connect();
                 var hold = new HeldRead(Device);
-                var refresh = Refresh();
+                var refresh = Task.Run(Refresh, CancellationToken.None); // a refresh runs on its caller's thread: not on the test's
                 await hold.TakenAsync(ct);
                 return (hold, refresh);
             }
@@ -307,7 +311,7 @@ namespace OpenAstroAra.Test {
             using var rig = PlanCommands[command]();
             var (old, refresh) = await rig.WithRefreshUnderWayAsync(ct); // the command itself refreshes nothing meanwhile
             rig.Slow(true);
-            var plan = rig.Send(ct);
+            var plan = rig.Start(ct);
             await WaitForAsync(rig.Sent, "the plan's command", ct);
             await rig.RefreshMidway();
             using var middle = new HeldRead(rig.Device);
@@ -345,7 +349,7 @@ namespace OpenAstroAra.Test {
             var (old, refresh) = await rig.WithRefreshUnderWayAsync(ct);
             // The plan's command is done and reads what it did, when a newer command comes. That one is shown first.
             using var end = new HeldRead(rig.Device);
-            var plan = rig.Send(ct);
+            var plan = rig.Start(ct);
             await end.TakenAsync(ct);
             await rig.Newer(ct);
             old.Dispose();
@@ -369,7 +373,7 @@ namespace OpenAstroAra.Test {
             using var rig = PlanCommands[command]();
             var (old, refresh) = await rig.WithRefreshUnderWayAsync(ct); // so that nothing is read on the new connection
             using var end = new HeldRead(rig.Device);
-            var plan = rig.Send(ct);
+            var plan = rig.Start(ct);
             await end.TakenAsync(ct);
             await rig.Disconnect();
             await rig.Connect();
@@ -416,7 +420,7 @@ namespace OpenAstroAra.Test {
             var (old, refresh) = await rig.WithRefreshUnderWayAsync(ct);
             using (old) {
                 using var end = new HeldRead(rig.Device);
-                var step = rig.Send(ct);
+                var step = rig.Start(ct);
                 await end.TakenAsync(ct);
                 await rig.Newer(ct); // the app turns the dome
                 end.Dispose();
@@ -441,6 +445,41 @@ namespace OpenAstroAra.Test {
             first.Dispose();
 
             await WaitForAsync(() => svc.GetInfo().CanSetShutter, "the capabilities", ct);
+        }
+
+        [Test]
+        [CancelAfter(30_000)]
+        public async Task The_filter_names_read_before_a_change_are_kept(CancellationToken ct) {
+            using var rig = PlanFilterWheel();
+            using var first = new HeldRead(rig.Device);
+            var connect = rig.Connect();
+            await first.TakenAsync(ct);
+            await rig.Newer(ct); // from the app: a change of a plan waits for the names
+
+            using (var next = new HeldRead(rig.Device)) {
+                first.Dispose();
+                await next.TakenAsync(ct); // the next refresh, which has not read the names yet
+
+                var wheel = await ((FilterWheelService)rig.Service).GetAsync(ct);
+                Assert.That(string.Join(" ", wheel!.Slots.Select(s => s.Name)), Is.EqualTo("L R"));
+            }
+            await connect;
+        }
+
+        [Test]
+        [CancelAfter(30_000)]
+        public async Task A_rotator_angle_that_cannot_be_read_after_a_plan_move_is_not_the_old_one(CancellationToken ct) {
+            var answer = float.NaN;
+            using var rig = PlanRotator(async (svc, token) => answer = await svc.MoveMechanical(20, token));
+            var (old, refresh) = await rig.WithRefreshUnderWayAsync(ct);
+            using (old) {
+                ((SimRotatorDevice)rig.Device).LostReads = 1; // the one at the end of the move
+                await rig.Send(ct);
+
+                Assert.That((rig.Shown(), answer), Is.EqualTo(("NaN", 0f)), "unknown, and not 10");
+            }
+            await refresh;
+            await WaitForAsync(() => rig.Shown() == rig.Expected.Plan, "the angle of the next refresh", ct);
         }
 
         [Test]
