@@ -138,7 +138,7 @@ namespace OpenAstroAra.Test {
                 using var doc = JsonDocument.Parse(new SequenceJsonConverter(factory).Serialize(root));
                 var plan = new OnePlan(Id, doc.RootElement.Clone());
                 var centering = new Mock<ICenteringService>();
-                centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
+                centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
                         It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
                     .Returns(() => { Interlocked.Increment(ref _centred); return Centre(); });
                 Mount.Setup(m => m.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyTelescope.TelescopeInfo { Connected = true });
