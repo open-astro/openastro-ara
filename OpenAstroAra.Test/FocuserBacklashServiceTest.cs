@@ -604,7 +604,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(await sweep.RunAutofocusAsync(new Progress<ApplicationStatus>(), CancellationToken.None), Is.True);
 
-            // Compared move by move, not through GetInfo(): its cached position can trail the last move by a refresh tick.
+            // Compared move by move, not through GetInfo(): the reported position has the backlash steps taken out.
             Assert.That(asked, Is.Not.Empty, "the sweep moved the focuser");
             Assert.That(stub.Moves.ToArray()[before..], Is.EqualTo(asked.ToArray()),
                 "no backlash steps in the sweep: the hardware moved exactly where the sweep asked");
