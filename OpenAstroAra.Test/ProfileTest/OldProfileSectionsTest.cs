@@ -25,8 +25,8 @@ using System.Xml.Linq;
 namespace OpenAstroAra.Test.ProfileTest {
 
     /// <summary>
-    /// #1547: the sections of NINA's old profile object. A section without a reader goes, and a profile
-    /// from before that still opens.
+    /// #1547: the sections of NINA's old profile object. A section that the daemon neither reads nor
+    /// fills from the store goes, and a profile from before that still opens.
     /// </summary>
     [TestFixture]
     public class OldProfileSectionsTest {
@@ -35,14 +35,14 @@ namespace OpenAstroAra.Test.ProfileTest {
         private static readonly string OldProfileFile = SequenceV2Spec.RepoFile("OpenAstroAra.Test/fixtures/old-profile/all-sections.profile");
 
         [Test]
-        public void Every_section_of_the_old_profile_has_a_reader_in_the_daemon() {
+        public void Every_section_of_the_old_profile_is_used_by_the_daemon() {
             var sections = typeof(IProfile).GetProperties().Select(p => p.Name).Where(n => n.EndsWith("Settings", StringComparison.Ordinal)).ToList();
-            var read = Directory.GetFiles(AppContext.BaseDirectory, "OpenAstroAra.*.dll")
+            var used = Directory.GetFiles(AppContext.BaseDirectory, "OpenAstroAra.*.dll")
                 .Where(f => !Path.GetFileName(f).StartsWith("OpenAstroAra.Test", StringComparison.Ordinal) && Path.GetFileName(f) != "OpenAstroAra.Profile.dll")
                 .SelectMany(ProfileGettersCalledBy).ToHashSet();
 
             Assert.That(sections, Is.Not.Empty);
-            Assert.That(sections.Except(read), Is.Empty);
+            Assert.That(sections.Except(used), Is.Empty);
         }
 
         [Test]
