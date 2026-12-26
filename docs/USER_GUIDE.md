@@ -861,7 +861,8 @@ If Ara on the rig hangs, restart it from the app: Settings → **Logs & bug repo
 - **Restart now…** asks first. It stops whatever runs.
 - **Restart when idle** restarts at once if nothing runs. If a plan (also a paused one), polar alignment
   or centering is on, the restart waits for its end. The card then reads *Restarts when the rig is idle*,
-  also when another device asked for it, and **Cancel** takes the restart back.
+  also when another device asked for it, and **Cancel** takes the restart back. A single exposure, guiding
+  by itself or a slew does not hold the restart: let it end first.
 
 ## 10. Backups
 
