@@ -76,7 +76,7 @@ namespace OpenAstroAra.Test {
         /// <paramref name="photosAfter"/> photos more. <paramref name="before"/> runs on the service first.</summary>
         private static async Task<(PolarAlignService Svc, FakeGemMount Mount, WsRecorder Ws, ShakenCamera Camera, InMemoryProfileStore Store)> ShiftedRunAsync(
                 IPolarAlignmentLog? log = null, int photosAfter = 6, CapturingLogger? logger = null, Func<PolarAlignService, Task>? before = null) {
-            var mount = GemHere(-1.0, 10.0);
+            var mount = GemHere(-1.0, 10.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
             var ws = new WsRecorder();
             var store = TenDegreeStore();
             var camera = new ShakenCamera(mount);
@@ -121,7 +121,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Knob_turns_alone_and_a_solver_that_gives_no_roll_raise_no_message() {
             foreach (var tellsRoll in new[] { true, false }) {
-                var mount = GemHere(-1.0, 10.0);
+                var mount = GemHere(-1.0, 10.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
                 var ws = new WsRecorder();
                 var camera = new ShakenCamera(mount) { TellsRoll = tellsRoll };
                 using var svc = NewHereService(mount, ws, TenDegreeStore(), solver: camera);
@@ -230,7 +230,7 @@ namespace OpenAstroAra.Test {
             Assert.That((accepted.OperationType, accepted.IdempotencyKey), Is.EqualTo(("polar-align.remeasure", "k")));
             var status = await svc.GetStatusAsync(CancellationToken.None).ConfigureAwait(false);
             Assert.That((status.State, status.ReadoutCaution), Is.EqualTo(("adjusting", (string?)null)), ErrorReason(ws) + " " + mount.Describe());
-            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(MeasuredBackAndMeasured).Within(RealTimeTurnToleranceDeg), mount.Describe());
+            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(MeasuredBackAndMeasured).Within(TrueTurnToleranceDeg), mount.Describe());
             Assert.That(mount.Motions.Select(m => m.Kind), Has.All.EqualTo(MotionKind.RaMotor), "no Find Home, no GoTo");
             Assert.That(mount.TruePose.DecAxisDeg, Is.EqualTo(ended.DecAxisDeg).Within(1e-6));
             Assert.That(ws.Events.Skip(mark).Where(e => e.Type == WsEventCatalog.PolarAlignProgress).Select(e => SaysShifted(e.Payload)), Has.All.False);
@@ -349,7 +349,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Measure_again_during_a_runs_first_measurement_is_refused_and_measures_nothing_more() {
             var logger = new CapturingLogger();
-            var mount = GemHere(-1.0, 10.0);
+            var mount = GemHere(-1.0, 10.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
             var ws = new WsRecorder();
             using var svc = NewServiceOn(NewFake(), new ShakenCamera(mount), mount, ws, TenDegreeStore(), logger: logger);
             svc.AxisRateDegPerSec = 30.0;

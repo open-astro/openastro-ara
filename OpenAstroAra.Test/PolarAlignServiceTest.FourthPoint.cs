@@ -153,7 +153,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task From_here_a_check_with_no_safe_room_for_the_longer_tracking_gets_three_points() {
-            var mount = GemHere(-1.0, 10.0);
+            var mount = GemHere(-1.0, 10.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
             var ws = new WsRecorder();
             var store = TenDegreeStore();
             using var svc = NewHereService(mount, ws, store);
@@ -167,7 +167,7 @@ namespace OpenAstroAra.Test {
             var status = await PollStateAsync(svc, mark, "checked", "failed").ConfigureAwait(false);
 
             Assert.That((status.State, status.CheckSolvesDone, status.CheckSolvesTotal), Is.EqualTo(("checked", 3, 3)), ErrorReason(ws));
-            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(TwoTurnsEastThenTwoBack).Within(RealTimeTurnToleranceDeg), mount.Describe());
+            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(TwoTurnsEastThenTwoBack).Within(TrueTurnToleranceDeg), mount.Describe());
         }
 
         [Test]
