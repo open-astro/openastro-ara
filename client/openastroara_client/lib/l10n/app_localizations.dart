@@ -17549,6 +17549,54 @@ abstract class AppLocalizations {
   /// **'Another connect/disconnect is still in progress.'**
   String get equipmentBusy;
 
+  /// Standard, Devices pages; device is the English name of its type
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read the {device}: {reason}'**
+  String equipmentUnread(String device, String reason);
+
+  /// Standard, Devices pages
+  ///
+  /// In en, this message translates to:
+  /// **'Server disconnected — device status is unavailable until the connection is restored.'**
+  String get equipmentOffline;
+
+  /// Standard, Devices pages: Reconnect on a rig that knows no device of the type; device is the English name of its type
+  ///
+  /// In en, this message translates to:
+  /// **'No previous {device} to reconnect — use Connect… first.'**
+  String equipmentNonePrevious(String device);
+
+  /// Standard, Devices pages: tooltip while a device connects
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel connecting'**
+  String get equipmentCancelConnecting;
+
+  /// Standard, Devices pages: tooltip; device is the English name of its type
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this {device}'**
+  String equipmentRemoveTip(String device);
+
+  /// Standard, Devices pages: a known device that is not connected
+  ///
+  /// In en, this message translates to:
+  /// **'Not connected.'**
+  String get equipmentNotConnected;
+
+  /// Standard, Devices pages: the question before a known device is dropped; device is the English name of its type
+  ///
+  /// In en, this message translates to:
+  /// **'The {device} is dropped and will no longer auto-connect on boot. Connect it again any time via Connect….'**
+  String equipmentRemoveBody(String device);
+
+  /// Standard, Devices pages; device is the English name of its type
+  ///
+  /// In en, this message translates to:
+  /// **'The server could not remove this {device} — it may need updating.'**
+  String equipmentRemoveOld(String device);
+
   /// Follows errorCouldnt: Couldn't reconnect
   ///
   /// In en, this message translates to:

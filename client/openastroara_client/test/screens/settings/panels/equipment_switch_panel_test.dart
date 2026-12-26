@@ -187,7 +187,7 @@ void main() {
     }
 
     await show(const []);
-    expect(find.text('SWITCHES CONECTADOS'), findsOneWidget);
+    expect(find.text('Switches conectados'), findsOneWidget);
     expect(
       words(),
       containsAll([

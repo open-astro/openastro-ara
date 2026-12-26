@@ -10782,6 +10782,41 @@ class AppLocalizationsPt extends AppLocalizations {
       'Another connect/disconnect is still in progress.';
 
   @override
+  String equipmentUnread(String device, String reason) {
+    return 'Couldn\'t read the $device: $reason';
+  }
+
+  @override
+  String get equipmentOffline =>
+      'Server disconnected — device status is unavailable until the connection is restored.';
+
+  @override
+  String equipmentNonePrevious(String device) {
+    return 'No previous $device to reconnect — use Connect… first.';
+  }
+
+  @override
+  String get equipmentCancelConnecting => 'Cancel connecting';
+
+  @override
+  String equipmentRemoveTip(String device) {
+    return 'Remove this $device';
+  }
+
+  @override
+  String get equipmentNotConnected => 'Not connected.';
+
+  @override
+  String equipmentRemoveBody(String device) {
+    return 'The $device is dropped and will no longer auto-connect on boot. Connect it again any time via Connect….';
+  }
+
+  @override
+  String equipmentRemoveOld(String device) {
+    return 'The server could not remove this $device — it may need updating.';
+  }
+
+  @override
   String get equipmentActionReconnect => 'reconnect';
 
   @override
@@ -24197,6 +24232,41 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get equipmentBusy =>
       'Outra conexão ou desconexão ainda está em andamento.';
+
+  @override
+  String equipmentUnread(String device, String reason) {
+    return 'Não foi possível ler este dispositivo: $reason';
+  }
+
+  @override
+  String get equipmentOffline =>
+      'Servidor desconectado — o estado do dispositivo fica indisponível até a conexão voltar.';
+
+  @override
+  String equipmentNonePrevious(String device) {
+    return 'Nenhum dispositivo anterior para reconectar — conecte um primeiro.';
+  }
+
+  @override
+  String get equipmentCancelConnecting => 'Cancelar conexão';
+
+  @override
+  String equipmentRemoveTip(String device) {
+    return 'Remover este dispositivo';
+  }
+
+  @override
+  String get equipmentNotConnected => 'Não conectado.';
+
+  @override
+  String equipmentRemoveBody(String device) {
+    return 'O dispositivo sai do setup e não se conecta mais sozinho ao ligar. Conecte-o de novo quando quiser.';
+  }
+
+  @override
+  String equipmentRemoveOld(String device) {
+    return 'O servidor não conseguiu remover este dispositivo — ele pode precisar de atualização.';
+  }
 
   @override
   String get equipmentActionReconnect => 'reconectar';

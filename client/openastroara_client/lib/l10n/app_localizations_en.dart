@@ -10782,6 +10782,41 @@ class AppLocalizationsEn extends AppLocalizations {
       'Another connect/disconnect is still in progress.';
 
   @override
+  String equipmentUnread(String device, String reason) {
+    return 'Couldn\'t read the $device: $reason';
+  }
+
+  @override
+  String get equipmentOffline =>
+      'Server disconnected — device status is unavailable until the connection is restored.';
+
+  @override
+  String equipmentNonePrevious(String device) {
+    return 'No previous $device to reconnect — use Connect… first.';
+  }
+
+  @override
+  String get equipmentCancelConnecting => 'Cancel connecting';
+
+  @override
+  String equipmentRemoveTip(String device) {
+    return 'Remove this $device';
+  }
+
+  @override
+  String get equipmentNotConnected => 'Not connected.';
+
+  @override
+  String equipmentRemoveBody(String device) {
+    return 'The $device is dropped and will no longer auto-connect on boot. Connect it again any time via Connect….';
+  }
+
+  @override
+  String equipmentRemoveOld(String device) {
+    return 'The server could not remove this $device — it may need updating.';
+  }
+
+  @override
   String get equipmentActionReconnect => 'reconnect';
 
   @override

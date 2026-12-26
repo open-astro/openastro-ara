@@ -192,6 +192,7 @@ void main() {
       ),
     ]) {
       Future<Set<String>> rows(Locale locale) async {
+        await t.pumpWidget(const SizedBox());
         await t.pumpWidget(_harness(autofocus: focus, live: polar, checklist: sleep, locale: locale));
         await t.pump();
         await t.pump();
