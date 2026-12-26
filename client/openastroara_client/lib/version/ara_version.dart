@@ -70,6 +70,14 @@ class AraVersion {
   String get display =>
       '$major.$minor.$patch${beta == null ? '' : '-beta.$beta'}';
 
+  /// A 0.0.x number: no release has one, only a build that somebody made to try
+  /// something. It says nothing about which of two builds is older.
+  bool get isTestBuild => major == 0 && minor == 0;
+
+  /// Whether this one comes from an older X.Y release line than [other].
+  bool olderLineThan(AraVersion other) =>
+      major != other.major ? major < other.major : minor < other.minor;
+
   /// Whether [other] comes from the same X.Y release line.
   bool sameLine(AraVersion other) =>
       major == other.major && minor == other.minor;

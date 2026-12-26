@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/l10n.dart';
@@ -32,8 +33,20 @@ Refusal _known(RefusalCause cause) => Refusal(
           'counterweight_angle_deg': 77.0,
           'limit_deg': 60,
         }
+      : cause == RefusalCause.storageFull
+      ? const {'free_gb': 0.4}
       : const {},
 );
+
+/// The same refusal as most API files pass it on: the raw answer of the rig.
+DioException _raw(Map<String, Object?> body, {int status = 409}) {
+  final request = RequestOptions(path: '/refused');
+  return DioException(
+    requestOptions: request,
+    type: DioExceptionType.badResponse,
+    response: Response(requestOptions: request, statusCode: status, data: body),
+  );
+}
 
 void main() {
   for (final cause in RefusalCause.values) {
@@ -117,6 +130,106 @@ void main() {
       ),
     );
     expect(words(['focal_length']), isNot(words(['pixel_size'])));
+  });
+
+  test('a full disk says how much is free, and not that the disk is missing', () {
+    for (final l in [_en, _pt]) {
+      final words = failureReason(l, _known(RefusalCause.storageFull));
+      expect(words, contains('0.4 GB'));
+      expect(words, isNot(l.refusalStorageUnavailable));
+    }
+    expect(failureReason(_en, _known(RefusalCause.storageFull)), isNot(contains('missing')));
+  });
+
+  // A drive that was never chosen on the Storage page is "missing" too, and so is a new one after a full
+  // one: plugging it in does not help before it is chosen there. Take One has no button that goes there.
+  test('a missing and a full disk both say to choose a disk in the Storage settings', () {
+    for (final cause in [RefusalCause.storageUnavailable, RefusalCause.storageFull]) {
+      expect(failureReason(_en, _known(cause)), contains('in Storage settings'));
+      expect(failureReason(_pt, _known(cause)), contains('em Configurações de armazenamento'));
+    }
+    expect(failureReason(_en, _known(RefusalCause.storageUnavailable)), isNot(contains('back in')));
+  });
+
+  test('a refused focus offset calibration says what it needs', () {
+    for (final (cause, needs) in [
+      (RefusalCause.noCamera, 'camera'),
+      (RefusalCause.focuserNotConnected, 'No focuser'),
+      (RefusalCause.filterWheelNotConnected, 'No filter wheel'),
+      (RefusalCause.offsetCalibrationManualWheel, 'motorised filter wheel'),
+      (RefusalCause.offsetCalibrationRelativeFocuser, 'absolute focuser'),
+      (RefusalCause.offsetCalibrationNoFilter, 'at least one filter'),
+      (RefusalCause.anotherRoutineRunning, 'another routine'),
+      (RefusalCause.offsetCalibrationActive, 'calibration is running'),
+    ]) {
+      expect(failureReason(_en, _known(cause)), contains(needs));
+    }
+  });
+
+  // Every `routine` the daemon sends (CompositionRootSmokeTest, ComposedRoutines).
+  test('a start refused for another routine names that routine, in both languages', () {
+    String words(AppLocalizations l, String? routine) => failureReason(
+      l,
+      Refusal(
+        cause: RefusalCause.anotherRoutineRunning,
+        reason: 'another-routine-running',
+        detail: _detail,
+        parameters: {'routine': ?routine},
+      ),
+    );
+    const names = {
+      'plan': ('A plan', 'Um plano'),
+      'polar_align': ('Polar alignment', 'alinhamento polar'),
+      'center': ('Centering', 'centramento'),
+      'end_night': ('End Night', 'Encerrar noite'),
+      'guiding_step': ('Guiding step', 'etapa de Guiagem'),
+      'position_check': ("mount's position", 'posição da montagem'),
+      'offset_calibration': ('focus offset calibration', 'calibração dos offsets de foco'),
+      'autofocus': ('Autofocus', 'foco automático'),
+      'bahtinov': ('Bahtinov readout', 'leitura de Bahtinov'),
+      'guide_focus': ("guide camera's live focus", 'foco ao vivo da câmera de guia'),
+      'guide_darks': ('guide dark build', 'darks de guiagem'),
+      'rotation': ('Rotate camera', 'Girar câmera'),
+      'live_view': ('Live View', 'Live View'),
+    };
+    for (final MapEntry(key: routine, value: (en, pt)) in names.entries) {
+      expect(words(_en, routine), contains(en));
+      expect(words(_pt, routine), contains(pt));
+    }
+    // A routine this app does not know yet, and a rig that names none.
+    for (final l in [_en, _pt]) {
+      expect(words(l, 'dome_sync'), words(l, null));
+      expect(words(l, null), isNot(contains(_detail)));
+    }
+    expect(words(_en, null), contains('A plan or another routine'));
+  });
+
+  test('more than one device that is not connected: the sentence names them all, in both languages', () {
+    String words(AppLocalizations l, RefusalCause cause, List<String> missing) => failureReason(
+      l,
+      Refusal(cause: cause, reason: cause.token, detail: _detail, parameters: {'missing': missing}),
+    );
+    const names = {
+      'camera': ('camera', 'câmera'),
+      'focuser': ('focuser', 'focalizador'),
+      'filter_wheel': ('filter wheel', 'roda de filtros'),
+    };
+    for (final missing in [
+      ['camera', 'focuser'],
+      ['camera', 'filter_wheel'],
+      ['focuser', 'filter_wheel'],
+      ['camera', 'focuser', 'filter_wheel'],
+    ]) {
+      final cause = missing.first == 'camera' ? RefusalCause.noCamera : RefusalCause.focuserNotConnected;
+      for (final MapEntry(key: device, value: (en, pt)) in names.entries) {
+        final named = missing.contains(device);
+        expect(words(_en, cause, missing).contains(en), named, reason: '$device in $missing');
+        expect(words(_pt, cause, missing).contains(pt), named, reason: '$device in $missing');
+      }
+    }
+    // One device alone keeps the sentence of its cause.
+    expect(words(_en, RefusalCause.noCamera, ['camera']), _en.refusalNoCamera);
+    expect(words(_en, RefusalCause.focuserNotConnected, ['focuser']), _en.refusalFocuserNotConnected);
   });
 
   test('the below-horizon sentence names the altitude and the limit', () {
@@ -233,5 +346,35 @@ void main() {
       detail: 'Plate-solver executable not found.',
     );
     expect(failureReason(_en, r), 'Plate-solver executable not found.');
+  });
+
+  test('a raw answer with a declared reason is worded by the app, not with the daemon detail', () {
+    for (final cause in RefusalCause.values) {
+      final known = _known(cause);
+      final raw = _raw({
+        'title': 'A title',
+        'detail': _detail,
+        'reason': cause.token,
+        ...known.parameters,
+      });
+      for (final l in [_en, _pt]) {
+        final words = failureReason(l, known);
+        expect(failureReason(l, raw), words, reason: cause.token);
+        expect(friendlyError(l, raw, action: 'go to M 42'), words, reason: cause.token);
+      }
+    }
+  });
+
+  test('a raw answer with a reason the app does not know, or none, still shows the daemon detail', () {
+    for (final l in [_en, _pt]) {
+      expect(
+        failureReason(l, _raw({'reason': 'dome-closed', 'detail': 'The dome is closed.'})),
+        'The dome is closed.',
+      );
+      expect(
+        friendlyError(l, _raw({'title': 'run_in_progress', 'detail': 'A sequence is running.'})),
+        'A sequence is running.',
+      );
+    }
   });
 }

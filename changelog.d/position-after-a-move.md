@@ -1,0 +1,2 @@
+### Fixed (equipment)
+- **The shown focuser position is right as soon as a move ends**: when Ara was just reading the focuser as it moved, the app and a running plan could see the old position, or one that was wrong by the backlash steps, for up to two seconds after the move. The rotator, filter wheel, dome, flat panel and switches now also show a command you just gave without waiting for the next regular reading.

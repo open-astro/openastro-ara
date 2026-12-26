@@ -1290,6 +1290,10 @@
   "@polarStart": {
     "description": "Polar align shutter button's spoken label when idle"
   },
+  "polarTapShutter": "Tap the shutter to start Polar align",
+  "@polarTapShutter": {
+    "description": "Polar align: hint in the middle of the screen before the first picture"
+  },
   "polarStop": "Stop",
   "@polarStop": {
     "description": "Polar align shutter button's spoken label while the routine runs"
@@ -1756,7 +1760,7 @@
   },
   "shellTapForControls": "Tap the picture for the controls",
   "@shellTapForControls": {
-    "description": "Over the full picture on a sideways phone, whose controls are hidden"
+    "description": "Over the full picture, whose controls are hidden"
   },
   "shellShowControls": "Show controls",
   "@shellShowControls": {
@@ -2014,6 +2018,52 @@
   "@shellOk": {
     "description": "Message pill button that only closes it (Simple Mode's morning summary)"
   },
+  "morningTitleFinished": "Session finished overnight",
+  "@morningTitleFinished": {"description": "Morning summary (the full UI's card and Simple Mode's message): title after a run that went through to its end with no errors"},
+  "morningTitleErrors": "Session ended with errors",
+  "@morningTitleErrors": {"description": "Morning summary: title after a run with a failed step"},
+  "morningTitleNeedsYou": "Session paused — the rig needs you",
+  "@morningTitleNeedsYou": {"description": "Morning summary: title for a run that paused itself and waits for somebody"},
+  "morningTitleEnded": "Session ended overnight",
+  "@morningTitleEnded": {"description": "Morning summary: title after a run that was stopped or failed"},
+  "morningUnnamed": "Your sequence",
+  "@morningUnnamed": {"description": "Morning summary: stands for {name} in the sentences below when the sequence has no name"},
+  "morningCompletedAt": "{name} ran to completion at {time}.",
+  "@morningCompletedAt": {"description": "Morning summary: name is the sequence and its target, e.g. M81 night (M81); time is e.g. 03:24", "placeholders": {"name": {"type": "String"}, "time": {"type": "String"}}},
+  "morningCompleted": "{name} ran to completion.",
+  "@morningCompleted": {"description": "Morning summary, end time not known", "placeholders": {"name": {"type": "String"}}},
+  "morningErrorsAt": "{name} ended with errors at {time}.",
+  "@morningErrorsAt": {"description": "Morning summary: a step failed; the rig's own reason follows as a sentence of its own", "placeholders": {"name": {"type": "String"}, "time": {"type": "String"}}},
+  "morningErrors": "{name} ended with errors.",
+  "@morningErrors": {"description": "Morning summary, end time not known", "placeholders": {"name": {"type": "String"}}},
+  "morningFailedAt": "{name} failed at {time}.",
+  "@morningFailedAt": {"description": "Morning summary: the run stopped on an error; the rig's own reason follows as a sentence of its own", "placeholders": {"name": {"type": "String"}, "time": {"type": "String"}}},
+  "morningFailed": "{name} failed.",
+  "@morningFailed": {"description": "Morning summary, end time not known", "placeholders": {"name": {"type": "String"}}},
+  "morningStoppedAt": "{name} was stopped at {time}.",
+  "@morningStoppedAt": {"description": "Morning summary: somebody or a rule stopped the run", "placeholders": {"name": {"type": "String"}, "time": {"type": "String"}}},
+  "morningStopped": "{name} was stopped.",
+  "@morningStopped": {"description": "Morning summary, end time not known", "placeholders": {"name": {"type": "String"}}},
+  "morningPausedAt": "{name} paused and is waiting for you; the rig was dealt with at {time}. Resume it or stop it.",
+  "@morningPausedAt": {"description": "Morning summary: the run paused itself; at that time Ara put the rig in a safe state (parked, cooler warmed)", "placeholders": {"name": {"type": "String"}, "time": {"type": "String"}}},
+  "morningPaused": "{name} paused and is waiting for you — resume it or stop it.",
+  "@morningPaused": {"description": "Morning summary: the run paused itself", "placeholders": {"name": {"type": "String"}}},
+  "morningEndedAt": "{name} ended at {time}.",
+  "@morningEndedAt": {"description": "Morning summary, any other end of a run", "placeholders": {"name": {"type": "String"}, "time": {"type": "String"}}},
+  "morningEnded": "{name} ended.",
+  "@morningEnded": {"description": "Morning summary, any other end of a run, end time not known", "placeholders": {"name": {"type": "String"}}},
+  "morningFrames": "{count, plural, =1{1 frame captured} other{{count} frames captured}}",
+  "@morningFrames": {"description": "Morning summary: frames the run took", "placeholders": {"count": {"type": "int"}}},
+  "morningWhatHappened": "What happened",
+  "@morningWhatHappened": {"description": "Morning card (full UI): heading over the rig's warnings of that night"},
+  "morningNoWarnings": "No warnings were raised during the run.",
+  "@morningNoWarnings": {"description": "Morning card (full UI) with no warnings to list"},
+  "morningReview": "Review details",
+  "@morningReview": {"description": "Morning card (full UI): button that opens the list of the rig's notifications"},
+  "morningOpenRun": "Open the run",
+  "@morningOpenRun": {"description": "Morning card (full UI): button that opens the run on the Run tab"},
+  "morningGotIt": "Got it",
+  "@morningGotIt": {"description": "Morning card (full UI): button that closes it"},
   "shellBedtimeTitle": "Before you sleep",
   "@shellBedtimeTitle": {
     "description": "Simple Mode message pill: the once-a-night pre-sleep checklist"
@@ -2353,6 +2403,10 @@
   "planPickTargetFirst": "Pick a target first",
   "@planPickTargetFirst": {
     "description": "Shutter screen-reader label: nothing to start yet"
+  },
+  "planTapShutter": "Tap the shutter to start the plan",
+  "@planTapShutter": {
+    "description": "Plan with a target: hint in the middle of the screen before the first picture"
   },
   "planStartImaging": "Start imaging",
   "@planStartImaging": {
@@ -2918,6 +2972,18 @@
   "@planVerifyingPosition": {
     "description": "Plan's panel: Verify position is at work (the picture, then the solve)"
   },
+  "verifySolved": "Image solved: {position}",
+  "@verifySolved": {"description": "Position check after a mount stop (both looks): where the picture says the telescope points, e.g. RA 9.93h, Dec +69.07°", "placeholders": {"position": {"type": "String"}}},
+  "verifyNotSolved": "Image did not solve.",
+  "@verifyNotSolved": {"description": "Position check after a mount stop: the plate solve failed"},
+  "verifyMountReports": "Mount reports: {position}",
+  "@verifyMountReports": {"description": "Position check after a mount stop: where the mount says it points", "placeholders": {"position": {"type": "String"}}},
+  "verifyAimedAt": "Slew was aimed at: {position}",
+  "@verifyAimedAt": {"description": "Position check after a mount stop: where the interrupted slew was going", "placeholders": {"position": {"type": "String"}}},
+  "verifyOffset": "{position} ({amount} off)",
+  "@verifyOffset": {"description": "Position check after a mount stop: a position and how far the picture is from it, e.g. 30.0′", "placeholders": {"position": {"type": "String"}, "amount": {"type": "String"}}},
+  "verifyUnknown": "unknown",
+  "@verifyUnknown": {"description": "Position check after a mount stop: stands for a position the rig did not give"},
   "planKeepImaging": "Keep imaging",
   "@planKeepImaging": {
     "description": "Plan's panel: answers the stop question with no stop"
@@ -2960,6 +3026,10 @@
   "@planActionPutBack": {
     "description": "Simple Mode queue, after Couldn't: Undo of a removed target failed"
   },
+  "planActionEndFlats": "add the end-of-night flats",
+  "@planActionEndFlats": {
+    "description": "Simple Mode queue, after Couldn't: Undo put the target back, but its end-of-night flats did not get on the rig"
+  },
   "planActionReorder": "reorder the queue",
   "@planActionReorder": {
     "description": "Simple Mode queue, after Couldn't"
@@ -2988,9 +3058,9 @@
   "@planActionStop": {
     "description": "Simple Mode shutter, after Couldn't"
   },
-  "planRunEnding": "The run is ending; this target can't join it.",
+  "planRunEnding": "The run is ending; this target can't join it. To image again, stop the run, then start a new plan.",
   "@planRunEnding": {
-    "description": "Plan sheet: Add to queue while the run is winding down (the rig refused the append)"
+    "description": "Both looks: a target added after the blocks that close the night have started (the rig refused it)"
   },
   "planQueueBusy": "The queue is still updating on the rig. Try again in a moment.",
   "@planQueueBusy": {
@@ -3068,6 +3138,14 @@
         "type": "String"
       }
     }
+  },
+  "estopSendAgain": "Send again",
+  "@estopSendAgain": {
+    "description": "Button of an Emergency Stop message when the stop never reached the rig or a step failed: sends one more Emergency Stop"
+  },
+  "estopUnderWay": "Stopping the mount and the camera…",
+  "@estopUnderWay": {
+    "description": "After 'Emergency Stop' in Simple's status card, and under it on Monitor's top line, while the rig carries the stop out"
   },
   "estopActionReach": "reach the rig",
   "@estopActionReach": {
@@ -3826,6 +3904,22 @@
   "@focusStopBahtinov": {
     "description": "Screen reader label of Focus's shutter on Manual while it reads"
   },
+  "focusTapShutter": "Tap the shutter to start Autofocus",
+  "@focusTapShutter": {
+    "description": "Focus on Auto: hint in the middle of the screen before the first picture"
+  },
+  "focusTapShutterBahtinov": "Tap the shutter to start the Bahtinov readout",
+  "@focusTapShutterBahtinov": {
+    "description": "Focus on Manual: hint in the middle of the screen before the first picture"
+  },
+  "focusTapShutterOffsets": "Tap the shutter to calibrate the focus offsets",
+  "@focusTapShutterOffsets": {
+    "description": "Focus on Offsets: hint in the middle of the screen before the first picture"
+  },
+  "focusTapShutterGuide": "Tap the shutter to start the guide camera's live focus",
+  "@focusTapShutterGuide": {
+    "description": "Focus on the guide camera: hint in the middle of the screen before the first picture"
+  },
   "focusWeakFitShort": "Weak curve fit (R² {r2}): run again if the sky has settled.",
   "@focusWeakFitShort": {
     "description": "Simple Focus panel: a finished autofocus whose curve fit was weak, short form",
@@ -4124,6 +4218,10 @@
   "guideTapShutter": "Tap the shutter to start guiding. It calibrates first when needed.",
   "@guideTapShutter": {
     "description": "Guide panel hint while idle"
+  },
+  "guideTapShutterShort": "Tap the shutter to start guiding",
+  "@guideTapShutterShort": {
+    "description": "Guider: hint in the middle of the screen before the first picture"
   },
   "guideConnectFirst": "Connect Camera (Guide) in Settings › Devices.",
   "@guideConnectFirst": {
@@ -5336,6 +5434,36 @@
       }
     }
   },
+  "stopMountSlewing": "Mount is slewing",
+  "@stopMountSlewing": {"description": "Full UI: banner over the Stop Mount button while the mount moves, target not known"},
+  "stopMountSlewingTo": "Mount is slewing to {position}",
+  "@stopMountSlewingTo": {"description": "Full UI: banner over the Stop Mount button while the mount moves; position is e.g. RA 9.92h, Dec +69.1°", "placeholders": {"position": {"type": "String"}}},
+  "stopMountButton": "⛔ STOP MOUNT",
+  "@stopMountButton": {"description": "Full UI: the big red button while the mount moves; one press stops it"},
+  "stopMountStopping": "STOPPING…",
+  "@stopMountStopping": {"description": "Full UI: the big red button after the press, until the mount says it stopped"},
+  "stopMountNoPausedRun": "No paused run to act on — nothing was running, or the pause has not landed yet. Use the Sequence tab for sequence control.",
+  "@stopMountNoPausedRun": {"description": "Full UI: Resume, Skip or End pressed in the mount-stopped window with no paused run"},
+  "stopMountTitle": "Mount stopped at user request",
+  "@stopMountTitle": {"description": "Mount-stopped window (full UI, after Stop Mount): title"},
+  "stopMountPosition": "Current position: {position}",
+  "@stopMountPosition": {"description": "Mount-stopped window: where the mount halted, e.g. RA 9.57h, Dec +61.0°", "placeholders": {"position": {"type": "String"}}},
+  "stopMountPositionUnknown": "Current position: unknown",
+  "@stopMountPositionUnknown": {"description": "Mount-stopped window: the mount did not say where it halted"},
+  "stopMountBody": "Any running sequence pauses; a frame or flat set in progress finishes first. Cooler, guider, and other equipment are still running. Verify the mount is in a safe position before resuming.",
+  "@stopMountBody": {"description": "Mount-stopped window: what goes on and what to check"},
+  "stopMountVerify": "Verify Position — show me an image",
+  "@stopMountVerify": {"description": "Mount-stopped window: button that takes one 2 s picture and solves it. Nothing moves"},
+  "stopMountVerifying": "Taking a 2 s image and solving…",
+  "@stopMountVerifying": {"description": "Mount-stopped window: the Verify Position button while it works"},
+  "stopMountVerifyNoServer": "No server connection — cannot take a verification image.",
+  "@stopMountVerifyNoServer": {"description": "Mount-stopped window: Verify Position with no rig connected"},
+  "stopMountResume": "Resume sequence",
+  "@stopMountResume": {"description": "Mount-stopped window: button"},
+  "stopMountEndSession": "End session",
+  "@stopMountEndSession": {"description": "Mount-stopped window: button that stops the paused run"},
+  "stopMountClose": "Close",
+  "@stopMountClose": {"description": "Mount-stopped window: button that closes it; the run stays paused"},
   "focusChartFirstProbe": "Waiting for the first probe…",
   "@focusChartFirstProbe": {
     "description": "V-curve chart: autofocus is running, no probe yet"
@@ -6240,6 +6368,50 @@
   "@actionRestartRig": {
     "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
   },
+  "actionCancelRestart": "cancel the restart",
+  "@actionCancelRestart": {
+    "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
+  },
+  "actionReadPendingRestart": "check whether a restart is waiting",
+  "@actionReadPendingRestart": {
+    "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
+  },
+  "serverRestartHeading": "Server maintenance",
+  "@serverRestartHeading": {
+    "description": "Heading of the card on Logs & bug report that restarts Ara Server"
+  },
+  "serverRestartWhenIdle": "Restart when idle",
+  "@serverRestartWhenIdle": {
+    "description": "Button: Ara Server restarts as soon as nothing runs on the rig"
+  },
+  "serverRestartWaits": "Restarts when the rig is idle",
+  "@serverRestartWaits": {
+    "description": "In place of the Restart when idle button, beside Cancel, while such a restart waits"
+  },
+  "serverRestartQueued": "Queued — the server restarts when the rig is idle.",
+  "@serverRestartQueued": {
+    "description": "Message after Restart when idle, when something still runs on the rig"
+  },
+  "serverRestartRequested": "Restart requested — reconnecting…",
+  "@serverRestartRequested": {
+    "description": "Message after Restart now, and after Restart when idle when nothing runs on the rig"
+  },
+  "serverRestartNow": "Restart now…",
+  "@serverRestartNow": {
+    "description": "Button: asks, then restarts Ara Server at once"
+  },
+  "serverRestartNowTitle": "Restart the server now?",
+  "@serverRestartNowTitle": {
+    "description": "Title of the question after Restart now…"
+  },
+  "serverRestartNowBody": "Any running sequence, capture or guiding session stops immediately. Ara reconnects on its own once the server is back (usually a few seconds).",
+  "@serverRestartNowBody": {
+    "description": "The question after Restart now…"
+  },
+  "serverRestartNowConfirm": "Restart now",
+  "@serverRestartNowConfirm": {
+    "description": "Button of the question that restarts Ara Server at once"
+  },
   "actionResumeSequence": "resume the sequence",
   "@actionResumeSequence": {
     "description": "Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period"
@@ -6467,6 +6639,22 @@
   "calibrationShutterStop": "Stop calibration",
   "@calibrationShutterStop": {
     "description": "Calibration shutter's spoken label while its run goes"
+  },
+  "calibrationTapShutterFlats": "Tap the shutter to take the flats",
+  "@calibrationTapShutterFlats": {
+    "description": "Calibration, Flats: hint in the middle of the screen before the first picture"
+  },
+  "calibrationTapShutterDarks": "Tap the shutter to take the darks and bias you need",
+  "@calibrationTapShutterDarks": {
+    "description": "Calibration, Darks & bias: hint in the middle of the screen before the first picture"
+  },
+  "calibrationTapShutterGuideDarks": "Tap the shutter to take the guide camera's darks",
+  "@calibrationTapShutterGuideDarks": {
+    "description": "Calibration, Guide Camera: hint in the middle of the screen before the first picture"
+  },
+  "calibrationTapShutterGuideDefects": "Tap the shutter to map the guide camera's bad pixels",
+  "@calibrationTapShutterGuideDefects": {
+    "description": "Calibration, Guide Camera with its darks built: hint in the middle of the screen before the first picture"
   },
   "calibrationNothingMissing": "Nothing missing.",
   "@calibrationNothingMissing": {
@@ -10099,8 +10287,43 @@
   "@refusalSolverNotSet": {"description": "Refusal (solver-not-set): the plate solver is missing, wrong or too old"},
   "refusalCaptureSettingsUnsupported": "The camera cannot take that exposure or binning. Try a different one.",
   "@refusalCaptureSettingsUnsupported": {"description": "Refusal (capture-settings-unsupported): the exposure or binning is outside the camera's range"},
-  "refusalStorageUnavailable": "The storage disk is missing. Plug it back in, then try again.",
-  "@refusalStorageUnavailable": {"description": "Refusal (storage-unavailable): the disk frames are saved to is gone"},
+  "refusalStorageUnavailable": "There is no storage disk. Plug in your disk, or choose one in Storage settings, then try again.",
+  "@refusalStorageUnavailable": {"description": "Refusal (storage-unavailable): the disk frames are saved to is unplugged or ejected, or none was ever chosen on the Storage page. Not every screen that shows it has an Open Storage button"},
+  "refusalStorageFull": "The storage disk is full: {free} GB free. Free some space, or choose another disk in Storage settings, then try again.",
+  "@refusalStorageFull": {
+    "description": "Refusal (storage-full): a plan or Take One was refused because the disk that frames are saved to is there, but critically full; free is the free space left, e.g. 0.4",
+    "placeholders": {"free": {"type": "String"}}
+  },
+  "refusalBahtinovFocusActive": "The Bahtinov readout is running. Finish it and take the mask off, then try again.",
+  "@refusalBahtinovFocusActive": {"description": "Refusal (bahtinov-focus-active): a plan, autofocus or a second readout was started while the Bahtinov mask readout runs, so the mask is still on the telescope"},
+  "refusalNoTargetInHand": "The plan is not on a target right now, so there is none to skip.",
+  "@refusalNoTargetInHand": {"description": "Refusal (no-target-in-hand): Skip this target was pressed while the plan is in its start or end steps, between two targets, or not running"},
+  "refusalFrameCatalogUnavailable": "Ara on your rig cannot add frames to its library right now. Restart Ara on your rig, then try again.",
+  "@refusalFrameCatalogUnavailable": {"description": "Refusal (frame-catalog-unavailable): a frame was asked for while the daemon runs without the catalog that lists its frames"},
+  "refusalOffsetCalibrationActive": "A focus offset calibration is running. Stop it, or let it finish, then try again.",
+  "@refusalOffsetCalibrationActive": {"description": "Refusal (offset-calibration-active): autofocus, guide-camera focus, the Bahtinov readout or a second calibration was started while the filters' focus offsets are being calibrated"},
+  "refusalAnotherRoutineRunning": "{routine, select, plan{A plan is running.} polar_align{Polar alignment is running.} center{Centering is running.} end_night{End Night is running.} guiding_step{The Guiding step is running.} position_check{The check of the mount's position is running.} offset_calibration{A focus offset calibration is running.} autofocus{Autofocus is running.} bahtinov{The Bahtinov readout is running.} guide_focus{The guide camera's live focus is running.} guide_darks{The guide dark build is running.} rotation{The Rotate camera readout is running.} live_view{Live View is running.} other{A plan or another routine is using a camera or the focuser.}} Stop it, or let it finish, then try again.",
+  "@refusalAnotherRoutineRunning": {
+    "description": "Refusal (another-routine-running): the focus offset calibration or the Bahtinov readout was started while a plan or another routine holds a camera or the focuser; routine is the rig's name for it",
+    "placeholders": {"routine": {"type": "String"}}
+  },
+  "refusalDevicesNotConnected": "{missing, select, camera_focuser{The camera and the focuser are not connected.} camera_filter_wheel{The camera and the filter wheel are not connected.} focuser_filter_wheel{The focuser and the filter wheel are not connected.} other{The camera, the focuser and the filter wheel are not connected.}} Connect them, then try again.",
+  "@refusalDevicesNotConnected": {
+    "description": "Refusal (no-camera or focuser-not-connected, with more than one device missing): the focus offset calibration was started without them; missing is the devices joined by _, and anything else is all three",
+    "placeholders": {"missing": {"type": "String"}}
+  },
+  "refusalFocuserNotConnected": "No focuser is connected. Connect it, then try again.",
+  "@refusalFocuserNotConnected": {"description": "Refusal (focuser-not-connected): the focus offset calibration was started with no focuser connected"},
+  "refusalFilterWheelNotConnected": "No filter wheel is connected. Connect it, then try again.",
+  "@refusalFilterWheelNotConnected": {"description": "Refusal (filter-wheel-not-connected): the focus offset calibration was started with no filter wheel connected"},
+  "runNowhereToSaveTitle": "Can't save frames",
+  "@runNowhereToSaveTitle": {"description": "Title of the dialog when Run is refused because the storage disk is missing or full; the text under it says which"},
+  "paletteActionStartTracking": "start tracking",
+  "@paletteActionStartTracking": {"description": "Command palette (⌘K): what failed, lower case, inside \"Couldn't {action}\""},
+  "paletteActionCoolerOff": "switch the cooler off",
+  "@paletteActionCoolerOff": {"description": "Command palette (⌘K): what failed, lower case, inside \"Couldn't {action}\""},
+  "paletteDeviceNotReady": "the device is not connected, or busy with another command.",
+  "@paletteDeviceNotReady": {"description": "Command palette (⌘K): why, after \"Couldn't park the mount — \", when the command was not sent"},
   "refusalBelowHorizonLimit": "That target is at {altitude}°, below your {limit}° horizon limit. Pick a higher target, or lower the horizon limit.",
   "@refusalBelowHorizonLimit": {
     "description": "Refusal (below-horizon-limit): a GoTo to a target under the profile's horizon; altitude and limit are degrees with one decimal",
@@ -10770,11 +10993,6 @@
   "@polarReadoutCautionAltitudeWeak": {
     "description": "Polar align (Simple Mode panel and full UI): the live readout is weak in altitude for this camera position (#2072)"
   },
-  "versionMismatchWarning": "Server {server} and app {app} differ; update both from the same release.",
-  "@versionMismatchWarning": {
-    "description": "Warning on the About panel, the first-run screen and Simple Mode's version rows when the server and the app come from different X.Y release lines; {server} and {app} are versions like '1.2.0'",
-    "placeholders": {"server": {"type": "String"}, "app": {"type": "String"}}
-  },
   "polarKnobEastDirection": "Turn direction",
   "@polarKnobEastDirection": {"description": "Settings › Imaging › Polar align (#2081): the way the RA axis turns in a run (NINA's East direction)"},
   "polarKnobEastDirectionAuto": "Automatic",
@@ -10794,7 +11012,7 @@
   "poseCheckCameraGuide": "guide camera",
   "@poseCheckCameraGuide": {"description": "Mount window (#2173): the camera the plate-solve check used (only when there is no main camera), inside a sentence"},
   "poseCheckPosition": "RA {ra}, Dec {dec}",
-  "@poseCheckPosition": {"description": "Mount window (#2173): one position in the plate-solve result; {ra} and {dec} are formatted coordinates", "placeholders": {"ra": {"type": "String"}, "dec": {"type": "String"}}},
+  "@poseCheckPosition": {"description": "One position on the sky: in the Mount window's plate-solve result (#2173), and while and after Stop Mount; {ra} and {dec} are formatted coordinates", "placeholders": {"ra": {"type": "String"}, "dec": {"type": "String"}}},
   "poseCheckTrusted": "The sky agrees with the mount (checked with the {camera}): its position is trusted again.",
   "@poseCheckTrusted": {"description": "Mount window (#2173): the plate solve matched the mount and its pier side; the unverified flag cleared", "placeholders": {"camera": {"type": "String"}}},
   "poseCheckMismatch": "The mount reads {mount}, the sky says {sky} (Δ {delta}°). Checked with the {camera}.",
@@ -10975,7 +11193,7 @@
   "@settingsAll": {
     "description": "Simple Mode: the link at the foot of Settings, and its search hit, to every settings page Ara has (the full UI's pages); title of that page, and tooltip of the button from a page back to the list. Other strings name it in a path: 'Set in All settings › When to stop.'"
   },
-  "searchWordsSettingsAll": "advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats",
+  "searchWordsSettingsAll": "advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats software updates versions",
   "@searchWordsSettingsAll": {
     "description": "Simple Mode search panel: never shown: space-separated lower-case words that also find All settings; translate as search words people might type"
   },
@@ -11145,6 +11363,36 @@
   "@preSleepAnswered": {"description": "Pre-flight check button once it was answered"},
   "preSleepAllGood": "All good for tonight",
   "@preSleepAllGood": {"description": "Pre-flight check button that answers it for the night"},
+  "preSleepCardTitle": "Tonight's sequence — pre-flight check",
+  "@preSleepCardTitle": {"description": "Pre-flight check: heading over its lines"},
+  "preSleepFlips": "Planned meridian flips tonight:",
+  "@preSleepFlips": {"description": "Pre-flight check: heading over the flips"},
+  "preSleepFlipsNoneActive": "None for the active target before dawn.",
+  "@preSleepFlipsNoneActive": {"description": "Pre-flight check: no flip tonight, and later targets are not forecast"},
+  "preSleepFlipsNone": "None forecast — nothing is running, or the active target has already crossed.",
+  "@preSleepFlipsNone": {"description": "Pre-flight check: no flip tonight"},
+  "preSleepFlip": "• {time} — {target} (alt {altitude}° at flip, {standing, select, below_floor{BELOW the hard floor — the flip will be refused} soft_warning{below the soft warning, above the hard floor} other{OK}})",
+  "@preSleepFlip": {"description": "Pre-flight check: one flip. standing is the rig's own word for its altitude: below the hard floor Ara refuses the flip, below the soft warning it only warns", "placeholders": {"time": {"type": "String"}, "target": {"type": "String"}, "altitude": {"type": "int"}, "standing": {"type": "String"}}},
+  "preSleepUnforecast": "{count, plural, =1{1 more target in the sequence is not forecast (only the active target is).} other{{count} more targets in the sequence are not forecast (only the active target is).}}",
+  "@preSleepUnforecast": {"description": "Pre-flight check, under the flips: targets whose flip is not worked out", "placeholders": {"count": {"type": "int"}}},
+  "preSleepHours": "Unattended hours: {start} — {end}",
+  "@preSleepHours": {"description": "Pre-flight check: the hours the user set, e.g. 23:00 — 06:30", "placeholders": {"start": {"type": "String"}, "end": {"type": "String"}}},
+  "preSleepHoursSun": "Unattended hours: astronomical darkness (the sun decides)",
+  "@preSleepHoursSun": {"description": "Pre-flight check: no hours set, so they follow the sun"},
+  "preSleepAlarmNone": "Alarm device: no client connected",
+  "@preSleepAlarmNone": {"description": "Pre-flight check: the phone or computer that will sound the alarm; none is connected"},
+  "preSleepAlarmOn": "Alarm device: {device} (alarm sound on)",
+  "@preSleepAlarmOn": {"description": "Pre-flight check: the phone or computer that will sound the alarm", "placeholders": {"device": {"type": "String"}}},
+  "preSleepAlarmOff": "Alarm device: {device} — alarm sound is OFF",
+  "@preSleepAlarmOff": {"description": "Pre-flight check: the phone or computer that would sound the alarm, with its sound off", "placeholders": {"device": {"type": "String"}}},
+  "preSleepCheckedAt": "Checked at {time}. The solver is checked for presence, not test-solved; the slew rate is not verified.",
+  "@preSleepCheckedAt": {"description": "Pre-flight check: when it was made and what it does not cover", "placeholders": {"time": {"type": "String"}}},
+  "preSleepAdjust": "Adjust",
+  "@preSleepAdjust": {"description": "Bedtime window (full UI): button that opens the check on the Checklist tab"},
+  "preSleepBed": "All good — let me go to bed",
+  "@preSleepBed": {"description": "Bedtime window (full UI): button that answers the check for the night"},
+  "preSleepBedAnyway": "I know — let me go to bed",
+  "@preSleepBedAnyway": {"description": "Bedtime window (full UI): the same button when something failed the check"},
   "helpTitle": "Help / Report a bug",
   "@helpTitle": {"description": "Title of the help window and of Simple Mode's help page, and the link to it"},
   "helpBody": "Found a bug or have a question? Open an issue on GitHub. The Copy diagnostics button below puts the build info on your clipboard — paste it into the issue body so we have context.",
@@ -12908,7 +13156,7 @@
   "@boxProblemClock": {"description": "Set-up page, the reason"},
   "boxProblemSpace": "The SBC has too little free space. Free some space or use a larger card, then try again.",
   "@boxProblemSpace": {"description": "Set-up page, the reason"},
-  "boxProblemApt": "The SBC refused to install the packages. Restart the SBC, then try again.",
+  "boxProblemApt": "The SBC could not install the packages.",
   "@boxProblemApt": {"description": "Set-up page, the reason"},
   "boxProblemStart": "Ara is installed, but it did not start. Restart the SBC, then try again.",
   "@boxProblemStart": {"description": "Set-up page, the reason"},
@@ -12929,5 +13177,89 @@
   "boxProblemSilent": "Ara is installed, but it does not answer yet. Restart the SBC, then try again.",
   "@boxProblemSilent": {"description": "Set-up page, the reason"},
   "boxProblemUnknown": "The SBC says: {words}",
-  "@boxProblemUnknown": {"description": "Set-up page, the reason in the SBC's own English words, when the app does not know its code", "placeholders": {"words": {"type": "String"}}}
+  "@boxProblemUnknown": {"description": "Set-up page, the reason in the SBC's own English words, where only it knows more", "placeholders": {"words": {"type": "String"}}},
+  "softwareTitle": "Software & updates",
+  "@softwareTitle": {"description": "The page's name in the list of settings and over the page. versionServerOlder names it too: keep the two the same"},
+  "softwareNotInstalled": "not installed",
+  "@softwareNotInstalled": {"description": "Software & updates page, beside a part that the SBC lacks"},
+  "softwareNew": "New: {version}",
+  "@softwareNew": {"description": "Software & updates page, under a part that has a newer version", "placeholders": {"version": {"type": "String"}}},
+  "softwareAhead": "{part} is newer than the released version. It stays as it is.",
+  "@softwareAhead": {"description": "Software & updates page, a hand-built part", "placeholders": {"part": {"type": "String"}}},
+  "softwareNotOnServer": "The download server does not have {part} for this SBC.",
+  "@softwareNotOnServer": {"description": "Software & updates page, after a good check", "placeholders": {"part": {"type": "String"}}},
+  "softwareUpToDate": "Everything is up to date",
+  "@softwareUpToDate": {"description": "Software & updates page, the headline"},
+  "softwareReady": "An update is ready",
+  "@softwareReady": {"description": "Software & updates page, the headline; also the tooltip of the Settings button, after a full stop"},
+  "softwareMissing": "A part of Ara is missing",
+  "@softwareMissing": {"description": "Software & updates page, the headline when the SBC lacks a part of Ara"},
+  "softwareReadyHint": "Your settings are saved first. The rig can’t be used until the update is done. If it does not work, the old versions come back by themselves where possible.",
+  "@softwareReadyHint": {"description": "Software & updates page, before Update now"},
+  "softwareUpdateNow": "Update now",
+  "@softwareUpdateNow": {"description": "Software & updates page, the button"},
+  "softwareCheckAgain": "Check again",
+  "@softwareCheckAgain": {"description": "Software & updates page, the quiet button"},
+  "softwareChecking": "Looking for updates…",
+  "@softwareChecking": {"description": "Software & updates page"},
+  "softwareNoInternet": "The SBC has no internet for updates. Ara works without it.",
+  "@softwareNoInternet": {"description": "Software & updates page, a grey line: this is normal at a dark site"},
+  "softwareClockWrong": "The SBC’s clock is wrong, so it can’t look for updates. Connect it to the internet, wait a minute, then check again.",
+  "@softwareClockWrong": {"description": "Software & updates page, a grey line"},
+  "softwareChecksOff": "This SBC does not look for updates. That is switched off in AlpacaBridge.",
+  "@softwareChecksOff": {"description": "Software & updates page, a grey line"},
+  "softwareNoAnswer": "The app can’t look for updates, because AlpacaBridge does not answer on this SBC.",
+  "@softwareNoAnswer": {"description": "Software & updates page, a grey line"},
+  "softwareNoRig": "Connect to your rig to see what is installed on it.",
+  "@softwareNoRig": {"description": "Software & updates page, without a rig"},
+  "softwareTooOld": "AlpacaBridge on this SBC is too old to update Ara, and there is no newer one to download.",
+  "@softwareTooOld": {"description": "Software & updates page"},
+  "softwareBridgeDone": "AlpacaBridge is updated",
+  "@softwareBridgeDone": {"description": "Software & updates page, the headline when only AlpacaBridge itself could be updated"},
+  "softwareBridgeOnly": "It can’t update Ara from the app yet. Check again later.",
+  "@softwareBridgeOnly": {"description": "Software & updates page, under the headline that AlpacaBridge is updated"},
+  "softwareCannot": "This SBC can’t be updated from the app, because AlpacaBridge was not installed as a package.",
+  "@softwareCannot": {"description": "Software & updates page"},
+  "softwareAsking": "Asking whether the rig is free…",
+  "@softwareAsking": {"description": "Software & updates page, right after Update now"},
+  "softwareUpdating": "The SBC is being updated",
+  "@softwareUpdating": {"description": "The SBC gets new software: the page, the card over a page, Monitor and the status bar"},
+  "softwareUpdatingShort": "Updating",
+  "@softwareUpdatingShort": {"description": "The status strip of Simple while the SBC is updated, in place of \"Rig not connected\""},
+  "softwarePartTwo": "Step 2 of 2: updating the rest",
+  "@softwarePartTwo": {"description": "Software & updates page, after AlpacaBridge was updated first"},
+  "softwareStepSave": "Save your settings",
+  "@softwareStepSave": {"description": "Software & updates page, a step"},
+  "softwarePuttingBack": "The update did not work. The old versions are coming back.",
+  "@softwarePuttingBack": {"description": "Software & updates page"},
+  "softwareLost": "The SBC has not answered for a long time. Check its power and its network.",
+  "@softwareLost": {"description": "Set-up page, Software & updates page and the Connect card, when a run went silent for minutes"},
+  "softwareDone": "The update is done",
+  "@softwareDone": {"description": "Software & updates page, the headline"},
+  "softwareRefused": "The update did not start",
+  "@softwareRefused": {"description": "Software & updates page, the headline when nothing was changed"},
+  "softwareFailed": "The update did not work",
+  "@softwareFailed": {"description": "Software & updates page, the headline"},
+  "softwareBack": "The old versions and your settings are back.",
+  "@softwareBack": {"description": "Software & updates page and the Connect card"},
+  "softwareNotBack": "Not every old version came back, so the rig may not work. Update again to repair it.",
+  "@softwareNotBack": {"description": "Software & updates page and the Connect card"},
+  "softwareStartFailed": "A new version did not start.",
+  "@softwareStartFailed": {"description": "Software & updates page, why the update failed"},
+  "softwarePartSilent": "A part does not answer",
+  "@softwarePartSilent": {"description": "Software & updates page, the headline when everything else is installed and runs"},
+  "softwarePartSilentHint": "{part} does not answer. Restart the SBC, then try again.",
+  "@softwarePartSilentHint": {"description": "Software & updates page, under the headline that a part does not answer", "placeholders": {"part": {"type": "String"}}},
+  "softwareInterrupted": "The update was interrupted, perhaps by a power cut.",
+  "@softwareInterrupted": {"description": "Software & updates page, why the update failed"},
+  "boxProblemRigUnclear": "Ara Server does not say clearly whether the rig is free. Switching the SBC off and on may help.",
+  "@boxProblemRigUnclear": {"description": "Set-up page and Software & updates page, the reason"},
+  "boxProblemNotStarted": "The SBC did not hear the start. Try again.",
+  "@boxProblemNotStarted": {"description": "Set-up page and Software & updates page, the reason"},
+  "versionAppOlder": "This app ({app}) is older than Ara on the SBC ({server}). Update the app.",
+  "@versionAppOlder": {"description": "App and SBC come from different release lines", "placeholders": {"app": {"type": "String"}, "server": {"type": "String"}}},
+  "versionServerOlder": "Ara on the SBC ({server}) is older than this app ({app}). Update the SBC in Settings, under Software & updates.",
+  "@versionServerOlder": {"description": "App and SBC come from different release lines", "placeholders": {"server": {"type": "String"}, "app": {"type": "String"}}},
+  "versionTestBuild": "Ara on the SBC ({server}) and this app ({app}) have different versions, and one of them is a test build.",
+  "@versionTestBuild": {"description": "App and SBC come from different release lines, and the number of one of them is that of a test build", "placeholders": {"server": {"type": "String"}, "app": {"type": "String"}}}
 }

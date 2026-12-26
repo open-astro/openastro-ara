@@ -55,7 +55,7 @@ lib/state/settings/settings_search.dart 25
 lib/widgets/auto_flats_prompt_listener.dart 10
 lib/widgets/backup/backup_restore_modal.dart 27
 lib/widgets/backup_stream_chip.dart 2
-lib/widgets/command_palette.dart 14
+lib/widgets/command_palette.dart 12
 lib/widgets/equipment/alpaca_chooser_dialog.dart 3
 lib/widgets/equipment/alpaca_device_row.dart 3
 lib/widgets/equipment/cooler_controls.dart 8
@@ -95,7 +95,6 @@ lib/widgets/library/load_more_button.dart 1
 lib/widgets/library/mosaics_section.dart 1
 lib/widgets/manual_filter_swap_listener.dart 4
 lib/widgets/plan_offline_button.dart 2
-lib/widgets/preflight/preflight_checklist_card.dart 12
 lib/widgets/profile/delete_profile_dialog.dart 7
 lib/widgets/profile/profile_import_flow.dart 10
 lib/widgets/sequencer/optimal_sub_advisor.dart 11
@@ -108,13 +107,11 @@ lib/widgets/sequencer/sequence_field_editor.dart 14
 lib/widgets/sequencer/sequence_load_dialog.dart 19
 lib/widgets/sequencer/sequence_new_dialog.dart 9
 lib/widgets/sequencer/sequencer_palette.dart 1
-lib/widgets/sequencer/sequencer_toolbar.dart 55
+lib/widgets/sequencer/sequencer_toolbar.dart 46
 lib/widgets/sequencer/target_plan_dialog.dart 13
-lib/widgets/session_ended_summary_listener.dart 5
 lib/widgets/settings/auto_connect_row.dart 1
 lib/widgets/settings/section_panel.dart 1
 lib/widgets/settings/time_sync_section.dart 35
-lib/widgets/settings_gear_button.dart 1
 lib/widgets/sky_atlas/data_manager_modal.dart 27
 lib/widgets/sky_atlas/optimal_sub_calculator_dialog.dart 16
 lib/widgets/sky_atlas/planning_visuals.dart 2
@@ -130,11 +127,9 @@ lib/widgets/stats/charts/calendar_heatmap.dart 7
 lib/widgets/stats/charts/chart_stale_chip.dart 1
 lib/widgets/stats/overview_section.dart 3
 lib/widgets/status_indicator.dart 1
-lib/widgets/stop_mount_overlay.dart 16
 lib/widgets/storage/fits_header_reference.dart 15
 lib/widgets/storage/server_folder_picker.dart 16
 lib/widgets/storage/sky_photo_cache_row.dart 4
 lib/widgets/storage/storage_copy_dialog.dart 26
 lib/widgets/support/bug_report_card.dart 1
 lib/widgets/support/client_log_card.dart 2
-lib/widgets/support/daemon_restart_card.dart 9

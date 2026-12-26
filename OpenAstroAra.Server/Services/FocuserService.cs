@@ -54,13 +54,16 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
     private FocuserCapabilitiesDto? _capabilities;
     private FocuserStateDto _runtime = IdleRuntime;
     // #1541 — direction (+1 out / -1 in) of the last move, 0 until one is made on this connection; and whether a
-    // compensated move is in flight (reported as `backlash_compensating` until a refresh reads IsMoving false). Both under _gate.
+    // compensated move is in flight (reported as `backlash_compensating` until a read after it says IsMoving false). Both under _gate.
     private int _lastDirection;
     // Sum of the backlash steps added so far (absolute focusers): hardware position = reported position + this.
     private int _backlashOffset;
     private bool _compensating;
     // Odd while a compensated Move call is in flight: only a read that starts and commits on one even value may clear the flag.
     private int _moveSequence;
+    // Goes up when a move was sent, when a move that the caller waits for has settled, and at a new zero. A runtime read
+    // that began before the last of these holds an old position, and _backlashOffset may no longer fit it: it is dropped.
+    private int _positionChanges;
 
     public FocuserService(ILogger<FocuserService>? logger = null, EquipmentEventPublisher? events = null,
             IEquipmentFaultSink? faults = null, IProfileStore? profiles = null) {
@@ -175,9 +178,12 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
         await Task.Run(() => client.Action(action, string.Empty), CancellationToken.None).ConfigureAwait(false);
         if (action == SetZeroAction) {
             // The hardware's count starts again at 0: no backlash steps are in it any more.
-            lock (_gate) { _backlashOffset = 0; }
+            lock (_gate) {
+                _backlashOffset = 0;
+                _positionChanges++;
+            }
         }
-        _lifecycle.Refresh();
+        _lifecycle.RequestRefresh();
         return Accepted(operationType, idempotencyKey);
     }
 
@@ -216,7 +222,7 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
                 try { client.TempComp = tc; } catch (Exception ex) { LogTempCompIgnored(ex); }
             }
             MoveCompensated(client, target);
-            _lifecycle.Refresh(); // surface IsMoving/Position promptly
+            _lifecycle.RequestRefresh(); // surface IsMoving/Position promptly
         } catch (Exception ex) {
             LogMoveFailed(ex, target);
         }
@@ -225,10 +231,11 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
     // The runtime read the lifecycle runs each tick; capabilities are read here too until they are known.
     private DeviceRead ReadRuntime(IFocuserDevice client) {
         FocuserCapabilitiesDto? knownCaps;
-        int sequence;
+        int sequence, changes;
         lock (_gate) {
             knownCaps = _capabilities;
             sequence = _moveSequence;
+            changes = _positionChanges;
         }
         var runtime = ReadRuntime(client, out var readError);
         var caps = knownCaps is null ? ReadCapabilities(client) : null;
@@ -239,13 +246,16 @@ public sealed partial class FocuserService : IFocuserService, IRetainedDeviceSou
         // drivers answer with a plain error instead): only an absolute focuser's Position is essential.
         var essential = (knownCaps?.AbsoluteFocuser ?? true) ? readError : null;
         return new DeviceRead(essential, CommitLocked: () => {
+            if (caps is not null) {
+                _capabilities = caps;
+            }
+            if (changes != _positionChanges) {
+                return; // read before the last change: the refresh after it tells
+            }
             if (runtime.State != "moving" && sequence == _moveSequence && sequence % 2 == 0) {
                 _compensating = false; // the compensated move has settled (this read started after its dispatch)
             }
             _runtime = FocuserBacklash.Report(runtime with { Position = runtime.Position - _backlashOffset }, _compensating);
-            if (caps is not null) {
-                _capabilities = caps;
-            }
         });
     }
 

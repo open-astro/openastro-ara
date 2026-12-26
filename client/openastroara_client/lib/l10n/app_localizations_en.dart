@@ -992,6 +992,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get polarStart => 'Start Polar Alignment';
 
   @override
+  String get polarTapShutter => 'Tap the shutter to start Polar align';
+
+  @override
   String get polarStop => 'Stop';
 
   @override
@@ -1522,6 +1525,107 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shellOk => 'OK';
 
   @override
+  String get morningTitleFinished => 'Session finished overnight';
+
+  @override
+  String get morningTitleErrors => 'Session ended with errors';
+
+  @override
+  String get morningTitleNeedsYou => 'Session paused — the rig needs you';
+
+  @override
+  String get morningTitleEnded => 'Session ended overnight';
+
+  @override
+  String get morningUnnamed => 'Your sequence';
+
+  @override
+  String morningCompletedAt(String name, String time) {
+    return '$name ran to completion at $time.';
+  }
+
+  @override
+  String morningCompleted(String name) {
+    return '$name ran to completion.';
+  }
+
+  @override
+  String morningErrorsAt(String name, String time) {
+    return '$name ended with errors at $time.';
+  }
+
+  @override
+  String morningErrors(String name) {
+    return '$name ended with errors.';
+  }
+
+  @override
+  String morningFailedAt(String name, String time) {
+    return '$name failed at $time.';
+  }
+
+  @override
+  String morningFailed(String name) {
+    return '$name failed.';
+  }
+
+  @override
+  String morningStoppedAt(String name, String time) {
+    return '$name was stopped at $time.';
+  }
+
+  @override
+  String morningStopped(String name) {
+    return '$name was stopped.';
+  }
+
+  @override
+  String morningPausedAt(String name, String time) {
+    return '$name paused and is waiting for you; the rig was dealt with at $time. Resume it or stop it.';
+  }
+
+  @override
+  String morningPaused(String name) {
+    return '$name paused and is waiting for you — resume it or stop it.';
+  }
+
+  @override
+  String morningEndedAt(String name, String time) {
+    return '$name ended at $time.';
+  }
+
+  @override
+  String morningEnded(String name) {
+    return '$name ended.';
+  }
+
+  @override
+  String morningFrames(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count frames captured',
+      one: '1 frame captured',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get morningWhatHappened => 'What happened';
+
+  @override
+  String get morningNoWarnings => 'No warnings were raised during the run.';
+
+  @override
+  String get morningReview => 'Review details';
+
+  @override
+  String get morningOpenRun => 'Open the run';
+
+  @override
+  String get morningGotIt => 'Got it';
+
+  @override
   String get shellBedtimeTitle => 'Before you sleep';
 
   @override
@@ -1756,6 +1860,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get planPickTargetFirst => 'Pick a target first';
+
+  @override
+  String get planTapShutter => 'Tap the shutter to start the plan';
 
   @override
   String get planStartImaging => 'Start imaging';
@@ -2371,6 +2478,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planVerifyingPosition => 'Taking a 2 s picture…';
 
   @override
+  String verifySolved(String position) {
+    return 'Image solved: $position';
+  }
+
+  @override
+  String get verifyNotSolved => 'Image did not solve.';
+
+  @override
+  String verifyMountReports(String position) {
+    return 'Mount reports: $position';
+  }
+
+  @override
+  String verifyAimedAt(String position) {
+    return 'Slew was aimed at: $position';
+  }
+
+  @override
+  String verifyOffset(String position, String amount) {
+    return '$position ($amount off)';
+  }
+
+  @override
+  String get verifyUnknown => 'unknown';
+
+  @override
   String get planKeepImaging => 'Keep imaging';
 
   @override
@@ -2400,6 +2533,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planActionPutBack => 'put it back';
 
   @override
+  String get planActionEndFlats => 'add the end-of-night flats';
+
+  @override
   String get planActionReorder => 'reorder the queue';
 
   @override
@@ -2421,7 +2557,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planActionStop => 'stop the run';
 
   @override
-  String get planRunEnding => 'The run is ending; this target can\'t join it.';
+  String get planRunEnding =>
+      'The run is ending; this target can\'t join it. To image again, stop the run, then start a new plan.';
 
   @override
   String get planQueueBusy =>
@@ -2482,6 +2619,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String estopFailed(String error) {
     return 'EMERGENCY STOP FAILED — $error Check your rig manually.';
   }
+
+  @override
+  String get estopSendAgain => 'Send again';
+
+  @override
+  String get estopUnderWay => 'Stopping the mount and the camera…';
 
   @override
   String get estopActionReach => 'reach the rig';
@@ -3030,6 +3173,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get focusStopBahtinov => 'Stop the Bahtinov readout';
 
   @override
+  String get focusTapShutter => 'Tap the shutter to start Autofocus';
+
+  @override
+  String get focusTapShutterBahtinov =>
+      'Tap the shutter to start the Bahtinov readout';
+
+  @override
+  String get focusTapShutterOffsets =>
+      'Tap the shutter to calibrate the focus offsets';
+
+  @override
+  String get focusTapShutterGuide =>
+      'Tap the shutter to start the guide camera\'s live focus';
+
+  @override
   String focusWeakFitShort(String r2) {
     return 'Weak curve fit (R² $r2): run again if the sky has settled.';
   }
@@ -3245,6 +3403,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get guideTapShutter =>
       'Tap the shutter to start guiding. It calibrates first when needed.';
+
+  @override
+  String get guideTapShutterShort => 'Tap the shutter to start guiding';
 
   @override
   String get guideConnectFirst =>
@@ -4426,6 +4587,58 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get stopMountSlewing => 'Mount is slewing';
+
+  @override
+  String stopMountSlewingTo(String position) {
+    return 'Mount is slewing to $position';
+  }
+
+  @override
+  String get stopMountButton => '⛔ STOP MOUNT';
+
+  @override
+  String get stopMountStopping => 'STOPPING…';
+
+  @override
+  String get stopMountNoPausedRun =>
+      'No paused run to act on — nothing was running, or the pause has not landed yet. Use the Sequence tab for sequence control.';
+
+  @override
+  String get stopMountTitle => 'Mount stopped at user request';
+
+  @override
+  String stopMountPosition(String position) {
+    return 'Current position: $position';
+  }
+
+  @override
+  String get stopMountPositionUnknown => 'Current position: unknown';
+
+  @override
+  String get stopMountBody =>
+      'Any running sequence pauses; a frame or flat set in progress finishes first. Cooler, guider, and other equipment are still running. Verify the mount is in a safe position before resuming.';
+
+  @override
+  String get stopMountVerify => 'Verify Position — show me an image';
+
+  @override
+  String get stopMountVerifying => 'Taking a 2 s image and solving…';
+
+  @override
+  String get stopMountVerifyNoServer =>
+      'No server connection — cannot take a verification image.';
+
+  @override
+  String get stopMountResume => 'Resume sequence';
+
+  @override
+  String get stopMountEndSession => 'End session';
+
+  @override
+  String get stopMountClose => 'Close';
+
+  @override
   String get focusChartFirstProbe => 'Waiting for the first probe…';
 
   @override
@@ -5172,6 +5385,41 @@ class AppLocalizationsEn extends AppLocalizations {
   String get actionRestartRig => 'restart your rig';
 
   @override
+  String get actionCancelRestart => 'cancel the restart';
+
+  @override
+  String get actionReadPendingRestart => 'check whether a restart is waiting';
+
+  @override
+  String get serverRestartHeading => 'Server maintenance';
+
+  @override
+  String get serverRestartWhenIdle => 'Restart when idle';
+
+  @override
+  String get serverRestartWaits => 'Restarts when the rig is idle';
+
+  @override
+  String get serverRestartQueued =>
+      'Queued — the server restarts when the rig is idle.';
+
+  @override
+  String get serverRestartRequested => 'Restart requested — reconnecting…';
+
+  @override
+  String get serverRestartNow => 'Restart now…';
+
+  @override
+  String get serverRestartNowTitle => 'Restart the server now?';
+
+  @override
+  String get serverRestartNowBody =>
+      'Any running sequence, capture or guiding session stops immediately. Ara reconnects on its own once the server is back (usually a few seconds).';
+
+  @override
+  String get serverRestartNowConfirm => 'Restart now';
+
+  @override
   String get actionResumeSequence => 'resume the sequence';
 
   @override
@@ -5337,6 +5585,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get calibrationShutterStop => 'Stop calibration';
+
+  @override
+  String get calibrationTapShutterFlats => 'Tap the shutter to take the flats';
+
+  @override
+  String get calibrationTapShutterDarks =>
+      'Tap the shutter to take the darks and bias you need';
+
+  @override
+  String get calibrationTapShutterGuideDarks =>
+      'Tap the shutter to take the guide camera\'s darks';
+
+  @override
+  String get calibrationTapShutterGuideDefects =>
+      'Tap the shutter to map the guide camera\'s bad pixels';
 
   @override
   String get calibrationNothingMissing => 'Nothing missing.';
@@ -8157,7 +8420,84 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get refusalStorageUnavailable =>
-      'The storage disk is missing. Plug it back in, then try again.';
+      'There is no storage disk. Plug in your disk, or choose one in Storage settings, then try again.';
+
+  @override
+  String refusalStorageFull(String free) {
+    return 'The storage disk is full: $free GB free. Free some space, or choose another disk in Storage settings, then try again.';
+  }
+
+  @override
+  String get refusalBahtinovFocusActive =>
+      'The Bahtinov readout is running. Finish it and take the mask off, then try again.';
+
+  @override
+  String get refusalNoTargetInHand =>
+      'The plan is not on a target right now, so there is none to skip.';
+
+  @override
+  String get refusalFrameCatalogUnavailable =>
+      'Ara on your rig cannot add frames to its library right now. Restart Ara on your rig, then try again.';
+
+  @override
+  String get refusalOffsetCalibrationActive =>
+      'A focus offset calibration is running. Stop it, or let it finish, then try again.';
+
+  @override
+  String refusalAnotherRoutineRunning(String routine) {
+    String _temp0 = intl.Intl.selectLogic(routine, {
+      'plan': 'A plan is running.',
+      'polar_align': 'Polar alignment is running.',
+      'center': 'Centering is running.',
+      'end_night': 'End Night is running.',
+      'guiding_step': 'The Guiding step is running.',
+      'position_check': 'The check of the mount\'s position is running.',
+      'offset_calibration': 'A focus offset calibration is running.',
+      'autofocus': 'Autofocus is running.',
+      'bahtinov': 'The Bahtinov readout is running.',
+      'guide_focus': 'The guide camera\'s live focus is running.',
+      'guide_darks': 'The guide dark build is running.',
+      'rotation': 'The Rotate camera readout is running.',
+      'live_view': 'Live View is running.',
+      'other': 'A plan or another routine is using a camera or the focuser.',
+    });
+    return '$_temp0 Stop it, or let it finish, then try again.';
+  }
+
+  @override
+  String refusalDevicesNotConnected(String missing) {
+    String _temp0 = intl.Intl.selectLogic(missing, {
+      'camera_focuser': 'The camera and the focuser are not connected.',
+      'camera_filter_wheel':
+          'The camera and the filter wheel are not connected.',
+      'focuser_filter_wheel':
+          'The focuser and the filter wheel are not connected.',
+      'other':
+          'The camera, the focuser and the filter wheel are not connected.',
+    });
+    return '$_temp0 Connect them, then try again.';
+  }
+
+  @override
+  String get refusalFocuserNotConnected =>
+      'No focuser is connected. Connect it, then try again.';
+
+  @override
+  String get refusalFilterWheelNotConnected =>
+      'No filter wheel is connected. Connect it, then try again.';
+
+  @override
+  String get runNowhereToSaveTitle => 'Can\'t save frames';
+
+  @override
+  String get paletteActionStartTracking => 'start tracking';
+
+  @override
+  String get paletteActionCoolerOff => 'switch the cooler off';
+
+  @override
+  String get paletteDeviceNotReady =>
+      'the device is not connected, or busy with another command.';
 
   @override
   String refusalBelowHorizonLimit(String altitude, String limit) {
@@ -8807,11 +9147,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The camera points nearly due east or west of the pole, where this readout reads the altitude bolt poorly. Trust the result after Done, or start again with the scope nearer the pole.';
 
   @override
-  String versionMismatchWarning(String server, String app) {
-    return 'Server $server and app $app differ; update both from the same release.';
-  }
-
-  @override
   String get polarKnobEastDirection => 'Turn direction';
 
   @override
@@ -9153,7 +9488,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get searchWordsSettingsAll =>
-      'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats';
+      'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats software updates versions';
 
   @override
   String get deviceClearanceLimitChange => 'Change the clearance limit';
@@ -9402,6 +9737,83 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get preSleepAllGood => 'All good for tonight';
+
+  @override
+  String get preSleepCardTitle => 'Tonight\'s sequence — pre-flight check';
+
+  @override
+  String get preSleepFlips => 'Planned meridian flips tonight:';
+
+  @override
+  String get preSleepFlipsNoneActive =>
+      'None for the active target before dawn.';
+
+  @override
+  String get preSleepFlipsNone =>
+      'None forecast — nothing is running, or the active target has already crossed.';
+
+  @override
+  String preSleepFlip(
+    String time,
+    String target,
+    int altitude,
+    String standing,
+  ) {
+    String _temp0 = intl.Intl.selectLogic(standing, {
+      'below_floor': 'BELOW the hard floor — the flip will be refused',
+      'soft_warning': 'below the soft warning, above the hard floor',
+      'other': 'OK',
+    });
+    return '• $time — $target (alt $altitude° at flip, $_temp0)';
+  }
+
+  @override
+  String preSleepUnforecast(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count more targets in the sequence are not forecast (only the active target is).',
+      one: '1 more target in the sequence is not forecast (only the active target is).',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String preSleepHours(String start, String end) {
+    return 'Unattended hours: $start — $end';
+  }
+
+  @override
+  String get preSleepHoursSun =>
+      'Unattended hours: astronomical darkness (the sun decides)';
+
+  @override
+  String get preSleepAlarmNone => 'Alarm device: no client connected';
+
+  @override
+  String preSleepAlarmOn(String device) {
+    return 'Alarm device: $device (alarm sound on)';
+  }
+
+  @override
+  String preSleepAlarmOff(String device) {
+    return 'Alarm device: $device — alarm sound is OFF';
+  }
+
+  @override
+  String preSleepCheckedAt(String time) {
+    return 'Checked at $time. The solver is checked for presence, not test-solved; the slew rate is not verified.';
+  }
+
+  @override
+  String get preSleepAdjust => 'Adjust';
+
+  @override
+  String get preSleepBed => 'All good — let me go to bed';
+
+  @override
+  String get preSleepBedAnyway => 'I know — let me go to bed';
 
   @override
   String get helpTitle => 'Help / Report a bug';
@@ -11976,8 +12388,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'The SBC has too little free space. Free some space or use a larger card, then try again.';
 
   @override
-  String get boxProblemApt =>
-      'The SBC refused to install the packages. Restart the SBC, then try again.';
+  String get boxProblemApt => 'The SBC could not install the packages.';
 
   @override
   String get boxProblemStart =>
@@ -12018,5 +12429,160 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String boxProblemUnknown(String words) {
     return 'The SBC says: $words';
+  }
+
+  @override
+  String get softwareTitle => 'Software & updates';
+
+  @override
+  String get softwareNotInstalled => 'not installed';
+
+  @override
+  String softwareNew(String version) {
+    return 'New: $version';
+  }
+
+  @override
+  String softwareAhead(String part) {
+    return '$part is newer than the released version. It stays as it is.';
+  }
+
+  @override
+  String softwareNotOnServer(String part) {
+    return 'The download server does not have $part for this SBC.';
+  }
+
+  @override
+  String get softwareUpToDate => 'Everything is up to date';
+
+  @override
+  String get softwareReady => 'An update is ready';
+
+  @override
+  String get softwareMissing => 'A part of Ara is missing';
+
+  @override
+  String get softwareReadyHint =>
+      'Your settings are saved first. The rig can’t be used until the update is done. If it does not work, the old versions come back by themselves where possible.';
+
+  @override
+  String get softwareUpdateNow => 'Update now';
+
+  @override
+  String get softwareCheckAgain => 'Check again';
+
+  @override
+  String get softwareChecking => 'Looking for updates…';
+
+  @override
+  String get softwareNoInternet =>
+      'The SBC has no internet for updates. Ara works without it.';
+
+  @override
+  String get softwareClockWrong =>
+      'The SBC’s clock is wrong, so it can’t look for updates. Connect it to the internet, wait a minute, then check again.';
+
+  @override
+  String get softwareChecksOff =>
+      'This SBC does not look for updates. That is switched off in AlpacaBridge.';
+
+  @override
+  String get softwareNoAnswer =>
+      'The app can’t look for updates, because AlpacaBridge does not answer on this SBC.';
+
+  @override
+  String get softwareNoRig =>
+      'Connect to your rig to see what is installed on it.';
+
+  @override
+  String get softwareTooOld =>
+      'AlpacaBridge on this SBC is too old to update Ara, and there is no newer one to download.';
+
+  @override
+  String get softwareBridgeDone => 'AlpacaBridge is updated';
+
+  @override
+  String get softwareBridgeOnly =>
+      'It can’t update Ara from the app yet. Check again later.';
+
+  @override
+  String get softwareCannot =>
+      'This SBC can’t be updated from the app, because AlpacaBridge was not installed as a package.';
+
+  @override
+  String get softwareAsking => 'Asking whether the rig is free…';
+
+  @override
+  String get softwareUpdating => 'The SBC is being updated';
+
+  @override
+  String get softwareUpdatingShort => 'Updating';
+
+  @override
+  String get softwarePartTwo => 'Step 2 of 2: updating the rest';
+
+  @override
+  String get softwareStepSave => 'Save your settings';
+
+  @override
+  String get softwarePuttingBack =>
+      'The update did not work. The old versions are coming back.';
+
+  @override
+  String get softwareLost =>
+      'The SBC has not answered for a long time. Check its power and its network.';
+
+  @override
+  String get softwareDone => 'The update is done';
+
+  @override
+  String get softwareRefused => 'The update did not start';
+
+  @override
+  String get softwareFailed => 'The update did not work';
+
+  @override
+  String get softwareBack => 'The old versions and your settings are back.';
+
+  @override
+  String get softwareNotBack =>
+      'Not every old version came back, so the rig may not work. Update again to repair it.';
+
+  @override
+  String get softwareStartFailed => 'A new version did not start.';
+
+  @override
+  String get softwarePartSilent => 'A part does not answer';
+
+  @override
+  String softwarePartSilentHint(String part) {
+    return '$part does not answer. Restart the SBC, then try again.';
+  }
+
+  @override
+  String get softwareInterrupted =>
+      'The update was interrupted, perhaps by a power cut.';
+
+  @override
+  String get boxProblemRigUnclear =>
+      'Ara Server does not say clearly whether the rig is free. Switching the SBC off and on may help.';
+
+  @override
+  String get boxProblemNotStarted =>
+      'The SBC did not hear the start. Try again.';
+
+  @override
+  String versionAppOlder(String app, String server) {
+    return 'This app ($app) is older than Ara on the SBC ($server). Update the app.';
+  }
+
+  @override
+  String versionServerOlder(String server, String app) {
+    return 'Ara on the SBC ($server) is older than this app ($app). Update the SBC in Settings, under Software & updates.';
+  }
+
+  @override
+  String versionTestBuild(String server, String app) {
+    return 'Ara on the SBC ($server) and this app ($app) have different versions, and one of them is a test build.';
   }
 }

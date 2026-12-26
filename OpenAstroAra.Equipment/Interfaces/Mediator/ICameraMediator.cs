@@ -37,13 +37,15 @@ namespace OpenAstroAra.Equipment.Interfaces.Mediator {
 
         void AbortExposure();
 
-        void SetReadoutMode(short mode);
-
-        void SetReadoutModeForNormalImages(short mode);
+        /// <summary>Sets the camera's readout mode for every frame from now on. Waits for a running exposure.
+        /// Throws when the camera is not connected, has no such mode, or does not take it.</summary>
+        Task SetReadoutMode(short mode, CancellationToken ct);
 
         void SetBinning(short x, short y);
 
-        void SetDewHeater(bool onOff);
+        /// <summary>Switches the camera's own dew heater (<see cref="CameraInfo.HasDewHeater"/>) fully on or off.
+        /// Throws when there is none, or when it does not take the write.</summary>
+        Task SetDewHeater(bool onOff, CancellationToken ct);
 
         bool AtTargetTemp { get; }
 
@@ -68,7 +70,6 @@ namespace OpenAstroAra.Equipment.Interfaces.Mediator {
         void ReleaseCaptureBlock(object cameraConsumer);
 
         bool IsFreeToCapture(object cameraConsumer);
-        void SetUSBLimit(int usbLimit);
 
         void SetSubSambleRectangle(ObservableRectangle observableRectangle);
 

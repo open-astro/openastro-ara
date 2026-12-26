@@ -49,7 +49,7 @@ namespace OpenAstroAra.Sequencer.Container.ExecutionStrategy {
             var items = context.GetItemsSnapshot();
             foreach (var item in items) {
                 if (item.Status != Core.Enums.SequenceEntityStatus.DISABLED) {
-                    var itemProgress = new Progress<ApplicationStatus>((p) => {
+                    var itemProgress = new InOrderProgress<ApplicationStatus>((p) => {
                         p.Source = item.Name;
                         progress?.Report(p);
                     });

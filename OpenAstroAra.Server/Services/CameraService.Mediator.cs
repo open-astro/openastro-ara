@@ -28,6 +28,7 @@ using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.Image.ImageData;
 using OpenAstroAra.Image.Interfaces;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
@@ -63,14 +64,34 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
     // (§18.J caps the workflow at 900s) plus download + margin with room to spare.
     private static readonly TimeSpan CaptureGateMaxWait = TimeSpan.FromMinutes(20);
 
+    /// <summary>Waits until no exposure runs and takes the shared in-flight gate; the caller releases it.</summary>
+    private async Task WaitForCaptureGateAsync(CancellationToken ct) {
+        var gateDeadline = DateTimeOffset.UtcNow + CaptureGateMaxWait;
+        while (Interlocked.CompareExchange(ref _captureInFlight, 1, 0) != 0) {
+            ct.ThrowIfCancellationRequested();
+            if (DateTimeOffset.UtcNow >= gateDeadline) {
+                throw new TimeoutException(
+                    $"timed out after {CaptureGateMaxWait.TotalMinutes:0} min waiting for an in-progress capture to release the camera. Likely a manual capture running a very long exposure or a download stalled on a slow bridge; check the daemon log for an active capture. If none is running the in-flight gate is stuck and the daemon must be restarted to clear it — a reconnect does not reset the gate.");
+            }
+            await Task.Delay(CaptureGatePollInterval, ct).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>
     /// Synchronous live snapshot for the Sequencer from the §32.4 cache (never throws after
     /// Dispose). Populates what the instructions consume: <c>Connected</c> (TakeExposure/cooling
-    /// guards), name/id, plus temperature + cooler state for the camera-control instructions'
-    /// display surface. The ~40 remaining CameraInfo members stay at defaults — no registered
-    /// instruction reads them headless.
+    /// guards), name/id, temperature + cooler state, readout modes and the dew heater for the
+    /// camera-control instructions. The ~40 remaining CameraInfo members stay at defaults — no
+    /// registered instruction reads them headless.
     /// </summary>
     public CameraInfo GetInfo() {
+        var info = GetCameraInfo();
+        // Outside _gate: the switch service takes its own lock.
+        info.HasDewHeater = info.Connected && _dewHeater?.Invoke()?.HasDewHeater(info.DeviceId) == true;
+        return info;
+    }
+
+    private CameraInfo GetCameraInfo() {
         lock (_gate) {
             var connected = _lifecycle.Live is not null;
             var runtime = _runtime;
@@ -85,6 +106,7 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
                 // reports no set-point regulation; left unset, every cooling step failed validation.
                 CanSetTemperature = connected && _capabilities?.CanSetTemperature == true,
                 TemperatureSetPoint = connected ? runtime.CoolerSetpointC ?? double.NaN : double.NaN,
+                ReadoutModes = connected ? _capabilities?.ReadoutModes ?? [] : [],
             };
         }
     }
@@ -140,15 +162,7 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
 
         // Acquire the shared in-flight gate (REST rejects when busy; the sequencer WAITS — a
         // sequence capture must queue behind a manual snapshot, not abort the run).
-        var gateDeadline = DateTimeOffset.UtcNow + CaptureGateMaxWait;
-        while (Interlocked.CompareExchange(ref _captureInFlight, 1, 0) != 0) {
-            token.ThrowIfCancellationRequested();
-            if (DateTimeOffset.UtcNow >= gateDeadline) {
-                throw new TimeoutException(
-                    $"timed out after {CaptureGateMaxWait.TotalMinutes:0} min waiting for an in-progress capture to release the camera. Likely a manual capture running a very long exposure or a download stalled on a slow bridge; check the daemon log for an active capture. If none is running the in-flight gate is stuck and the daemon must be restarted to clear it — a reconnect does not reset the gate.");
-            }
-            await Task.Delay(CaptureGatePollInterval, token).ConfigureAwait(false);
-        }
+        await WaitForCaptureGateAsync(token).ConfigureAwait(false);
         try {
             // Re-snapshot under the gate: a disconnect/reconnect during a long queue wait can
             // supersede the client we grabbed before the loop, and we must not issue ASCOM commands
@@ -437,12 +451,63 @@ public sealed partial class CameraService : ICameraMediator, IImagingMediator {
     }
 
     // Per-exposure settings ride on the CaptureSequence; these WPF-era knobs are no-ops headless.
-    public void SetReadoutMode(short mode) { }
-    public void SetReadoutModeForNormalImages(short mode) { }
     public void SetBinning(short x, short y) { }
-    public void SetDewHeater(bool onOff) { }
-    public void SetUSBLimit(int usbLimit) { }
     void ICameraMediator.SetSubSambleRectangle(ObservableRectangle observableRectangle) { }
+
+    // ── #1545 the camera steps of an imported plan ───────────────────────────────────────────────
+
+    // Wall-clock ceiling for one property write: a call that takes longer is a hung driver. No terminal condition:
+    // the write returning is the command done.
+    internal static readonly DeviceCommandPolicy WritePolicy = new(Contracts.DeviceType.Camera,
+        HardTimeout: TimeSpan.FromMinutes(1), PollInterval: TimeSpan.FromMilliseconds(100), MaxPolls: 600);
+    private DeviceCommand? _command;
+    private DeviceCommand Command => _command ??= new DeviceCommand(WritePolicy, _faults, _logger);
+
+    private static EquipmentRefusedException NotConnected() => new(EquipmentRefusalCause.NotConnected, CameraNotConnectedMessage);
+
+    async Task ICameraMediator.SetReadoutMode(short mode, CancellationToken ct) {
+        if (_lifecycle.Live is null) {
+            throw NotConnected();
+        }
+        // As in NINA, the mode changes between exposures: under a running one the driver refuses it or spoils the frame.
+        await WaitForCaptureGateAsync(ct).ConfigureAwait(false);
+        try {
+            var client = _lifecycle.Live ?? throw NotConnected();
+            await Command.RunAsync(new DeviceCommandRequest($"change to readout mode {mode}",
+                Call: () => WriteReadoutModeIfListed(client, mode),
+                IsLive: () => _lifecycle.IsLive(client),
+                CurrentDevice: () => _lifecycle.DeviceIfCurrent(client)), ct).ConfigureAwait(false);
+        } finally {
+            Interlocked.Exchange(ref _captureInFlight, 0);
+            RefreshCacheOnce();
+        }
+    }
+
+    // The list comes from the driver, not from the cached capabilities, as in SetReadoutModeAsync. A driver without
+    // one has a single mode, number 0 (as in NINA): the camera is in it already.
+    private void WriteReadoutModeIfListed(ICameraDevice client, short mode) {
+        IList<string>? modes;
+        try { modes = client.ReadoutModes; } catch (ASCOM.NotImplementedException) { modes = null; }
+        var highest = Math.Max(modes?.Count ?? 0, 1) - 1;
+        if (mode < 0 || mode > highest) {
+            throw new EquipmentRefusedException(EquipmentRefusalCause.NotSupported,
+                $"This camera has no readout mode {mode}. The highest is {highest}.");
+        }
+        if (modes is { Count: > 0 }) {
+            WriteReadoutMode(client, mode);
+        }
+    }
+
+    async Task ICameraMediator.SetDewHeater(bool onOff, CancellationToken ct) {
+        var info = GetInfo();
+        if (!info.Connected) {
+            throw NotConnected();
+        }
+        if (_dewHeater?.Invoke() is not { } heater) {
+            throw DewHeaterPairing.NoHeater();
+        }
+        await heater.SetDewHeaterAsync(info.DeviceId, onOff, ct).ConfigureAwait(false);
+    }
 
     // ── #1187 sequencer cooling (NINA CameraVM.CoolCamera/WarmCamera semantics) ──────────────────
     // Every set-point and cooler write goes through SetCoolerAsync, so the §25.5.5 capability gate
