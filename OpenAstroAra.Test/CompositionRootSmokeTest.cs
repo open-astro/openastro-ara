@@ -229,6 +229,14 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        // #1951 — it is an optional argument, so a factory in Program.cs that leaves it out still builds and never waits.
+        [Test]
+        public void The_composed_restart_when_idle_asks_the_one_rig_busy() {
+            var held = typeof(PlaceholderServerStateService).GetField("_rigBusy",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            Assert.That(held.GetValue(app.Services.GetRequiredService<IServerStateService>()), Is.SameAs(app.Services.GetRequiredService<RigBusy>()));
+        }
+
         // #2142 — every composed stop ladder ends routines through the one register: Emergency Stop, the safety and fault
         // parks, End Night's ladder and the unattended shutdown's own ladder. A ladder composed without it stops no routine.
         [Test]
