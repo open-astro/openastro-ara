@@ -709,10 +709,14 @@ class _Sideways extends ConsumerWidget {
               for (final n in notes)
                 PhoneNote(n, color: AraColors.accentWarning),
               if (tune.darksMissing)
-                PhoneRow(
-                  key: const Key('guiding-step-darks'),
-                  label: l10n.darksBuild,
-                  onTap: () => showGuideDarksDialog(context),
+                Padding(
+                  padding: const EdgeInsets.all(AraSpace.s8),
+                  child: FilledButton(
+                    key: const Key('guiding-step-darks'),
+                    style: RoutineBody.quietStyle,
+                    onPressed: () => showGuideDarksDialog(context),
+                    child: Text(l10n.darksBuild),
+                  ),
                 ),
             ],
           );

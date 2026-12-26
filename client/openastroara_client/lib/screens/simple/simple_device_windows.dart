@@ -6451,6 +6451,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
           SimpleWindowButton(
             key: const Key('simple-dome-stop'),
             label: l10n.deviceStop,
+            fill: AraColors.emergencyStop,
             onTap: moves ? _stop : null,
           ),
         );
@@ -6519,6 +6520,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
           child: SimpleWindowButton(
             key: const Key('simple-dome-stop'),
             label: l10n.deviceStop,
+            fill: AraColors.emergencyStop,
             onTap: moves ? _stop : null,
           ),
         ),

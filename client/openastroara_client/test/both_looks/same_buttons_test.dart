@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/screens/simple/phone_sheet.dart' show PhoneLines;
 import 'package:openastroara/screens/simple/simple_device_windows.dart'
     show SimpleWindowButton;
 import 'package:openastroara/state/app_shell_state.dart';
@@ -45,9 +46,19 @@ const _anotherControl = {
   'simple-run-coordinates',
   // A choice, in a group of its own sideways.
   'best-show-up',
+  // A choice: a list upright, segments side by side sideways.
+  'shutdown-mount-0',
+  'shutdown-mount-1',
+  'shutdown-mount-2',
   // The bar's own: lit while what is behind them is open.
   'simple-gear-button',
   'simple-settings',
+  'shutdown-button',
+  // Upright the word Change at the end of a line, sideways the line itself.
+  'simple-rig-change-rig',
+  'simple-rig-change-profile',
+  // A page's header, its title and its arrow back.
+  'page',
   // Settings' list: lit sideways, where its page is open beside it.
   'simple-menu-nav-Rig',
   // Upright a tab of two, sideways an arrow back.
@@ -99,7 +110,10 @@ String _drawn(Element button) {
   // The key may be on the ink, inside what paints the button.
   if (fill == null && outline == null) {
     button.visitAncestorElements((e) {
-      if (e.size != button.size) return false;
+      // The root of the screen has no size of its own to ask for.
+      if (e.renderObject is! RenderBox || e.size != button.size) return false;
+      // A row alone on its card: the fill is the card's.
+      if (e.widget is PhoneLines) return false;
       if (e.widget case Material(:final type, :final color)
           when type != MaterialType.transparency) {
         fill = color;
@@ -229,8 +243,8 @@ class _Walk {
     await settle(tester);
   }
 
-  /// Plan's Rotate camera, for a target framed at 35 degrees.
-  Future<void> rotateCamera() async {
+  /// Plan's options, for a target framed at 35 degrees.
+  Future<void> framed() async {
     await pick(_orion);
     shell
         .read(planFramingProvider.notifier)
@@ -245,6 +259,11 @@ class _Walk {
         );
     await open('plan');
     if (!shows('simple-run-rotate')) await tap('simple-run-options');
+  }
+
+  /// Plan's Rotate camera, for that target.
+  Future<void> rotateCamera() async {
+    await framed();
     await tap('simple-run-rotate');
   }
 }
@@ -364,6 +383,14 @@ Map<String, Object?> _guider(String state, {bool ready = false}) => {
       'ready_tonight': true,
       'now': <String, Object?>{},
     },
+};
+
+/// The Guiding step as [tune] says, with a spot to go to.
+Map<String, Object?> _tuning(Map<String, Object?> tune) => {
+  '/api/v1/equipment/guider/tuning': {
+    ...rigAnswers()['/api/v1/equipment/guider/tuning']! as Map<String, Object?>,
+    ...tune,
+  },
 };
 
 /// Nothing runs.
@@ -795,6 +822,23 @@ void main() {
     await w.tap('simple-guider-tab-tools');
     w.look('Tools', ['simple-guider-recalibrate']);
   });
+  for (final (name, tune, buttons) in const [
+    (
+      'without guide darks',
+      {'ready_tonight': false, 'darks_missing': true},
+      ['guiding-step-darks', 'guiding-step-start'],
+    ),
+    (
+      'while its step runs',
+      {'state': 'calibrating', 'part': 2, 'ready_tonight': false},
+      ['guiding-step-stop'],
+    ),
+  ]) {
+    _same('the Guider $name', (w) async {
+      await w.open('guide');
+      w.look('its panel', buttons);
+    }, rig: _tuning(tune));
+  }
   _same('the Guider while it guides', (w) async {
     await w.open('guide');
     w.look('Guide', ['simple-guide-expert-settings']);
@@ -818,6 +862,10 @@ void main() {
       'simple-run-coordinates-use',
     ]);
   }, overrides: _plan());
+  _same("Plan's options with a framing", (w) async {
+    await w.framed();
+    w.look('options', ['simple-run-rotate', 'simple-run-framing-clear']);
+  }, rig: _rotate('idle'), overrides: _plan());
   for (final (name, rig, button) in [
     ('', _rotate('idle'), 'rotation-assist-start'),
     (
@@ -1015,10 +1063,57 @@ void main() {
     w.look('open', ['simple-rig-setup-not-now']);
   }, rigSetup: true);
 
-  _same('Settings', (w) async {
-    await w.tester.tap(find.byIcon(Icons.settings_outlined).first);
-    await settle(w.tester);
-    w.look('open', []);
+  for (final (page, has) in const [
+    ('Rig', 'simple-help'),
+    ('Optics', 'simple-rig-sensor'),
+    ('Devices', 'simple-gear-camera-disconnect'),
+  ]) {
+    _same("Settings' $page", (w) async {
+      await w.tester.tap(find.byIcon(Icons.settings_outlined).first);
+      await settle(w.tester);
+      w.look('open', ['simple-menu-nav-$page']);
+      await w.tap('simple-menu-nav-$page');
+      w.look('its page', [has]);
+    });
+  }
+
+  _same('the power window', (w) async {
+    await w.tap('shutdown-button');
+    w.look('Shut down', ['shutdown-other', 'shutdown-go']);
+    await w.tap('shutdown-other');
+    w.look('Restart', ['shutdown-other', 'shutdown-go']);
+  });
+  _same('the power window while the rig goes down', (w) async {
+    await w.tap('shutdown-button');
+    w.look('its steps', ['shutdown-cancel']);
+  }, rig: {
+    '/api/v1/end-night/status': {
+      'state': 'running',
+      'run_id': 'r1',
+      'cancellable': true,
+      'cancel_requested': false,
+      'steps': [
+        {'id': 'stop_sequence', 'state': 'running'},
+      ],
+      'host_actions': ['shut_down', 'restart'],
+    },
+  });
+  _same('Stats', (w) async {
+    await tapInPhoneMenu(w.tester, 'companion-section-stats');
+    w.look('the page', ['stats-guide-stats']);
+  }, rig: const {
+    '/api/v1/stats/guiding-night': {
+      'tuning_enabled': true,
+      'measured_frames': 42,
+    },
+  });
+  _same('Sky Album', (w) async {
+    await tapInPhoneMenu(w.tester, 'companion-section-album');
+    w.look('the page', ['album-catalogs', 'album-show']);
+  });
+  _same('the Image Library', (w) async {
+    await tapInPhoneMenu(w.tester, 'simple-library');
+    w.look('the page', ['library-search', 'library-refresh']);
   });
 
   _same("the sky's card", (w) async {
@@ -1073,6 +1168,31 @@ void main() {
       await w.pick(_orion);
       await w.open(mode);
     }, plan: plan);
+  }
+
+  for (final size in [_phone.$1, _phone.$2]) {
+    testWidgets("the Guiding step's Stop shows on its card at $size", (
+      tester,
+    ) async {
+      final shell = await showLook(
+        tester,
+        Look.phone,
+        FakeRig({
+          ..._quiet,
+          ..._tuning({'state': 'calibrating', 'part': 2}),
+        }),
+        size: size,
+      );
+      final w = _Walk(tester, shell, RigLink(), sideways: size == _phone.$2);
+      await w.open('guide');
+      final card = tester.widget<Container>(_key('guiding-step-card'));
+      final fill = _name((card.decoration! as BoxDecoration).color);
+      expect(
+        _drawn(_key('guiding-step-stop').evaluate().single),
+        isNot(startsWith('fill $fill,')),
+      );
+      await closeLook(tester, shell);
+    });
   }
 
   // A frame has to say how far there is to turn before Done can check it.

@@ -905,7 +905,8 @@ class _SimpleRunShutterState extends ConsumerState<SimpleRunShutter> {
 
 TextStyle get _dim => kSimpleText.copyWith(color: AraColors.textSecondary);
 
-/// What a line of the running plan's card does, in the words' own white.
+/// What a line of a card does, in the words' own white: the running plan's
+/// lines and the framing's.
 final _line = TextButton.styleFrom(foregroundColor: AraColors.textPrimary);
 
 
@@ -1283,7 +1284,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
         sel.belowHorizon ||
         run.busy ||
         imaging;
-    // Preflight's plan step only queues; its green button moves on (or, with
+    // Preflight's plan step only queues; its start button moves on (or, with
     // focus and polar alignment done, starts imaging).
     final inPreflight = ref.watch(simplePreflightProvider) == SimplePreflightStep.plan;
     final preflightNext = inPreflight
@@ -2565,14 +2566,21 @@ class _FramingRow extends StatelessWidget {
           style: kSimpleText,
         ),
         if (onRotate != null)
-          TextButton(
+          TextButton.icon(
             key: const Key('simple-run-rotate'),
+            // White with a chevron, as the row that it is sideways.
+            style: _line.copyWith(
+              iconColor: const WidgetStatePropertyAll(AraColors.textTertiary),
+            ),
+            icon: const Icon(Icons.chevron_right, size: 20),
+            iconAlignment: IconAlignment.end,
             onPressed: onRotate,
-            child: Text(l10n.planRotateCamera),
+            label: Text(l10n.planRotateCamera),
           ),
         if (onClear != null)
           TextButton(
             key: const Key('simple-run-framing-clear'),
+            style: _line,
             onPressed: onClear,
             child: Text(l10n.planFramingClear),
           ),

@@ -139,7 +139,9 @@ class GuidingStepCard extends ConsumerWidget {
       key: const Key('guiding-step-card'),
       padding: const EdgeInsets.all(AraSpace.s12),
       decoration: BoxDecoration(
-        color: AraColors.bgInput,
+        // Simple's grey buttons have the input fill and no outline: on a card
+        // of that fill they would not show.
+        color: standard ? AraColors.bgInput : AraColors.bgPanel,
         border: Border.all(color: AraColors.border),
         borderRadius: BorderRadius.circular(AraRadius.card),
       ),

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
 import '../../models/guiding/frame_guiding.dart';
+import '../../state/simple_mode_state.dart' show simpleModeActiveProvider;
 import '../../state/stats/guiding_night_state.dart';
 import '../../screens/simple/phone_banner.dart' show PhoneStat, PhoneStats;
 import '../../screens/simple/phone_page.dart' show phonePageSideways;
@@ -41,6 +42,7 @@ class _GuidingNightSectionState extends ConsumerState<GuidingNightSection>
     final async = ref.watch(guidingNightProvider);
     final small = Theme.of(context).textTheme.bodySmall
         ?.copyWith(color: AraColors.textSecondary);
+    final simple = ref.watch(simpleModeActiveProvider);
     if (phonePageSideways(context)) {
       if (async.value case final night?) return _sideways(l10n, night);
     }
@@ -64,14 +66,24 @@ class _GuidingNightSectionState extends ConsumerState<GuidingNightSection>
           ),
         },
         const SizedBox(height: 8),
-        OutlinedButton(
-          key: const Key('stats-guide-stats'),
-          onPressed: () => openGuideStats(context),
-          child: Text(l10n.guideStatsTitle, textAlign: TextAlign.center),
-        ),
+        if (simple)
+          PhoneGroup(rows: [_guideStats(l10n)])
+        else
+          OutlinedButton(
+            key: const Key('stats-guide-stats'),
+            onPressed: () => openGuideStats(context),
+            child: Text(l10n.guideStatsTitle, textAlign: TextAlign.center),
+          ),
       ],
     );
   }
+
+  /// Simple's way to Guide Stats, the same row upright and sideways.
+  Widget _guideStats(AppLocalizations l10n) => PhoneRow(
+    key: const Key('stats-guide-stats'),
+    label: l10n.guideStatsTitle,
+    onTap: () => openGuideStats(context),
+  );
 
   /// The lines under the numbers, on a phone held sideways.
   bool _open = false;
@@ -139,11 +151,7 @@ class _GuidingNightSectionState extends ConsumerState<GuidingNightSection>
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
             child: _body(l10n, night, kSimpleUnit),
           ),
-        PhoneRow(
-          key: const Key('stats-guide-stats'),
-          label: l10n.guideStatsTitle,
-          onTap: () => openGuideStats(context),
-        ),
+        _guideStats(l10n),
       ],
     );
   }

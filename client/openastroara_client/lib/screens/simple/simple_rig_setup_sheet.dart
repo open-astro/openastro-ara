@@ -174,7 +174,7 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
                 style: kSimpleText.copyWith(color: AraColors.textSecondary),
               ),
               for (final line in lines) line,
-              // The count, and Not now as plain text: the amber fixes above
+              // The count, and Not now as a quiet button: the amber fixes above
               // are the actions.
               const Divider(height: 1, color: AraColors.border),
               Row(

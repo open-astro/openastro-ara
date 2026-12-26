@@ -687,6 +687,10 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
         ],
       );
     }
+    // Standard has a link; Simple the grey button that it has sideways.
+    final other = ref.watch(simpleModeActiveProvider)
+        ? OutlinedButton.icon
+        : TextButton.icon;
     return (
       title,
       [
@@ -706,7 +710,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
         if (can.length > 1)
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
+            child: other(
               key: const Key('shutdown-other'),
               onPressed: now.sending
                   ? null
