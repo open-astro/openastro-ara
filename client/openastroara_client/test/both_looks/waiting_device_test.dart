@@ -6,6 +6,7 @@ import 'package:openastroara/state/app_locale_state.dart';
 import 'fake_rig.dart';
 import 'looks.dart';
 import 'way_in.dart';
+import '../support/equipment_events.dart';
 
 const _mount = '/api/v1/equipment/telescope';
 const _guider = '/api/v1/equipment/guider';
@@ -54,7 +55,7 @@ List<Object?> _waitingSwitch() => [
 ];
 
 void _changed(RigLink link, String type) =>
-    link.send('equipment.state_changed', {'device_type': type, 'device_id': 'd'});
+    link.send('equipment.state_changed', equipmentState(type));
 
 /// Where [look] says that it waits: a button in the top bar, or, on a phone, a
 /// tile under its Gear button. [_showGear] first.

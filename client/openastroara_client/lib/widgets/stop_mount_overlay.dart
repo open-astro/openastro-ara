@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/verify_position_result.dart';
 import '../models/ws_event.dart';
+import '../models/ws_event_types.dart';
 import '../state/equipment/mount_state.dart';
 import '../state/plate_solve/plate_solve_api_state.dart';
 import '../state/sequencer/sequence_editor_state.dart'
@@ -19,18 +20,14 @@ import '../theme/ara_colors.dart';
 import 'adaptive_dialog.dart';
 import 'adaptive_controls.dart';
 
-/// §57.8 telescope slew lifecycle WS tokens (mirrors `WsEventCatalog`).
-abstract final class SlewWsEvents {
-  static const started = 'telescope.slew_started';
-  static const complete = 'telescope.slew_complete';
-  static const aborted = 'telescope.slew_aborted';
-
-  /// Whether [event] is a stop that a running plan pauses for. Not when Ara ended
-  /// the last move of its own sky flats for a plan that starts (#1185): nobody
-  /// pressed Stop, and the plan goes on.
-  static bool stopsAPlan(WsEvent? event) =>
-      event?.type == aborted && event?.payload['reason'] != 'sky_flats';
-}
+/// Whether [event] is a stop that a running plan pauses for. Not when Ara ended
+/// the last move of its own sky flats for a plan that starts (#1185): nobody
+/// pressed Stop, and the plan goes on. A stop whose payload cannot be read is
+/// one that pauses.
+bool slewStopPausesPlan(WsEvent? event) =>
+    event?.type == WsEventTypes.telescopeSlewAborted &&
+    event?.payloadAs(TelescopeSlewAbortedPayload.fromJson)?.reason !=
+        'sky_flats';
 
 /// §57.2/57.3/57.4 — the Stop Mount panic button. Wraps the app shell's body:
 /// while the daemon reports an autonomous slew in progress (any source —
@@ -105,19 +102,22 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
     ref.listen(wsEventsProvider, (previous, next) {
       final event = next.asData?.value;
       if (event == null) return;
+      // The event's name alone shows and takes away the Stop button. The payload
+      // only gives the coordinates: with one that cannot be read they are left out.
       switch (event.type) {
-        case SlewWsEvents.started:
+        case WsEventTypes.telescopeSlewStarted:
+          final slew = event.payloadAs(TelescopeSlewStartedPayload.fromJson);
           setState(() {
             _slewing = true;
             _stopRequested = false;
-            _targetRa = _numOrNull(event.payload['target_ra_hours']);
-            _targetDec = _numOrNull(event.payload['target_dec_degrees']);
+            _targetRa = slew?.targetRaHours;
+            _targetDec = slew?.targetDecDegrees;
           });
-        case SlewWsEvents.complete:
+        case WsEventTypes.telescopeSlewComplete:
           setState(() => _slewing = false);
-        case SlewWsEvents.aborted:
+        case WsEventTypes.telescopeSlewAborted:
           setState(() => _slewing = false);
-          if (!SlewWsEvents.stopsAPlan(event)) return;
+          if (!slewStopPausesPlan(event)) return;
           // Arm the paused-run capture HERE, not in _stopMount (#837 r1): the
           // abort may not be ours — another connected client, or the server
           // itself. Clearing the previous cycle's id also stops a stale run
@@ -127,9 +127,10 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
           _pausedRunIds.clear();
           _awaitingPause = true;
           if (!widget.quiet) {
+            final stop = event.payloadAs(TelescopeSlewAbortedPayload.fromJson);
             _showStoppedModal(
-              haltedRa: _numOrNull(event.payload['halted_ra_hours']),
-              haltedDec: _numOrNull(event.payload['halted_dec_degrees']),
+              haltedRa: stop?.haltedRaHours,
+              haltedDec: stop?.haltedDecDegrees,
             );
           }
         case SequenceWsEvents.paused:
@@ -336,8 +337,6 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
     if (api == null) return null;
     return api.verifyPosition();
   }
-
-  static double? _numOrNull(dynamic v) => v is num ? v.toDouble() : null;
 }
 
 enum _StopModalAction { resume, skipTarget, endSession }

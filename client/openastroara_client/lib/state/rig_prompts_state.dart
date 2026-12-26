@@ -196,7 +196,7 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
       // Not `value`: a link made anew still carries the last event.
       final event = next.asData?.value;
       if (event?.type == WsEventTypes.filterWheelManualSwap) {
-        _onSwapEvent(event!.payload);
+        _onSwapEvent(event!.payloadAs(FilterWheelManualSwapPayload.fromJson));
       }
     });
     ref.listen(guideStartLateFailureProvider, (_, f) => _onGuideStart(f));
@@ -333,15 +333,18 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
 
   /// Heard too, not only read: a swap that ends and is asked for again (a step
   /// the plan tries once more) looks like one swap to the reads around it.
-  void _onSwapEvent(Map<String, dynamic> p) {
-    final slot = (p['pending_slot'] as num?)?.toInt();
+  /// One that cannot be read ([p] null) says nothing: the read that follows it
+  /// decides.
+  void _onSwapEvent(FilterWheelManualSwapPayload? p) {
+    if (p == null) return;
+    final slot = p.pendingSlot;
     _onSwap(
       slot == null
           ? null
           : _swapTo(
               slot,
-              p['pending_name'] as String?,
-              p['current_name'] as String?,
+              p.pendingName,
+              p.currentName,
             ),
     );
   }
