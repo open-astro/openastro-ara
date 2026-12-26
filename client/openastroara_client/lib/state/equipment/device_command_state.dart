@@ -124,10 +124,6 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
   /// callbacks such as onResume may not read [state] (Riverpod asserts).
   T? _timed;
 
-  /// Follows a move that goes on without listeners: Riverpod pauses the
-  /// module's own listens then, but not the container's.
-  ProviderSubscription<AsyncValue<S?>>? _hold;
-
   // What the one who asked says of the move; see [request].
   void Function()? _onSent;
   void Function(DeviceCommandRefusal refusal, Object? error)? _onRefused;
@@ -222,9 +218,6 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
     if (expects) {
       _armStall(target);
       _armReconcile();
-    }
-    if (!pausesWithoutListeners) {
-      _hold ??= ref.container.listen(device, (_, next) => _follow(next.value));
     }
     final bool performed;
     try {
@@ -359,7 +352,5 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
   void _stopTimers() {
     _stall?.cancel();
     _reconcile?.cancel();
-    _hold?.close();
-    _hold = null;
   }
 }

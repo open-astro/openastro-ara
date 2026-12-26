@@ -84,11 +84,7 @@ class FlatLightCommandNotifier extends _FlatPanelCommandNotifier<FlatLight> {
 
   /// The light has no motion to wait for: it is there as soon as it reads so.
   @override
-  bool landed(
-    FlatPanelStatus s,
-    FlatLight target, {
-    required bool motionSeen,
-  }) {
+  bool landed(FlatPanelStatus s, FlatLight target, {required bool motionSeen}) {
     final on = turnsOn(target);
     return !moving(s) &&
         s.lightOn == on &&

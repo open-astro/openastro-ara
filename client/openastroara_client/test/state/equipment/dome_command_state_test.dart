@@ -198,21 +198,24 @@ void main() {
     });
   });
 
-  test('a dome never seen moving fails after 3 s, and the one who asked hears so', () {
-    fakeAsync((async) {
-      final rig = _Rig(async);
-      final told = <(DeviceCommandRefusal, Object?)>[];
-      rig.cmd.request(
-        DomeTarget.park,
-        onRefused: (refusal, error) => told.add((refusal, error)),
-      );
-      async.elapse(const Duration(milliseconds: 2900));
-      expect(rig.now.phase, DeviceCommandPhase.moving);
-      async.elapse(const Duration(milliseconds: 200));
-      expect(rig.now.phase, DeviceCommandPhase.idle);
-      expect(told, [(DeviceCommandRefusal.didntMove, null)]);
-    });
-  });
+  test(
+    'a dome never seen moving fails after 3 s, and the one who asked hears so',
+    () {
+      fakeAsync((async) {
+        final rig = _Rig(async);
+        final told = <(DeviceCommandRefusal, Object?)>[];
+        rig.cmd.request(
+          DomeTarget.park,
+          onRefused: (refusal, error) => told.add((refusal, error)),
+        );
+        async.elapse(const Duration(milliseconds: 2900));
+        expect(rig.now.phase, DeviceCommandPhase.moving);
+        async.elapse(const Duration(milliseconds: 200));
+        expect(rig.now.phase, DeviceCommandPhase.idle);
+        expect(told, [(DeviceCommandRefusal.didntMove, null)]);
+      });
+    },
+  );
 
   test('a shutter still on its way at the 3 s check has not closed: the transit reads closed too', () {
     fakeAsync((async) {
@@ -238,17 +241,20 @@ void main() {
     });
   });
 
-  test('a turn that stops away from its azimuth ends with no refusal, not landed', () {
-    fakeAsync((async) {
-      final rig = _Rig(async);
-      rig.cmd.request(const DomeTarget.turn(90));
-      async.flushMicrotasks();
-      rig.dome.report(_dome(runtime: 'slewing', azimuth: 100));
-      rig.dome.report(_dome(azimuth: 93));
-      expect(rig.now.phase, DeviceCommandPhase.idle);
-      expect(rig.now.refusal, isNull);
-    });
-  });
+  test(
+    'a turn that stops away from its azimuth ends with no refusal, not landed',
+    () {
+      fakeAsync((async) {
+        final rig = _Rig(async);
+        rig.cmd.request(const DomeTarget.turn(90));
+        async.flushMicrotasks();
+        rig.dome.report(_dome(runtime: 'slewing', azimuth: 100));
+        rig.dome.report(_dome(azimuth: 93));
+        expect(rig.now.phase, DeviceCommandPhase.idle);
+        expect(rig.now.refusal, isNull);
+      });
+    },
+  );
 
   test('a Stop ends the move with no question and no refusal', () {
     fakeAsync((async) {
@@ -266,20 +272,24 @@ void main() {
     });
   });
 
-  test('the move survives the window closing: it lands with nobody watching', () {
-    fakeAsync((async) {
-      final rig = _Rig(async);
-      rig.cmd.request(DomeTarget.park);
-      async.flushMicrotasks();
-      rig.dome.report(_dome(runtime: 'slewing', azimuth: 100));
-      rig.window.close();
-      async.elapse(const Duration(seconds: 90));
-      expect(rig.now.inFlight, DomeTarget.park);
-      rig.dome.report(_dome(runtime: 'parked', parked: true));
-      expect(rig.now.phase, DeviceCommandPhase.landed);
-      expect(async.pendingTimers, isEmpty);
-    });
-  });
+  test(
+    'the move survives the window closing: it lands with nobody watching',
+    () {
+      fakeAsync((async) {
+        final rig = _Rig(async);
+        rig.cmd.request(DomeTarget.park);
+        async.flushMicrotasks();
+        rig.window.close();
+        // Seen only because the module reads the dome again by itself.
+        rig.dome.onRefresh = _dome(runtime: 'slewing', azimuth: 100);
+        async.elapse(const Duration(seconds: 30));
+        rig.dome.onRefresh = _dome(runtime: 'parked', parked: true);
+        async.elapse(const Duration(seconds: 2));
+        expect(rig.now.phase, DeviceCommandPhase.landed);
+        expect(async.pendingTimers, isEmpty);
+      });
+    },
+  );
 
   test('a dome that never moves says so after the window closed too', () {
     fakeAsync((async) {
@@ -338,15 +348,29 @@ void main() {
     });
   });
 
-  test('a shutter that faults on its way ends the move: the fault is what shows', () {
+  test(
+    'a close that ends in a fault has not landed, though it reads closed',
+    () {
+      fakeAsync((async) {
+        final rig = _Rig(async, dome: _dome(open: true));
+        rig.cmd.request(DomeTarget.close);
+        async.flushMicrotasks();
+        rig.dome.report(_dome(runtime: 'shutter_moving'));
+        rig.dome.report(_dome(runtime: 'error'));
+        expect(rig.now.phase, DeviceCommandPhase.idle);
+        expect(rig.now.refusal, isNull, reason: 'the fault is what shows');
+      });
+    },
+  );
+
+  test('a close that faults at once fails after 3 s', () {
     fakeAsync((async) {
-      final rig = _Rig(async);
-      rig.cmd.request(DomeTarget.open);
+      final rig = _Rig(async, dome: _dome(open: true));
+      rig.cmd.request(DomeTarget.close);
       async.flushMicrotasks();
-      rig.dome.report(_dome(runtime: 'shutter_moving'));
       rig.dome.report(_dome(runtime: 'error'));
-      expect(rig.now.phase, DeviceCommandPhase.idle);
-      expect(rig.now.refusal, isNull);
+      async.elapse(const Duration(milliseconds: 3100));
+      expect(rig.now.refusal, DeviceCommandRefusal.didntMove);
     });
   });
 

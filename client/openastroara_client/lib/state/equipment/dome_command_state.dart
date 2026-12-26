@@ -78,15 +78,12 @@ class DomeCommandNotifier
   @override
   Future<void> refresh() => ref.read(domeProvider.notifier).refresh();
 
-  // A faulted shutter hides the rest of what the dome does, so only a new fault
-  // ends the move: opening or closing again is how the user clears an old one.
   @override
   bool gone(DomeStatus? s) =>
-      s == null ||
-      !s.isConnected ||
-      s.deviceId != _atSend?.deviceId ||
-      (_faulted(s) && !_faulted(_atSend!));
+      s == null || !s.isConnected || s.deviceId != _atSend?.deviceId;
 
+  /// A faulted shutter; it hides whether the dome moves. Opening or closing it
+  /// again is how the user clears the fault.
   static bool _faulted(DomeStatus s) => s.runtimeState == 'error';
 
   @override

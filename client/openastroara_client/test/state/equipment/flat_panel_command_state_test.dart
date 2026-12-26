@@ -37,6 +37,9 @@ class _Panel extends FlatPanelNotifier {
   Object? error;
   int refreshes = 0;
 
+  /// What a refresh reads; null reads nothing new.
+  FlatPanelStatus? onRefresh;
+
   @override
   Future<FlatPanelStatus?> build() async => _panel();
 
@@ -54,7 +57,10 @@ class _Panel extends FlatPanelNotifier {
   }
 
   @override
-  Future<void> refresh([client]) async => refreshes++;
+  Future<void> refresh([client]) async {
+    refreshes++;
+    if (onRefresh case final s?) state = AsyncData(s);
+  }
 
   void report(FlatPanelStatus? s) => state = AsyncData(s);
 }
@@ -144,21 +150,24 @@ void main() {
     });
   });
 
-  test('while a plan runs the cover and the light ask first and send nothing', () {
-    fakeAsync((async) {
-      final rig = _Rig(async, planRunning: true)
-        ..askCover(true)
-        ..askLight(_on);
-      async.flushMicrotasks();
-      expect(rig.cover.phase, DeviceCommandPhase.asking);
-      expect(rig.light.phase, DeviceCommandPhase.asking);
-      rig.c.read(flatCoverCommandProvider.notifier).cancel();
-      expect(rig.panel.sent, isEmpty);
-      rig.c.read(flatLightCommandProvider.notifier).confirm();
-      async.flushMicrotasks();
-      expect(rig.panel.sent, ['light=true']);
-    });
-  });
+  test(
+    'while a plan runs the cover and the light ask first and send nothing',
+    () {
+      fakeAsync((async) {
+        final rig = _Rig(async, planRunning: true)
+          ..askCover(true)
+          ..askLight(_on);
+        async.flushMicrotasks();
+        expect(rig.cover.phase, DeviceCommandPhase.asking);
+        expect(rig.light.phase, DeviceCommandPhase.asking);
+        rig.c.read(flatCoverCommandProvider.notifier).cancel();
+        expect(rig.panel.sent, isEmpty);
+        rig.c.read(flatLightCommandProvider.notifier).confirm();
+        async.flushMicrotasks();
+        expect(rig.panel.sent, ['light=true']);
+      });
+    },
+  );
 
   test('a light that comes on lands with no motion to see', () {
     fakeAsync((async) {
@@ -266,11 +275,13 @@ void main() {
       for (final w in rig.windows) {
         w.close();
       }
-      rig.panel.report(_panel(runtime: 'cover_moving'));
+      // Seen only because the module reads the panel again by itself.
+      rig.panel.onRefresh = _panel(runtime: 'cover_moving');
       async.elapse(const Duration(seconds: 20));
-      expect(rig.cover.inFlight, isTrue);
-      rig.panel.report(_panel(runtime: 'cover_open', open: true));
+      rig.panel.onRefresh = _panel(runtime: 'cover_open', open: true);
+      async.elapse(const Duration(seconds: 2));
       expect(rig.cover.phase, DeviceCommandPhase.landed);
+      expect(async.pendingTimers, isEmpty);
       rig.askCover(false);
       async.elapse(const Duration(seconds: 4));
       expect(rig.told, [_didntMove], reason: 'and a failure still says so');
