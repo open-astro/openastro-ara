@@ -596,19 +596,28 @@ Ara assumes you're asleep while it works:
   toggle there.
 - **Safety monitor reactions**: with an Alpaca SafetyMonitor connected, the daemon polls it every
   10 seconds and reacts the moment it reports unsafe, per **Settings → Safety → Policies → "When
-  conditions turn unsafe"**: pause the sequence + stop guiding + park (the default), park only,
-  abort + park, or notify only. The app gets a `safety.unsafe` alert before the action runs. If
+  conditions turn unsafe"**: pause the sequence + stop guiding + park + close the dome (the default),
+  park only, abort + park, or notify only. The app gets a `safety.unsafe` alert before the action runs. If
   **auto-resume when safe** is on, the daemon waits your configured delay after conditions clear,
   unparks, restores tracking, and resumes the paused run — verify pointing afterwards unless your
   sequence re-centers its target. A run that is paused *awaiting you* (e.g. after a failed flip)
   is never auto-resumed.
+- **The dome in bad weather**: with "Pause + park + close dome", Ara closes the dome only when the
+  mount reports that it is parked. If the mount does not park, or the shutter does not close at the
+  second try, the dome stays as it is and a critical alert tells you to go to the rig. Ara never
+  opens the dome. When it is safe again Ara tells you: open the dome, then press **Resume**. Ara then
+  unparks the mount, turns tracking on, centers the target again and goes on. Resume is refused
+  while the dome does not read fully open. If the dome does read fully open, auto-resume goes on by
+  itself. After an Emergency Stop, and while the rig shuts down, Ara does not close the dome.
 - **Weather thresholds**: beyond the boolean safety monitor, Ara can react to the numbers from a
   connected weather station — turn on **Settings → Safety → Policies → "React to weather-station
   thresholds"** and set your wind (km/h, sustained or gust), humidity (%), and dew-delta (°C)
   limits. A breached threshold is treated exactly like the safety monitor reporting unsafe: your
   configured action runs and the alert names which threshold tripped ("wind 54 km/h over the 36
   km/h limit"). Auto-resume waits until every source — monitor and weather — reads safe. Off by
-  default; a sensor your station doesn't report is simply skipped.
+  default; a sensor your station doesn't report is simply skipped. A sensor that went over its limit
+  and then gives no reading still counts as unsafe, and Ara tells you which one: to go on without
+  it, disconnect the weather station.
 - **Guide star lost**: when the guider loses its star for more than 30 s (a cloud), the run pauses
   under **"When the guider is lost"** and resumes on its own as soon as the guider locks on again.
   After 3 min Ara starts checking the guider's own frames once a minute: while they are starless it

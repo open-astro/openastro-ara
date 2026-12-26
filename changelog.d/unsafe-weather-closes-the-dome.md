@@ -1,0 +1,7 @@
+### Breaking changes
+- **Bad weather now closes the dome, and you open it again** (#1901): with "Pause + park + close dome" (the default) and a dome connected, a plan that the weather paused goes on by itself only if the dome reads fully open. Before, auto-resume went on under a dome that nobody had closed. **After upgrading:** when Ara says that it is safe again, open the dome and press Resume. If something else drives your dome, leave the dome disconnected in Ara: then all is as before.
+
+### Fixed (safety)
+- **"Pause + park + close dome" closes the dome** (#1901): Ara paused and parked, but it never closed the dome. Now it closes the dome as soon as the mount reports that it is parked. If the mount does not park, the dome stays open and a critical alert says why. If the shutter does not close, Ara tries once more and then tells you to close it by hand. After an Emergency Stop, and while the rig shuts down, Ara does not close it.
+- **Ara never opens the dome after bad weather** (#1901): it tells you when it is safe again. Open the dome and press Resume: Ara unparks the mount, turns tracking on, centers the target again and goes on. Resume is refused, with the reason, while the dome does not read fully open.
+- **A weather sensor that goes silent after a bad reading does not count as safe** (#1901): the plan waits, and Ara names the sensor. To go on without it, disconnect the weather station.

@@ -3273,3 +3273,25 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `OpenAstroAra.Server/Contracts/EquipmentDtos.cs` (`SwitchPortDto`), `SwitchService.WritablePorts`; client `SwitchPort.writableIndex`, `_SwitchPicker` in `sequence_field_editor.dart`.
 
 **Related:** #1545; tests `SetSwitchValueStepTest`, `sequence_field_editor_test`.
+
+---
+
+## 2026-12-26 — #1901 Bad weather closes the dome; Resume behind a dome that is not open answers `dome-not-open`
+
+**Endpoint(s) or area:** the 409 of `POST /api/v1/sequences/{id}/resume`; the `RefusalReason` schema; `safety_policies.on_unsafe` = `pause_and_park`; the notices with the condition `unsafe`. No new route and no new field.
+
+**Decision:**
+- With `pause_and_park` and a connected dome with a shutter, the daemon closes the shutter after the mount reads parked. The first unsafe notice does not wait for it. A second notice says that the dome closed, that it stayed open because the mount is not known to be parked, or that it did not close. The last two are `critical`.
+- The daemon never opens the shutter. When it is safe again and the dome does not read fully open, the run stays `paused`, the mount stays parked, and a notice asks the person to open the dome and press Resume. When the dome reads fully open, `auto_resume_when_safe` works as before.
+- Resume of a run that the bad weather paused answers 409 `dome-not-open` while the dome does not read fully open, and nothing moves. `dome` is what it reads: `closed`, `not_fully_open` or `not_seen` (no contact). An app takes a value it does not know as `not_fully_open`.
+- When the dome reads fully open, Resume of such a run answers 202 as before. The daemon then unparks the mount, turns tracking on, centers the target again and lets the run go on. If that fails, the run is `paused_awaiting_user` with the reason.
+- `park_only`, `abort_and_park`, a rig without a dome, a dome without a shutter, and a run that the weather did not pause do not change.
+- A weather sensor that read over its limit and then gives no reading keeps the conditions unsafe, until it reads within its limit or the person disconnects the station.
+
+**Reasoning:** the app promised to close the dome and the daemon did not. A roof that closes on a mount that is up breaks it, so only a mount that reads parked counts. Only a person can see that it is right to open, so the daemon does not open.
+
+**Compatibility:** an app from before this change shows `detail`, which says the same in English.
+
+**Spec ref:** `Services/SafetyReactionService.Dome.cs`, `Services/SafetyReactionService.Sensors.cs`, `Services/SequencerService.WeatherResume.cs`, `Contracts/Refusals/RefusalCatalog.cs` (`DomeNotOpen`); client `lib/util/friendly_error.dart`. Tests `SafetyReactionDomeTest`, `DomeInBadWeatherEndToEndTest`.
+
+**Related:** #1901, #1689, ADR 0011, ADR 0022, ADR 0025
