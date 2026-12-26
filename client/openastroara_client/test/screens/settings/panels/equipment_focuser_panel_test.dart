@@ -414,7 +414,7 @@ void main() {
       }),
     );
     await _pump(tester, _status(), autofocus: af, locale: locale);
-    await tester.tap(find.widgetWithText(FilledButton, 'Run autofocus'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Executar foco automático'));
     await tester.pumpAndSettle();
     expect(af.startCalls, 1);
     expect(

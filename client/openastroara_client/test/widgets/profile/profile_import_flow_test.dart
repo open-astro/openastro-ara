@@ -234,7 +234,11 @@ void main() {
       expect(find.text('Importar "Setup B"?'), findsOneWidget);
       expect(find.text('Você configura estes itens depois de importar:'), findsOneWidget);
       expect(find.text('Cancelar'), findsOneWidget);
-      await tester.tap(find.text('Importar'));
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Importar'));
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
       await tester.pumpAndSettle();
       expect(
         find.text('"Setup B" importado — ative-o e depois configure seus dispositivos no assistente.'),
