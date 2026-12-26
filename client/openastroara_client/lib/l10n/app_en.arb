@@ -4700,6 +4700,10 @@
   "@wizardGuideCameraIsMainCamera": {
     "description": "Setup wizard, Guiding step: shown under the Guide Camera picker (and holds Next) when it resolves to the same Alpaca device as the Main Camera"
   },
+  "guiderNoCameraWarning": "No guide camera picked. A new guider has no camera of its own, so guiding, guide-camera focus and polar alignment fail until you pick one. Pick \"None\" if this rig has no guide camera.",
+  "@guiderNoCameraWarning": {
+    "description": "Setup wizard (Guiding step), the guider setup dialog and Settings › Guider: shown while the profile has no guide camera. \"None\" is an entry of the list above it; two of the three lists show it in English"
+  },
   "wizardDarksSkippedPushFailed": "Dark-library build skipped: the guider didn't take the new profile. Build it from the Guider panel once the profile push succeeds.",
   "@wizardDarksSkippedPushFailed": {
     "description": "Setup wizard finish note: the guider profile push failed, so the dark-library build was not started"
@@ -7931,6 +7935,19 @@
       }
     }
   },
+  "wizardNoteDeviceGone": "{device}: assigned device is no longer on the Alpaca bridge.",
+  "@wizardNoteDeviceGone": {
+    "description": "One of the notes of wizardSavedWithNotes; device is a kind of device, for example Filter wheel",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardNoteGuiderNotPushed": "The guider profile push didn't complete — push it from Settings → OpenAstro Guider (the top-bar Guider button) when the guider is reachable.",
+  "@wizardNoteGuiderNotPushed": {
+    "description": "One of the notes of wizardSavedWithNotes: the guider did not answer when Ara sent it the new profile"
+  },
   "wizardSavedLocally": "\"{name}\" is saved on this device. It will be applied to your rig the next time you connect.",
   "@wizardSavedLocally": {
     "description": "Wizard: snack bar after saving a profile offline",
@@ -8827,6 +8844,10 @@
   "@wizardDiscoveryFailed": {
     "description": "Device sheet: error title"
   },
+  "wizardDiscoveryNoRig": "Connect to your rig to look for equipment.",
+  "@wizardDiscoveryNoRig": {
+    "description": "Device sheet: opened with no rig connected"
+  },
   "wizardDiscoveryNoDevices": "No devices found",
   "@wizardDiscoveryNoDevices": {
     "description": "Device sheet: empty title"
@@ -8846,6 +8867,548 @@
         "type": "int"
       }
     }
+  },
+  "wizardEquipmentIntro": "ARA read your gear straight from AlpacaBridge — confirm it, don't re-type it. Anything marked ⚠ is fixed at the source: open the device in AlpacaBridge, correct it, then Recheck.",
+  "@wizardEquipmentIntro": {
+    "description": "Wizard step 3 (your equipment): the line under the title. Recheck is the button wizardReviewRecheck"
+  },
+  "wizardEquipmentMount": "Mount (Telescope)",
+  "@wizardEquipmentMount": {
+    "description": "Wizard step 3 (your equipment): a kind of device"
+  },
+  "wizardEquipmentConditions": "Observing conditions",
+  "@wizardEquipmentConditions": {
+    "description": "Wizard step 3 (your equipment): a kind of device (a weather station)"
+  },
+  "wizardEquipmentOther": "Other equipment",
+  "@wizardEquipmentOther": {
+    "description": "Wizard step 3 (your equipment): heading above dome, weather, safety monitor, flat panel and switches"
+  },
+  "wizardEquipmentNone": "{device} — none",
+  "@wizardEquipmentNone": {
+    "description": "Wizard step 3 (your equipment): no device is chosen for this kind",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardEquipmentSwitchesNone": "Switches — none (add every switch hub your rig uses)",
+  "@wizardEquipmentSwitchesNone": {
+    "description": "Wizard step 3 (your equipment): no switch is chosen"
+  },
+  "wizardEquipmentSwitches": "{count, plural, =1{Switches — 1 assigned} other{Switches — {count} assigned}}",
+  "@wizardEquipmentSwitches": {
+    "description": "Wizard step 3 (your equipment): how many switches are chosen",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wizardEquipmentAddSwitch": "Add switch",
+  "@wizardEquipmentAddSwitch": {
+    "description": "Wizard step 3 (your equipment): button"
+  },
+  "wizardEquipmentOpenBridge": "Open in AlpacaBridge",
+  "@wizardEquipmentOpenBridge": {
+    "description": "Wizard step 3 (your equipment): button to the device's own settings page"
+  },
+  "wizardEquipmentOpenFailed": "Couldn't open {address} — browse to it manually.",
+  "@wizardEquipmentOpenFailed": {
+    "description": "Wizard step 3 (your equipment): the device's settings page did not open",
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardEquipmentSearchFailed": "Discovery failed: {reason} Check the bridge, then Re-scan.",
+  "@wizardEquipmentSearchFailed": {
+    "description": "Wizard step 3 (your equipment): reason is a whole sentence; Re-scan is the button beside it",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardFactBinning": "up to {binning}",
+  "@wizardFactBinning": {
+    "description": "Wizard step 3 (your equipment), what a device reported: the largest binning, for example 4×4",
+    "placeholders": {
+      "binning": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardFactSlewRate": "Max slew rate",
+  "@wizardFactSlewRate": {
+    "description": "Wizard step 3 (your equipment), what a device reported: label"
+  },
+  "wizardFactSpecSheet": "Spec sheet",
+  "@wizardFactSpecSheet": {
+    "description": "Wizard step 3 (your equipment), what a device reported: label of the mount's published tracking figures"
+  },
+  "wizardFactCeiling": "Unguided ceiling",
+  "@wizardFactCeiling": {
+    "description": "Wizard step 3 (your equipment), what a device reported: label of the longest exposure without guiding"
+  },
+  "wizardFactCeilingMeasured": "{exposure} · measured {date}",
+  "@wizardFactCeilingMeasured": {
+    "description": "Wizard step 3 (your equipment), what a device reported: the unguided ceiling came from a measurement",
+    "placeholders": {
+      "exposure": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardFactCeilingPrior": "{exposure} · prior kept {date}",
+  "@wizardFactCeilingPrior": {
+    "description": "Wizard step 3 (your equipment), what a device reported: the measurement was not good enough, so the earlier value stayed",
+    "placeholders": {
+      "exposure": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardFactOffsetsRead": "read from the wheel",
+  "@wizardFactOffsetsRead": {
+    "description": "Wizard step 3 (your equipment), what a device reported: value of Focus offsets"
+  },
+  "wizardFactStepMicrons": "{size} µm/step",
+  "@wizardFactStepMicrons": {
+    "description": "Wizard step 3 (your equipment), what a device reported: the focuser's step size",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardFactTempComp": "Temperature compensation",
+  "@wizardFactTempComp": {
+    "description": "Wizard step 3 (your equipment), what a device reported: label (focuser)"
+  },
+  "wizardFactAvailable": "available",
+  "@wizardFactAvailable": {
+    "description": "Wizard step 3 (your equipment), what a device reported: value of Temperature compensation"
+  },
+  "wizardFactNotAvailable": "not available",
+  "@wizardFactNotAvailable": {
+    "description": "Wizard step 3 (your equipment), what a device reported: value of Temperature compensation"
+  },
+  "wizardFactOn": "on",
+  "@wizardFactOn": {
+    "description": "Wizard step 3 (your equipment), what a device reported: value of Reverse (rotator)"
+  },
+  "wizardFactOff": "off",
+  "@wizardFactOff": {
+    "description": "Wizard step 3 (your equipment), what a device reported: value of Reverse (rotator)"
+  },
+  "mountSpecEncoders": "Encoders (no periodic error)",
+  "@mountSpecEncoders": {
+    "description": "Spec sheet of a mount: it has encoders"
+  },
+  "mountSpecErrorUnknown": "Periodic error unknown",
+  "@mountSpecErrorUnknown": {
+    "description": "Spec sheet of a mount: no figure"
+  },
+  "mountSpecError": "Periodic error {arcsec}″ p-p",
+  "@mountSpecError": {
+    "description": "Spec sheet of a mount: peak to peak, in arcseconds",
+    "placeholders": {
+      "arcsec": {
+        "type": "String"
+      }
+    }
+  },
+  "mountSpecErrorOver": "Periodic error {arcsec}″ p-p over {seconds} s",
+  "@mountSpecErrorOver": {
+    "description": "Spec sheet of a mount: peak to peak, over one turn of the worm",
+    "placeholders": {
+      "arcsec": {
+        "type": "String"
+      },
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "mountSpecSource": "{source, select, manufacturer{manufacturer} measured{measured} community{community} other{{source}}}",
+  "@mountSpecSource": {
+    "description": "Spec sheet of a mount: where the figures come from",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "mountSpecRow": "Mount spec sheet",
+  "@mountSpecRow": {
+    "description": "Settings → Imaging → Unguided: label of the row with the mount's published tracking figures"
+  },
+  "mountSpecPec": "PEC available",
+  "@mountSpecPec": {
+    "description": "Settings → Imaging → Unguided, end of the value of Mount spec sheet: the mount can correct its periodic error itself"
+  },
+  "mountSpecThisMount": "This mount",
+  "@mountSpecThisMount": {
+    "description": "Settings → Imaging → Unguided, value of Mount spec sheet: in place of a model the sheet does not name"
+  },
+  "mountSpecNone": "No spec sheet for this mount — the first unguided run measures the ceiling from the ladder.",
+  "@mountSpecNone": {
+    "description": "Settings → Imaging → Unguided, value of Mount spec sheet: the ladder is a row of longer and longer exposures; the ceiling is the longest one with round stars"
+  },
+  "mountSpecNoMount": "Mount not connected.",
+  "@mountSpecNoMount": {
+    "description": "Settings → Imaging → Unguided, value of Mount spec sheet"
+  },
+  "mountSpecReading": "Reading the mount…",
+  "@mountSpecReading": {
+    "description": "Settings → Imaging → Unguided, value of Mount spec sheet"
+  },
+  "mountSpecUnreadable": "Couldn't read the mount — check its connection.",
+  "@mountSpecUnreadable": {
+    "description": "Settings → Imaging → Unguided, value of Mount spec sheet"
+  },
+  "wizardGapSensor": "Pixel size + sensor geometry",
+  "@wizardGapSensor": {
+    "description": "Wizard step 3 (your equipment), a value the device did not give: label"
+  },
+  "wizardGapSensorHint": "The camera did not report a usable sensor. Set it in AlpacaBridge, then Recheck.",
+  "@wizardGapSensorHint": {
+    "description": "Wizard step 3 (your equipment), a value the device did not give: Recheck is the button wizardReviewRecheck"
+  },
+  "wizardGapOpticsHint": "The driver does not report it. Set it in AlpacaBridge, then Recheck.",
+  "@wizardGapOpticsHint": {
+    "description": "Wizard step 3 (your equipment), a value the device did not give: after \"Focal length — \" or \"Aperture — \""
+  },
+  "wizardGapNoSlots": "The wheel reported no slots. Set it in AlpacaBridge, then Recheck.",
+  "@wizardGapNoSlots": {
+    "description": "Wizard step 3 (your equipment), a value the device did not give: after \"Filter names — \""
+  },
+  "wizardGapNoNames": "No slot has a name. Set it in AlpacaBridge, then Recheck.",
+  "@wizardGapNoNames": {
+    "description": "Wizard step 3 (your equipment), a value the device did not give: after \"Filter names — \""
+  },
+  "wizardGapFocuserStep": "Not reported (common — e.g. ZWO EAF). Autofocus works in steps.",
+  "@wizardGapFocuserStep": {
+    "description": "Wizard step 3 (your equipment), a value the device did not give: after \"Step size — \""
+  },
+  "wizardGapRotatorStep": "Not reported (common — e.g. ZWO CAA).",
+  "@wizardGapRotatorStep": {
+    "description": "Wizard step 3 (your equipment), a value the device did not give: after \"Step size — \""
+  },
+  "wizardGapDevice": "Device",
+  "@wizardGapDevice": {
+    "description": "Wizard step 3 (your equipment), a value the device did not give: label when the device itself is missing"
+  },
+  "wizardGapDeviceHint": "The assigned device is not on the bridge right now. Check power + USB, then Recheck.",
+  "@wizardGapDeviceHint": {
+    "description": "Wizard step 3 (your equipment), a value the device did not give: after \"Device — \""
+  },
+  "wizardGapConnectHint": "The device never finished connecting. Check it in AlpacaBridge, then Recheck.",
+  "@wizardGapConnectHint": {
+    "description": "Wizard step 3 (your equipment), a value the device did not give: after \"Connection — \""
+  },
+  "wizardGapReadFailed": "Reading the device failed: {reason} Recheck to retry.",
+  "@wizardGapReadFailed": {
+    "description": "Wizard step 3 (your equipment), a value the device did not give: after \"Connection — \"; reason is a whole sentence",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardManualPixelSize": "Pixel size (µm) — manual fallback",
+  "@wizardManualPixelSize": {
+    "description": "Wizard step 3 (your equipment), Details of a device: field for a value the camera did not give"
+  },
+  "wizardManualPixelSizeNote": "Only needed because the camera didn't report it.",
+  "@wizardManualPixelSizeNote": {
+    "description": "Wizard step 3 (your equipment), Details of a device: under the pixel size field"
+  },
+  "wizardManualFocalLength": "Focal length (mm) — manual fallback",
+  "@wizardManualFocalLength": {
+    "description": "Wizard step 3 (your equipment), Details of a device: field for a value the driver did not give"
+  },
+  "wizardManualFocalLengthNote": "Only needed because the driver didn't report it.",
+  "@wizardManualFocalLengthNote": {
+    "description": "Wizard step 3 (your equipment), Details of a device: under the focal length field"
+  },
+  "wizardManualAperture": "Aperture (mm) — manual fallback",
+  "@wizardManualAperture": {
+    "description": "Wizard step 3 (your equipment), Details of a device: field for a value the driver did not give"
+  },
+  "wizardManualFilterNames": "Filter names — manual fallback",
+  "@wizardManualFilterNames": {
+    "description": "Wizard step 3 (your equipment), Details of a device: field for names the wheel did not give"
+  },
+  "wizardManualFilterNamesNote": "Only needed because the wheel didn't report its slots. Comma-separated, in slot order.",
+  "@wizardManualFilterNamesNote": {
+    "description": "Wizard step 3 (your equipment), Details of a device: under the filter names field"
+  },
+  "wizardCameraCooling": "Cooling target (°C)",
+  "@wizardCameraCooling": {
+    "description": "Wizard step 3 (your equipment), Details of a device: camera field"
+  },
+  "wizardCameraCoolingHint": "e.g. -10",
+  "@wizardCameraCoolingHint": {
+    "description": "Wizard step 3 (your equipment), Details of a device: example in the empty cooling field"
+  },
+  "wizardCameraGain": "Default gain",
+  "@wizardCameraGain": {
+    "description": "Wizard step 3 (your equipment), Details of a device: camera field"
+  },
+  "wizardCameraOffset": "Default offset",
+  "@wizardCameraOffset": {
+    "description": "Wizard step 3 (your equipment), Details of a device: camera field"
+  },
+  "wizardCameraReadNoise": "Read noise (e⁻)",
+  "@wizardCameraReadNoise": {
+    "description": "Wizard step 3 (your equipment), Details of a device: camera field"
+  },
+  "wizardCameraReadNoiseNote": "Spec-sheet value — Alpaca doesn't report it. Feeds exposure planning; leave blank to set later in Settings.",
+  "@wizardCameraReadNoiseNote": {
+    "description": "Wizard step 3 (your equipment), Details of a device: under the read noise field"
+  },
+  "wizardCameraPeakQe": "Peak QE (%)",
+  "@wizardCameraPeakQe": {
+    "description": "Wizard step 3 (your equipment), Details of a device: camera field: peak quantum efficiency"
+  },
+  "wizardFocuserStep": "Step size (µm/step) — optional",
+  "@wizardFocuserStep": {
+    "description": "Wizard step 3 (your equipment), Details of a device: focuser field"
+  },
+  "wizardFocuserStepNote": "Refines autofocus seeding; fine to leave blank.",
+  "@wizardFocuserStepNote": {
+    "description": "Wizard step 3 (your equipment), Details of a device: under the step size field"
+  },
+  "wizardFocuserBacklashIn": "Backlash in (steps)",
+  "@wizardFocuserBacklashIn": {
+    "description": "Wizard step 3 (your equipment), Details of a device: focuser field"
+  },
+  "wizardFocuserBacklashOut": "Backlash out (steps)",
+  "@wizardFocuserBacklashOut": {
+    "description": "Wizard step 3 (your equipment), Details of a device: focuser field"
+  },
+  "wizardReducer": "Reducer or Barlow factor",
+  "@wizardReducer": {
+    "description": "Wizard step 3 (your equipment), Details of a device: telescope field"
+  },
+  "wizardReducerHint": "1 = none",
+  "@wizardReducerHint": {
+    "description": "Wizard step 3 (your equipment), Details of a device: example in the empty reducer field"
+  },
+  "wizardReducerNote": "Scales the focal length: {example} for a Celestron reducer, 2 for a 2× Barlow. 1 = none.",
+  "@wizardReducerNote": {
+    "description": "Wizard step 3 (your equipment), Details of a device: under the reducer field while the focal length is not known. {example} is written as the field takes it, with a point",
+    "placeholders": {
+      "example": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardReducerField": "Effective focal length {mm} mm · field {width}° × {height}°.",
+  "@wizardReducerField": {
+    "description": "Wizard step 3 (your equipment), Details of a device: under the reducer field",
+    "placeholders": {
+      "mm": {
+        "type": "int"
+      },
+      "width": {
+        "type": "String"
+      },
+      "height": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardReducerNoField": "Effective focal length {mm} mm · field known once the camera reports its sensor.",
+  "@wizardReducerNoField": {
+    "description": "Wizard step 3 (your equipment), Details of a device: under the reducer field",
+    "placeholders": {
+      "mm": {
+        "type": "int"
+      }
+    }
+  },
+  "wizardReducerRange": "Enter a factor between {min} and {max}× (kept {kept}×).",
+  "@wizardReducerRange": {
+    "description": "Wizard step 3 (your equipment), Details of a device: the reducer factor is out of range; one line on a phone. The figures are written as the field takes them, with a point",
+    "placeholders": {
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      },
+      "kept": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardGuidingIntro": "Three decisions: how you guide, your exposure range, and whether to shoot the dark library now (the scope is covered anyway — perfect darks weather). Everything else is defaulted under Advanced.",
+  "@wizardGuidingIntro": {
+    "description": "Wizard step 4 (guiding): the line under the title. Advanced is settingsAdvancedToggle"
+  },
+  "wizardGuidingAddress": "OpenAstro Guider host:port",
+  "@wizardGuidingAddress": {
+    "description": "Wizard step 4 (guiding): address field"
+  },
+  "wizardGuidingTest": "Test connection",
+  "@wizardGuidingTest": {
+    "description": "Wizard step 4 (guiding): button"
+  },
+  "wizardGuidingTestNoRig": "Not connected to a server — the server is what talks to OpenAstro Guider.",
+  "@wizardGuidingTestNoRig": {
+    "description": "Wizard step 4 (guiding): answer of Test connection with no rig"
+  },
+  "wizardGuidingTestOk": "Connected to {name} at {address}.",
+  "@wizardGuidingTestOk": {
+    "description": "Wizard step 4 (guiding): answer of Test connection; name is the guider's own",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardGuidingTestNoAnswer": "No OpenAstro Guider answered at {address} within 10 s. Check that OpenAstro Guider is running on that machine and its server is enabled (Tools → Enable Server).",
+  "@wizardGuidingTestNoAnswer": {
+    "description": "Wizard step 4 (guiding): answer of Test connection. Tools → Enable Server is a menu of the guider, which is in English",
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardGuidingActionReach": "reach OpenAstro Guider at {address}",
+  "@wizardGuidingActionReach": {
+    "description": "Wizard step 4 (guiding): after \"Couldn't \": Test connection failed",
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardGuidingPickCamera": "Pick a guide camera",
+  "@wizardGuidingPickCamera": {
+    "description": "Wizard step 4 (guiding): the guide camera list while nothing is picked"
+  },
+  "wizardGuidingKeep": "(keep {device})",
+  "@wizardGuidingKeep": {
+    "description": "Wizard step 4 (guiding): list entry: stay with the device the profile has",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardGuidingKeepCurrent": "(keep guider's current)",
+  "@wizardGuidingKeepCurrent": {
+    "description": "Wizard step 4 (guiding): list entry: stay with what the guider has"
+  },
+  "wizardGuidingNone": "None",
+  "@wizardGuidingNone": {
+    "description": "Wizard step 4 (guiding): list entry: no camera or no mount"
+  },
+  "wizardGuidingMount": "Guide mount (pulse target)",
+  "@wizardGuidingMount": {
+    "description": "Wizard step 4 (guiding): list: the mount that gets the guide pulses"
+  },
+  "wizardGuidingAuxMount": "Aux mount (optional)",
+  "@wizardGuidingAuxMount": {
+    "description": "Wizard step 4 (guiding): list"
+  },
+  "wizardGuidingRotator": "Rotator (optional)",
+  "@wizardGuidingRotator": {
+    "description": "Wizard step 4 (guiding): list"
+  },
+  "wizardGuidingRefresh": "Refresh choices",
+  "@wizardGuidingRefresh": {
+    "description": "Wizard step 4 (guiding): button: read the lists again"
+  },
+  "wizardGuidingPixelSizeRead": "Pixel size: {size} µm — read from the camera driver.",
+  "@wizardGuidingPixelSizeRead": {
+    "description": "Wizard step 4 (guiding): beside Refresh choices",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "wizardGuidingSetup": "Guide setup",
+  "@wizardGuidingSetup": {
+    "description": "Wizard step 4 (guiding): list: guide scope or off-axis guider"
+  },
+  "wizardGuidingOag": "Off-axis guider (OAG)",
+  "@wizardGuidingOag": {
+    "description": "Wizard step 4 (guiding): entry of Guide setup"
+  },
+  "wizardGuidingOagNoFocal": "Guide focal length: derived from the main optics — fix the telescope focal length on the equipment screen first.",
+  "@wizardGuidingOagNoFocal": {
+    "description": "Wizard step 4 (guiding): with an off-axis guider, while the telescope has no focal length. The screen is wizardStageEquipment"
+  },
+  "wizardGuidingOagFocal": "Guide focal length: {mm} mm (derived from the main optics).",
+  "@wizardGuidingOagFocal": {
+    "description": "Wizard step 4 (guiding): with an off-axis guider",
+    "placeholders": {
+      "mm": {
+        "type": "int"
+      }
+    }
+  },
+  "wizardGuidingScopeFocal": "Guide scope focal length (mm)",
+  "@wizardGuidingScopeFocal": {
+    "description": "Wizard step 4 (guiding): field"
+  },
+  "wizardGuidingRange": "Guide exposure range",
+  "@wizardGuidingRange": {
+    "description": "Wizard step 4 (guiding): heading above Shortest and Longest"
+  },
+  "wizardGuidingShortest": "Shortest",
+  "@wizardGuidingShortest": {
+    "description": "Wizard step 4 (guiding): list: the shortest guide exposure"
+  },
+  "wizardGuidingLongest": "Longest",
+  "@wizardGuidingLongest": {
+    "description": "Wizard step 4 (guiding): list: the longest guide exposure"
+  },
+  "wizardGuidingRangeBad": "Shortest exposure must not exceed the longest.",
+  "@wizardGuidingRangeBad": {
+    "description": "Wizard step 4 (guiding): under the exposure range"
+  },
+  "wizardGuidingRangeNote": "One choice, two consumers: the dark library covers exactly this range, and guiding stays within it — they can never disagree. Fast mounts (iOptron-class) often guide best short (0.5–2 s); slower mounts may want 2–4 s.",
+  "@wizardGuidingRangeNote": {
+    "description": "Wizard step 4 (guiding): under the exposure range"
+  },
+  "wizardGuidingPixelSize": "Guide pixel size (µm)",
+  "@wizardGuidingPixelSize": {
+    "description": "Wizard step 4 (guiding): field under Advanced"
+  },
+  "wizardGuidingPixelSizeNote": "Normally read from the camera driver — only needed for a non-Alpaca guide camera.",
+  "@wizardGuidingPixelSizeNote": {
+    "description": "Wizard step 4 (guiding): under the guide pixel size field"
+  },
+  "wizardGuidingDither": "Dither (main-camera pixels)",
+  "@wizardGuidingDither": {
+    "description": "Wizard step 4 (guiding): field under Advanced"
+  },
+  "wizardGuidingSettleTolerance": "Settle tolerance (arc-seconds)",
+  "@wizardGuidingSettleTolerance": {
+    "description": "Wizard step 4 (guiding): field under Advanced"
+  },
+  "wizardGuidingSettleTime": "Settle time (s)",
+  "@wizardGuidingSettleTime": {
+    "description": "Wizard step 4 (guiding): field under Advanced"
   },
   "planRecent": "RECENT",
   "@planRecent": {

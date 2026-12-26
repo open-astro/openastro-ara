@@ -479,7 +479,7 @@ class _DiscoverySheetState extends State<DiscoverySheet> {
   Future<List<DiscoveredDevice>> _run() {
     final api = widget.api;
     if (api == null) {
-      return Future.error('Connect to your rig to look for equipment.');
+      return Future.error(const _NoRig());
     }
     return api.discover(widget.type, forceRefresh: true);
   }
@@ -510,9 +510,11 @@ class _DiscoverySheetState extends State<DiscoverySheet> {
           children: [
             Row(
               children: [
-                Text(context.l10n.wizardDiscoveryChoose(widget.slotLabel),
-                    style: Theme.of(context).textTheme.titleMedium),
-                const Spacer(),
+                Expanded(
+                  child: Text(
+                      context.l10n.wizardDiscoveryChoose(widget.slotLabel),
+                      style: Theme.of(context).textTheme.titleMedium),
+                ),
                 IconButton(
                   tooltip: context.l10n.wizardDiscoveryRescan,
                   onPressed: _rescan,
@@ -541,7 +543,10 @@ class _DiscoverySheetState extends State<DiscoverySheet> {
                       icon: Icons.error_outline,
                       color: AraColors.accentError,
                       title: context.l10n.wizardDiscoveryFailed,
-                      detail: _describe(snap.error),
+                      detail: switch (snap.error!) {
+                        _NoRig() => context.l10n.wizardDiscoveryNoRig,
+                        final e => failureReason(context.l10n, e),
+                      },
                       onRetry: _rescan,
                     );
                   }
@@ -588,13 +593,11 @@ class _DiscoverySheetState extends State<DiscoverySheet> {
       ),
     );
   }
+}
 
-  String _describe(Object? error) => switch (error) {
-        DioException e =>
-          '${e.message ?? 'Network error'} (${e.response?.statusCode ?? 'no response'})',
-        Object e => e.toString(),
-        _ => 'Unknown error',
-      };
+/// The list was opened with no rig to ask.
+class _NoRig {
+  const _NoRig();
 }
 
 class _SheetMessage extends StatelessWidget {
