@@ -825,17 +825,18 @@ int? _ditherCadence(ProviderContainer container, TargetPlanChoice choice) {
   return phd2.ditherEnabled ? math.max(1, phd2.ditherEveryNFrames) : null;
 }
 
-/// The state of sequence [id]'s run. Asked once more when the first answer is
-/// lost: one lost reply must not decide what becomes of a target.
-Future<SequenceRunState?> _runState(SequenceClient api, String id) async {
-  SequenceRunStateInfo? run;
+/// The run of sequence [id]. Asked once more when the first answer is lost: one
+/// lost reply must not decide what becomes of a target.
+Future<SequenceRunStateInfo?> runOnRig(SequenceClient api, String id) async {
   try {
-    run = await api.getRunState(id);
+    return await api.getRunState(id);
   } catch (_) {
-    run = await api.getRunState(id);
+    return api.getRunState(id);
   }
-  return run?.state;
 }
+
+Future<SequenceRunState?> _runState(SequenceClient api, String id) async =>
+    (await runOnRig(api, id))?.state;
 
 /// §38.9 — the live-append phase, for a sequence whose run is ACTIVE: send
 /// [targetBlocks] through the daemon's live-add (they join the executing plan

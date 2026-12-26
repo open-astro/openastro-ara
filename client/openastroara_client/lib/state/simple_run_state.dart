@@ -1277,7 +1277,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   Future<Refusal?> _planInTheWay(SequenceClient api, String? id) async {
     final open = _otherOpenRun(id)?.sequenceId;
     if (open == null) return null;
-    final info = await api.getRunState(open);
+    final info = await runOnRig(api, open);
     final run = info?.state;
     if (run == null || !run.isActive || info!.givesWay) return null;
     String? name;
@@ -1297,15 +1297,15 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
 
   /// A list whose run is over takes no more targets: what is added now makes a
   /// new list, or the next Start would run the whole old one again. The rig is
-  /// asked, because the run followed here can be another plan's (#1185). False,
-  /// with the reason, when it does not say.
+  /// asked only while another plan's run is open: then nothing here follows the
+  /// run of the list (#1185). False, with the reason, when it does not say.
   Future<bool> _leaveEndedList() async {
     final id = state.sequenceId;
     final api = ref.read(sequenceApiProvider);
-    if (id == null || api == null) return true;
+    if (id == null || api == null || _otherOpenRun(id) == null) return true;
     final SequenceRunState? run;
     try {
-      run = (await api.getRunState(id))?.state;
+      run = (await runOnRig(api, id))?.state;
     } catch (e) {
       _fail(_why(e, (l) => l.planActionCreate));
       return false;
@@ -1584,7 +1584,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// here can be another plan's (#1185). A change goes to the run then, else
   /// into the stored plan.
   Future<bool> _queueRuns(SequenceClient api, String id) async =>
-      (await api.getRunState(id))?.state?.isActive ?? false;
+      (await runOnRig(api, id))?.state?.isActive ?? false;
 
   // The named block (just appended, so last) goes before [before]'s: Start
   // now puts a target first, an edit puts it back. Live while it runs.
@@ -1915,7 +1915,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final SequenceRunStateInfo? run;
     final Refusal? other;
     try {
-      run = queue == null ? null : await api.getRunState(queue);
+      run = queue == null ? null : await runOnRig(api, queue);
       other = queue == null ? null : await _planInTheWay(api, queue);
     } catch (e) {
       _fail(_why(e, (l) => l.calibrationActionShoot));
@@ -2005,7 +2005,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     state = state.copyWith(busy: true);
     try {
       final body = (await api.getSequenceDetail(id)).body;
-      final run = (await api.getRunState(id))?.state;
+      final run = (await runOnRig(api, id))?.state;
       if (simpleRunOver(run)) {
         _fail(l.calibrationNoQueue); // nothing would start them there
         return false;
