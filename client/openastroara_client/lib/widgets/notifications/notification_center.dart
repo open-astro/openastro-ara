@@ -12,6 +12,7 @@ import '../../state/notifications/notifications_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
+import '../../util/notice_words.dart';
 import '../../l10n/l10n.dart';
 import '../adaptive_controls.dart';
 import '../status_indicator.dart';
@@ -467,6 +468,7 @@ class _SideRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notices = ref.read(notificationInboxProvider.notifier);
+    final words = noticeWords(context.l10n, item);
     const round = Radius.circular(AraRadius.pill);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -503,15 +505,15 @@ class _SideRow extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            item.title,
+                            words.title,
                             style: kPhoneText.copyWith(
                               height: 1.2,
                               fontWeight: item.read ? null : FontWeight.w600,
                             ),
                           ),
-                          if (item.message.isNotEmpty)
+                          if (words.message.isNotEmpty)
                             Text(
-                              item.message,
+                              words.message,
                               style: kSimpleUnit.copyWith(height: 1.25),
                             ),
                         ],
@@ -583,6 +585,7 @@ class _RowState extends ConsumerState<_Row> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final item = widget.item;
+    final words = noticeWords(context.l10n, item);
     final touch = switch (theme.platform) {
       TargetPlatform.iOS || TargetPlatform.android => true,
       _ => false,
@@ -628,7 +631,7 @@ class _RowState extends ConsumerState<_Row> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                item.title,
+                                words.title,
                                 style: theme.textTheme.bodyMedium?.copyWith(
                                   height: 1.25,
                                   fontWeight: item.read
@@ -636,9 +639,9 @@ class _RowState extends ConsumerState<_Row> {
                                       : FontWeight.w600,
                                 ),
                               ),
-                              if (item.message.isNotEmpty) ...[
+                              if (words.message.isNotEmpty) ...[
                                 const SizedBox(height: 2),
-                                Text(item.message,
+                                Text(words.message,
                                     style: theme.textTheme.bodySmall?.copyWith(
                                         height: 1.35,
                                         color: AraColors.textSecondary)),

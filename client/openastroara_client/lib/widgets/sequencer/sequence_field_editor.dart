@@ -11,9 +11,9 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/sequence/condition_catalog.dart';
 import '../../models/sequence/instruction_catalog.dart';
 import '../../models/sequence/loop_summary.dart';
@@ -26,6 +26,7 @@ import '../../state/equipment/filter_choices_state.dart';
 import '../../state/equipment/switch_state.dart';
 import '../../state/sequencer/sequence_editor_state.dart';
 import '../../theme/ara_colors.dart';
+import '../../util/typed_number.dart';
 import 'optimal_sub_advisor.dart';
 
 class SequenceFieldEditor extends ConsumerWidget {
@@ -663,6 +664,7 @@ class _FieldControl extends StatelessWidget {
               isInt: false,
               min: field.min,
               max: field.max,
+              thousands: field.thousands,
               enabled: enabled,
               onChanged: (v) => onChanged(v.toDouble()),
             ),
@@ -675,11 +677,11 @@ class _FieldControl extends StatelessWidget {
               decimal: true,
               signed: true,
             ),
-            parse: (s) => double.tryParse(s),
+            parse: (s) => context.l10n.readNumber(s, thousands: field.thousands),
           ),
         );
       case InstructionFieldType.integer:
-        return _labelled(_integerEditor());
+        return _labelled(_integerEditor(context));
       case InstructionFieldType.switchDevice:
       case InstructionFieldType.switchPort:
         return _labelled(
@@ -689,7 +691,7 @@ class _FieldControl extends StatelessWidget {
             deviceNumber: node?['AlpacaDeviceNumber'],
             enabled: enabled,
             onChanged: onChanged,
-            fallback: _integerEditor(),
+            fallback: _integerEditor(context),
           ),
         );
       case InstructionFieldType.text:
@@ -837,7 +839,7 @@ class _FieldControl extends StatelessWidget {
     style: const TextStyle(color: AraColors.textSecondary, fontSize: 12),
   );
 
-  Widget _integerEditor() {
+  Widget _integerEditor(BuildContext context) {
     if (field.min != null || field.max != null) {
       return _NumField(
         // Same defensive fallback as the number case above.
@@ -852,7 +854,7 @@ class _FieldControl extends StatelessWidget {
     return _textField(
       initial: value == null ? '' : '$value',
       keyboard: const TextInputType.numberWithOptions(signed: true),
-      parse: (s) => int.tryParse(s),
+      parse: context.l10n.readWhole,
     );
   }
 
@@ -866,10 +868,11 @@ class _FieldControl extends StatelessWidget {
 /// ([port] true): the switch and its writable port picked by name from
 /// [switchListProvider]. Stored values stay the same ints and are never
 /// rewritten; one the list cannot match is shown as an extra "(not connected)" /
-/// "(not available)" item. Resolution is the daemon's (`TargetConnectionLocked`):
-/// only connected switches count, for -1, an explicit number and ambiguity.
-/// While the list is loading, errored or empty, or no connected switch resolves
-/// for the port, [fallback] (the integer editor) is shown instead.
+/// "(not available)" item. Resolution is the daemon's (`FindSwitchLocked`): all
+/// known switches count, also those that are not connected, for -1, an explicit
+/// number and ambiguity. While the list is loading, errored or empty, no
+/// connected switch resolves for the port, or no port has a sure place,
+/// [fallback] (the integer editor) is shown instead.
 class _SwitchPicker extends ConsumerWidget {
   const _SwitchPicker({
     required this.port,
@@ -905,16 +908,15 @@ class _SwitchPicker extends ConsumerWidget {
     String label(int number) {
       final same = switches
           .where((s) => s.alpacaDeviceNumber == number)
-          .toList();
-      final connected = same.where((s) => s.isConnected).toList()
+          .toList()
         ..sort(_byDeviceId);
-      if (connected.length > 1) {
-        return '${connected.map((s) => s.name).join(' / ')} (#$number, ambiguous)';
+      if (same.length > 1) {
+        return '${same.map((s) => s.name).join(' / ')} (#$number, ambiguous)';
       }
-      if (connected.isEmpty) {
+      if (!same.first.isConnected) {
         return '${same.first.name} (#$number, not connected)';
       }
-      return '${connected.first.name} (#$number)';
+      return '${same.first.name} (#$number)';
     }
 
     return _dropdown<int>(
@@ -929,25 +931,43 @@ class _SwitchPicker extends ConsumerWidget {
   }
 
   Widget _portPicker(List<SwitchDevice> switches, int n) {
-    final connected = switches.where((s) => s.isConnected).toList()
+    final known = [...switches]
       ..sort((a, b) {
         final byNumber = a.alpacaDeviceNumber.compareTo(b.alpacaDeviceNumber);
         return byNumber != 0 ? byNumber : _byDeviceId(a, b);
       });
     final matches = n < 0
-        ? connected.take(1).toList()
-        : connected.where((s) => s.alpacaDeviceNumber == n).toList();
-    if (matches.length != 1) return fallback; // none connected, or ambiguous
-    final ports = matches.first.ports.where((p) => p.canWrite).toList();
+        ? known.take(1).toList()
+        : known.where((s) => s.alpacaDeviceNumber == n).toList();
+    // Not known, ambiguous, or not connected: another switch's ports would be the wrong ones.
+    if (matches.length != 1 || !matches.first.isConnected) return fallback;
+    final places = _placesOf(matches.first.ports);
+    if (places == null) return fallback;
     final index = value is num ? (value as num).toInt() : 0;
     return _dropdown<int>(
       selected: index,
       items: {
-        if (index >= ports.length)
+        if (!places.containsKey(index))
           index: 'Writable port #$index (not available)',
-        for (var i = 0; i < ports.length; i++) i: ports[i].label,
+        ...places,
       },
     );
+  }
+
+  /// The port names by their place among the writable ports, as the daemon
+  /// counts them. A port that cannot be read now is not in [ports] but keeps its
+  /// place, so counting the list is only right when no id is missing (an older
+  /// daemon sends no places). Null when no place is sure.
+  static Map<int, String>? _placesOf(List<SwitchPort> ports) {
+    final sent = {
+      for (final p in ports)
+        if (p.writableIndex != null) p.writableIndex!: p.label,
+    };
+    if (sent.isNotEmpty) return sent;
+    for (var i = 0; i < ports.length; i++) {
+      if (ports[i].id != i) return null;
+    }
+    return ports.where((p) => p.canWrite).map((p) => p.label).toList().asMap();
   }
 
   Widget _dropdown<T>({required T selected, required Map<T, String> items}) =>
@@ -1390,24 +1410,34 @@ class _ValueTextFieldState extends State<_ValueTextField> {
   @override
   Widget build(BuildContext context) {
     final keyboard = widget.multiline ? TextInputType.multiline : widget.keyboard;
-    return TextField(
-      controller: _controller,
-      enabled: widget.enabled,
-      keyboardType: keyboard,
-      // Note fields grow with their content; numeric/value fields stay single
-      // line.
-      maxLines: widget.multiline ? null : 1,
-      minLines: widget.multiline ? 1 : null,
-      // Numeric value fields accept only the characters their own keyboard
-      // implies — digits always, '.' only for a decimal field, '-' only for a
-      // signed one. The free-text note field is exempt.
-      inputFormatters: _numericFilter,
-      style: const TextStyle(color: AraColors.textPrimary, fontSize: 13),
-      decoration: const InputDecoration(
-        isDense: true,
-        border: OutlineInputBorder(),
+    // Numeric value fields accept only the characters of a number, '-' only
+    // where their own keyboard has it. The free-text note field is exempt.
+    final number = _numericFilter;
+    return _OnLeave(
+      onLeave: () {
+        final text = _controller.text;
+        if (number != null &&
+            text.isNotEmpty &&
+            !number.single.reads(context.l10n, text)) {
+          _controller.text = widget.text;
+        }
+      },
+      child: TextField(
+        controller: _controller,
+        enabled: widget.enabled,
+        keyboardType: keyboard,
+        // Note fields grow with their content; numeric/value fields stay single
+        // line.
+        maxLines: widget.multiline ? null : 1,
+        minLines: widget.multiline ? 1 : null,
+        inputFormatters: number,
+        style: const TextStyle(color: AraColors.textPrimary, fontSize: 13),
+        decoration: const InputDecoration(
+          isDense: true,
+          border: OutlineInputBorder(),
+        ),
+        onChanged: widget.onChanged,
       ),
-      onChanged: widget.onChanged,
     );
   }
 
@@ -1415,19 +1445,33 @@ class _ValueTextFieldState extends State<_ValueTextField> {
   ///
   /// Every `TextInputType.numberWithOptions(...)` combination shares
   /// [TextInputType.number]'s index, so one comparison covers them all —
-  /// no list of flag permutations to keep in sync. The allowed characters
-  /// come from the keyboard's own flags, so an integer field rejects '.'
-  /// (which would only parse to nothing and silently drop the edit) and an
-  /// unsigned field rejects '-'.
-  List<TextInputFormatter>? get _numericFilter {
+  /// no list of flag permutations to keep in sync.
+  List<NumberFormatter>? get _numericFilter {
     final kb = widget.keyboard;
     if (widget.multiline || kb.index != TextInputType.number.index) return null;
-    final allowed = StringBuffer('[0-9');
-    if (kb.decimal ?? false) allowed.write(r'.');
-    if (kb.signed ?? false) allowed.write(r'\-');
-    allowed.write(']');
-    return [FilteringTextInputFormatter.allow(RegExp(allowed.toString()))];
+    return NumberInput.of(
+      decimal: kb.decimal ?? false,
+      signed: kb.signed ?? false,
+    );
   }
+}
+
+/// Runs [onLeave] when the field below loses the focus: a text that is no
+/// number then gives way to the value the plan holds.
+class _OnLeave extends StatelessWidget {
+  const _OnLeave({required this.onLeave, required this.child});
+  final VoidCallback onLeave;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onFocusChange: (focused) {
+      if (!focused) onLeave();
+    },
+    child: child,
+  );
 }
 
 class _Placeholder extends StatelessWidget {
@@ -1459,6 +1503,7 @@ class _NumField extends StatefulWidget {
     this.max,
     this.enabled = true,
     this.signed = false,
+    this.thousands = false,
   });
   final num value;
   final ValueChanged<num> onChanged;
@@ -1470,6 +1515,9 @@ class _NumField extends StatefulWidget {
   /// Allow a leading minus (e.g. an altitude/horizon offset that may be
   /// negative). Off by default — most fields are non-negative.
   final bool signed;
+
+  /// [InstructionField.thousands].
+  final bool thousands;
 
   @override
   State<_NumField> createState() => _NumFieldState();
@@ -1505,11 +1553,16 @@ class _NumFieldState extends State<_NumField> {
   @override
   void didUpdateWidget(_NumField old) {
     super.didUpdateWidget(old);
-    final formatted = _fmt(widget.value);
-    if (widget.value != old.value && _controller.text != formatted) {
-      _controller.text = formatted;
+    // Text that already reads as the value stays as it was typed ("3,70").
+    if (widget.value != old.value &&
+        _read(_controller.text) != _clamp(widget.value)) {
+      _controller.text = _fmt(widget.value);
     }
   }
+
+  num? _read(String text) => widget.isInt
+      ? context.l10n.readWhole(text)
+      : context.l10n.readNumber(text, thousands: widget.thousands);
 
   @override
   void dispose() {
@@ -1524,11 +1577,8 @@ class _NumFieldState extends State<_NumField> {
   }
 
   void _onChanged(String s) {
-    final v = widget.isInt ? int.tryParse(s) : double.tryParse(s);
+    final v = _read(s);
     if (v == null) return; // transient — keep the model, allow retyping
-    // A trailing '.' parses (30. → 30.0) but the user is mid-typing the
-    // fraction; committing would snap '30.' back to '30' on the next rebuild.
-    if (!widget.isInt && s.endsWith('.')) return;
     final clamped = _clamp(v);
     if (clamped != v) {
       final t = _fmt(clamped);
@@ -1544,59 +1594,36 @@ class _NumFieldState extends State<_NumField> {
   }
 
   @override
-  Widget build(BuildContext context) => TextField(
-    controller: _controller,
-    enabled: widget.enabled,
-    keyboardType: TextInputType.numberWithOptions(
-      decimal: !widget.isInt,
-      signed: widget.signed,
+  Widget build(BuildContext context) => _OnLeave(
+    onLeave: () {
+      final text = _controller.text;
+      if (text.isNotEmpty && _read(text) == null) {
+        _controller.text = _fmt(widget.value);
+      }
+    },
+    child: TextField(
+      controller: _controller,
+      enabled: widget.enabled,
+      keyboardType: TextInputType.numberWithOptions(
+        decimal: !widget.isInt,
+        signed: widget.signed,
+      ),
+      inputFormatters: NumberInput.of(
+        decimal: !widget.isInt,
+        signed: widget.signed,
+      ),
+      style: const TextStyle(color: AraColors.textPrimary, fontSize: 13),
+      textAlign: TextAlign.center,
+      decoration: const InputDecoration(
+        isDense: true,
+        border: OutlineInputBorder(),
+        // The default horizontal padding ate ~24px of a 44px box and clipped
+        // two-digit values ("20" → "2("): compact padding + centered text.
+        contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 9),
+      ),
+      onChanged: _onChanged,
     ),
-    inputFormatters: [
-      widget.isInt && !widget.signed
-          ? FilteringTextInputFormatter.digitsOnly
-          // Digits with at most one decimal point (and an optional leading
-          // minus when signed) — rejects the keystroke that would add a
-          // second `.`/`-` (keeping the field, not blanking it).
-          : _SingleDecimalFormatter(isInt: widget.isInt, signed: widget.signed),
-    ],
-    style: const TextStyle(color: AraColors.textPrimary, fontSize: 13),
-    textAlign: TextAlign.center,
-    decoration: const InputDecoration(
-      isDense: true,
-      border: OutlineInputBorder(),
-      // The default horizontal padding ate ~24px of a 44px box and clipped
-      // two-digit values ("20" → "2("): compact padding + centered text.
-      contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 9),
-    ),
-    onChanged: _onChanged,
   );
-}
-
-/// Allows a number with at most one `.` (omitted when [isInt]) and an optional
-/// leading `-` (only when [signed]). Rejects the edit (keeping the prior text)
-/// when the result wouldn't match — so a stray second `.`/`-` is ignored rather
-/// than blanking the field, which an anchored `FilteringTextInputFormatter.allow`
-/// regex would do.
-class _SingleDecimalFormatter extends TextInputFormatter {
-  const _SingleDecimalFormatter({this.isInt = false, this.signed = false});
-  final bool isInt;
-  final bool signed;
-
-  // Compiled once each (not per keystroke); one per (isInt, signed) combination.
-  static final RegExp _intUnsigned = RegExp(r'^\d*$');
-  static final RegExp _intSigned = RegExp(r'^-?\d*$');
-  static final RegExp _decUnsigned = RegExp(r'^\d*\.?\d*$');
-  static final RegExp _decSigned = RegExp(r'^-?\d*\.?\d*$');
-
-  RegExp get _pattern => isInt
-      ? (signed ? _intSigned : _intUnsigned)
-      : (signed ? _decSigned : _decUnsigned);
-
-  @override
-  TextEditingValue formatEditUpdate(
-    TextEditingValue oldValue,
-    TextEditingValue newValue,
-  ) => _pattern.hasMatch(newValue.text) ? newValue : oldValue;
 }
 
 /// A compact `+ / −` toggle for the declination sign.

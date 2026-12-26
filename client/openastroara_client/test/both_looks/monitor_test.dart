@@ -7,6 +7,7 @@ import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/simple_monitor_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 
+import '../support/frame_events.dart';
 import 'fake_rig.dart';
 import 'looks.dart';
 import 'way_in.dart';
@@ -54,7 +55,7 @@ void main() {
       );
       await settle(tester);
       expect(find.byType(ImageLibraryScreen), findsOneWidget);
-      link.send('frame.complete', {'frame_id': 'frame'});
+      link.send('frame.complete', frameComplete('frame'));
       await settle(tester);
       expect(
         shell.read(monitorTrendsProvider).map((f) => f.hfr),
@@ -92,7 +93,7 @@ void main() {
     });
     await settle(tester);
     expect(find.textContaining('Flame Nebula'), findsWidgets);
-    link.send('frame.complete', {'frame_id': 'frame'});
+    link.send('frame.complete', frameComplete('frame'));
     await settle(tester);
     expect(shell.read(monitorTrendsProvider), hasLength(1));
     // It ends: its charts stay, though the open sequence has an older run.

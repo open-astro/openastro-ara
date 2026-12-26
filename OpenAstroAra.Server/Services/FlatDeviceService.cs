@@ -30,7 +30,8 @@ namespace OpenAstroAra.Server.Services;
 /// the §6 REST surface, and drives the cover + calibrator light via <see cref="ApplyFlatPanelAsync"/> (a
 /// §60.5 202-Accepted background op). Its lifecycle (generation supersede, §32.4 background-refresh cache,
 /// the §42.3 probe and read health) is the shared <see cref="DeviceLifecycle{TDevice}"/> (ADR 0011).
-/// REST-only — the mediator unification is a follow-up.
+/// The flat-panel instructions go through <c>IFlatCaptureExecutor</c>, so this service has no Sequencer
+/// role (#1545).
 /// </summary>
 public sealed partial class FlatDeviceService : IFlatDeviceService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 

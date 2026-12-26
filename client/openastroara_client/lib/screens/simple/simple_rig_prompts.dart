@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../services/guider_api.dart' show GuideStartFailed;
 import '../../state/notifications/rig_notices_state.dart';
 import '../../state/rig_prompts_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
@@ -13,7 +14,8 @@ import '../../state/settings/equipment_connection_state.dart'
 import '../../state/simple_messages_state.dart';
 import '../../state/simple_run_state.dart';
 import '../../util/friendly_error.dart';
-import '../../widgets/rig_prompts_listener.dart' show rigPromptDeviceName;
+import '../../widgets/rig_prompts_listener.dart'
+    show answerRigPromptSwap, rigPromptDeviceName, rigPromptSwapWords;
 
 /// Simple Mode's face of the rig's Prompts (#1846): each open [RigPrompt] is a
 /// pill with the buttons that help. What is open, and when one goes, is
@@ -205,6 +207,12 @@ class _SimpleRigPromptsState extends ConsumerState<SimpleRigPrompts> {
           SimpleMessageAction(l10n.planResume, () => _resume(prompt)),
         ],
       ),
+      RigPromptKind.filterSwap => _askSwap(prompt),
+      RigPromptKind.guideStartFailed => _messages.show(
+        SimpleMessageKind.error,
+        friendlyError(l10n, GuideStartFailed(prompt.rigWords)),
+        origin: SimpleStatusOrigin.guide,
+      ),
       RigPromptKind.planTargetGone => _messages.show(
         SimpleMessageKind.warning,
         l10n.planEditedTargetGone(prompt.target!),
@@ -214,6 +222,42 @@ class _SimpleRigPromptsState extends ConsumerState<SimpleRigPrompts> {
         'the mount Home question has its own banner',
       ),
     };
+  }
+
+  int _askSwap(RigPrompt prompt) {
+    final l10n = context.l10n;
+    final words = rigPromptSwapWords(l10n, prompt);
+    return _messages.show(
+      SimpleMessageKind.question,
+      words.install,
+      detail: words.detail,
+      actions: [
+        SimpleMessageAction(
+          l10n.filterSwapCancel,
+          () => _answerSwap(prompt, done: false),
+        ),
+        // The tap itself puts it away.
+        SimpleMessageAction(l10n.filterSwapLater, () {}),
+        SimpleMessageAction(
+          l10n.filterSwapIsIn(words.filter),
+          () => _answerSwap(prompt, done: true),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _answerSwap(RigPrompt prompt, {required bool done}) async {
+    final why = await answerRigPromptSwap(
+      context.l10n,
+      ref.read(rigPromptsProvider.notifier),
+      prompt,
+      done: done,
+    );
+    if (why == null || !mounted) return;
+    _messages.show(SimpleMessageKind.error, why);
+    // The question came back before the reason: it goes over it, and opens
+    // again on a phone.
+    if (_pills[prompt] case final id?) _messages.raise(id);
   }
 
   Future<void> _resume(RigPrompt prompt) async {

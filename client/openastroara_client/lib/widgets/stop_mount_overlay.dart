@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/verify_position_result.dart';
+import '../models/ws_event.dart';
 import '../state/equipment/mount_state.dart';
 import '../state/plate_solve/plate_solve_api_state.dart';
 import '../state/sequencer/sequence_editor_state.dart'
@@ -23,6 +24,12 @@ abstract final class SlewWsEvents {
   static const started = 'telescope.slew_started';
   static const complete = 'telescope.slew_complete';
   static const aborted = 'telescope.slew_aborted';
+
+  /// Whether [event] is a stop that a running plan pauses for. Not when Ara ended
+  /// the last move of its own sky flats for a plan that starts (#1185): nobody
+  /// pressed Stop, and the plan goes on.
+  static bool stopsAPlan(WsEvent? event) =>
+      event?.type == aborted && event?.payload['reason'] != 'sky_flats';
 }
 
 /// §57.2/57.3/57.4 — the Stop Mount panic button. Wraps the app shell's body:
@@ -110,6 +117,7 @@ class _StopMountListenerState extends ConsumerState<StopMountListener> {
           setState(() => _slewing = false);
         case SlewWsEvents.aborted:
           setState(() => _slewing = false);
+          if (!SlewWsEvents.stopsAPlan(event)) return;
           // Arm the paused-run capture HERE, not in _stopMount (#837 r1): the
           // abort may not be ours — another connected client, or the server
           // itself. Clearing the previous cycle's id also stops a stale run

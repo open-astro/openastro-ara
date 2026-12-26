@@ -90,7 +90,7 @@ class _ImagingDefaultsPanelState extends ConsumerState<ImagingDefaultsPanel>
           getCanonical: () =>
               _fmtPct(ref.read(planningPrefsProvider).noiseTolerancePct),
           parse: (s) {
-            final v = double.tryParse(s.replaceAll('%', '').trim());
+            final v = context.l10n.readNumber(s.replaceAll('%', ''));
             if (v == null) return;
             ref.read(planningPrefsProvider.notifier).setNoiseTolerancePct(v);
           },
@@ -128,7 +128,7 @@ class _ImagingDefaultsPanelState extends ConsumerState<ImagingDefaultsPanel>
                 .magnitudeFloor!
                 .toStringAsFixed(1),
             parse: (s) {
-              final v = double.tryParse(s.trim());
+              final v = context.l10n.readNumber(s);
               if (v == null) return;
               ref.read(planningPrefsProvider.notifier).setMagnitudeFloor(v);
             },
@@ -272,7 +272,7 @@ class _ImagingDefaultsPanelState extends ConsumerState<ImagingDefaultsPanel>
         getCanonical: () =>
             ref.read(imagingDefaultsProvider).value?.coolerTargetC.toString() ?? '',
         parse: (s) {
-          final v = double.tryParse(s);
+          final v = context.l10n.readNumber(s);
           if (v != null) n.setCoolerTargetC(v);
         },
       ),
@@ -283,7 +283,7 @@ class _ImagingDefaultsPanelState extends ConsumerState<ImagingDefaultsPanel>
         getCanonical: () =>
             ref.read(imagingDefaultsProvider).value?.coolerRampRatePerMin.toString() ?? '',
         parse: (s) {
-          final v = double.tryParse(s);
+          final v = context.l10n.readNumber(s);
           if (v != null) n.setCoolerRampRate(v);
         },
       ),

@@ -5,7 +5,7 @@ lib/main.dart 2
 lib/models/sequence/condition_catalog.dart 5
 lib/models/sequence/instruction_catalog.dart 30
 lib/models/sequence/trigger_catalog.dart 10
-lib/screens/calibration/calibration_screen.dart 59
+lib/screens/calibration/calibration_screen.dart 57
 lib/screens/library/image_library_screen.dart 25
 lib/screens/library/live_frame_viewer_screen.dart 4
 lib/screens/settings/panels/about_panel.dart 15
@@ -32,7 +32,7 @@ lib/screens/settings/panels/profile_active_panel.dart 9
 lib/screens/settings/panels/profile_wizard_panel.dart 4
 lib/screens/settings/panels/safety_policies_panel.dart 43
 lib/screens/settings/panels/safety_site_panel.dart 26
-lib/screens/settings/panels/session_calibration_panel.dart 18
+lib/screens/settings/panels/session_calibration_panel.dart 12
 lib/screens/settings/panels/session_filenames_panel.dart 44
 lib/screens/settings/panels/session_notifications_panel.dart 18
 lib/screens/settings/panels/session_stats_panel.dart 19
@@ -52,14 +52,14 @@ lib/state/diagnostics/diagnostics_state.dart 1
 lib/state/sequencer/create_imaging_run.dart 7
 lib/state/settings/settings_nav.dart 41
 lib/state/settings/settings_search.dart 25
-lib/widgets/auto_flats_prompt_listener.dart 10
+lib/widgets/auto_flats_prompt_listener.dart 5
 lib/widgets/backup/backup_restore_modal.dart 27
 lib/widgets/backup_stream_chip.dart 2
 lib/widgets/command_palette.dart 12
 lib/widgets/equipment/alpaca_chooser_dialog.dart 3
 lib/widgets/equipment/alpaca_device_row.dart 3
 lib/widgets/equipment/cooler_controls.dart 8
-lib/widgets/equipment/equipment_connection_card.dart 23
+lib/widgets/equipment/equipment_connection_card.dart 22
 lib/widgets/equipment/equipment_status_chip.dart 11
 lib/widgets/equipment/fan_switch_row.dart 4
 lib/widgets/equipment/guider_calibration_dialog.dart 25
@@ -85,7 +85,6 @@ lib/widgets/library/bulk_action_bar.dart 25
 lib/widgets/library/frame_thumbnail.dart 4
 lib/widgets/library/load_more_button.dart 1
 lib/widgets/library/mosaics_section.dart 1
-lib/widgets/manual_filter_swap_listener.dart 4
 lib/widgets/plan_offline_button.dart 2
 lib/widgets/profile/delete_profile_dialog.dart 7
 lib/widgets/profile/profile_import_flow.dart 10

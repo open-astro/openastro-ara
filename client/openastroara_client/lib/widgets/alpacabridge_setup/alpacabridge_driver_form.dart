@@ -4,6 +4,7 @@ import '../../l10n/l10n.dart';
 import '../../models/alpacabridge_form.dart';
 import '../../models/alpacabridge_setup.dart';
 import '../../screens/wizard/wizard_form_kit.dart';
+import '../../util/typed_number.dart';
 
 /// #1580 — the form AlpacaBridge's catalog describes for one [driver] (rules in [BridgeForm]).
 /// [onSubmit] gets the visible fields' values and, apart, the secrets: a secret never rides in the values.
@@ -50,7 +51,11 @@ class _AlpacaBridgeDriverFormState extends State<AlpacaBridgeDriverForm> {
   final _secrets = <String, String>{};
   Map<String, String> _errors = const {};
 
+  /// The fields on show whose text is no number. They say so themselves.
+  final _unreadable = <Object>{};
+
   void _submit() {
+    if (_unreadable.isNotEmpty) return;
     final all = {..._values, ..._secrets};
     final errors = _form.errors(all);
     if (errors.isNotEmpty) {
@@ -158,16 +163,25 @@ class _AlpacaBridgeDriverFormState extends State<AlpacaBridgeDriverForm> {
         keyboardType: numeric
             ? const TextInputType.numberWithOptions(signed: true, decimal: true)
             : null,
+        inputFormatters: numeric
+            ? NumberInput.of(
+                decimal: f.type == BridgeFieldType.number,
+                signed: true,
+              )
+            : null,
+        onUnreadable: (field, bad) =>
+            bad ? _unreadable.add(field) : _unreadable.remove(field),
         onChanged: (t) {
           if (f.secret) {
             _secrets[f.key] = t;
           } else if (numeric) {
-            set(
-              f.key,
-              f.type == BridgeFieldType.integer
-                  ? int.tryParse(t)
-                  : double.tryParse(t),
-            );
+            final v = f.type == BridgeFieldType.integer
+                ? context.l10n.readWhole(t)
+                // Without a range the unit is the driver's own: a focal length
+                // is in metres there.
+                : context.l10n.readNumber(t, thousands: (f.max ?? 0) >= 1000);
+            // Unreadable text leaves the number that was there.
+            if (v != null || t.trim().isEmpty) set(f.key, v);
           } else if (f.type == BridgeFieldType.stringList) {
             set(f.key, [
               for (final s in t.split(','))
@@ -192,6 +206,8 @@ class _AlpacaBridgeDriverFormState extends State<AlpacaBridgeDriverForm> {
         Text(f.key),
         for (var i = 0; i < rows.length; i++)
           Row(
+            // The row's own map: the text below goes when its row does.
+            key: ObjectKey(rows[i]),
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(

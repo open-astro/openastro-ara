@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../l10n/l10n.dart';
 import '../../../state/equipment/filter_wheel_state.dart';
 import '../../../state/settings/filter_set_state.dart';
 import '../../../state/settings/filter_wheel_labels_state.dart';
@@ -199,7 +200,7 @@ class _FilterRow extends StatelessWidget {
                     currentValue: _fmt(filter.bandwidthNm),
                     getCanonical: () => _fmt(filter.bandwidthNm),
                     parse: (s) {
-                      final v = double.tryParse(s);
+                      final v = context.l10n.readNumber(s);
                       if (v != null && v >= 0) {
                         onChanged(filter.copyWith(bandwidthNm: v));
                       }

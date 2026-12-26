@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/discovered_device.dart';
 import '../../models/equipment_device_status.dart';
+import '../../models/ws_event.dart';
 import '../../services/equipment_device_api.dart';
 import '../settings/equipment_connection_state.dart';
 import '../sky_atlas/tonight_sky_state.dart' show clockProvider;
@@ -84,6 +85,10 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
   // guard can't catch that, both reads share the generation.
   int _readIssue = 0;
 
+  /// A push came while a read was on its way: the state can be older than what
+  /// the push told, and the next read follows at once.
+  bool get readsAgain => _pushPending;
+
   // Done when the latest issued [refresh] is; null while none is out.
   Future<void>? _readOut;
 
@@ -103,6 +108,17 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
   /// Which device the daemon's §60.9 `equipment.*` events must match for this
   /// notifier to react (the events carry the lowercase `device_type` token).
   EquipmentDeviceType get deviceType;
+
+  /// Whether [event] says that this device has something new to read.
+  @protected
+  bool isPush(WsEvent event) =>
+      event.type == 'equipment.state_changed' &&
+      DiscoveredDevice.tryParseDeviceType(event.payload['device_type']) ==
+          deviceType;
+
+  /// The rig answered a read, maybe with the same as before: [state] is new.
+  @protected
+  void onRead() {}
 
   @override
   Future<T?> build() async {
@@ -148,11 +164,7 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
     // moved — and both polls stay as fallback for daemons predating the events.
     ref.listen(wsEventsProvider, (previous, next) {
       final event = next.asData?.value;
-      if (event == null || event.type != 'equipment.state_changed') return;
-      final eventType = DiscoveredDevice.tryParseDeviceType(
-        event.payload['device_type'],
-      );
-      if (eventType == deviceType) _onPush();
+      if (event != null && isPush(event)) _onPush();
     });
     // What changed while the link was lost was pushed to nobody (#1901: a restart
     // of the rig's computer, after which it connects its devices by itself).
@@ -318,6 +330,7 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
           _consecutiveReadFailures = 0;
           _readAt = ref.read(clockProvider)();
           state = next;
+          onRead();
           _syncPolls(value);
         } else if (next case AsyncError<T?>(:final error, :final stackTrace)) {
           // A real outage must not hold stale "connected" green forever: after

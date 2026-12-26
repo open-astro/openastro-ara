@@ -23,7 +23,6 @@ using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server;
 using OpenAstroAra.Server.Services;
-using OpenAstroAra.Server.Services.Equipment;
 using System;
 using System.IO;
 using System.Threading.Tasks;
@@ -35,7 +34,7 @@ namespace OpenAstroAra.Test {
     /// and resolves the sequencer-facing mediator aliases from it. #1089 found
     /// <c>IGuiderMediator</c> had silently reverted to the headless stub since #346 because no test
     /// ever built the Program.cs graph; this one fails the moment an alias points anywhere but the
-    /// live service singleton. The two headless-on-purpose mediators are pinned as such.</summary>
+    /// live service singleton.</summary>
     [TestFixture]
     [Category("IO")] // #1265 — real disk, loopback HTTP or a simulator: not part of the quick unit run
     // Sets the process-wide profile-dir environment variable and replaces the global Serilog
@@ -458,7 +457,7 @@ namespace OpenAstroAra.Test {
             Assert.That(reconnector.BootConnectFor(ManualFilterWheelService.Descriptor), Is.Null);
         }
 
-        [Test] public void SafetyMonitor_mediator_is_the_live_service() => AssertLive<ISafetyMonitorMediator, SafetyMonitorService>();
+        [Test] public void The_safety_monitor_of_the_sequencer_is_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole, SafetyMonitorService>();
         [Test]
         public void The_autofocus_gate_watches_the_live_mount() {
             var gate = app.Services.GetRequiredService<OpenAstroAra.Sequencer.Interfaces.IAutofocusConditionGate>();
@@ -546,22 +545,14 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        [Test] public void Switch_mediator_is_the_live_service() => AssertLive<ISwitchMediator, SwitchService>();
+        [Test] public void The_switches_of_the_sequencer_are_the_live_service() => AssertLive<OpenAstroAra.Sequencer.Connections.ISwitchRole, SwitchService>();
         [Test] public void Dome_mediator_is_the_live_service() => AssertLive<IDomeMediator, DomeService>();
-
-        [Test]
-        public void The_two_headless_mediators_are_headless_on_purpose() {
-            // No flat-device / weather sequence instruction consumes these yet (Program.cs §38k-19/20);
-            // when one does, swap the stub here for the live service like the ten above.
-            Assert.That(app.Services.GetRequiredService<IFlatDeviceMediator>(), Is.TypeOf<HeadlessFlatDeviceMediator>());
-            Assert.That(app.Services.GetRequiredService<IWeatherDataMediator>(), Is.TypeOf<HeadlessWeatherDataMediator>());
-        }
 
         [Test]
         public void The_REST_services_and_their_mediator_aliases_are_one_singleton() {
             // Playbook §8.1: one singleton backs both the REST service and the mediator, so a REST
             // connect is what the sequencer sees. A second registration path would split them.
-            AssertSame<ISafetyMonitorService, ISafetyMonitorMediator>();
+            AssertSame<ISafetyMonitorService, OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole>();
             AssertSame<ITelescopeService, ITelescopeMediator>();
             AssertSame<IGuiderService, IGuiderMediator>();
             AssertSame<IFocuserService, IFocuserMediator>();
@@ -569,7 +560,7 @@ namespace OpenAstroAra.Test {
             AssertSame<ICameraService, IImagingMediator>();
             AssertSame<IFilterWheelService, IFilterWheelMediator>();
             AssertSame<IRotatorService, IRotatorMediator>();
-            AssertSame<ISwitchService, ISwitchMediator>();
+            AssertSame<ISwitchService, OpenAstroAra.Sequencer.Connections.ISwitchRole>();
             AssertSame<IDomeService, IDomeMediator>();
         }
     }

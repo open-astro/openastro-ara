@@ -121,6 +121,20 @@ void main() {
     expect(stub.starts, [(pa: 120.0, exposure: 1.5, mode: 'loop', bin: null)]);
   });
 
+  testWidgets('three decimals behind a comma are no thousands of seconds', (
+    tester,
+  ) async {
+    final (stub, _) = await _pump(tester, idleWithDefault);
+    await tester.enterText(
+      find.byKey(const Key('rotation-assist-exposure')),
+      '2,500',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('rotation-assist-start')));
+    await tester.pump();
+    expect(stub.starts, [(pa: 120.0, exposure: 2.5, mode: 'loop', bin: null)]);
+  });
+
   testWidgets('Single mode offers Take frame and sends single', (tester) async {
     final (stub, _) = await _pump(tester, idleWithDefault);
     await tester.tap(find.text('Single'));

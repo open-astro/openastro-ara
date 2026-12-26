@@ -61,7 +61,7 @@ Future<void> setMultiStar(GuiderAdvancedClient api, bool on) async {
 /// Test access to the panel's pure helpers.
 abstract final class GuiderAdvancedPanelTestHooks {
   static (Object?, String?) parse(GuiderAdvancedField f, String raw) =>
-      _GuiderAdvancedPanelState.parseNumber(f, raw);
+      _GuiderAdvancedPanelState.parseNumber(l10nFor(const Locale('en')), f, raw);
   static String? crossFieldProblem(GuiderAdvancedSettings d) =>
       _GuiderAdvancedPanelState.crossFieldProblem(d);
 }
@@ -202,11 +202,19 @@ class _GuiderAdvancedPanelState extends ConsumerState<GuiderAdvancedPanel> {
 
   /// Parse a number field: empty → null (keep the guider's); otherwise a
   /// positive number or an error message. Pure — tested.
-  static (Object?, String?) parseNumber(GuiderAdvancedField f, String raw) {
+  static (Object?, String?) parseNumber(
+    AppLocalizations l10n,
+    GuiderAdvancedField f,
+    String raw,
+  ) {
     final t = raw.trim();
     if (t.isEmpty) return (null, null);
-    final n = num.tryParse(t);
-    if (n == null || !n.isFinite || n < 0 || (n == 0 && !f.allowZero)) {
+    final n = l10n.readNumber(
+      t,
+      // Counts and milliseconds; no decimal field of the guider gets there.
+      thousands: f.kind == GuiderAdvancedKind.integer,
+    );
+    if (n == null || n < 0 || (n == 0 && !f.allowZero)) {
       return (null, f.allowZero ? '0 or more' : 'A positive number');
     }
     if ((f.min != null && n < f.min!) || (f.max != null && n > f.max!)) {
@@ -280,7 +288,7 @@ class _GuiderAdvancedPanelState extends ConsumerState<GuiderAdvancedPanel> {
   }
 
   void _onText(GuiderAdvancedField f, String raw) {
-    final (value, error) = parseNumber(f, raw);
+    final (value, error) = parseNumber(context.l10n, f, raw);
     setState(() {
       if (error != null) {
         _errors[f.key] = error;

@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Threading;
@@ -108,9 +109,10 @@ public static class AutofocusEndpoints {
         autofocus.MapPost("/cancel", (AutofocusRunTracker tracker) =>
             tracker.TryCancel()
                 ? Results.Accepted()
-                : Results.Problem(title: "not_running", detail: "No autofocus run is in progress.", statusCode: StatusCodes.Status409Conflict))
+                : throw new RefusalException(RefusalCatalog.AutofocusNotRunning, "No autofocus run is in progress."))
             .Produces(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("The 409 problem carries the `reason` `autofocus-not-running` (ADR 0022).")
             .WithName("CancelAutofocus");
 
         return app;

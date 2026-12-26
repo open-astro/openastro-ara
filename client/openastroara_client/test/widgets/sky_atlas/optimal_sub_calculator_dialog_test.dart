@@ -144,6 +144,30 @@ void main() {
     expect(find.byType(ErrorWidget), findsNothing);
   });
 
+  testWidgets('a comma marks thousands only where a thousand fits', (
+    tester,
+  ) async {
+    await _pump(tester);
+    for (final (label, typed, shows) in [
+      ('e⁻/ADU (0 = unknown)', '1,234', '1.234'),
+      ('Sky model calibration k', '1,125', '1.125'),
+      ('Aperture (mm)', '1,016', '1016'),
+      ('Focal length (mm)', '2,032', '2032'),
+      ('Full well (e⁻)', '51,400', '51400'),
+    ]) {
+      await _type(tester, label, typed);
+      expect(
+        tester
+            .widget<EditableNumberRow>(
+              find.widgetWithText(EditableNumberRow, label),
+            )
+            .currentValue,
+        shows,
+        reason: label,
+      );
+    }
+  });
+
   testWidgets(
     '#1140 picking a filter kind swaps in its passband and fitted k',
     (tester) async {

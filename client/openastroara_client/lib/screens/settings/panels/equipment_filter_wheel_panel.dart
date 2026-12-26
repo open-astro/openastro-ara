@@ -192,7 +192,7 @@ class _FilterWheelBodyState extends ConsumerState<_FilterWheelBody> {
     final said = switch (next.refusal) {
       DeviceCommandRefusal.busy => l10n.filterDropdownBusy,
       DeviceCommandRefusal.failed =>
-        "Couldn't change filter: ${failureReason(l10n, next.error!)}",
+        '${l10n.deviceCouldntChangeFilter}: ${failureReason(l10n, next.error!)}',
       DeviceCommandRefusal.didntMove => l10n.filterDropdownDidntMove,
       null => null,
     };

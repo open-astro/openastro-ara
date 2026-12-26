@@ -190,7 +190,7 @@ class _ImagingUnguidedPanelState extends ConsumerState<ImagingUnguidedPanel>
             ref.read(unguidedSettingsProvider).value!.eccentricityTolerance,
           ),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s);
             if (v != null) n.setEccentricityTolerance(v);
           },
         ),
@@ -202,7 +202,7 @@ class _ImagingUnguidedPanelState extends ConsumerState<ImagingUnguidedPanel>
           getCanonical: () =>
               _num(ref.read(unguidedSettingsProvider).value!.goodEccentricity),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s);
             if (v != null) n.setGoodEccentricity(v);
           },
         ),
@@ -239,7 +239,7 @@ class _ImagingUnguidedPanelState extends ConsumerState<ImagingUnguidedPanel>
           getCanonical: () =>
               ref.read(unguidedSettingsProvider).value!.probeRungsText,
           parse: (s) {
-            final rungs = UnguidedSettings.parseRungs(s);
+            final rungs = UnguidedSettings.parseRungs(context.l10n, s);
             if (rungs != null) n.setProbeRungs(rungs);
           },
         ),
@@ -274,7 +274,7 @@ class _ImagingUnguidedPanelState extends ConsumerState<ImagingUnguidedPanel>
             ref.read(unguidedSettingsProvider).value!.recentreDriftArcmin,
           ),
           parse: (s) {
-            final v = double.tryParse(s);
+            final v = context.l10n.readNumber(s);
             if (v != null) n.setRecentreDriftArcmin(v);
           },
         ),

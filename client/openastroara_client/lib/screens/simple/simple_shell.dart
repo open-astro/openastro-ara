@@ -449,12 +449,6 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       });
     });
     ref.listenManual(noticeListAskedProvider, (_, _) => unawaited(_openNotices()));
-    // #1756 — a Guider start that failed after calibration began: the pill a quick failure shows.
-    ref.listenManual(guideStartLateFailureProvider, (_, failed) {
-      if (failed != null && mounted) {
-        _messages.show(SimpleMessageKind.error, friendlyError(context.l10n, failed), origin: SimpleStatusOrigin.guide);
-      }
-    });
   }
 
   /// A message's Review: the bell's list, with any page over the shell closed

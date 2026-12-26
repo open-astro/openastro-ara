@@ -8,7 +8,6 @@ import '../widgets/cooling_fan_prompt_listener.dart';
 import '../widgets/equipment/mount_home_connect_banner.dart';
 import '../widgets/equipment/mount_pointing_check.dart';
 import '../widgets/guiding_assistant_tip_listener.dart';
-import '../widgets/manual_filter_swap_listener.dart';
 import '../widgets/monitor_trends_listener.dart';
 import '../widgets/pending_profile_replay_listener.dart';
 import '../widgets/plan_from_rig_listener.dart';
@@ -45,45 +44,41 @@ class ShellListeners extends StatelessWidget {
         // watching is summarised once on reconnect, whatever tab is showing.
         child: SessionEndedSummaryListener(
           quiet: quiet,
-          // #1298 — the manual filter wheel's "install the X filter" prompt
-          // must reach the user on whatever tab is showing.
-          child: ManualFilterSwapListener(
-            child: ConnectionPolicyListener(
-              // §31.1 — push this device's clock on every transition into
-              // connected (no-ops when the daemon already holds a fresh,
-              // trustworthy sync).
-              child: TimeSyncOnConnectListener(
-                // §41.1 / §41.3 — Companion Mode only: the phone's location and
-                // time offer, and the REST snapshot re-read on resume.
-                child: CompanionTimeOfferListener(
-                  child: CompanionResumeRefreshListener(
-                    child: AutoFlatsPromptListener(
-                      // §57 — the Stop Mount panic overlay surfaces over every
-                      // tab while the daemon reports an autonomous slew.
-                      child: StopMountListener(
+          child: ConnectionPolicyListener(
+            // §31.1 — push this device's clock on every transition into
+            // connected (no-ops when the daemon already holds a fresh,
+            // trustworthy sync).
+            child: TimeSyncOnConnectListener(
+              // §41.1 / §41.3 — Companion Mode only: the phone's location and
+              // time offer, and the REST snapshot re-read on resume.
+              child: CompanionTimeOfferListener(
+                child: CompanionResumeRefreshListener(
+                  child: AutoFlatsPromptListener(
+                    // §57 — the Stop Mount panic overlay surfaces over every
+                    // tab while the daemon reports an autonomous slew.
+                    child: StopMountListener(
+                      quiet: quiet,
+                      child: CoolingFanPromptListener(
                         quiet: quiet,
-                        child: CoolingFanPromptListener(
-                          quiet: quiet,
-                          // #1644 — keeps multi-device preference sync alive.
-                          child: PreferenceSyncListener(
-                            // #1846 — the rig's live warnings over every tab;
-                            // Simple Mode has them as pills.
-                            child: MonitorTrendsListener(
-                              // Item L — "Is the mount at Home?" once after
-                              // it connects saying Home, in both looks.
-                              child: MountHomeConnectBanner(
-                              // The Guiding Assistant's tips (focus the
-                              // guide scope…), once per run, in both looks.
-                              child: GuidingAssistantTipListener(
-                                child: quiet
-                                    ? child
-                                    : RigPromptsListener(
-                                        child: MountPointingListener(
-                                          child: child,
-                                        ),
+                        // #1644 — keeps multi-device preference sync alive.
+                        child: PreferenceSyncListener(
+                          // #1846 — the rig's live warnings over every tab;
+                          // Simple Mode has them as pills.
+                          child: MonitorTrendsListener(
+                            // Item L — "Is the mount at Home?" once after
+                            // it connects saying Home, in both looks.
+                            child: MountHomeConnectBanner(
+                            // The Guiding Assistant's tips (focus the
+                            // guide scope…), once per run, in both looks.
+                            child: GuidingAssistantTipListener(
+                              child: quiet
+                                  ? child
+                                  : RigPromptsListener(
+                                      child: MountPointingListener(
+                                        child: child,
                                       ),
-                              ),
-                              ),
+                                    ),
+                            ),
                             ),
                           ),
                         ),

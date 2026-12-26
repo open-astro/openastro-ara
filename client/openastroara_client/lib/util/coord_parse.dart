@@ -14,6 +14,8 @@
 /// explicit `h` marker (`5.5h`) always wins.
 library;
 
+import 'typed_number.dart';
+
 /// How to read a single decimal RA value that could be either unit.
 enum RaUnit { degrees, hours }
 
@@ -60,10 +62,11 @@ List<double>? _numbers(String s, {int max = 3}) {
   if (matches.isEmpty || matches.length > max) return null;
   final out = <double>[];
   for (var i = 0; i < matches.length; i++) {
-    final text = matches[i].group(0)!.replaceAll(',', '.');
+    final text = matches[i].group(0)!;
     // Only the first field may carry a sign.
     if (i > 0 && (text.startsWith('+') || text.startsWith('-'))) return null;
-    final v = double.tryParse(text.replaceFirst('+', ''));
+    // No coordinate has thousands: a comma is a decimal sign in any language.
+    final v = readTypedNumber(text);
     if (v == null) return null;
     out.add(v);
   }
@@ -138,13 +141,29 @@ double? parseDec(String text) {
 /// `05:35:17.3, -05:23:28` or `5h35m17.3s/-5°23'28"`. Splits at the Dec's explicit sign when there is
 /// one, else halves an even run of fields. Null when it cannot find two halves.
 (String ra, String dec)? splitRaDec(String text) {
-  // Commas (`05:35:17.3, -05:23:28`) and Stellarium's slash
-  // (`5h35m17.3s/-5°23'28"`) separate the halves like whitespace.
-  final t = text
-      .replaceAll('−', '-')
-      .replaceAll(',', ' ')
-      .replaceAll('/', ' ')
-      .trim();
+  // Stellarium's slash (`5h35m17.3s/-5°23'28"`) separates the halves like
+  // whitespace.
+  final t = text.replaceAll('−', '-').replaceAll('/', ' ').trim();
+  if (_oneDecimalComma.hasMatch(t)) return null;
+  // `83,822 -5,391`: a comma between digits is a decimal sign where both halves
+  // read that way, unless a point is there for it.
+  if (!t.contains('.')) {
+    final halves = _halves(t.replaceAll(_commaBetween, ' '));
+    if (halves != null &&
+        parseRa(halves.$1) != null &&
+        parseDec(halves.$2) != null) {
+      return halves;
+    }
+  }
+  // Else commas (`05:35:17.3, -05:23:28`) separate too.
+  return _halves(t.replaceAll(',', ' '));
+}
+
+final _oneDecimalComma = RegExp(r'^[+-]?\d+,\d+$');
+final _commaBetween = RegExp(r',(?!\d)|(?<!\d),');
+
+(String ra, String dec)? _halves(String text) {
+  final t = text.trim();
   if (t.isEmpty) return null;
   // Explicit sign that is not the leading character (and is not the fraction
   // separator of a number): split there.

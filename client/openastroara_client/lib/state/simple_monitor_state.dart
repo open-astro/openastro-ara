@@ -8,6 +8,7 @@ import '../models/frame_histogram.dart';
 import '../models/guider_status.dart';
 import '../models/sequence/sequence_summary.dart';
 import '../models/stats/guiding_rms.dart';
+import '../models/ws_event_types.dart';
 import '../services/storage_space_api.dart';
 import '../util/sky_tonight.dart';
 import '../widgets/imaging/histogram_strip.dart' show frameHistogramProvider;
@@ -589,11 +590,15 @@ class MonitorTrends extends Notifier<List<MonitorFrame>> {
     });
     ref.listen(wsEventsProvider, (_, next) {
       final e = next.asData?.value;
-      if (e == null || (e.type != 'frame.complete' && e.type != 'frame.analyzed')) return;
-      final id = e.payload['frame_id'];
+      final id = switch (e?.type) {
+        WsEventTypes.frameComplete => e!.payloadAs(FrameCompletePayload.fromJson)?.frameId,
+        WsEventTypes.frameAnalyzed => e!.payloadAs(FrameAnalyzedPayload.fromJson)?.frameId,
+        _ => null,
+      };
+      if (id == null || id.isEmpty) return;
       // Only a run's frames: a shot or Live View is not the night's trend.
       final active = ref.read(monitorRunProvider)?.state?.isActive ?? false;
-      if (id is String && id.isNotEmpty && active) unawaited(_read(id));
+      if (active) unawaited(_read(id));
     });
     return const [];
   }

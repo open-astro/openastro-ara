@@ -1,9 +1,12 @@
+import 'dart:ui' show Locale;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_section_rig.dart';
 import '../../support/section_load.dart';
 
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/services/profile_api.dart';
 import 'package:openastroara/state/sequencer/create_imaging_run.dart'
     show unguidedOptionsOf;
@@ -42,18 +45,30 @@ void main() {
     );
   });
 
+  final en = lookupAppLocalizations(const Locale('en'));
+
+  test('parseRungs tells the decimal commas of a ladder from the ones between', () {
+    final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
+    expect(UnguidedSettings.parseRungs(pt, '2,5, 10, 30'), [2.5, 10, 30]);
+    expect(UnguidedSettings.parseRungs(pt, '2,5 10 30'), [2.5, 10, 30]);
+    expect(UnguidedSettings.parseRungs(pt, '10,30,60'), isNull);
+    expect(UnguidedSettings.parseRungs(en, '2,5; 10'), [2.5, 10]);
+    expect(UnguidedSettings.parseRungs(en, '900; 1,200'), [900, 1200]);
+    expect(UnguidedSettings.parseRungs(en, '10,30,60'), [10, 30, 60]);
+  });
+
   test('parseRungs accepts an ascending positive list and nothing else', () {
-    expect(UnguidedSettings.parseRungs('10, 30, 60'), [10, 30, 60]);
-    expect(UnguidedSettings.parseRungs('5 15 45.5'), [5, 15, 45.5]);
+    expect(UnguidedSettings.parseRungs(en, '10, 30, 60'), [10, 30, 60]);
+    expect(UnguidedSettings.parseRungs(en, '5 15 45.5'), [5, 15, 45.5]);
     expect(
-      UnguidedSettings.parseRungs('30, 10'),
+      UnguidedSettings.parseRungs(en, '30, 10'),
       isNull,
       reason: 'not ascending',
     );
-    expect(UnguidedSettings.parseRungs('10, 10'), isNull, reason: 'duplicate');
-    expect(UnguidedSettings.parseRungs('0, 10'), isNull);
-    expect(UnguidedSettings.parseRungs('ten'), isNull);
-    expect(UnguidedSettings.parseRungs(''), isNull);
+    expect(UnguidedSettings.parseRungs(en, '10, 10'), isNull, reason: 'duplicate');
+    expect(UnguidedSettings.parseRungs(en, '0, 10'), isNull);
+    expect(UnguidedSettings.parseRungs(en, 'ten'), isNull);
+    expect(UnguidedSettings.parseRungs(en, ''), isNull);
   });
 
   test(

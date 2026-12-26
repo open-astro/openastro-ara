@@ -15,11 +15,15 @@
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace OpenAstroAra.Test {
 
@@ -45,21 +49,44 @@ namespace OpenAstroAra.Test {
 
         // Field name (snake_case wire name), JSON type and nullability of an event's typed payload record, in
         // declaration order; empty for an event with no record (its payload stays hand-built).
-        private static string PayloadShape(string token) {
-            if (!WsEventCatalog.Payloads.TryGetValue(token, out var type)) { return ""; }
+        private static string PayloadShape(string token) =>
+            WsEventCatalog.Payloads.TryGetValue(token, out var type) ? ", \"payload\": " + RecordShape(type) : "";
+
+        private static string RecordShape(Type type) {
             var nullability = new NullabilityInfoContext();
-            var fields = type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p => {
-                var t = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
-                var json = t == typeof(string) ? "string"
-                    : t == typeof(bool) ? "boolean"
-                    : t == typeof(double) || t == typeof(float) || t == typeof(decimal) ? "number"
-                    : t == typeof(int) || t == typeof(long) || t == typeof(short) ? "integer"
-                    : throw new NotSupportedException($"{type.Name}.{p.Name}: no JSON type for {t}");
-                var nullable = Nullable.GetUnderlyingType(p.PropertyType) != null
-                    || nullability.Create(p).ReadState == NullabilityState.Nullable;
-                return $"{{ \"field\": \"{JsonNamingPolicy.SnakeCaseLower.ConvertName(p.Name)}\", \"type\": \"{json}\", \"nullable\": {(nullable ? "true" : "false")} }}";
-            });
-            return ", \"payload\": [ " + string.Join(", ", fields) + " ]";
+            var fields = type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p =>
+                $"{{ \"field\": \"{JsonNamingPolicy.SnakeCaseLower.ConvertName(p.Name)}\", {ValueShape(p.PropertyType, nullability.Create(p), $"{type.Name}.{p.Name}")} }}");
+            return "[ " + string.Join(", ", fields) + " ]";
+        }
+
+        // "type" and "nullable" of one value, then what a compound value holds: "items" of a list, "values" of a map,
+        // "record" and "fields" of a nested record. scripts/generate-ws-events-dart.py reads the same four kinds.
+        private static string ValueShape(Type declared, NullabilityInfo info, string where) {
+            var t = Nullable.GetUnderlyingType(declared) ?? declared;
+            var arguments = t.IsGenericType ? t.GetGenericArguments() : Type.EmptyTypes;
+            var (json, holds) = t == typeof(string) || IsTextEnum(t) ? ("string", "")
+                : t == typeof(bool) ? ("boolean", "")
+                : t == typeof(double) || t == typeof(float) || t == typeof(decimal) ? ("number", "")
+                : t == typeof(int) || t == typeof(long) || t == typeof(short) ? ("integer", "")
+                : t.IsArray ? ("array", $", \"items\": {{ {ValueShape(t.GetElementType()!, info.ElementType!, where)} }}")
+                : arguments.Length == 1 && typeof(IEnumerable).IsAssignableFrom(t)
+                    ? ("array", $", \"items\": {{ {ValueShape(arguments[0], info.GenericTypeArguments[0], where)} }}")
+                : arguments.Length == 2 && arguments[0] == typeof(string) && typeof(IEnumerable).IsAssignableFrom(t)
+                    ? ("map", $", \"values\": {{ {ValueShape(arguments[1], info.GenericTypeArguments[1], where)} }}")
+                : t.GetMethod("<Clone>$") != null ? ("object", $", \"record\": \"{t.Name}\", \"fields\": {RecordShape(t)}")
+                : throw new NotSupportedException($"{where}: no JSON type for {t}");
+            var nullable = Nullable.GetUnderlyingType(declared) != null || info.ReadState == NullabilityState.Nullable;
+            return $"\"type\": \"{json}\", \"nullable\": {(nullable ? "true" : "false")}{holds}";
+        }
+
+        // An enum is text only when it carries its own string converter: a payload is serialized with
+        // AraJsonSerializerContext.Default, which does not have the converters Program.cs adds for REST, so any other
+        // enum goes out as a number.
+        private static bool IsTextEnum(Type t) {
+            for (var c = t.IsEnum ? t.GetCustomAttribute<JsonConverterAttribute>()?.ConverterType : null; c != null; c = c.BaseType) {
+                if (c == typeof(JsonStringEnumConverter) || (c.IsGenericType && c.GetGenericTypeDefinition() == typeof(JsonStringEnumConverter<>))) { return true; }
+            }
+            return false;
         }
 
         internal static string Render() {
@@ -69,6 +96,47 @@ namespace OpenAstroAra.Test {
             var sb = new StringBuilder("{\n  \"events\": [\n");
             sb.AppendJoin(",\n", WsEventCatalog.All.Select(e => $"    {{ \"name\": \"{names[e.Token]}\", \"type\": \"{e.Token}\"{PayloadShape(e.Token)} }}"));
             return sb.Append("\n  ]\n}\n").ToString();
+        }
+
+        [JsonConverter(typeof(JsonStringEnumConverter<TextState>))]
+        private enum TextState { Waiting }
+
+        private enum NumberState { Waiting }
+
+        [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Only its shape is read.")]
+        private sealed record Flip(string? Target, double Seconds);
+
+        [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Only its shape is read.")]
+        private sealed record FakePayload(
+            IReadOnlyList<string> Keys, double?[]? RungSeconds, IReadOnlyList<Flip> Flips, Flip? NextFlip,
+            IReadOnlyDictionary<string, int> StarsByFilter, TextState State, TextState? LastState);
+
+        [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Only its shape is read.")]
+        private sealed record FakeNumberEnumPayload(NumberState State);
+
+        [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Only its shape is read.")]
+        private sealed record FakeIdPayload(Guid Id);
+
+        [Test]
+        public void Fake_payload_with_a_list_a_nested_record_a_map_and_a_text_enum_renders_its_shape() {
+            const string flip = "\"record\": \"Flip\", \"fields\": [ { \"field\": \"target\", \"type\": \"string\", \"nullable\": true }, "
+                + "{ \"field\": \"seconds\", \"type\": \"number\", \"nullable\": false } ]";
+            Assert.That(RecordShape(typeof(FakePayload)), Is.EqualTo("[ " + string.Join(", ", new[] {
+                "{ \"field\": \"keys\", \"type\": \"array\", \"nullable\": false, \"items\": { \"type\": \"string\", \"nullable\": false } }",
+                "{ \"field\": \"rung_seconds\", \"type\": \"array\", \"nullable\": true, \"items\": { \"type\": \"number\", \"nullable\": true } }",
+                "{ \"field\": \"flips\", \"type\": \"array\", \"nullable\": false, \"items\": { \"type\": \"object\", \"nullable\": false, " + flip + " } }",
+                "{ \"field\": \"next_flip\", \"type\": \"object\", \"nullable\": true, " + flip + " }",
+                "{ \"field\": \"stars_by_filter\", \"type\": \"map\", \"nullable\": false, \"values\": { \"type\": \"integer\", \"nullable\": false } }",
+                "{ \"field\": \"state\", \"type\": \"string\", \"nullable\": false }",
+                "{ \"field\": \"last_state\", \"type\": \"string\", \"nullable\": true }",
+            }) + " ]"));
+        }
+
+        [TestCase(typeof(FakeNumberEnumPayload), "FakeNumberEnumPayload.State")]
+        [TestCase(typeof(FakeIdPayload), "FakeIdPayload.Id")]
+        public void Fake_payload_with_a_type_that_has_no_plain_JSON_shape_is_refused_by_name(Type payload, string field) {
+            // An enum without its own string converter leaves the daemon as a number, not as text.
+            Assert.That(() => RecordShape(payload), Throws.TypeOf<NotSupportedException>().With.Message.Contains(field));
         }
 
         [Test]
