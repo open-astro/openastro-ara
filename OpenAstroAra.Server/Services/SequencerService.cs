@@ -1526,6 +1526,8 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // it returns normally on cancel). No discrete "Aborted" state — the
             // DTO enum folds abort + stop into Stopped; the WS event type carries
             // the distinction.
+            // The state comes before its event, here and wherever a run changes state: a client reads the
+            // state again when it hears the event, and must not read the old one.
             run.SetReason(null, null); // #1596 — a run that is over is not waiting on the meridian
             if (run.State == SequenceRunState.Aborting) {
                 run.State = SequenceRunState.Stopped;

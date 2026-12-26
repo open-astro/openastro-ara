@@ -15090,6 +15090,18 @@ abstract class AppLocalizations {
   /// **'now'**
   String get shutdownStepNow;
 
+  /// In place of shutdownStepNow while the camera warms: the temperature of its sensor, with its unit, and the minutes that are left
+  ///
+  /// In en, this message translates to:
+  /// **'now {temperature}, about {minutes} min'**
+  String shutdownStepWarming(String temperature, int minutes);
+
+  /// Like shutdownStepWarming, when the rig does not say how long it still takes
+  ///
+  /// In en, this message translates to:
+  /// **'now {temperature}'**
+  String shutdownStepWarmingNow(String temperature);
+
   /// A step that is done
   ///
   /// In en, this message translates to:

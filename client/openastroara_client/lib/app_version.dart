@@ -8,7 +8,7 @@ const String kAppName = 'OpenAstro Ara';
 
 /// The user-facing version string, e.g. `0.0.1a` or `1.0.0-beta.1`: this
 /// app's own version ([kAraAppVersion], #2093) with the release stage worked
-/// out from the version itself (major 0 is alpha, `-beta.N` is a beta), so the
+/// out from the version itself (0.0.x is alpha, `-beta.N` is a beta), so the
 /// window title, About panel and bug-report dialog all flip stage together.
 /// Build number deliberately omitted; the About panel adds it where the extra
 /// precision is wanted. Async so the window title's listener sees it resolve.

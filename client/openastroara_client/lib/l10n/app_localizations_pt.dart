@@ -9174,6 +9174,16 @@ class AppLocalizationsPt extends AppLocalizations {
   String get shutdownStepNow => 'now';
 
   @override
+  String shutdownStepWarming(String temperature, int minutes) {
+    return 'now $temperature, about $minutes min';
+  }
+
+  @override
+  String shutdownStepWarmingNow(String temperature) {
+    return 'now $temperature';
+  }
+
+  @override
   String get shutdownStepDone => 'done';
 
   @override
@@ -20592,6 +20602,16 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get shutdownStepNow => 'agora';
+
+  @override
+  String shutdownStepWarming(String temperature, int minutes) {
+    return 'agora $temperature, cerca de $minutes min';
+  }
+
+  @override
+  String shutdownStepWarmingNow(String temperature) {
+    return 'agora $temperature';
+  }
 
   @override
   String get shutdownStepDone => 'feito';
