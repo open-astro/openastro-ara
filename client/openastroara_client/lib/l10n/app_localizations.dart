@@ -7698,6 +7698,204 @@ abstract class AppLocalizations {
   /// **'Retry'**
   String get deviceChooserRetry;
 
+  /// Standard, Devices pages: state chip of a device that connects
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting'**
+  String get equipmentConnectingChip;
+
+  /// Standard, Devices pages: state chip of a device in error
+  ///
+  /// In en, this message translates to:
+  /// **'Error'**
+  String get equipmentErrorChip;
+
+  /// Standard, Devices pages: a tap on Connect, Disconnect or Remove was dropped
+  ///
+  /// In en, this message translates to:
+  /// **'Another connect/disconnect is still in progress.'**
+  String get equipmentBusy;
+
+  /// Standard, Devices pages; device is the English name of its type
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read the {device}: {reason}'**
+  String equipmentUnread(String device, String reason);
+
+  /// Standard, Devices pages
+  ///
+  /// In en, this message translates to:
+  /// **'Server disconnected — device status is unavailable until the connection is restored.'**
+  String get equipmentOffline;
+
+  /// Standard, Devices pages: Reconnect on a rig that knows no device of the type; device is the English name of its type
+  ///
+  /// In en, this message translates to:
+  /// **'No previous {device} to reconnect — use Connect… first.'**
+  String equipmentNonePrevious(String device);
+
+  /// Standard, Devices pages: tooltip while a device connects
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel connecting'**
+  String get equipmentCancelConnecting;
+
+  /// Standard, Devices pages: tooltip; device is the English name of its type
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this {device}'**
+  String equipmentRemoveTip(String device);
+
+  /// Standard, Devices pages: a known device that is not connected
+  ///
+  /// In en, this message translates to:
+  /// **'Not connected.'**
+  String get equipmentNotConnected;
+
+  /// Standard, Devices pages: the question before a known device is dropped; device is the English name of its type
+  ///
+  /// In en, this message translates to:
+  /// **'The {device} is dropped and will no longer auto-connect on boot. Connect it again any time via Connect….'**
+  String equipmentRemoveBody(String device);
+
+  /// Standard, Devices pages; device is the English name of its type
+  ///
+  /// In en, this message translates to:
+  /// **'The server could not remove this {device} — it may need updating.'**
+  String equipmentRemoveOld(String device);
+
+  /// Follows errorCouldnt: Couldn't reconnect
+  ///
+  /// In en, this message translates to:
+  /// **'reconnect'**
+  String get equipmentActionReconnect;
+
+  /// Follows errorCouldnt: Couldn't disconnect
+  ///
+  /// In en, this message translates to:
+  /// **'disconnect'**
+  String get equipmentActionDisconnect;
+
+  /// Follows errorCouldnt: Couldn't remove
+  ///
+  /// In en, this message translates to:
+  /// **'remove'**
+  String get equipmentActionRemove;
+
+  /// Standard, Switch page: title of the list
+  ///
+  /// In en, this message translates to:
+  /// **'Connected switches'**
+  String get switchesTitle;
+
+  /// Standard, Switch page
+  ///
+  /// In en, this message translates to:
+  /// **'Server disconnected — switch status is unavailable until the connection is restored.'**
+  String get switchesOffline;
+
+  /// Standard, Switch page: the last read failed
+  ///
+  /// In en, this message translates to:
+  /// **'Switch status may be stale: {reason}'**
+  String switchesStale(String reason);
+
+  /// Standard, Switch page
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read the switch list: {reason}'**
+  String switchesUnread(String reason);
+
+  /// Standard, Switch page: Reconnect on a rig that knows no switch
+  ///
+  /// In en, this message translates to:
+  /// **'No previous switches to reconnect — use “Add switch” first.'**
+  String get switchesNonePrevious;
+
+  /// Follows errorCouldnt: Couldn't reconnect switches
+  ///
+  /// In en, this message translates to:
+  /// **'reconnect switches'**
+  String get switchesActionReconnect;
+
+  /// Follows errorCouldnt: Couldn't connect PowerBox
+  ///
+  /// In en, this message translates to:
+  /// **'connect {name}'**
+  String switchesActionConnectOne(String name);
+
+  /// Standard, Switch page: a switch without a name, by its Alpaca device number
+  ///
+  /// In en, this message translates to:
+  /// **'Switch {number}'**
+  String switchUnnamed(int number);
+
+  /// Standard, Switch page: a switch's Alpaca device number
+  ///
+  /// In en, this message translates to:
+  /// **'device #{number}'**
+  String switchNumber(int number);
+
+  /// Standard, Switch page: tooltip
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this switch'**
+  String get switchRemoveTip;
+
+  /// Standard, Switch page
+  ///
+  /// In en, this message translates to:
+  /// **'No ports reported by this switch.'**
+  String get switchNoPorts;
+
+  /// Standard, Switch page
+  ///
+  /// In en, this message translates to:
+  /// **'Ports appear once the switch is connected.'**
+  String get switchPortsLater;
+
+  /// Standard, Switch page
+  ///
+  /// In en, this message translates to:
+  /// **'The switch change wasn\'t sent — try again.'**
+  String get switchNotSent;
+
+  /// Follows errorCouldnt: Couldn't set Dew A
+  ///
+  /// In en, this message translates to:
+  /// **'set {port}'**
+  String switchActionSet(String port);
+
+  /// Standard, Devices pages: title of the question before a known device is dropped
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {name}?'**
+  String equipmentRemoveTitle(String name);
+
+  /// Standard, Switch page: the question before a switch is dropped
+  ///
+  /// In en, this message translates to:
+  /// **'The switch is dropped from the list and will no longer auto-connect on boot. Reconnect it any time via Add switch.'**
+  String get switchRemoveBody;
+
+  /// Standard, Switch page: Connect on a switch the rig no longer knows
+  ///
+  /// In en, this message translates to:
+  /// **'The server could not reconnect this switch — it may need updating; otherwise use Add switch.'**
+  String get switchReconnectOld;
+
+  /// Standard, Switch page: empty list
+  ///
+  /// In en, this message translates to:
+  /// **'No switches connected'**
+  String get switchesNone;
+
+  /// Standard, Switch page: empty list
+  ///
+  /// In en, this message translates to:
+  /// **'Use “Add switch” to discover and connect a power/relay box.'**
+  String get switchesNoneHint;
+
   /// Device chooser: no rig
   ///
   /// In en, this message translates to:
@@ -17626,204 +17824,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stop waiting'**
   String get equipmentStopWaiting;
-
-  /// Standard, Devices pages: state chip of a device that connects
-  ///
-  /// In en, this message translates to:
-  /// **'Connecting'**
-  String get equipmentConnectingChip;
-
-  /// Standard, Devices pages: state chip of a device in error
-  ///
-  /// In en, this message translates to:
-  /// **'Error'**
-  String get equipmentErrorChip;
-
-  /// Standard, Devices pages: a tap on Connect, Disconnect or Remove was dropped
-  ///
-  /// In en, this message translates to:
-  /// **'Another connect/disconnect is still in progress.'**
-  String get equipmentBusy;
-
-  /// Standard, Devices pages; device is the English name of its type
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t read the {device}: {reason}'**
-  String equipmentUnread(String device, String reason);
-
-  /// Standard, Devices pages
-  ///
-  /// In en, this message translates to:
-  /// **'Server disconnected — device status is unavailable until the connection is restored.'**
-  String get equipmentOffline;
-
-  /// Standard, Devices pages: Reconnect on a rig that knows no device of the type; device is the English name of its type
-  ///
-  /// In en, this message translates to:
-  /// **'No previous {device} to reconnect — use Connect… first.'**
-  String equipmentNonePrevious(String device);
-
-  /// Standard, Devices pages: tooltip while a device connects
-  ///
-  /// In en, this message translates to:
-  /// **'Cancel connecting'**
-  String get equipmentCancelConnecting;
-
-  /// Standard, Devices pages: tooltip; device is the English name of its type
-  ///
-  /// In en, this message translates to:
-  /// **'Remove this {device}'**
-  String equipmentRemoveTip(String device);
-
-  /// Standard, Devices pages: a known device that is not connected
-  ///
-  /// In en, this message translates to:
-  /// **'Not connected.'**
-  String get equipmentNotConnected;
-
-  /// Standard, Devices pages: the question before a known device is dropped; device is the English name of its type
-  ///
-  /// In en, this message translates to:
-  /// **'The {device} is dropped and will no longer auto-connect on boot. Connect it again any time via Connect….'**
-  String equipmentRemoveBody(String device);
-
-  /// Standard, Devices pages; device is the English name of its type
-  ///
-  /// In en, this message translates to:
-  /// **'The server could not remove this {device} — it may need updating.'**
-  String equipmentRemoveOld(String device);
-
-  /// Follows errorCouldnt: Couldn't reconnect
-  ///
-  /// In en, this message translates to:
-  /// **'reconnect'**
-  String get equipmentActionReconnect;
-
-  /// Follows errorCouldnt: Couldn't disconnect
-  ///
-  /// In en, this message translates to:
-  /// **'disconnect'**
-  String get equipmentActionDisconnect;
-
-  /// Follows errorCouldnt: Couldn't remove
-  ///
-  /// In en, this message translates to:
-  /// **'remove'**
-  String get equipmentActionRemove;
-
-  /// Standard, Switch page: title of the list
-  ///
-  /// In en, this message translates to:
-  /// **'Connected switches'**
-  String get switchesTitle;
-
-  /// Standard, Switch page
-  ///
-  /// In en, this message translates to:
-  /// **'Server disconnected — switch status is unavailable until the connection is restored.'**
-  String get switchesOffline;
-
-  /// Standard, Switch page: the last read failed
-  ///
-  /// In en, this message translates to:
-  /// **'Switch status may be stale: {reason}'**
-  String switchesStale(String reason);
-
-  /// Standard, Switch page
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t read the switch list: {reason}'**
-  String switchesUnread(String reason);
-
-  /// Standard, Switch page: Reconnect on a rig that knows no switch
-  ///
-  /// In en, this message translates to:
-  /// **'No previous switches to reconnect — use “Add switch” first.'**
-  String get switchesNonePrevious;
-
-  /// Follows errorCouldnt: Couldn't reconnect switches
-  ///
-  /// In en, this message translates to:
-  /// **'reconnect switches'**
-  String get switchesActionReconnect;
-
-  /// Follows errorCouldnt: Couldn't connect PowerBox
-  ///
-  /// In en, this message translates to:
-  /// **'connect {name}'**
-  String switchesActionConnectOne(String name);
-
-  /// Standard, Switch page: a switch without a name, by its Alpaca device number
-  ///
-  /// In en, this message translates to:
-  /// **'Switch {number}'**
-  String switchUnnamed(int number);
-
-  /// Standard, Switch page: a switch's Alpaca device number
-  ///
-  /// In en, this message translates to:
-  /// **'device #{number}'**
-  String switchNumber(int number);
-
-  /// Standard, Switch page: tooltip
-  ///
-  /// In en, this message translates to:
-  /// **'Remove this switch'**
-  String get switchRemoveTip;
-
-  /// Standard, Switch page
-  ///
-  /// In en, this message translates to:
-  /// **'No ports reported by this switch.'**
-  String get switchNoPorts;
-
-  /// Standard, Switch page
-  ///
-  /// In en, this message translates to:
-  /// **'Ports appear once the switch is connected.'**
-  String get switchPortsLater;
-
-  /// Standard, Switch page
-  ///
-  /// In en, this message translates to:
-  /// **'The switch change wasn\'t sent — try again.'**
-  String get switchNotSent;
-
-  /// Follows errorCouldnt: Couldn't set Dew A
-  ///
-  /// In en, this message translates to:
-  /// **'set {port}'**
-  String switchActionSet(String port);
-
-  /// Standard, Devices pages: title of the question before a known device is dropped
-  ///
-  /// In en, this message translates to:
-  /// **'Remove {name}?'**
-  String equipmentRemoveTitle(String name);
-
-  /// Standard, Switch page: the question before a switch is dropped
-  ///
-  /// In en, this message translates to:
-  /// **'The switch is dropped from the list and will no longer auto-connect on boot. Reconnect it any time via Add switch.'**
-  String get switchRemoveBody;
-
-  /// Standard, Switch page: Connect on a switch the rig no longer knows
-  ///
-  /// In en, this message translates to:
-  /// **'The server could not reconnect this switch — it may need updating; otherwise use Add switch.'**
-  String get switchReconnectOld;
-
-  /// Standard, Switch page: empty list
-  ///
-  /// In en, this message translates to:
-  /// **'No switches connected'**
-  String get switchesNone;
-
-  /// Standard, Switch page: empty list
-  ///
-  /// In en, this message translates to:
-  /// **'Use “Add switch” to discover and connect a power/relay box.'**
-  String get switchesNoneHint;
 
   /// In the shutdown window in place of everything else: the mount has not answered since the rig's computer started, so no shutdown can start. The quoted words are equipmentStopWaiting
   ///

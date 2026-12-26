@@ -4593,6 +4593,136 @@ class AppLocalizationsPt extends AppLocalizations {
   String get deviceChooserRetry => 'Retry';
 
   @override
+  String get equipmentConnectingChip => 'Connecting';
+
+  @override
+  String get equipmentErrorChip => 'Error';
+
+  @override
+  String get equipmentBusy =>
+      'Another connect/disconnect is still in progress.';
+
+  @override
+  String equipmentUnread(String device, String reason) {
+    return 'Couldn\'t read the $device: $reason';
+  }
+
+  @override
+  String get equipmentOffline =>
+      'Server disconnected — device status is unavailable until the connection is restored.';
+
+  @override
+  String equipmentNonePrevious(String device) {
+    return 'No previous $device to reconnect — use Connect… first.';
+  }
+
+  @override
+  String get equipmentCancelConnecting => 'Cancel connecting';
+
+  @override
+  String equipmentRemoveTip(String device) {
+    return 'Remove this $device';
+  }
+
+  @override
+  String get equipmentNotConnected => 'Not connected.';
+
+  @override
+  String equipmentRemoveBody(String device) {
+    return 'The $device is dropped and will no longer auto-connect on boot. Connect it again any time via Connect….';
+  }
+
+  @override
+  String equipmentRemoveOld(String device) {
+    return 'The server could not remove this $device — it may need updating.';
+  }
+
+  @override
+  String get equipmentActionReconnect => 'reconnect';
+
+  @override
+  String get equipmentActionDisconnect => 'disconnect';
+
+  @override
+  String get equipmentActionRemove => 'remove';
+
+  @override
+  String get switchesTitle => 'Connected switches';
+
+  @override
+  String get switchesOffline =>
+      'Server disconnected — switch status is unavailable until the connection is restored.';
+
+  @override
+  String switchesStale(String reason) {
+    return 'Switch status may be stale: $reason';
+  }
+
+  @override
+  String switchesUnread(String reason) {
+    return 'Couldn\'t read the switch list: $reason';
+  }
+
+  @override
+  String get switchesNonePrevious =>
+      'No previous switches to reconnect — use “Add switch” first.';
+
+  @override
+  String get switchesActionReconnect => 'reconnect switches';
+
+  @override
+  String switchesActionConnectOne(String name) {
+    return 'connect $name';
+  }
+
+  @override
+  String switchUnnamed(int number) {
+    return 'Switch $number';
+  }
+
+  @override
+  String switchNumber(int number) {
+    return 'device #$number';
+  }
+
+  @override
+  String get switchRemoveTip => 'Remove this switch';
+
+  @override
+  String get switchNoPorts => 'No ports reported by this switch.';
+
+  @override
+  String get switchPortsLater => 'Ports appear once the switch is connected.';
+
+  @override
+  String get switchNotSent => 'The switch change wasn\'t sent — try again.';
+
+  @override
+  String switchActionSet(String port) {
+    return 'set $port';
+  }
+
+  @override
+  String equipmentRemoveTitle(String name) {
+    return 'Remove $name?';
+  }
+
+  @override
+  String get switchRemoveBody =>
+      'The switch is dropped from the list and will no longer auto-connect on boot. Reconnect it any time via Add switch.';
+
+  @override
+  String get switchReconnectOld =>
+      'The server could not reconnect this switch — it may need updating; otherwise use Add switch.';
+
+  @override
+  String get switchesNone => 'No switches connected';
+
+  @override
+  String get switchesNoneHint =>
+      'Use “Add switch” to discover and connect a power/relay box.';
+
+  @override
   String get deviceChooserNotConnected =>
       'Not connected — connect to your rig to save this.';
 
@@ -10908,136 +11038,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get equipmentStopWaiting => 'Stop waiting';
-
-  @override
-  String get equipmentConnectingChip => 'Connecting';
-
-  @override
-  String get equipmentErrorChip => 'Error';
-
-  @override
-  String get equipmentBusy =>
-      'Another connect/disconnect is still in progress.';
-
-  @override
-  String equipmentUnread(String device, String reason) {
-    return 'Couldn\'t read the $device: $reason';
-  }
-
-  @override
-  String get equipmentOffline =>
-      'Server disconnected — device status is unavailable until the connection is restored.';
-
-  @override
-  String equipmentNonePrevious(String device) {
-    return 'No previous $device to reconnect — use Connect… first.';
-  }
-
-  @override
-  String get equipmentCancelConnecting => 'Cancel connecting';
-
-  @override
-  String equipmentRemoveTip(String device) {
-    return 'Remove this $device';
-  }
-
-  @override
-  String get equipmentNotConnected => 'Not connected.';
-
-  @override
-  String equipmentRemoveBody(String device) {
-    return 'The $device is dropped and will no longer auto-connect on boot. Connect it again any time via Connect….';
-  }
-
-  @override
-  String equipmentRemoveOld(String device) {
-    return 'The server could not remove this $device — it may need updating.';
-  }
-
-  @override
-  String get equipmentActionReconnect => 'reconnect';
-
-  @override
-  String get equipmentActionDisconnect => 'disconnect';
-
-  @override
-  String get equipmentActionRemove => 'remove';
-
-  @override
-  String get switchesTitle => 'Connected switches';
-
-  @override
-  String get switchesOffline =>
-      'Server disconnected — switch status is unavailable until the connection is restored.';
-
-  @override
-  String switchesStale(String reason) {
-    return 'Switch status may be stale: $reason';
-  }
-
-  @override
-  String switchesUnread(String reason) {
-    return 'Couldn\'t read the switch list: $reason';
-  }
-
-  @override
-  String get switchesNonePrevious =>
-      'No previous switches to reconnect — use “Add switch” first.';
-
-  @override
-  String get switchesActionReconnect => 'reconnect switches';
-
-  @override
-  String switchesActionConnectOne(String name) {
-    return 'connect $name';
-  }
-
-  @override
-  String switchUnnamed(int number) {
-    return 'Switch $number';
-  }
-
-  @override
-  String switchNumber(int number) {
-    return 'device #$number';
-  }
-
-  @override
-  String get switchRemoveTip => 'Remove this switch';
-
-  @override
-  String get switchNoPorts => 'No ports reported by this switch.';
-
-  @override
-  String get switchPortsLater => 'Ports appear once the switch is connected.';
-
-  @override
-  String get switchNotSent => 'The switch change wasn\'t sent — try again.';
-
-  @override
-  String switchActionSet(String port) {
-    return 'set $port';
-  }
-
-  @override
-  String equipmentRemoveTitle(String name) {
-    return 'Remove $name?';
-  }
-
-  @override
-  String get switchRemoveBody =>
-      'The switch is dropped from the list and will no longer auto-connect on boot. Reconnect it any time via Add switch.';
-
-  @override
-  String get switchReconnectOld =>
-      'The server could not reconnect this switch — it may need updating; otherwise use Add switch.';
-
-  @override
-  String get switchesNone => 'No switches connected';
-
-  @override
-  String get switchesNoneHint =>
-      'Use “Add switch” to discover and connect a power/relay box.';
 
   @override
   String get shutdownMountWaiting =>
@@ -18099,6 +18099,138 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get deviceChooserRetry => 'Tentar de novo';
 
   @override
+  String get equipmentConnectingChip => 'Conectando';
+
+  @override
+  String get equipmentErrorChip => 'Erro';
+
+  @override
+  String get equipmentBusy =>
+      'Outra conexão ou desconexão ainda está em andamento.';
+
+  @override
+  String equipmentUnread(String device, String reason) {
+    return 'Não foi possível ler este dispositivo: $reason';
+  }
+
+  @override
+  String get equipmentOffline =>
+      'Servidor desconectado — o estado do dispositivo fica indisponível até a conexão voltar.';
+
+  @override
+  String equipmentNonePrevious(String device) {
+    return 'Nenhum dispositivo anterior para reconectar — conecte um primeiro.';
+  }
+
+  @override
+  String get equipmentCancelConnecting => 'Cancelar conexão';
+
+  @override
+  String equipmentRemoveTip(String device) {
+    return 'Remover este dispositivo';
+  }
+
+  @override
+  String get equipmentNotConnected => 'Não conectado.';
+
+  @override
+  String equipmentRemoveBody(String device) {
+    return 'O dispositivo sai do setup e não se conecta mais sozinho ao ligar. Conecte-o de novo quando quiser.';
+  }
+
+  @override
+  String equipmentRemoveOld(String device) {
+    return 'O servidor não conseguiu remover este dispositivo — ele pode precisar de atualização.';
+  }
+
+  @override
+  String get equipmentActionReconnect => 'reconectar';
+
+  @override
+  String get equipmentActionDisconnect => 'desconectar';
+
+  @override
+  String get equipmentActionRemove => 'remover';
+
+  @override
+  String get switchesTitle => 'Switches conectados';
+
+  @override
+  String get switchesOffline =>
+      'Servidor desconectado — o estado dos switches fica indisponível até a conexão voltar.';
+
+  @override
+  String switchesStale(String reason) {
+    return 'O estado dos switches pode estar desatualizado: $reason';
+  }
+
+  @override
+  String switchesUnread(String reason) {
+    return 'Não foi possível ler a lista de switches: $reason';
+  }
+
+  @override
+  String get switchesNonePrevious =>
+      'Nenhum switch anterior para reconectar — use “Adicionar switch” primeiro.';
+
+  @override
+  String get switchesActionReconnect => 'reconectar os switches';
+
+  @override
+  String switchesActionConnectOne(String name) {
+    return 'conectar $name';
+  }
+
+  @override
+  String switchUnnamed(int number) {
+    return 'Switch $number';
+  }
+
+  @override
+  String switchNumber(int number) {
+    return 'dispositivo nº $number';
+  }
+
+  @override
+  String get switchRemoveTip => 'Remover este switch';
+
+  @override
+  String get switchNoPorts => 'Este switch não informou nenhuma porta.';
+
+  @override
+  String get switchPortsLater =>
+      'As portas aparecem quando o switch se conecta.';
+
+  @override
+  String get switchNotSent =>
+      'A mudança no switch não foi enviada — tente de novo.';
+
+  @override
+  String switchActionSet(String port) {
+    return 'ajustar $port';
+  }
+
+  @override
+  String equipmentRemoveTitle(String name) {
+    return 'Remover $name?';
+  }
+
+  @override
+  String get switchRemoveBody =>
+      'O switch sai da lista e não se conecta mais sozinho ao ligar o setup. Reconecte-o quando quiser em Adicionar switch.';
+
+  @override
+  String get switchReconnectOld =>
+      'O servidor não conseguiu reconectar este switch — ele pode precisar de atualização; se não for isso, use Adicionar switch.';
+
+  @override
+  String get switchesNone => 'Nenhum switch conectado';
+
+  @override
+  String get switchesNoneHint =>
+      'Use “Adicionar switch” para encontrar e conectar uma caixa de energia ou de relés.';
+
+  @override
   String get deviceChooserNotConnected =>
       'Não conectado — conecte-se ao seu setup para salvar.';
 
@@ -24498,138 +24630,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get equipmentStopWaiting => 'Parar de aguardar';
-
-  @override
-  String get equipmentConnectingChip => 'Conectando';
-
-  @override
-  String get equipmentErrorChip => 'Erro';
-
-  @override
-  String get equipmentBusy =>
-      'Outra conexão ou desconexão ainda está em andamento.';
-
-  @override
-  String equipmentUnread(String device, String reason) {
-    return 'Não foi possível ler este dispositivo: $reason';
-  }
-
-  @override
-  String get equipmentOffline =>
-      'Servidor desconectado — o estado do dispositivo fica indisponível até a conexão voltar.';
-
-  @override
-  String equipmentNonePrevious(String device) {
-    return 'Nenhum dispositivo anterior para reconectar — conecte um primeiro.';
-  }
-
-  @override
-  String get equipmentCancelConnecting => 'Cancelar conexão';
-
-  @override
-  String equipmentRemoveTip(String device) {
-    return 'Remover este dispositivo';
-  }
-
-  @override
-  String get equipmentNotConnected => 'Não conectado.';
-
-  @override
-  String equipmentRemoveBody(String device) {
-    return 'O dispositivo sai do setup e não se conecta mais sozinho ao ligar. Conecte-o de novo quando quiser.';
-  }
-
-  @override
-  String equipmentRemoveOld(String device) {
-    return 'O servidor não conseguiu remover este dispositivo — ele pode precisar de atualização.';
-  }
-
-  @override
-  String get equipmentActionReconnect => 'reconectar';
-
-  @override
-  String get equipmentActionDisconnect => 'desconectar';
-
-  @override
-  String get equipmentActionRemove => 'remover';
-
-  @override
-  String get switchesTitle => 'Switches conectados';
-
-  @override
-  String get switchesOffline =>
-      'Servidor desconectado — o estado dos switches fica indisponível até a conexão voltar.';
-
-  @override
-  String switchesStale(String reason) {
-    return 'O estado dos switches pode estar desatualizado: $reason';
-  }
-
-  @override
-  String switchesUnread(String reason) {
-    return 'Não foi possível ler a lista de switches: $reason';
-  }
-
-  @override
-  String get switchesNonePrevious =>
-      'Nenhum switch anterior para reconectar — use “Adicionar switch” primeiro.';
-
-  @override
-  String get switchesActionReconnect => 'reconectar os switches';
-
-  @override
-  String switchesActionConnectOne(String name) {
-    return 'conectar $name';
-  }
-
-  @override
-  String switchUnnamed(int number) {
-    return 'Switch $number';
-  }
-
-  @override
-  String switchNumber(int number) {
-    return 'dispositivo nº $number';
-  }
-
-  @override
-  String get switchRemoveTip => 'Remover este switch';
-
-  @override
-  String get switchNoPorts => 'Este switch não informou nenhuma porta.';
-
-  @override
-  String get switchPortsLater =>
-      'As portas aparecem quando o switch se conecta.';
-
-  @override
-  String get switchNotSent =>
-      'A mudança no switch não foi enviada — tente de novo.';
-
-  @override
-  String switchActionSet(String port) {
-    return 'ajustar $port';
-  }
-
-  @override
-  String equipmentRemoveTitle(String name) {
-    return 'Remover $name?';
-  }
-
-  @override
-  String get switchRemoveBody =>
-      'O switch sai da lista e não se conecta mais sozinho ao ligar o setup. Reconecte-o quando quiser em Adicionar switch.';
-
-  @override
-  String get switchReconnectOld =>
-      'O servidor não conseguiu reconectar este switch — ele pode precisar de atualização; se não for isso, use Adicionar switch.';
-
-  @override
-  String get switchesNone => 'Nenhum switch conectado';
-
-  @override
-  String get switchesNoneHint =>
-      'Use “Adicionar switch” para encontrar e conectar uma caixa de energia ou de relés.';
 
   @override
   String get shutdownMountWaiting =>
