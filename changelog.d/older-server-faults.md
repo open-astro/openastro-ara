@@ -7,3 +7,6 @@
 
 ### Fixed (guide logs)
 - **A link in place of a guide log is not followed**: a link that replaced a log after Ara listed it could make Ara send another file.
+
+### Fixed (plans)
+- **The step count of a NINA plan is right in the Load dialog**: the lists that hold the steps counted as steps too, so a plan with 6 steps showed 11.
