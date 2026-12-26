@@ -112,6 +112,40 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        // #1185 — the device goes on after a canceled command; a plan that starts waits for its end.
+        [TestCase("at rest")]
+        [TestCase("refused")]
+        [TestCase("unreadable")]
+        public async Task What_a_canceled_command_left_moving_is_over_when_the_device_rests_refused_it_or_cannot_be_read(string how) {
+            var left = new LeftMoves();
+            LeftMoves.Enter(left);
+            using var cancel = new CancellationTokenSource();
+            using var answer = new ManualResetEventSlim();
+            var ended = false;
+            var command = Run(Policy(maxPolls: 100_000, hardMs: 10_000), () => {
+                answer.Wait();
+                if (how == "refused") {
+                    throw new InvalidOperationException("refused");
+                }
+            }, terminal: () => !Volatile.Read(ref ended) ? false : how == "unreadable" ? null : true, ct: cancel.Token);
+            await cancel.CancelAsync();
+            await Assert.CatchAsync<OperationCanceledException>(() => command);
+
+            var over = left.EndAsync(CancellationToken.None);
+            await Task.Delay(100);
+            var beforeTheAnswer = over.IsCompleted;
+            if (how != "refused") {
+                answer.Set();
+                await Task.Delay(100);
+            }
+            var beforeTheEnd = over.IsCompleted;
+            Volatile.Write(ref ended, true);
+            answer.Set();
+            await over.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That((beforeTheAnswer, beforeTheEnd, _faults.Faults.Count), Is.EqualTo((false, false, 0)));
+        }
+
         [Test]
         public async Task A_motion_flag_that_stays_true_past_the_bound_is_one_StallTimeout() {
             var ex = await Assert.ThrowsAsync<SequenceEntityFailedException>(() => Run(Policy(maxPolls: 5), () => { }, terminal: () => false));

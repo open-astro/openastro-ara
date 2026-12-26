@@ -15,6 +15,7 @@ using OpenAstroAra.Astrometry;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -241,26 +242,70 @@ public sealed partial class SequencerService : IAutoFlatsService {
             NotificationConditions.SkyFlatsNoDawn)
         : NotifyAutoFlatsQuietlyAsync(SkyFlatsTooLateTitle, SkyFlatsTooLateMessage, NotificationConditions.SkyFlatsTooLate);
 
+    internal const string WaitsForSkyFlatsDescription = "Waiting for the twilight flats to stop";
+    internal const string SkyFlatsMountNotAtRest = "The plan did not start: the telescope still turned for the twilight flats and did not come to rest. Check the telescope, then start the plan again.";
+    internal const string SkyFlatsNotOver = "The plan did not start: the twilight flats did not stop in time. Wait a moment, then start the plan again.";
+
+    /// <summary>How long a plan waits for the flats to stop. Their last frame may take 20 s to save, and a mount 2 s or more
+    /// to come to rest.</summary>
+    internal TimeSpan SkyFlatsStopLimit { get; set; } = TimeSpan.FromSeconds(30);
+
     /// <summary>#1185 — a plan starts: sky flats that Ara started by itself end first, or they would turn the telescope away
-    /// from it at dawn. Comes back when their last step has let go of the mount and the camera, or when the new run is stopped.</summary>
-    private async Task EndOwnSkyFlatsAsync(Guid startedId, CancellationToken startedToken) {
+    /// from it at dawn. Comes back when their last step has ended, the mount stands still if they had turned it, and a filter
+    /// wheel, focuser or rotator they had moved is at rest; or when the new run is stopped.</summary>
+    /// <returns>Null: the plan may begin. Else why it may not: they did not let go within <see cref="SkyFlatsStopLimit"/>.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Whatever keeps the flats from being confirmed over, the plan must not begin beside them, and its run must say so.")]
+    private async Task<string?> EndOwnSkyFlatsAsync(Guid startedId, RunState started) {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(started.Cts.Token);
+        limit.CancelAfter(SkyFlatsStopLimit);
         foreach (var (id, flats) in _runs) {
             if (id == startedId || !flats.NextDawnOnly) {
                 continue;
             }
-            if (await RequestCancelAsync(id, SequenceRunState.Stopped).ConfigureAwait(false)) {
+            var framesTaken = flats.OnlyEndsTheNight();
+            if (await RequestCancelAsync(id, SequenceRunState.Stopped).ConfigureAwait(false) && !framesTaken) {
                 await SkyFlatsGiveWayAsync(id).ConfigureAwait(false);
             }
-            if (flats.Worker is { } worker) {
-                await worker.WaitAsync(startedToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            var letGo = LetGoAsync(flats.Worker, flats.LeftMoves, limit.Token);
+            if (!letGo.IsCompleted) {
+                started.SetDescription(WaitsForSkyFlatsDescription);
+                await EmitAsync(WsEventCatalog.SequenceProgress, startedId, started).ConfigureAwait(false);
+            }
+            try {
+                await letGo.ConfigureAwait(false);
+            } catch (Exception ex) {
+                if (started.Cts.IsCancellationRequested) {
+                    return null; // the worker's own end says that it was stopped
+                }
+                var mount = flats.Worker is not { IsCompleted: false } && flats.LeftMoves.HasMountMove;
+                LogAutoFlatsNotOver(ex, id, mount);
+                return mount ? SkyFlatsMountNotAtRest : SkyFlatsNotOver;
             }
         }
+        return null;
     }
 
+    private static async Task LetGoAsync(Task? worker, LeftMoves moves, CancellationToken limit) {
+        if (worker is not null) {
+            await worker.WaitAsync(limit).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (!worker.IsCompleted) {
+                limit.ThrowIfCancellationRequested();
+            }
+        }
+        await moves.EndAsync(limit).ConfigureAwait(false);
+    }
+
+    // The flats whose notice is out: a plan that starts at the same moment sees them, and they see it.
+    private readonly ConcurrentDictionary<Guid, byte> _skyFlatsGaveWay = new();
+
     private Task SkyFlatsGiveWayAsync(Guid flatsId) {
+        if (!_skyFlatsGaveWay.TryAdd(flatsId, 0)) {
+            return Task.CompletedTask;
+        }
         LogAutoFlatsGiveWay(flatsId);
         return NotifyAutoFlatsQuietlyAsync("Twilight flats canceled: another plan is running",
-            "Both would use the telescope and the camera, so Ara does not take them. You can start them from Calibration when the other plan is over.",
+            "You can start them from Calibration when the other plan is over.",
             NotificationConditions.SkyFlatsOtherPlan);
     }
 
@@ -349,4 +394,7 @@ public sealed partial class SequencerService : IAutoFlatsService {
 
     [LoggerMessage(EventId = 4811, Level = LogLevel.Information, Message = "§48 sky flats {FlatsSequenceId} not taken: another plan is running")]
     private partial void LogAutoFlatsGiveWay(Guid flatsSequenceId);
+
+    [LoggerMessage(EventId = 4812, Level = LogLevel.Error, Message = "§48 a plan was not started: the sky flats {FlatsSequenceId} did not let go in time (the mount did not come to rest: {Mount})")]
+    private partial void LogAutoFlatsNotOver(Exception exception, Guid flatsSequenceId, bool mount);
 }

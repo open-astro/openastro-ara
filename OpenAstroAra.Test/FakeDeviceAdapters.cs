@@ -563,7 +563,9 @@ namespace OpenAstroAra.Test {
         public PointingState DestinationSideOfPier(double raHours, double decDegrees) => PointingState.Normal;
         public void MoveAxis(TelescopeAxis axis, double rate) { if (rate == 0) { Interlocked.Increment(ref _moveAxisStops); } else { Interlocked.Increment(ref _moveAxisStarts); } }
         public override void Stop() => AbortSlew();
-        public void AbortSlew() => Interlocked.Increment(ref _aborts);
+        public void AbortSlew() { Interlocked.Increment(ref _aborts); OnAbort?.Invoke(); }
+        /// <summary>#1185 — runs on each AbortSlew, after it is counted (a mount that comes to rest, or does not).</summary>
+        public volatile Action? OnAbort;
         public void Park() { _atPark = true; Interlocked.Increment(ref _parks); OnCommand?.Invoke(); }
         public void Unpark() => OnCommand?.Invoke();
         public void FindHome() {

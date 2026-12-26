@@ -179,6 +179,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     }
 
     public async Task<OperationAcceptedDto> StartAsync(Guid id, SequenceStartRequestDto request, string? idempotencyKey, CancellationToken ct) {
+        _unattendedShutdown?.NotifyUserActivity("sequencer.start"); // here, not in StartCore: Ara's own flats are not the user
         // A generated flats or dark-library run has no lights to calibrate: asking "capture
         // calibration frames tonight?" about it (and queuing flats of the flats) is the prompt that
         // met a user retaking flats for an earlier night.
@@ -210,7 +211,6 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     // profile default re-executing against the flats-only session — #735 review).
     // False when no new run began: a live run already owns the slot (idempotent), or TryReserveRun refused it.
     private bool StartCore(Guid id, bool announceAutoFlats, bool nextDawnOnly = false) {
-        _unattendedShutdown?.NotifyUserActivity("sequencer.start");
         // Atomically reserve the run slot BEFORE any async work. Two concurrent
         // starts for the same id otherwise both pass a separate guard and both
         // spawn a worker (TOCTOU). AddOrUpdate is atomic per key: an absent slot
@@ -283,7 +283,15 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             return;
         }
 
-        await EndOwnSkyFlatsAsync(id, run.Cts.Token);
+        if (await EndOwnSkyFlatsAsync(id, run) is { } notOver) {
+            run.SetReason("run_failed", notOver);
+            run.State = SequenceRunState.Failed;
+            await EmitAsync(WsEventCatalog.SequenceFailed, id, run);
+            return;
+        }
+        if (run.NextDawnOnly) {
+            LeftMoves.Enter(run.LeftMoves);
+        }
         // §28 — checkpoint from start-of-run so the §28.2 reconciler can spot an
         // interrupted run. Claim ownership first so this run's writes/clear win.
         ClaimCheckpoint(run);
@@ -2038,6 +2046,12 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         }
         /// <summary>#1185 — sky flats that Ara started by itself (<see cref="SequenceRootContainer.NextDawnOnly"/>).</summary>
         public bool NextDawnOnly { get; init; }
+        /// <summary>#1185 — what the canceled steps of such flats left moving.</summary>
+        public LeftMoves LeftMoves { get; } = new();
+        /// <summary>#1185 — the frames are taken: what is left only ends the night.</summary>
+        public bool OnlyEndsTheNight() => Leaves is { Count: > 0 } leaves && leaves.All(l =>
+            l is OpenAstroAra.Sequencer.SequenceItem.Telescope.ParkScope or OpenAstroAra.Sequencer.SequenceItem.Camera.WarmCamera
+            || l.Status is not (SequenceEntityStatus.CREATED or SequenceEntityStatus.RUNNING));
         public int? CurrentInstructionIndex { get; private set; }   // wired with instruction-level hooks (deferred)
         public string? CurrentInstructionDescription { get; private set; }
         public int InstructionsCompleted { get; private set; }            // wired with instruction-level hooks (deferred)

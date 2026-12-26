@@ -533,7 +533,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         // !Slewing matters here too: a motorised unpark can clear AtPark the moment the command is
         // accepted while the mount is still moving to its unpark position — returning early would
         // let a back-to-back slew/tracking change land mid-motion.
-        RunMountCommandAsync(CommandPolicy, "telescope.unpark", move: null, c => c.Unpark(),
+        RunMountCommandAsync(CommandPolicy, "telescope.unpark", move: null, c => { c.Unpark(); NoteOtherMotionTaken(); },
             c => !ReadAtPark(c) && !ReadSlewing(c), token);
 
     public Task<bool> FindHome(IProgress<ApplicationStatus> progress, MoveAsker asker, CancellationToken token) =>
@@ -702,8 +702,10 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             : w => w.NoteMotionCommanded());
         // #2066 — the move's checks are done: from here a raced GoTo keeps its second abort back for it (SendMotion,
         // on the call's thread, waits first for one already on its way).
+        PendingMotion? noted = null;
         if (motion is long sending) {
             _ = NoteMotionOnTheWire(sending);
+            noted = PendingMotionOf(sending);
         }
         // #2173 — the move (its call and the wait for its end) is Ara's own: no change it makes reads as a jump,
         // however long a slew, park or Home runs, and the quiet window counts from its end. A GoTo's target Dec stays
@@ -722,6 +724,11 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         } finally {
             // #2173 review — a move that failed or timed out: a GoTo's target no longer explains a later Dec.
             EndPoseMove(poseMove, arrived);
+            // A GoTo that arrived leaves its tracking on; a park or a Home that did leaves nothing.
+            if (LeftMoves.Current is { } left && noted is not null && (!arrived || op == "telescope.slew")) {
+                var last = new LeftMotion(motion!.Value, noted, arrived) { TrackingWrites = TrackingWriteCount };
+                left.Add(mount: true, limit => StopLeftMotionAsync(last, limit));
+            }
         }
         return true;
     }

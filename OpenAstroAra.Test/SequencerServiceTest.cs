@@ -43,7 +43,7 @@ namespace OpenAstroAra.Test {
     /// real against the headless stub set.
     /// </summary>
     [TestFixture]
-    public class SequencerServiceTest {
+    public partial class SequencerServiceTest {
 
         private static readonly SequenceStartRequestDto StartReq = new(DryRun: false, StartFromInstructionIndex: null, ContinueOnRecoverableErrors: false);
 
@@ -1301,7 +1301,8 @@ namespace OpenAstroAra.Test {
             private readonly List<MatchingFlatsRequestDto> _asked = [];
 
             /// <param name="site">Null: no site is set.</param>
-            public SkyFlatsAfterARun((double Latitude, double Longitude)? site, double sunSetting = -9, int frames = 30, JsonElement? body = null, HeadlessSequencerFactory? factory = null, double otherPlanSeconds = 3600) {
+            public SkyFlatsAfterARun((double Latitude, double Longitude)? site, double sunSetting = -9, int frames = 30, JsonElement? body = null, HeadlessSequencerFactory? factory = null, double otherPlanSeconds = 3600,
+                    JsonElement? otherPlan = null, UnattendedShutdownService? unattended = null) {
                 var profile = ProfileWithCaptureDefault("sky_at_twilight");
                 var policies = profile.Object.GetSafetyPolicies() with { SkyFlatSunAltitude = sunSetting };
                 profile.Setup(p => p.GetSafetyPolicies()).Returns(policies);
@@ -1318,8 +1319,8 @@ namespace OpenAstroAra.Test {
                 notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
                     .Callback<NotificationDto, CancellationToken>((n, _) => { lock (_said) { _said.Add(n); } }).Returns(Task.CompletedTask);
                 Service = BuildService(FlatsId, body ?? BuildBody(c => c.Items.Add(new Annotation { Name = "one" })), _ws,
-                    profileStore: profile.Object, calibration: calibration.Object, notifications: notifications.Object, factory: factory,
-                    otherPlan: (OtherPlanId, BuildBody(c => c.Items.Add(new WaitForTimeSpan { Time = otherPlanSeconds }))));
+                    profileStore: profile.Object, calibration: calibration.Object, notifications: notifications.Object, factory: factory, unattendedShutdown: unattended,
+                    otherPlan: (OtherPlanId, otherPlan ?? BuildBody(c => c.Items.Add(new WaitForTimeSpan { Time = otherPlanSeconds }))));
             }
 
             public Task TheNightEnds(DateTimeOffset? at = null) => Service.ExecuteAutoFlatsAsync(Guid.NewGuid(), _sessionId, "sky_at_twilight", at);
@@ -1454,7 +1455,7 @@ namespace OpenAstroAra.Test {
                 Assert.That(run, Is.Null);
                 Assert.That(other!.State, Is.EqualTo(SequenceRunState.Running));
                 Assert.That(notice.Title, Is.EqualTo("Twilight flats canceled: another plan is running"));
-                Assert.That(notice.Message, Does.Contain("from Calibration when the other plan is over"));
+                Assert.That(notice.Message, Is.EqualTo("You can start them from Calibration when the other plan is over."));
                 Assert.That((notice.RelatedEntityType, notice.RelatedEntityId), Is.EqualTo(("condition", "flats.sky_other_plan")));
                 Assert.That(notice.Severity, Is.EqualTo(NotificationSeverity.Warning), "Simple shows nothing less");
             });

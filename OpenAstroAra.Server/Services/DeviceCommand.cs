@@ -84,6 +84,7 @@ internal sealed partial class DeviceCommand {
     // A watched device is at rest after this many still reads in a row: one may be from before it started.
     private const int StillReads = 3;
     private const int StopAttempts = 3;
+    private const int LeftMoveUnreadableReads = 5;
     private static readonly TimeSpan PauseBetweenStops = TimeSpan.FromMilliseconds(200);
 
     private readonly DeviceCommandPolicy _policy;
@@ -100,11 +101,11 @@ internal sealed partial class DeviceCommand {
         Justification = "Sequencer command boundary: the blocking device call can throw arbitrary driver/HTTP exceptions, and a concurrent Disconnect/Dispose can dispose the device mid-call; genuine sequencer cancellation is rethrown, and any other escape (including a device/HTTP timeout OCE) is logged, published as a §42.4 fault, and rethrown as SequenceEntityFailedException so the instruction's retry/failure machinery engages (§42.2). CA1031's catch-classify-rethrow boundary applies.")]
     public async Task RunAsync(DeviceCommandRequest request, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(request);
+        // Race the blocking call against BOTH the sequencer token and a wall-clock bound so a hung
+        // HTTP call can't pin the sequence thread. The abandoned call is observed so it can't
+        // surface as an unobserved task exception.
+        var callTask = Task.Run(request.Call, CancellationToken.None);
         try {
-            // Race the blocking call against BOTH the sequencer token and a wall-clock bound so a hung
-            // HTTP call can't pin the sequence thread. The abandoned call is observed so it can't
-            // surface as an unobserved task exception.
-            var callTask = Task.Run(request.Call, CancellationToken.None);
             using (var linked = CancellationTokenSource.CreateLinkedTokenSource(ct)) {
                 linked.CancelAfter(_policy.HardTimeout);
                 var completed = await Task.WhenAny(callTask, Task.Delay(Timeout.Infinite, linked.Token)).ConfigureAwait(false);
@@ -130,6 +131,7 @@ internal sealed partial class DeviceCommand {
                 await Task.Run(request.Settled, CancellationToken.None).ConfigureAwait(false);
             }
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+            NoteLeftMove(request, callTask);
             throw; // genuine sequencer cancellation — propagate so the run aborts
         } catch (SequenceEntityFailedException) {
             throw; // already classified + published above
@@ -142,6 +144,34 @@ internal sealed partial class DeviceCommand {
             var msg = $"{request.Description} failed: {ex.Message}";
             Publish(request, ex, EquipmentFaultKind.OpError, msg);
             throw new SequenceEntityFailedException(msg, ex);
+        }
+    }
+
+    // The telescope service notes its own moves: a mount is stopped, not waited for.
+    private void NoteLeftMove(DeviceCommandRequest request, Task call) {
+        if (_policy.Device != DeviceType.Telescope && LeftMoves.Current is { } left) {
+            left.Add(mount: false, LeftMoveOverAsync(request, call).WaitAsync);
+        }
+    }
+
+    // A canceled command lets go of the device, which goes on. Comes back when the device is at rest or no longer says
+    // whether it is, and in any case after the settle bound. No verdict and no fault: nobody waits for the command itself.
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A refused call moved nothing, and a device that cannot be read cannot be waited for: both end this wait.")]
+    private async Task LeftMoveOverAsync(DeviceCommandRequest request, Task call) {
+        try {
+            await call.ConfigureAwait(false);
+            var unreadable = 0;
+            for (var i = 0; request.Terminal is not null && i < _policy.MaxPolls && unreadable < LeftMoveUnreadableReads; i++) {
+                await Task.Delay(_policy.PollInterval).ConfigureAwait(false);
+                var done = request.Terminal();
+                if (done == true) {
+                    return;
+                }
+                unreadable = done is null ? unreadable + 1 : 0;
+            }
+        } catch (Exception ex) {
+            LogAbandonedFaulted(ex, request.Description);
         }
     }
 

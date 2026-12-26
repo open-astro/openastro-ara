@@ -620,7 +620,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     public Task<OperationAcceptedDto> UnparkAsync(string? idempotencyKey, CancellationToken ct) {
         var client = RequireConnectedClient();
         NoteMountCommand(w => w.NoteMotionCommanded());
-        _ = Task.Run(() => RunControlInBackground("telescope.unpark", client, c => c.Unpark()), CancellationToken.None);
+        _ = Task.Run(() => RunControlInBackground("telescope.unpark", client, c => { c.Unpark(); NoteOtherMotionTaken(); }), CancellationToken.None);
         return Task.FromResult(Accepted("telescope.unpark", idempotencyKey));
     }
 
@@ -866,11 +866,16 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         public long? From { get; set; } = from;
         /// <summary>The command's call is on its way to the mount (from <see cref="SendMotion"/> on).</summary>
         public bool OnTheWire { get; set; }
+        /// <summary>#1185 — its place among the calls, by when each one started; 0 before that.</summary>
+        public long Order { get; set; }
     }
 
     private long _acceptedMotionFrom = -1;
     private readonly Dictionary<long, PendingMotion> _pendingMotions = new();
     private long _nextMotionToken;
+    // #1185 — the calls that move the mount, counted as they start, and the newest one the mount took (StopLeftMotionAsync).
+    private long _motionOrder;
+    private long _motionTaken;
     private (long Epoch, string Reason)? _deferredReAbort;
     private Task _reAbortSent = Task.CompletedTask;
 
@@ -902,6 +907,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             if (!_pendingMotions.Remove(token, out var note)) {
                 return;
             }
+            _motionTaken = Math.Max(_motionTaken, note.Order);
             var from = note.From ?? Interlocked.Read(ref _abortEpoch);
             if (from > _acceptedMotionFrom) {
                 _acceptedMotionFrom = from;
@@ -967,9 +973,17 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         lock (_abortReasonsGate) {
             if (_pendingMotions.TryGetValue(token, out var note)) {
                 note.OnTheWire = true;
+                note.Order = ++_motionOrder;
                 note.From ??= Interlocked.Read(ref _abortEpoch);
             }
             return _reAbortSent;
+        }
+    }
+
+    /// <summary>#1185 — the mount took a move that is not noted on its way: the direction pad, or an unpark.</summary>
+    private void NoteOtherMotionTaken() {
+        lock (_abortReasonsGate) {
+            _motionTaken = ++_motionOrder;
         }
     }
 
@@ -1114,6 +1128,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             // 2026-11-11: a short pad press read "Couldn't move the mount").
             LogMoveAxisSuperseded(_logger, axis, effective);
             return;
+        }
+        if (effective != 0) {
+            NoteOtherMotionTaken();
         }
         // An abort that landed between the check above and the driver call: the move may have reached the mount
         // after the AbortSlew, so stop the axis again rather than leave it running.
