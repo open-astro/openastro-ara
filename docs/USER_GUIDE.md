@@ -294,6 +294,13 @@ When you choose to refocus on **Resume** and the plan's next step that needs foc
 Autofocus**, that step is skipped once: the scope was focused minutes ago. It still runs if the
 focuser or the filter changed since, or if more than 15 minutes have passed.
 
+**Blurred stars during a go-to.** When a picture does not match the sky, Ara looks at its stars. If they
+are far out of focus, Ara does not take the same picture again: it runs autofocus once, if your plan
+uses autofocus and a focuser is connected, and centers the target again. If that does not help, the run
+pauses and says that the stars are blurred. After **Resume**, Ara can run autofocus once more. When there
+are hardly any stars (clouds, or a cap left on), the message says that instead. **Center** does the same
+when no plan is running.
+
 > Note: the deferral machinery is live, but the sky-condition detector that feeds it (the
 > live acquisition-pattern analyzer) hasn't shipped yet — until it does, triggers fire
 > normally in all conditions. No configuration is needed; deferral switches on by itself

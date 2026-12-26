@@ -15,13 +15,16 @@
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
+using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Equipment.Model;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.PlateSolving.Interfaces;
 using OpenAstroAra.Profile.Interfaces;
+using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -66,6 +69,10 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
     private readonly IRotatorMediator? rotatorMediator; // §38 rotation fidelity — null on rigs without a rotator
     // The main camera's orientation on the sky after each Center, for the stars' stretch direction on later lights.
     private readonly SkyOrientationMemo? orientation;
+    // For a Center the user asked for whose stars are blurred: focus once, when nothing else has the focuser or the camera.
+    private readonly IAutofocusExecutor? autofocus;
+    private readonly RigOccupancy? occupancy;
+    private readonly AutofocusRunTracker? autofocusRuns;
 
     public CenteringService(
             IProfileService profileService,
@@ -77,8 +84,14 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
             IDomeFollower domeFollower,
             IRotatorMediator? rotatorMediator = null,
             IProfileStore? profileStore = null,
-            SkyOrientationMemo? orientation = null) {
+            SkyOrientationMemo? orientation = null,
+            IAutofocusExecutor? autofocus = null,
+            RigOccupancy? occupancy = null,
+            AutofocusRunTracker? autofocusRuns = null) {
         this.orientation = orientation;
+        this.autofocus = autofocus;
+        this.occupancy = occupancy;
+        this.autofocusRuns = autofocusRuns;
         this.profileService = profileService;
         this.plateSolverFactory = plateSolverFactory;
         this.imagingMediator = imagingMediator;
@@ -114,7 +127,12 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
             await _centeringGate.WaitAsync(stoppable.Token);
             PlateSolveResult result;
             try {
-                result = await CenterCoreAsync(target, solveProgress, progress, stoppable.Token, options);
+                var refocus = options?.RefocusWhenBlurred == true;
+                var starCheck = refocus || options?.StopWhenBlurred == true ? StarCheck.StopWhenBlurred : StarCheck.NameTheCause;
+                result = await CenterCoreAsync(target, starCheck, options, solveProgress, progress, stoppable.Token);
+                if (refocus && result is { Success: false, Stars: FrameStars.Blurred } && await FocusOnceAsync(progress, stoppable.Token)) {
+                    result = await CenterCoreAsync(target, starCheck, options, solveProgress, progress, stoppable.Token);
+                }
                 orientation?.Record(result);
             } finally {
                 _centeringGate.Release();
@@ -125,8 +143,29 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
         }
     }
 
-    private Task<PlateSolveResult> CenterCoreAsync(Coordinates target, IProgress<PlateSolveProgress>? solveProgress,
-            IProgress<ApplicationStatus>? progress, CancellationToken token, CenterOptions? options = null) {
+    /// <summary>One autofocus for a Center whose stars are blurred. False when there is no focuser, when something else has
+    /// the focuser or the main camera (a Session focuses by its own plan), or when the autofocus failed.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "The Center has failed already and says why. A focuser or camera fault here is logged and must not replace that reason; a cancel is rethrown.")]
+    private async Task<bool> FocusOnceAsync(IProgress<ApplicationStatus>? progress, CancellationToken token) {
+        if (autofocus?.CurrentFocus is null
+                || occupancy?.Holders(RigHolding.Focuser | RigHolding.MainCamera).Any(name => name != RigOccupancy.Center) == true) {
+            return false;
+        }
+        Logger.Info("Centering: the stars are blurred — running autofocus once before trying again");
+        autofocusRuns?.StampNextTrigger("manual"); // the user's Center, not a sequence's step
+        try {
+            return await autofocus.RunAutofocusAsync(progress ?? new Progress<ApplicationStatus>(), token);
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            throw;
+        } catch (Exception ex) {
+            Logger.Warning($"Centering: the autofocus for blurred stars failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    private Task<PlateSolveResult> CenterCoreAsync(Coordinates target, StarCheck starCheck, CenterOptions? options,
+            IProgress<PlateSolveProgress>? solveProgress, IProgress<ApplicationStatus>? progress, CancellationToken token) {
         // ARA store → legacy settings first (same rule and reason as PlateSolveService).
         LegacyProfileBridge.SyncPlateSolve(profileService, profileStore);
         var profile = profileService.ActiveProfile
@@ -169,6 +208,10 @@ public sealed partial class CenteringService : ICenteringService, IDisposable {
             BlindFailoverEnabled = settings.BlindFailoverEnabled,
             Binning = settings.Binning,
             Attempts = settings.NumberOfAttempts,
+            StarCheck = starCheck,
+            // A sequence's step, the user's Center and the flip say themselves that it failed; the re-centre of a dither
+            // only logs it, so there the solver's message stays.
+            QuietWhenUnsolved = options is not { StopWhenBlurred: true },
             // PlateSolveSettings.ReattemptDelay is in MINUTES (NINA's unit). Ara's default is 0 (retry at once);
             // the store's retry_delay_sec sets it (#1589).
             ReattemptDelay = TimeSpan.FromMinutes(settings.ReattemptDelay),

@@ -43,45 +43,54 @@ public sealed partial class CenteringService : ICenteringExecutor {
     private const int MaxRotationMoves = 10;
 
     /// <inheritdoc/>
-    public async Task<CenteringResult> CenterAsync(Coordinates target, IProgress<ApplicationStatus> progress, CancellationToken token) {
-        ArgumentNullException.ThrowIfNull(target);
-        using var stoppable = Stoppable(token);
-        token = stoppable.Token;
-        await _centeringGate.WaitAsync(token);
-        try {
-            if (!await SlewToTargetAsync(target, token)) {
-                return CenteringResult.Failed(CenteringStep.Slew);
-            }
-            var result = await CenterCoreAsync(target, solveProgress: null, progress, token);
-            orientation?.Record(result);
-            return result.Success ? CenteringResult.Ok : CenteringResult.Failed(CenteringStep.Centre);
-        } finally {
-            _centeringGate.Release();
+    public Task<CenteringResult> CenterAsync(Coordinates target, IProgress<ApplicationStatus> progress, CancellationToken token) =>
+        GoToForSequenceAsync(target, slewFirst: true, positionAngleDeg: null, progress, token);
+
+    private async Task<CenteringResult> CentreForSequenceAsync(Coordinates target, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        var result = await CenterCoreAsync(target, StarCheck.StopWhenBlurred, options: null, solveProgress: null, progress, token);
+        orientation?.Record(result);
+        if (result.Success) {
+            return CenteringResult.Ok;
         }
+        // The solver answers "not solved" when a Stop kills it: that is a cancel, not a picture that failed.
+        token.ThrowIfCancellationRequested();
+        return new CenteringResult(CenteringStep.Centre, result.Stars,
+            PictureMatched: result is { Coordinates: not null } and not CenteringSolveResult { OffsetRefused: true });
     }
 
     /// <inheritdoc/>
-    public async Task<CenteringResult> CenterAndRotateAsync(Coordinates target, double positionAngleDeg,
+    public Task<CenteringResult> CenterAndRotateAsync(Coordinates target, double positionAngleDeg,
+            IProgress<ApplicationStatus> progress, CancellationToken token) =>
+        GoToForSequenceAsync(target, slewFirst: true, positionAngleDeg, progress, token);
+
+    /// <inheritdoc/>
+    public Task<CenteringResult> CenterAgainAsync(Coordinates target, double? positionAngleDeg,
+            IProgress<ApplicationStatus> progress, CancellationToken token) =>
+        GoToForSequenceAsync(target, slewFirst: false, positionAngleDeg, progress, token);
+
+    private async Task<CenteringResult> GoToForSequenceAsync(Coordinates target, bool slewFirst, double? positionAngleDeg,
             IProgress<ApplicationStatus> progress, CancellationToken token) {
         ArgumentNullException.ThrowIfNull(target);
-        var rotator = rotatorMediator ?? throw new PlateSolverConfigurationException(
-            "Cannot rotate: no rotator mediator is wired into the centering service.");
+        if (positionAngleDeg is not null && rotatorMediator is null) {
+            throw new PlateSolverConfigurationException("Cannot rotate: no rotator mediator is wired into the centering service.");
+        }
         using var stoppable = Stoppable(token);
         token = stoppable.Token;
         await _centeringGate.WaitAsync(token);
         try {
-            if (!await SlewToTargetAsync(target, token)) {
+            if (slewFirst && !await SlewToTargetAsync(target, token)) {
                 return CenteringResult.Failed(CenteringStep.Slew);
             }
-            // NINA's rotate-first order (Center&Rotate): settle the position angle before the
-            // centre — a rotator move shifts the field centre on off-axis rigs, so rotating
-            // after centring would immediately un-centre what the loop just converged.
-            if (!await RotateToPositionAngleAsync(rotator, positionAngleDeg, token)) {
-                return CenteringResult.Failed(CenteringStep.Rotate);
+            if (positionAngleDeg is { } angle) {
+                // NINA's rotate-first order (Center&Rotate): settle the position angle before the
+                // centre — a rotator move shifts the field centre on off-axis rigs, so rotating
+                // after centring would immediately un-centre what the loop just converged.
+                var rotated = await RotateToPositionAngleAsync(rotatorMediator!, angle, token);
+                if (!rotated.Success) {
+                    return rotated;
+                }
             }
-            var result = await CenterCoreAsync(target, solveProgress: null, progress, token);
-            orientation?.Record(result);
-            return result.Success ? CenteringResult.Ok : CenteringResult.Failed(CenteringStep.Centre);
+            return await CentreForSequenceAsync(target, progress, token);
         } finally {
             _centeringGate.Release();
         }
@@ -103,7 +112,7 @@ public sealed partial class CenteringService : ICenteringExecutor {
     // Solve → sync the rotator to the solved sky angle → move by the folded delta, until the
     // solved position angle is within the profile's RotationTolerance (NINA parity, including
     // the once-more-than-attempts loop shape: attempt N's move gets verified by solve N+1).
-    private async Task<bool> RotateToPositionAngleAsync(OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator rotator,
+    private async Task<CenteringResult> RotateToPositionAngleAsync(OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator rotator,
             double positionAngleDeg, CancellationToken token) {
         // Rotation runs before the centre, so it needs the same ARA store → legacy sync.
         LegacyProfileBridge.SyncPlateSolve(profileService, profileStore);
@@ -137,6 +146,8 @@ public sealed partial class CenteringService : ICenteringExecutor {
             BlindFailoverEnabled = settings.BlindFailoverEnabled, // #1589 — the user's blind-fallback switch, as for the centre
             Binning = settings.Binning,
             Attempts = settings.NumberOfAttempts,
+            StarCheck = StarCheck.StopWhenBlurred,
+            QuietWhenUnsolved = true, // the failed step says so
             ReattemptDelay = TimeSpan.FromMinutes(settings.ReattemptDelay),
             Coordinates = telescopeMediator.GetCurrentPosition(),
         };
@@ -144,8 +155,9 @@ public sealed partial class CenteringService : ICenteringExecutor {
             token.ThrowIfCancellationRequested();
             var solve = await captureSolver.Solve(sequence, parameter, solveProgress: null, progress: null, token);
             if (!solve.Success) {
+                token.ThrowIfCancellationRequested(); // a Stop, not a picture that failed
                 Logger.Warning("Center-and-rotate: the rotation solve failed — the position angle cannot be verified");
-                return false;
+                return new CenteringResult(CenteringStep.Rotate, solve.Stars);
             }
             // Feed the solved angle back so the rotator's sky-angle frame tracks reality;
             // MoveRelative then works in that same frame.
@@ -153,7 +165,7 @@ public sealed partial class CenteringService : ICenteringExecutor {
             var delta = FoldRotationDelta(positionAngleDeg, solve.PositionAngle);
             if (Math.Abs(delta) <= settings.RotationTolerance) {
                 Logger.Info($"Center-and-rotate: solved position angle {solve.PositionAngle:0.##}°, target {positionAngleDeg:0.##}° — within ±{settings.RotationTolerance:0.##}° after {attempt} move(s) (§38)");
-                return true;
+                return CenteringResult.Ok;
             }
             if (attempt == MaxRotationMoves) {
                 break; // the last solve only verifies — no un-verified trailing move
@@ -165,7 +177,7 @@ public sealed partial class CenteringService : ICenteringExecutor {
                 : rotator.MoveRelative((float)delta, token));
         }
         Logger.Warning($"Center-and-rotate: rotation did not converge within {MaxRotationMoves} move(s) to ±{settings.RotationTolerance:0.##}°");
-        return false;
+        return CenteringResult.Failed(CenteringStep.Rotate);
     }
 
     /// <summary>

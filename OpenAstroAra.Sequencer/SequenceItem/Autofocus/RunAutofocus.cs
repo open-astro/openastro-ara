@@ -99,8 +99,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Autofocus {
                     }
                     Logger.Warning($"Autofocus: attempt {attempt} of {MaxAttempts} failed: {failure?.Reason ?? "no reason reported"}");
                 }
-                var why = failure?.Reason ?? "see the daemon log (probe quality, curve fit, or focuser fault)";
-                var hint = failure is { AtFocuserLimit: true }
+                // Here Resume runs it again.
+                var why = (failure?.Reason ?? "see the daemon log (probe quality, curve fit, or focuser fault)").Replace(", then run autofocus again", "", StringComparison.Ordinal);
+                // A reason that says what to do ("what is wrong — what to do") needs no second advice.
+                var hint = why.Contains(" — ", StringComparison.Ordinal) ? " Then press Resume to try again."
+                    : failure is { AtFocuserLimit: true }
                     ? " The best focus sat at the focuser's travel limit: re-zero the focuser or move it out, then press Resume."
                     : " Check the focuser and sky, then press Resume to try again.";
                 if (gate is null) {
