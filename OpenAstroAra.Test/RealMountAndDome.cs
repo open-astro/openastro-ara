@@ -87,6 +87,8 @@ namespace OpenAstroAra.Test {
         /// <summary>The driver takes the unpark and stays in its park.</summary>
         public volatile bool StaysParked;
         public Action OnUnpark { get; set; } = () => { };
+        /// <summary>The unpark it took before is done now.</summary>
+        public void IsUnparked() => Volatile.Write(ref _parkedAt, long.MaxValue);
         public void Attach(FakeTelescopeDevice fake) {
             fake.AtParkScript = () => Parked;
             fake.SlewingScript = () => Volatile.Read(ref _parkedAt) is var at && at != long.MaxValue && Environment.TickCount64 < at;

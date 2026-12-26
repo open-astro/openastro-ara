@@ -406,9 +406,10 @@ namespace OpenAstroAra.Test {
 
             await sequencer.AbortAsync(id, null, CancellationToken.None);
             await UntilAsync(s => s?.State == SequenceRunState.Stopped, "the stop");
+            gear.Driver.IsUnparked(); // too late: nobody waits for it any more
             await DomeRigForSafety.AWhileAsync();
 
-            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 0)));
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 0)), "no tracking for a run that ended");
             lock (told) {
                 Assert.That(told, Is.Empty, "a stop is no fault");
             }
