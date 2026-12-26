@@ -114,11 +114,11 @@ public sealed partial class DomeService : IDomeMediator {
 
     public Task<bool> OpenShutter(CancellationToken cancellationToken) =>
         RunCommandAsync("dome.shutter.open", c => c.OpenShutter(),
-            c => ReadShutter(c) == AscomShutter.Open, cancellationToken);
+            c => ReadShutter(c) == AscomShutter.Open, cancellationToken, shutterWhenDone: AscomShutter.Open);
 
     public Task<bool> CloseShutter(CancellationToken cancellationToken) =>
         RunCommandAsync("dome.shutter.close", c => c.CloseShutter(),
-            c => ReadShutter(c) == AscomShutter.Closed, cancellationToken);
+            c => ReadShutter(c) == AscomShutter.Closed, cancellationToken, shutterWhenDone: AscomShutter.Closed);
 
     public Task<bool> Park(CancellationToken cancellationToken) {
         StopFollowing("the dome was parked");
@@ -172,7 +172,8 @@ public sealed partial class DomeService : IDomeMediator {
         return Task.FromResult(_follower is not null);
     }
 
-    private async Task<bool> RunCommandAsync(string op, Action<IDomeDevice> action, Func<IDomeDevice, bool> isDone, CancellationToken ct) {
+    private async Task<bool> RunCommandAsync(string op, Action<IDomeDevice> action, Func<IDomeDevice, bool> isDone, CancellationToken ct,
+            AscomShutter shutterWhenDone = AscomShutter.Error) {
         if (_lifecycle.IsDisposed) {
             return false;
         }
@@ -181,12 +182,35 @@ public sealed partial class DomeService : IDomeMediator {
             return false; // not connected: the instruction's Validate has already blocked this
         }
         await Command.RunAsync(new DeviceCommandRequest(op,
-            Call: () => action(client),
+            Call: () => Send(client, action),
             IsLive: () => _lifecycle.IsLive(client),
             CurrentDevice: () => _lifecycle.DeviceIfCurrent(client),
             Terminal: () => ReadCondition(client, isDone),
             Polled: _lifecycle.Refresh), ct).ConfigureAwait(false);
+        ReportDone(client, shutterWhenDone);
         return true;
+    }
+
+    // A command is done: how the dome stands, read directly and shown from now on, because the plan looks at once. A
+    // refresh cannot do it, as one from before may be under way. The shutter and the rotation are independent, so another
+    // command can come during this read: then it is read again. The command was seen to be done, so a shutter read that
+    // fails now does not undo that: it counts as shutterWhenDone.
+    private void ReportDone(IDomeDevice client, AscomShutter shutterWhenDone) {
+        while (_lifecycle.IsLive(client)) {
+            int changes;
+            lock (_gate) {
+                changes = _changes;
+            }
+            var (runtime, shutter) = ReadRuntime(client, out _, shutterWhenDone);
+            lock (_gate) {
+                if (changes == _changes && _lifecycle.IsLive(client)) {
+                    _changes++;
+                    _runtime = runtime;
+                    _shutterStatusRaw = shutter;
+                    return;
+                }
+            }
+        }
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -205,7 +229,7 @@ public sealed partial class DomeService : IDomeMediator {
     private static bool ReadAtPark(IDomeDevice c) => c.AtPark;
     private static bool ReadAtHome(IDomeDevice c) => c.AtHome;
     private static bool ReadSlewing(IDomeDevice c) => c.Slewing;
-    private static bool AzimuthReached(IDomeDevice c, double target) => Math.Abs(c.Azimuth - target) < AzimuthToleranceDeg;
+    private static bool AzimuthReached(IDomeDevice c, double target) => RotatorDriftWatch.AngularDistanceDeg(c.Azimuth, target) < AzimuthToleranceDeg;
 
     private static double NormalizeAzimuth(double deg) {
         var a = deg % 360.0;

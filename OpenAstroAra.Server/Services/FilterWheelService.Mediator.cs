@@ -214,44 +214,47 @@ public sealed partial class FilterWheelService : IFilterWheelMediator {
     }
 
     // The module owns the race, the settle poll and the faults. The terminal condition is the wheel's own
-    // position read (ASCOM: -1 while rotating) equal to the target; each polled read is folded straight into
-    // the §32.4 runtime cache so GetInfo stays current WITHOUT a second Position read per tick. A failed
-    // read keeps the prior cached runtime and the wait polling.
+    // position read (ASCOM: -1 while rotating) equal to the target. A failed read keeps the wait polling.
     private Task RunFilterChangeAsync(IFilterWheelDevice client, short target, CancellationToken ct) {
-        short? polled = null;
         var loggedReadFailure = false;
         return Command.RunAsync(new DeviceCommandRequest($"filter change to position {target}",
-            Call: () => client.Position = target,
+            Call: () => SendPosition(client, target),
             IsLive: () => _lifecycle.IsLive(client),
             CurrentDevice: () => _lifecycle.DeviceIfCurrent(client),
             Terminal: () => {
-                polled = ReadPositionSafe(client);
+                var polled = PollPosition(client);
                 if (polled is null && !loggedReadFailure) {
                     LogPositionPollFailed();
                     loggedReadFailure = true;
                 }
                 return polled is short position ? position == target : null;
-            },
-            Polled: () => {
-                if (polled is not short position) {
-                    return;
-                }
-                lock (_gate) {
-                    if (_lifecycle.IsLive(client)) {
-                        _runtime = position < 0
-                            ? new FilterWheelStateDto("moving", null)
-                            : new FilterWheelStateDto("idle", position);
-                    }
-                }
             }), ct);
     }
 
-    // Polls the device directly until it reports the target position (ASCOM: -1 while rotating),
-    // folding each polled value straight into the §32.4 runtime cache so GetInfo stays current
-    // WITHOUT a second Position read per tick (one network call per poll). Now only the REST background change
-    // waits this way (ChangeInBackgroundAsync); the Sequencer's ChangeFilter runs through the command module. Delay-before-check gives
-    // the driver one poll interval to leave the old position before the first read. False on
-    // timeout / a dropped-or-superseded connection.
+    // One Position read of a change that waits for the wheel (null: it failed), folded straight into the §32.4 runtime
+    // cache so GetInfo stays current WITHOUT a second Position read per tick. A failed read, and one from before a newer
+    // change was sent, keep the prior cached runtime.
+    private short? PollPosition(IFilterWheelDevice client) {
+        int changes;
+        lock (_gate) {
+            changes = _positionChanges;
+        }
+        var polled = ReadPositionSafe(client);
+        if (polled is short position) {
+            lock (_gate) {
+                if (changes == _positionChanges && _lifecycle.IsLive(client)) {
+                    _positionChanges++;
+                    _runtime = RuntimeAt(position);
+                }
+            }
+        }
+        return polled;
+    }
+
+    // Polls the device directly until it reports the target position (ASCOM: -1 while rotating). Only the REST
+    // background change waits this way (ChangeInBackgroundAsync); the Sequencer's ChangeFilter runs through the
+    // command module. Delay-before-check gives the driver one poll interval to leave the old position before the
+    // first read. False on timeout / a dropped-or-superseded connection.
     private async Task<bool> WaitForPositionAsync(IFilterWheelDevice client, short target, CancellationToken ct) {
         var loggedReadFailure = false;
         for (var i = 0; i < FilterChangeSettleMaxPolls; i++) {
@@ -263,20 +266,13 @@ public sealed partial class FilterWheelService : IFilterWheelMediator {
             if (!stillOurClient) {
                 return false; // disconnected / superseded — the change can't be confirmed
             }
-            var position = ReadPositionSafe(client);
+            var position = PollPosition(client);
             if (position is null) {
                 if (!loggedReadFailure) {
                     LogPositionPollFailed();
                     loggedReadFailure = true;
                 }
-                continue; // failed read: keep the prior cached runtime, poll again
-            }
-            lock (_gate) {
-                if (_lifecycle.IsLive(client)) {
-                    _runtime = position < 0
-                        ? new FilterWheelStateDto("moving", null)
-                        : new FilterWheelStateDto("idle", position);
-                }
+                continue; // failed read: poll again
             }
             if (position == target) {
                 return true;

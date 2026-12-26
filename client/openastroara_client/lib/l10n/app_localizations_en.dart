@@ -4221,6 +4221,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The Main Camera can\'t also be the Guide Camera. Guiding needs a separate Guide Camera, because two programs on one sensor break guiding. Pick another camera, or choose None.';
 
   @override
+  String get guiderNoCameraWarning =>
+      'No guide camera picked. A new guider has no camera of its own, so guiding, guide-camera focus and polar alignment fail until you pick one. Pick \"None\" if this rig has no guide camera.';
+
+  @override
   String get wizardDarksSkippedPushFailed =>
       'Dark-library build skipped: the guider didn\'t take the new profile. Build it from the Guider panel once the profile push succeeds.';
 
@@ -6960,6 +6964,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String wizardNoteDeviceGone(String device) {
+    return '$device: assigned device is no longer on the Alpaca bridge.';
+  }
+
+  @override
+  String get wizardNoteGuiderNotPushed =>
+      'The guider profile push didn\'t complete — push it from Settings → OpenAstro Guider (the top-bar Guider button) when the guider is reachable.';
+
+  @override
   String wizardSavedLocally(String name) {
     return '\"$name\" is saved on this device. It will be applied to your rig the next time you connect.';
   }
@@ -7627,6 +7640,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get wizardDiscoveryFailed => 'Discovery failed';
 
   @override
+  String get wizardDiscoveryNoRig =>
+      'Connect to your rig to look for equipment.';
+
+  @override
   String get wizardDiscoveryNoDevices => 'No devices found';
 
   @override
@@ -7637,6 +7654,390 @@ class AppLocalizationsEn extends AppLocalizations {
   String wizardDiscoveryDeviceLine(String address, int number) {
     return '$address ·  device #$number\nAdvertised — connectivity is verified when you connect';
   }
+
+  @override
+  String get wizardEquipmentIntro =>
+      'ARA read your gear straight from AlpacaBridge — confirm it, don\'t re-type it. Anything marked ⚠ is fixed at the source: open the device in AlpacaBridge, correct it, then Recheck.';
+
+  @override
+  String get wizardEquipmentMount => 'Mount (Telescope)';
+
+  @override
+  String get wizardEquipmentConditions => 'Observing conditions';
+
+  @override
+  String get wizardEquipmentOther => 'Other equipment';
+
+  @override
+  String wizardEquipmentNone(String device) {
+    return '$device — none';
+  }
+
+  @override
+  String get wizardEquipmentSwitchesNone =>
+      'Switches — none (add every switch hub your rig uses)';
+
+  @override
+  String wizardEquipmentSwitches(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Switches — $count assigned',
+      one: 'Switches — 1 assigned',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get wizardEquipmentAddSwitch => 'Add switch';
+
+  @override
+  String get wizardEquipmentOpenBridge => 'Open in AlpacaBridge';
+
+  @override
+  String wizardEquipmentOpenFailed(String address) {
+    return 'Couldn\'t open $address — browse to it manually.';
+  }
+
+  @override
+  String wizardEquipmentSearchFailed(String reason) {
+    return 'Discovery failed: $reason Check the bridge, then Re-scan.';
+  }
+
+  @override
+  String wizardFactBinning(String binning) {
+    return 'up to $binning';
+  }
+
+  @override
+  String get wizardFactSlewRate => 'Max slew rate';
+
+  @override
+  String get wizardFactSpecSheet => 'Spec sheet';
+
+  @override
+  String get wizardFactCeiling => 'Unguided ceiling';
+
+  @override
+  String wizardFactCeilingMeasured(String exposure, String date) {
+    return '$exposure · measured $date';
+  }
+
+  @override
+  String wizardFactCeilingPrior(String exposure, String date) {
+    return '$exposure · prior kept $date';
+  }
+
+  @override
+  String get wizardFactOffsetsRead => 'read from the wheel';
+
+  @override
+  String wizardFactStepMicrons(String size) {
+    return '$size µm/step';
+  }
+
+  @override
+  String get wizardFactTempComp => 'Temperature compensation';
+
+  @override
+  String get wizardFactAvailable => 'available';
+
+  @override
+  String get wizardFactNotAvailable => 'not available';
+
+  @override
+  String get wizardFactOn => 'on';
+
+  @override
+  String get wizardFactOff => 'off';
+
+  @override
+  String get mountSpecEncoders => 'Encoders (no periodic error)';
+
+  @override
+  String get mountSpecErrorUnknown => 'Periodic error unknown';
+
+  @override
+  String mountSpecError(String arcsec) {
+    return 'Periodic error $arcsec″ p-p';
+  }
+
+  @override
+  String mountSpecErrorOver(String arcsec, String seconds) {
+    return 'Periodic error $arcsec″ p-p over $seconds s';
+  }
+
+  @override
+  String mountSpecSource(String source) {
+    String _temp0 = intl.Intl.selectLogic(source, {
+      'manufacturer': 'manufacturer',
+      'measured': 'measured',
+      'community': 'community',
+      'other': '$source',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get mountSpecRow => 'Mount spec sheet';
+
+  @override
+  String get mountSpecPec => 'PEC available';
+
+  @override
+  String get mountSpecThisMount => 'This mount';
+
+  @override
+  String get mountSpecNone =>
+      'No spec sheet for this mount — the first unguided run measures the ceiling from the ladder.';
+
+  @override
+  String get mountSpecNoMount => 'Mount not connected.';
+
+  @override
+  String get mountSpecReading => 'Reading the mount…';
+
+  @override
+  String get mountSpecUnreadable =>
+      'Couldn\'t read the mount — check its connection.';
+
+  @override
+  String get wizardGapSensor => 'Pixel size + sensor geometry';
+
+  @override
+  String get wizardGapSensorHint =>
+      'The camera did not report a usable sensor. Set it in AlpacaBridge, then Recheck.';
+
+  @override
+  String get wizardGapOpticsHint =>
+      'The driver does not report it. Set it in AlpacaBridge, then Recheck.';
+
+  @override
+  String get wizardGapNoSlots =>
+      'The wheel reported no slots. Set it in AlpacaBridge, then Recheck.';
+
+  @override
+  String get wizardGapNoNames =>
+      'No slot has a name. Set it in AlpacaBridge, then Recheck.';
+
+  @override
+  String get wizardGapFocuserStep =>
+      'Not reported (common — e.g. ZWO EAF). Autofocus works in steps.';
+
+  @override
+  String get wizardGapRotatorStep => 'Not reported (common — e.g. ZWO CAA).';
+
+  @override
+  String get wizardGapDevice => 'Device';
+
+  @override
+  String get wizardGapDeviceHint =>
+      'The assigned device is not on the bridge right now. Check power + USB, then Recheck.';
+
+  @override
+  String get wizardGapConnectHint =>
+      'The device never finished connecting. Check it in AlpacaBridge, then Recheck.';
+
+  @override
+  String wizardGapReadFailed(String reason) {
+    return 'Reading the device failed: $reason Recheck to retry.';
+  }
+
+  @override
+  String get wizardManualPixelSize => 'Pixel size (µm) — manual fallback';
+
+  @override
+  String get wizardManualPixelSizeNote =>
+      'Only needed because the camera didn\'t report it.';
+
+  @override
+  String get wizardManualFocalLength => 'Focal length (mm) — manual fallback';
+
+  @override
+  String get wizardManualFocalLengthNote =>
+      'Only needed because the driver didn\'t report it.';
+
+  @override
+  String get wizardManualAperture => 'Aperture (mm) — manual fallback';
+
+  @override
+  String get wizardManualFilterNames => 'Filter names — manual fallback';
+
+  @override
+  String get wizardManualFilterNamesNote =>
+      'Only needed because the wheel didn\'t report its slots. Comma-separated, in slot order.';
+
+  @override
+  String get wizardCameraCooling => 'Cooling target (°C)';
+
+  @override
+  String get wizardCameraCoolingHint => 'e.g. -10';
+
+  @override
+  String get wizardCameraGain => 'Default gain';
+
+  @override
+  String get wizardCameraOffset => 'Default offset';
+
+  @override
+  String get wizardCameraReadNoise => 'Read noise (e⁻)';
+
+  @override
+  String get wizardCameraReadNoiseNote =>
+      'Spec-sheet value — Alpaca doesn\'t report it. Feeds exposure planning; leave blank to set later in Settings.';
+
+  @override
+  String get wizardCameraPeakQe => 'Peak QE (%)';
+
+  @override
+  String get wizardFocuserStep => 'Step size (µm/step) — optional';
+
+  @override
+  String get wizardFocuserStepNote =>
+      'Refines autofocus seeding; fine to leave blank.';
+
+  @override
+  String get wizardFocuserBacklashIn => 'Backlash in (steps)';
+
+  @override
+  String get wizardFocuserBacklashOut => 'Backlash out (steps)';
+
+  @override
+  String get wizardReducer => 'Reducer or Barlow factor';
+
+  @override
+  String get wizardReducerHint => '1 = none';
+
+  @override
+  String wizardReducerNote(String example) {
+    return 'Scales the focal length: $example for a Celestron reducer, 2 for a 2× Barlow. 1 = none.';
+  }
+
+  @override
+  String wizardReducerField(int mm, String width, String height) {
+    return 'Effective focal length $mm mm · field $width° × $height°.';
+  }
+
+  @override
+  String wizardReducerNoField(int mm) {
+    return 'Effective focal length $mm mm · field known once the camera reports its sensor.';
+  }
+
+  @override
+  String wizardReducerRange(String min, String max, String kept) {
+    return 'Enter a factor between $min and $max× (kept $kept×).';
+  }
+
+  @override
+  String get wizardGuidingIntro =>
+      'Three decisions: how you guide, your exposure range, and whether to shoot the dark library now (the scope is covered anyway — perfect darks weather). Everything else is defaulted under Advanced.';
+
+  @override
+  String get wizardGuidingAddress => 'OpenAstro Guider host:port';
+
+  @override
+  String get wizardGuidingTest => 'Test connection';
+
+  @override
+  String get wizardGuidingTestNoRig =>
+      'Not connected to a server — the server is what talks to OpenAstro Guider.';
+
+  @override
+  String wizardGuidingTestOk(String name, String address) {
+    return 'Connected to $name at $address.';
+  }
+
+  @override
+  String wizardGuidingTestNoAnswer(String address) {
+    return 'No OpenAstro Guider answered at $address within 10 s. Check that OpenAstro Guider is running on that machine and its server is enabled (Tools → Enable Server).';
+  }
+
+  @override
+  String wizardGuidingActionReach(String address) {
+    return 'reach OpenAstro Guider at $address';
+  }
+
+  @override
+  String get wizardGuidingPickCamera => 'Pick a guide camera';
+
+  @override
+  String wizardGuidingKeep(String device) {
+    return '(keep $device)';
+  }
+
+  @override
+  String get wizardGuidingKeepCurrent => '(keep guider\'s current)';
+
+  @override
+  String get wizardGuidingNone => 'None';
+
+  @override
+  String get wizardGuidingMount => 'Guide mount (pulse target)';
+
+  @override
+  String get wizardGuidingAuxMount => 'Aux mount (optional)';
+
+  @override
+  String get wizardGuidingRotator => 'Rotator (optional)';
+
+  @override
+  String get wizardGuidingRefresh => 'Refresh choices';
+
+  @override
+  String wizardGuidingPixelSizeRead(String size) {
+    return 'Pixel size: $size µm — read from the camera driver.';
+  }
+
+  @override
+  String get wizardGuidingSetup => 'Guide setup';
+
+  @override
+  String get wizardGuidingOag => 'Off-axis guider (OAG)';
+
+  @override
+  String get wizardGuidingOagNoFocal =>
+      'Guide focal length: derived from the main optics — fix the telescope focal length on the equipment screen first.';
+
+  @override
+  String wizardGuidingOagFocal(int mm) {
+    return 'Guide focal length: $mm mm (derived from the main optics).';
+  }
+
+  @override
+  String get wizardGuidingScopeFocal => 'Guide scope focal length (mm)';
+
+  @override
+  String get wizardGuidingRange => 'Guide exposure range';
+
+  @override
+  String get wizardGuidingShortest => 'Shortest';
+
+  @override
+  String get wizardGuidingLongest => 'Longest';
+
+  @override
+  String get wizardGuidingRangeBad =>
+      'Shortest exposure must not exceed the longest.';
+
+  @override
+  String get wizardGuidingRangeNote =>
+      'One choice, two consumers: the dark library covers exactly this range, and guiding stays within it — they can never disagree. Fast mounts (iOptron-class) often guide best short (0.5–2 s); slower mounts may want 2–4 s.';
+
+  @override
+  String get wizardGuidingPixelSize => 'Guide pixel size (µm)';
+
+  @override
+  String get wizardGuidingPixelSizeNote =>
+      'Normally read from the camera driver — only needed for a non-Alpaca guide camera.';
+
+  @override
+  String get wizardGuidingDither => 'Dither (main-camera pixels)';
+
+  @override
+  String get wizardGuidingSettleTolerance => 'Settle tolerance (arc-seconds)';
+
+  @override
+  String get wizardGuidingSettleTime => 'Settle time (s)';
 
   @override
   String get planRecent => 'RECENT';

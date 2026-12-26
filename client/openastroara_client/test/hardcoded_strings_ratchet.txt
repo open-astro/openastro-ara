@@ -26,7 +26,7 @@ lib/screens/settings/panels/filter_set_panel.dart 15
 lib/screens/settings/panels/imaging_autofocus_panel.dart 18
 lib/screens/settings/panels/imaging_defaults_panel.dart 26
 lib/screens/settings/panels/imaging_plate_solve_panel.dart 19
-lib/screens/settings/panels/imaging_unguided_panel.dart 27
+lib/screens/settings/panels/imaging_unguided_panel.dart 26
 lib/screens/settings/panels/optics_panel.dart 13
 lib/screens/settings/panels/profile_active_panel.dart 9
 lib/screens/settings/panels/profile_wizard_panel.dart 4
@@ -46,8 +46,6 @@ lib/screens/tabs/imaging_tab.dart 1
 lib/screens/tabs/sequencer_tab.dart 9
 lib/screens/tabs/setup_tab.dart 25
 lib/screens/tabs/support_tab.dart 10
-lib/screens/wizard/screens/screen_guiding.dart 33
-lib/screens/wizard/screens/screen_your_equipment.dart 37
 lib/services/target_resolve_api.dart 1
 lib/settings/registry.dart 418
 lib/state/diagnostics/diagnostics_state.dart 1

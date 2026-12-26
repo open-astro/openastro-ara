@@ -9,8 +9,6 @@ import '../../services/device_facts_source.dart';
 import '../equipment/equipment_discovery_provider.dart';
 import '../settings/equipment_connection_state.dart';
 import '../../util/friendly_error.dart';
-import '../../l10n/l10n.dart';
-import '../app_locale_state.dart';
 
 /// Seam for tests: the readiness notifier builds its [DeviceFactsSource]
 /// through this factory, so fakes drop in without touching the notifier.
@@ -65,8 +63,7 @@ class WizardEquipmentReadiness
     };
     state = {
       for (final t in assigned.keys)
-        t: DeviceReadiness(
-            type: t, label: _genericLabel(t), state: ReadinessState.reading),
+        t: DeviceReadiness(type: t, state: ReadinessState.reading),
     };
     if (assigned.isEmpty) return;
     final source = ref.read(deviceFactsSourceFactoryProvider)(server);
@@ -95,10 +92,7 @@ class WizardEquipmentReadiness
     state = {
       ...state,
       type: (state[type] ??
-              DeviceReadiness(
-                  type: type,
-                  label: _genericLabel(type),
-                  state: ReadinessState.reading))
+              DeviceReadiness(type: type, state: ReadinessState.reading))
           .copyWith(state: ReadinessState.reading),
     };
     final source = ref.read(deviceFactsSourceFactoryProvider)(server);
@@ -119,15 +113,14 @@ class WizardEquipmentReadiness
       if (device == null) {
         return DeviceReadiness(
           type: type,
-          label: _genericLabel(type),
           state: ReadinessState.unreachable,
-          gaps: const [
-            DeviceGap('Device', FactNeed.required,
-                'The assigned device is not on the bridge right now. Check power + USB, then Recheck.'),
+          gaps: [
+            DeviceGap(MissingFact.device, FactNeed.required,
+                (l) => l.wizardGapDeviceHint),
           ],
         );
       }
-      final label = device.name.isNotEmpty ? device.name : _genericLabel(type);
+      final label = device.name.isNotEmpty ? device.name : null;
       final setupUri = alpacaDeviceSetupUri(device);
       if (!await source.connect(device)) {
         return DeviceReadiness(
@@ -135,9 +128,9 @@ class WizardEquipmentReadiness
           label: label,
           state: ReadinessState.unreachable,
           setupUri: setupUri,
-          gaps: const [
-            DeviceGap('Connection', FactNeed.required,
-                'The device never finished connecting. Check it in AlpacaBridge, then Recheck.'),
+          gaps: [
+            DeviceGap(MissingFact.connection, FactNeed.required,
+                (l) => l.wizardGapConnectHint),
           ],
         );
       }
@@ -180,42 +173,12 @@ class WizardEquipmentReadiness
     } catch (e) {
       return DeviceReadiness(
         type: type,
-        label: _genericLabel(type),
         state: ReadinessState.unreachable,
         gaps: [
-          DeviceGap('Connection', FactNeed.required,
-              'Reading the device failed: '
-              '${failureReason(l10nFor(ref.read(appLocaleProvider)), e)} Recheck to retry.'),
+          DeviceGap(MissingFact.connection, FactNeed.required,
+              (l) => l.wizardGapReadFailed(failureReason(l, e))),
         ],
       );
     }
   }
-
-  static String _genericLabel(EquipmentDeviceType t) {
-    switch (t) {
-      case EquipmentDeviceType.camera:
-        return 'Camera';
-      case EquipmentDeviceType.mount:
-        return 'Mount';
-      case EquipmentDeviceType.filterWheel:
-        return 'Filter wheel';
-      case EquipmentDeviceType.focuser:
-        return 'Focuser';
-      case EquipmentDeviceType.rotator:
-        return 'Rotator';
-      case EquipmentDeviceType.guider:
-        return 'Guider';
-      case EquipmentDeviceType.flatPanel:
-        return 'Flat panel';
-      case EquipmentDeviceType.dome:
-        return 'Dome';
-      case EquipmentDeviceType.weather:
-        return 'Weather';
-      case EquipmentDeviceType.safetyMonitor:
-        return 'Safety monitor';
-      case EquipmentDeviceType.switchDevice:
-        return 'Switch';
-    }
-  }
 }
-
