@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/discovered_device.dart';
 import 'package:openastroara/models/equipment_device_status.dart';
+import 'package:openastroara/models/filter_wheel_status.dart';
 import 'package:openastroara/models/mount_status.dart';
 import 'package:openastroara/models/ws_event.dart';
 import 'package:openastroara/services/equipment_device_api.dart';
+import 'package:openastroara/state/equipment/filter_wheel_state.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/state/settings/equipment_connection_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
@@ -68,6 +70,20 @@ class _FakeMountApi implements EquipmentDeviceClient<MountStatus> {
 
   @override
   void close() {}
+}
+
+class _FakeWheelApi implements EquipmentDeviceClient<FilterWheelStatus> {
+  int statusReads = 0;
+  Completer<void>? gate;
+  @override
+  Future<FilterWheelStatus?> getStatus() async {
+    statusReads++;
+    await gate?.future;
+    return null;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 WsEvent _stateChanged(
@@ -235,6 +251,41 @@ void main() {
       await action;
       await pumpEventQueue();
       expect(api.statusReads, 4, reason: 'replayed once the action ends');
+    });
+
+    test('a hand swap reads the wheel again, also when a read was on its way', () async {
+      final wheel = _FakeWheelApi();
+      final c = ProviderContainer(
+        overrides: [
+          mountApiProvider.overrideWithValue(api),
+          filterWheelApiProvider.overrideWithValue(wheel),
+          wsEventsProvider.overrideWith((ref) => events.stream),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.listen(mountProvider, (_, _) {});
+      c.listen(filterWheelProvider, (_, _) {});
+      await pumpEventQueue();
+      expect(wheel.statusReads, 1);
+      void swap() => events.add(
+        _stateChanged(
+          'filterwheel',
+          type: 'equipment.filter_wheel.manual_swap',
+        ),
+      );
+      swap();
+      await pumpEventQueue();
+      expect(wheel.statusReads, 2);
+      wheel.gate = Completer<void>();
+      swap();
+      await pumpEventQueue();
+      swap();
+      await pumpEventQueue();
+      expect(wheel.statusReads, 3, reason: 'one read at a time');
+      wheel.gate!.complete();
+      await pumpEventQueue();
+      expect(wheel.statusReads, 4);
+      expect(api.statusReads, 1, reason: 'no matter of the mount');
     });
 
     test(

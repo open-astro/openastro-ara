@@ -132,6 +132,20 @@ namespace OpenAstroAra.Test {
                 .Returns(Task.CompletedTask);
         }
 
+        // #1185 — sky flats that pause start this countdown. Its park, half an hour later, is not a move of the flats.
+        [Test]
+        public async Task The_park_of_a_countdown_that_the_sky_flats_started_is_not_noted_as_theirs() {
+            var noted = new TaskCompletionSource<LeftMoves?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            telescope.Setup(t => t.ParkTelescope(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()))
+                .Callback(() => noted.TrySetResult(LeftMoves.Current)).ReturnsAsync(true);
+            using var sut = CreateSUT();
+            LeftMoves.Enter(new LeftMoves());
+
+            sut.NotifyRunPausedAwaitingUser(SeqId, RunId);
+
+            Assert.That(await noted.Task.WaitAsync(TimeSpan.FromSeconds(10)), Is.Null);
+        }
+
         private UnattendedShutdownService CreateSUT() =>
             new(profiles.Object, () => sequencer.Object, guider.Object, telescope.Object,
                 camera.Object, filterWheel.Object, focuser.Object, rotator.Object,
