@@ -1503,8 +1503,8 @@ clear rise, or a bracket shot with too few stars falls back to the classic sweep
 `fallback_classic` reason `bracket_failed`. The run record carries the bracket's three `smart` probes.
 
 The bracket runs backlash-consistently: the − side first (moving down, the direction every calibration
-sample was approached from), then the + side, then the centre re-entered from above through the sweep's
-one-step overshoot, so the focuser rests on the same side of its backlash as the calibration's best. A
+sample was approached from), then the + side, then the centre re-entered from above through the run's
+overshoot (addendum 2026-12-25 below), so the focuser rests on the same side of its backlash as the calibration's best. A
 confirmation frame is then taken at the centre (`final_hfr` / `final_stars` / the picture are measured
 there, as for the sweep). The run record's `fit` is the V fitted through the run's own shots (see
 "Same day, the drawn V" above). Only when those points will not fit does it carry the calibration's
@@ -1537,6 +1537,23 @@ longer exposure, the centre (and the other side) are taken again at it, so the r
 probes at one position: the one not used has `kept: false`. Each shot taken again adds one to `total_steps`
 (5 → at most 7), so `completed_steps` counts every shot and never goes over it. Clients show those two
 numbers and do not count `probes`.
+
+**Addendum 2026-12-25:** a Smart shot is also judged on its 8× software-binned frame. When that reads more than
+twice what the rig reads in focus, the shot does not count, whatever its full-resolution HFR and star count say:
+`fallback_classic` with the existing reason `outside_calibrated_range`, or `bracket_failed` for a bracket shot (which
+still counts when it also reads 1.5 times its centre at full resolution, and the centre has a binned reading). No
+longer frame is taken of such a field. In a very dense field (more than one full-resolution star per 4000 pixels) the
+stars run together in the bins, so the binned reading refuses neither a shot nor a sweep there. The stored
+calibration (`FocusCalibrationDto`) gains the optional `in_focus_binned_hfr`, the lowest binned HFR of the sweep that recorded it, or null when binning lost the stars of a
+probe next to focus. Without it the limit is estimated from `in_focus_hfr`, and it counts for at most 1.3 times that
+estimate. A classic sweep whose binned readings stay above that limit with no minimum of their own, or that
+still fall at one end, is not a success: the search goes on from there, within the same limit of two more sweeps.
+Readings just over the limit that fall towards probes whose stars binning lost, most of the sweep, do not count.
+Every landing from above, in a Smart run too, overshoots by at least the half-width of the sweep until a verified
+backlash is stored; then by one sweep step or 1.5 times the backlash, whichever is more (§59.7). The coarse search and
+the return to the start after a failed or cancelled run land from above too.
+The `reason` of `autofocus.failed` and of the run record is now plain words for the user to act on; the fit numbers
+(`usable`, `inRange`, `R²`) it used to carry are in the daemon log. No new event or reason code.
 
 ### 2026-10-03 — Guide-camera live focus: the expected in-focus HFR
 
@@ -3129,6 +3146,25 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Services/RigBusy.cs`, `Services/RigOccupancy.cs` (`RegisterGuidingStep`, `RegisterGuideDarks`), `Services/TelescopeService.cs` (`SlewWhileHoldingAsync`, `MotionReading`), `Services/GuiderService.DarkLibrary.cs` (`CalibrationBuildRunning`); tests `ServerBusyEndpointTest`, `RigBusyTest`, `RigOccupancyTest`, `EquipmentEndpointsSlewTest`, `GuiderServiceDarkLibraryProgressTest`.
 
 **Related:** ADR 0025, ADR 0026
+
+---
+
+## 2026-12-25 — End Night: `warm_minutes_left`, and the warm-up ends at the outside temperature (#1901)
+
+**Endpoint(s) or area:** `GET /api/v1/end-night/status` (and the answer to start and cancel) gains the optional field `warm_minutes_left` (integer or null). The step `warm_cooler` can end sooner. `end_night.progress` keeps its payload.
+
+**Decision:**
+- `warm_minutes_left` is how many minutes the ramp to +10 °C still takes at the profile's cooling rate, and never more than what is left of the limit of 30 minutes. It is null while no warm-up runs. It is an upper bound: on a night colder than +10 °C the warm-up ends sooner.
+- The daemon sends one `end_night.progress` with `step` null and `state` `running` after each step of the ramp, which is once a minute. As before, a client that hears an event about the action itself reads the status again, and finds the new value there.
+- `warm_cooler` is `done` once the sensor is as warm as the night: the set-point is 2 °C or more above the sensor, and the sensor got no warmer (by 0.5 °C) for two minutes with the cooler at 1 % power or less. The `detail` sentence then names both temperatures, or one if the camera was that warm from the start. Without a power reading this counts only after the sensor has warmed at all. A failed reading ends nothing. The unattended shutdown (§58.12) uses the same warm-up.
+
+**Reasoning:** a cooler can only cool. On a cold night the set-point climbed on to +10 °C for many minutes after the sensor had reached the outside temperature. The minutes are not in the event, so its declared payload stays as it is.
+
+**Compatibility:** additive. A daemon without the field leaves it out, and a client then shows no time.
+
+**Spec ref:** `OpenAstroAra.Server/Services/ShutdownLadder.cs` (`AsWarmAsTheNight`, `WarmCoolerAsync`), `Services/EndNightService.cs`, `Contracts/EndNightDtos.cs`; tests `EndNightServiceTest`.
+
+**Related:** #1901, #1187, #1210
 
 ---
 
