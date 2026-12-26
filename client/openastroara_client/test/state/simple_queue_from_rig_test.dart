@@ -845,6 +845,7 @@ void main() {
 
     /// The plan another device made and started, open on this one or not.
     Future<void> otherRuns({required bool open}) async {
+      await pumpEventQueue(); // this device has looked for a run, and found none
       rig.bodies['other'] = rig.bodies['seq-1'] ?? const {};
       rig.names['other'] = 'M31 night';
       rig.runs['other'] = SequenceRunState.running;
@@ -898,6 +899,7 @@ void main() {
 
     test('calibration frames wait in a list that is not started', () async {
       await otherRuns(open: false);
+      expect(phone.read(sequenceRunStateProvider).value, isNull, reason: 'precondition: not heard of it');
 
       final id = await phone
           .read(simpleRunProvider.notifier)
