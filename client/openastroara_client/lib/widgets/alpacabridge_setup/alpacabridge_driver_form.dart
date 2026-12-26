@@ -206,6 +206,8 @@ class _AlpacaBridgeDriverFormState extends State<AlpacaBridgeDriverForm> {
         Text(f.key),
         for (var i = 0; i < rows.length; i++)
           Row(
+            // The row's own map: the text below goes when its row does.
+            key: ObjectKey(rows[i]),
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(

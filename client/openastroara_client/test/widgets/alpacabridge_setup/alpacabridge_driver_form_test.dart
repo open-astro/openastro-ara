@@ -289,4 +289,108 @@ void main() {
     await tester.pump();
     expect(sent.single, {'limited': false});
   });
+
+  /// A form with [fields], what it sends, and the text box of one field.
+  Future<List<Map<String, Object?>>> pumpFields(
+    WidgetTester tester,
+    List<Map<String, Object?>> fields,
+  ) async {
+    final sent = <Map<String, Object?>>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: AlpacaBridgeDriverForm(
+              driver: BridgeDriver.fromJson({
+                'vendor': 'acme',
+                'deviceType': 'telescope',
+                'fields': fields,
+              }),
+              onSubmit: (v, _) => sent.add(v),
+            ),
+          ),
+        ),
+      ),
+    );
+    return sent;
+  }
+
+  Finder box(String key) => find.descendant(
+    of: find.byKey(Key('form-field-$key')),
+    matching: find.byType(TextField),
+  );
+
+  testWidgets('a number of a driver has thousands only when its range does', (
+    tester,
+  ) async {
+    final sent = await pumpFields(tester, [
+      {
+        'key': 'siteElevation',
+        'type': 'double',
+        'range': {'min': -300.0, 'max': 10000.0},
+      },
+      {
+        'key': 'siteLatitude',
+        'type': 'double',
+        'range': {'min': -90.0, 'max': 90.0},
+      },
+      {'key': 'focalLength', 'type': 'double'},
+    ]);
+    await tester.enterText(box('siteElevation'), '1,250');
+    await tester.enterText(box('siteLatitude'), '48,125');
+    await tester.enterText(box('focalLength'), '2,032');
+    await tester.tap(find.byKey(const Key('form-submit')));
+    await tester.pump();
+    expect(sent.single, {
+      'siteElevation': 1250,
+      'siteLatitude': 48.125,
+      'focalLength': 2.032,
+    });
+  });
+
+  testWidgets('a row that goes away takes its own text with it', (
+    tester,
+  ) async {
+    final sent = await pumpFields(tester, [
+      {
+        'key': 'ports',
+        'type': 'recordList',
+        'fields': [
+          {'key': 'name', 'type': 'string'},
+          {'key': 'gpio', 'type': 'int'},
+        ],
+      },
+    ]);
+    for (final (i, name) in ['dew', 'fan', 'lamp'].indexed) {
+      await tester.tap(find.text('Add a row'));
+      await tester.pump();
+      await tester.enterText(box('ports[$i].name'), name);
+      await tester.enterText(box('ports[$i].gpio'), '${i + 10}');
+      await tester.pump();
+    }
+    String shown(String key) =>
+        tester.widget<TextField>(box(key)).controller!.text;
+
+    await tester.tap(find.byIcon(Icons.remove_circle_outline).at(1));
+    await tester.pump();
+    expect(find.byIcon(Icons.remove_circle_outline), findsNWidgets(2));
+    expect((shown('ports[0].name'), shown('ports[0].gpio')), ('dew', '10'));
+    expect((shown('ports[1].name'), shown('ports[1].gpio')), ('lamp', '12'));
+
+    // An unreadable number holds the form until its row goes.
+    final submit = find.byKey(const Key('form-submit'));
+    await tester.enterText(box('ports[0].gpio'), '1,5');
+    await tester.pump();
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pump();
+    expect(sent, isEmpty);
+    await tester.tap(find.byIcon(Icons.remove_circle_outline).first);
+    await tester.pump();
+    await tester.tap(submit);
+    await tester.pump();
+    expect(sent.single['ports'], [
+      {'name': 'lamp', 'gpio': 12},
+    ]);
+  });
 }
