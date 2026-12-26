@@ -114,7 +114,7 @@ public sealed partial class GuiderRecoveryCoordinator {
         LogRecoveryStarted();
         await NotifyLostAsync(ct).ConfigureAwait(false);
 
-        var nudged = false;
+        GuiderUnitAnswer? restart = null; // systemd's answer to our one restart request, null until it is made
         foreach (var backoff in _backoff) {
             await _delay(backoff, ct).ConfigureAwait(false);
             await HoldWhileGoingDownAsync(ct).ConfigureAwait(false);
@@ -149,12 +149,10 @@ public sealed partial class GuiderRecoveryCoordinator {
                     // `systemctl stop` would also read inactive — but we only get here from
                     // OnConnectionLost, i.e. the daemon died on us, so treating it as "won't
                     // self-recover, nudge it" is correct). Either way we nudge a restart exactly once
-                    // per pass (the sticky `nudged` flag) — re-issuing it every poll would just thrash
+                    // per pass (`restart` stays set) — re-issuing it every poll would just thrash
                     // systemd while it's already coming up — then keep polling for it to reach `active`.
-                    if (!nudged) {
-                        _supervisor.RequestRestart();
-                        nudged = true;
-                    }
+                    // A refused restart does not end the pass: the unit can still be started by hand.
+                    restart ??= await _supervisor.RequestRestartAsync(ct).ConfigureAwait(false);
                     continue;
 
                 case GuiderProcessStatus.Unknown:
@@ -170,7 +168,7 @@ public sealed partial class GuiderRecoveryCoordinator {
 
         await HoldWhileGoingDownAsync(ct).ConfigureAwait(false);
         LogRecoveryFailed();
-        await NotifyFailedAsync(nudged, ct).ConfigureAwait(false);
+        await NotifyFailedAsync(restart, ct).ConfigureAwait(false);
         return GuiderRecoveryOutcome.Failed;
     }
 
@@ -192,18 +190,24 @@ public sealed partial class GuiderRecoveryCoordinator {
             "Guider not auto-recoverable here",
             "Lost the guider link, but automatic recovery isn't available on this host. Restart the guider service manually."), ct);
 
-    private async Task NotifyFailedAsync(bool nudged, CancellationToken ct) {
+    private async Task NotifyFailedAsync(GuiderUnitAnswer? restart, CancellationToken ct) {
+        var refused = restart?.RestartRefusedText;
         await _notifications.CreateAsync(NewNotification(
             NotificationSeverity.Critical,
             "Guider failed to recover",
-            "The guider daemon did not come back. Guiding is unavailable until it is restored."), ct)
+            refused is null
+                ? "The guider daemon did not come back. Guiding is unavailable until it is restored."
+                : $"The guider daemon did not come back. {refused} Guiding is unavailable until it is restored."), ct)
             .ConfigureAwait(false);
 
         // Only claim an auto-action if we actually issued the restart. If the unit stayed `activating`
-        // the whole window, systemd was retrying on its own and ARA never nudged it.
-        var description = nudged
-            ? $"The {SystemctlGuiderProcessSupervisor.Unit} guider daemon did not return to active despite a restart request."
-            : $"The {SystemctlGuiderProcessSupervisor.Unit} guider daemon did not return to active within the recovery window.";
+        // the whole window, systemd was retrying on its own and ARA never nudged it; a refused restart
+        // did not happen either (#1185).
+        var restarted = restart is not null && refused is null;
+        var description = $"The {SystemctlGuiderProcessSupervisor.Unit} guider daemon did not return to active"
+            + (refused is not null ? $". {refused} systemd said: {restart?.Detail}"
+                : restarted ? " despite a restart request."
+                : " within the recovery window.");
         await _diagnostics.CreateEventAsync(
             new DiagnosticEventDto(
                 Id: Guid.NewGuid(),
@@ -212,8 +216,8 @@ public sealed partial class GuiderRecoveryCoordinator {
                 Description: description,
                 DetectedUtc: DateTimeOffset.UtcNow,
                 ClearedUtc: null,
-                AutoActionTaken: nudged,
-                AutoActionDescription: nudged
+                AutoActionTaken: restarted,
+                AutoActionDescription: restarted
                     ? $"Requested 'systemctl restart {SystemctlGuiderProcessSupervisor.Unit}'."
                     : null),
             recommendedAction: $"Check the guider service: 'systemctl status {SystemctlGuiderProcessSupervisor.Unit}' and its journal.",

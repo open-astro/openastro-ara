@@ -219,18 +219,12 @@ double _wide(BuildContext context, String words, TextStyle style) {
   return width;
 }
 
-/// One line of the foot's note, [short] where [text] has no room beside the
+/// One line of the foot's note, the first of [texts] that has room beside the
 /// buttons: a second line would take height from the rows.
 class SideFootLine extends StatelessWidget {
-  const SideFootLine({
-    super.key,
-    required this.text,
-    required this.short,
-    required this.style,
-  });
+  const SideFootLine({super.key, required this.texts, required this.style});
 
-  final String text;
-  final String short;
+  final List<String> texts;
   final TextStyle style;
 
   @override
@@ -239,7 +233,10 @@ class SideFootLine extends StatelessWidget {
       fit: BoxFit.scaleDown,
       alignment: Alignment.centerLeft,
       child: Text(
-        _wide(context, text, style) <= room.maxWidth ? text : short,
+        texts.firstWhere(
+          (text) => _wide(context, text, style) <= room.maxWidth,
+          orElse: () => texts.last,
+        ),
         style: style,
       ),
     ),

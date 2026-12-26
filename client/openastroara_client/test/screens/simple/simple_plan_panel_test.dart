@@ -304,6 +304,13 @@ class _Optics extends OpticsSettingsNotifier {
   );
 }
 
+// The rig's optics, still without a number.
+class _NoOptics extends OpticsSettingsNotifier {
+  @override
+  LoadedSection<OpticsSettings> build() =>
+      const LoadedSection(value: TestOpticsSettings(), source: SectionSource.rig);
+}
+
 class _Saved extends CustomTargetsNotifier {
   final kept = <CustomTarget>[];
   @override
@@ -316,6 +323,15 @@ class _Electronics extends CameraElectronicsNotifier {
   @override
   LoadedSection<CameraElectronics> build() => const LoadedSection(
         value: TestCameraElectronics(readNoiseE: 0.7, fullWellE: 50000, electronsPerAdu: 0.8, quantumEfficiencyPeak: 0.8),
+        source: SectionSource.rig,
+      );
+}
+
+// The same camera before the user entered its read noise.
+class _NoReadNoise extends CameraElectronicsNotifier {
+  @override
+  LoadedSection<CameraElectronics> build() => const LoadedSection(
+        value: TestCameraElectronics(fullWellE: 50000, electronsPerAdu: 0.8, quantumEfficiencyPeak: 0.8),
         source: SectionSource.rig,
       );
 }
@@ -540,7 +556,7 @@ void main() {
   setUpAll(loadRealFonts);
 
   test('the first plan: LRGB from the set, one unnamed row without a choice', () {
-    final lrgb = simpleRunDefaultPlan(_lrgb, 300);
+    final lrgb = simpleRunDefaultPlan(_lrgb, (_) => 300);
     expect(lrgb.map((s) => s.filterName), ['L', 'R', 'G', 'B']);
     expect(lrgb.map((s) => s.frameCount), [15, 15, 15, 15]);
     expect(lrgb.first.exposureSeconds, 300);
@@ -548,18 +564,18 @@ void main() {
     final narrow = simpleRunDefaultPlan(const [
       PlanningFilter(name: 'Ha', kind: FilterKind.ha),
       PlanningFilter(name: 'OIII', kind: FilterKind.oiii),
-    ], 180);
+    ], (_) => 180);
     expect(narrow.map((s) => s.filterName), ['Ha', 'OIII']);
     expect(narrow.first.frameCount, 30);
 
-    final osc = simpleRunDefaultPlan(const [PlanningFilter(name: 'OSC', kind: FilterKind.osc)], 60);
+    final osc = simpleRunDefaultPlan(const [PlanningFilter(name: 'OSC', kind: FilterKind.osc)], (_) => 60);
     expect(osc, hasLength(1));
     expect(osc.single.filterName, '');
     expect(osc.single.frameCount, 60);
   });
 
   test('a plan for a rig that cannot change filters is one unnamed row (#1737)', () {
-    final rows = simpleRunDefaultPlan(_lrgb, 300, canChangeFilters: false);
+    final rows = simpleRunDefaultPlan(_lrgb, (_) => 300, canChangeFilters: false);
     expect(rows, hasLength(1));
     expect(rows.single.filterName, '');
     expect(rows.single.frameCount, 60);
@@ -2337,18 +2353,60 @@ void main() {
       expect(find.byKey(const Key('simple-run-search')), findsOneWidget);
     });
 
-    testWidgets('a configured rig gets the suggested subs in one line; Use all takes them', (tester) async {
+    testWidgets('#1532 a configured rig\'s rows start at the suggested subs; Use all is for a row the user changed', (tester) async {
       final c = await _pump(tester, _Seq(),
           SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
           overrides: _rig);
-      expect(find.textContaining('Suggested: '), findsOneWidget);
-      final before = c.read(simpleRunPlanProvider).map((s) => s.exposureSeconds).toList();
-      expect(before.toSet(), {5.0}, reason: 'rows start at the profile default');
+      List<double> subs() => [for (final s in c.read(simpleRunPlanProvider)) s.exposureSeconds];
+      final start = subs();
+      expect(start.every((s) => s >= 30 && s <= 600), isTrue, reason: 'not the 5 s default: $start');
+      expect(find.byKey(const Key('simple-run-use-suggested')), findsNothing, reason: 'every row matches');
+      expect(find.textContaining("30 s is Ara's shortest sub"), findsOneWidget, reason: 'the limit is said');
+
+      c.read(simpleRunPlanProvider.notifier).setExposure(0, 1);
+      await tester.pumpAndSettle();
+      expect(find.text('Suggested: L 30 s'), findsOneWidget, reason: 'the changed row only');
+      expect(find.text('L: 1 s is short for this sky and adds noise.'), findsOneWidget);
+      expect(tester.widget<FilledButton>(find.byKey(const Key('simple-run-start'))).onPressed, isNotNull,
+          reason: 'it warns, and asks nothing');
       await tester.tap(find.byKey(const Key('simple-run-use-suggested')));
       await tester.pumpAndSettle();
-      final after = c.read(simpleRunPlanProvider).map((s) => s.exposureSeconds).toList();
-      expect(after.every((s) => s >= 30 && s <= 600), isTrue, reason: 'the plan clamp: $after');
-      expect(find.textContaining('Suggested: '), findsNothing, reason: 'every row matches now');
+      expect(subs(), start);
+      expect(find.byKey(const Key('simple-run-use-suggested')), findsNothing);
+    });
+
+    testWidgets('#1532 no read noise: the plan says that it is for a typical camera, and calls no sub too short', (tester) async {
+      final c = await _pump(tester, _Seq(),
+          SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
+          overrides: [
+            cameraElectronicsProvider.overrideWith(_NoReadNoise.new),
+            for (final (i, o) in _rig.indexed) if (i != 1) o,
+          ]);
+      expect(
+          find.text("Suggested lengths are for a typical camera. Set your camera's "
+              'read noise in Settings for better ones.'),
+          findsOneWidget);
+      c.read(simpleRunPlanProvider.notifier).setExposure(0, 1);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('simple-run-use-suggested')), findsOneWidget);
+      expect(find.textContaining('is short for this sky'), findsNothing);
+    });
+
+    testWidgets('#1532 optics missing: rows at the default with the reason', (tester) async {
+      final c = await _pump(tester, _Seq(),
+          SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
+          overrides: [opticsSettingsProvider.overrideWith(_NoOptics.new), ..._rig.skip(1)]);
+      expect({for (final s in c.read(simpleRunPlanProvider)) s.exposureSeconds}, {5.0});
+      const why = 'L, R, G, B: 5 s is your default exposure. Set your telescope and '
+          'camera in Settings to get a recommended length.';
+      expect(find.text(why), findsOneWidget);
+      // The user's own length is theirs: nothing to suggest, nothing to say.
+      for (var i = 0; i < 4; i++) {
+        c.read(simpleRunPlanProvider.notifier).setExposure(i, 60);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text(why), findsNothing);
+      expect(find.byKey(const Key('simple-run-use-suggested')), findsNothing);
     });
 
     for (final (aligned, permanent, shown) in [

@@ -50,9 +50,15 @@ namespace OpenAstroAra.Test {
 
             public Task<GuiderProcessStatus> QueryStatusAsync(CancellationToken ct) => Task.FromResult(GuiderProcessStatus.Unknown);
 
-            public void RequestRestart() => Interlocked.Increment(ref restarts);
+            public Task<GuiderUnitAnswer> RequestRestartAsync(CancellationToken ct) {
+                Interlocked.Increment(ref restarts);
+                return Task.FromResult(default(GuiderUnitAnswer));
+            }
 
-            public void RequestStart() => Interlocked.Increment(ref starts);
+            public Task<GuiderUnitAnswer> RequestStartAsync(CancellationToken ct) {
+                Interlocked.Increment(ref starts);
+                return Task.FromResult(default(GuiderUnitAnswer));
+            }
         }
 
         /// <summary>Never powers anything off; reports the refusal a host without the unit would give.</summary>

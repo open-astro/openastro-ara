@@ -13,6 +13,7 @@ import 'package:openastroara/state/sky_atlas/tonights_best_list_state.dart';
 import 'package:openastroara/util/imaging_regions.dart';
 import 'package:openastroara/util/tonight_sky_local.dart';
 import '../support/settings_values.dart';
+import '../support/sub_length_rig.dart';
 
 void main() {
   // A mid-northern winter night: Atlanta-ish site, 03:00 UTC on Jan 15
@@ -1509,6 +1510,33 @@ void main() {
       greaterThan(at5.optimalSubS!),
       reason: 'a tighter tolerance wants longer subs',
     );
+  });
+
+  test('#1532 a ranked row carries the sub a plan takes beside the recommended one', () {
+    final row = computeTonightSkyLocal(
+      site: const TestSiteSettings(latitudeDeg: 34, longitudeDeg: -84, bortleClass: 6),
+      optics: subOptics,
+      electronics: subElectronics,
+      filterSet: const FilterSetSettings(
+        filters: [PlanningFilter(name: 'L', kind: FilterKind.l, bandwidthNm: 100)],
+      ),
+      catalog: const [
+        PlanningDso(
+          id: 'NGC 7000',
+          name: 'North America Nebula',
+          type: 'HII',
+          magnitude: 4.0,
+          raDeg: 314.75,
+          decDeg: 44.33,
+          sizeMajArcmin: 120,
+          sizeMinArcmin: 100,
+          surfaceBrightness: 22,
+        ),
+      ],
+      atUtc: DateTime.utc(2026, 8, 15, 3),
+    ).singleWhere((o) => o.id == 'NGC 7000');
+    expect(row.optimalSubS, 9, reason: 'what the sky asks for');
+    expect(row.plannedSubS, 30, reason: 'the shortest that Ara plans');
   });
 
   test('a ranked row carries its catalog aliases (#1267 item 4)', () {

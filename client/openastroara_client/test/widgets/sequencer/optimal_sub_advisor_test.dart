@@ -11,17 +11,21 @@ import 'package:openastroara/state/settings/camera_electronics_state.dart';
 import 'package:openastroara/state/settings/filter_set_state.dart';
 import 'package:openastroara/state/settings/optics_settings_state.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
-import 'package:openastroara/util/optimal_sub_local.dart';
 import 'package:openastroara/util/input_coordinates.dart';
 import 'package:openastroara/widgets/sequencer/optimal_sub_advisor.dart';
 import 'package:openastroara/services/planning_prefs_service.dart';
 import 'package:openastroara/state/planning/planning_prefs_state.dart';
+import 'package:openastroara/state/planning/suggested_sub.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/models/tracking_calibration.dart';
 import 'package:openastroara/models/sky_model_calibration.dart';
 import 'package:openastroara/state/planning/sky_model_calibration_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/tracking/tracking_calibration_state.dart';
+import 'package:openastroara/services/profile_api.dart';
+import 'package:openastroara/state/profile_management_state.dart'
+    show profileApiProvider;
+import '../../support/fake_section_rig.dart';
 import '../../support/settings_values.dart';
 
 const _switchFilter =
@@ -269,9 +273,11 @@ void main() {
       double noiseTolerancePct = 5,
       TrackingPrior prior = const TrackingPrior(),
       SkyModelCalibration? skyModel,
+      ProfileApi? api, // for a section that is not loaded
     }) async {
       container = ProviderContainer(
         overrides: [
+          profileApiProvider.overrideWithValue(api),
           trackingPriorProvider.overrideWith((ref) async => prior),
           skyModelCalibrationProvider.overrideWith(
             () => _SeededSkyModel(skyModel),
@@ -381,7 +387,22 @@ void main() {
           reason: 'the attribution is a condition of the permission');
     });
 
-    testWidgets('Apply writes ONLY ExposureTime, matching the local resolver',
+    testWidgets('#1532 the advisor shows and applies the length a plan starts at, and names the limit', (tester) async {
+      await pumpAdvisor(tester, filterName: 'L');
+      expect(find.text('Suggested exposure: 30 s per sub'), findsOneWidget);
+      expect(find.text("30 s is Ara's shortest sub, and your sky needs less."), findsOneWidget);
+      await tester.tap(find.text('Apply'));
+      await tester.pump();
+      expect(nodeAt(container.read(sequenceEditorProvider)!.body, [1])!['ExposureTime'], 30.0);
+
+      await tester.pumpWidget(const SizedBox());
+      await pumpAdvisor(tester, filterName: 'Ha 7nm', site: const TestSiteSettings(bortleClass: 1));
+      expect(find.text('Suggested exposure: 10 min per sub'), findsOneWidget);
+      expect(find.text("10 min is Ara's longest sub, and a longer one would have less noise."), findsOneWidget);
+      expect(find.textContaining('swamps'), findsNothing, reason: 'read noise still counts at the limit');
+    });
+
+    testWidgets('Apply writes ONLY ExposureTime, matching the plan\'s suggestion',
         (tester) async {
       await pumpAdvisor(tester, filterName: 'Ha 7nm');
       final before = container.read(sequenceEditorProvider)!.body;
@@ -389,17 +410,11 @@ void main() {
       await tester.tap(find.text('Apply'));
       await tester.pump();
 
-      // The expected figure comes from the SAME resolver the advisor uses.
-      final expected = (resolveOptimalSubLocal(
-        optics: _rigOptics,
-        electronics: _rigElectronics,
-        site: _rigSite,
-        filterSet: _rigFilters,
-        filterName: 'Ha 7nm',
-      ) as LocalOptimalSubSuccess)
-          .result
-          .recommendedSec
-          .roundToDouble();
+      // The expected figure comes from the SAME inputs the advisor uses.
+      final expected = container
+          .read(suggestedSubInputsProvider)
+          .of(filterName: 'Ha 7nm')
+          .seconds;
 
       final after = container.read(sequenceEditorProvider)!.body;
       final exposure = nodeAt(after, [1])!;
@@ -441,8 +456,46 @@ void main() {
         'no Apply', (tester) async {
       await pumpAdvisor(tester, filterName: 'Ha 7nm', filterSet: null);
       expect(container.read(filterSetProvider).value, isNull);
-      expect(find.textContaining("Unknown filter 'Ha 7nm'"), findsOneWidget);
+      expect(find.textContaining('The filter set is not loaded'), findsOneWidget);
+      expect(find.text('Open filter set'), findsOneWidget);
       expect(find.text('Apply'), findsNothing);
+    });
+
+    testWidgets('a step that names no filter: broadband on a rig with several, and it says so', (tester) async {
+      await pumpAdvisor(tester);
+      expect(find.text('Suggested exposure: 30 s per sub'), findsOneWidget);
+      expect(find.textContaining('generic defaults for filter bandwidth'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await pumpAdvisor(tester, filterSet: FilterSetSettings(filters: [_rigFilters.filters.first]));
+      expect(find.text('Suggested exposure: 30 s per sub'), findsNothing, reason: 'the one filter is 7 nm');
+      expect(find.textContaining('generic defaults'), findsNothing);
+    });
+
+    testWidgets('Retry reads from the rig what is not in', (tester) async {
+      final rig = FakeSectionRig({
+        ...rigDefaults,
+        'filter-set': {
+          'filters': [
+            {'name': 'Ha 7nm', 'kind': 'ha', 'bandwidth_nm': 7},
+          ],
+        },
+      })..failGet.add('filter-set');
+      Future<void> answered() async {
+        for (var i = 0; i < 10; i++) {
+          await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+          await tester.pump(const Duration(milliseconds: 10));
+        }
+      }
+
+      await pumpAdvisor(tester, filterName: 'Ha 7nm', filterSet: null, api: rig.api());
+      await answered();
+      expect(find.textContaining('The filter set is not loaded'), findsOneWidget);
+      rig.failGet.clear();
+      await tester.tap(find.text('Retry'));
+      await answered();
+      expect(find.textContaining('Suggested exposure:'), findsOneWidget);
+      expect(find.text('For filter "Ha 7nm"'), findsOneWidget);
     });
 
     testWidgets('a target position renders the local star line',

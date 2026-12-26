@@ -121,6 +121,10 @@ class TonightSkyObject {
   /// or null until the camera electronics + aperture are configured server-side.
   final double? optimalSubS;
 
+  /// [optimalSubS] as a plan takes it, inside Ara's limits (`plannedSub`); null
+  /// alongside it. Worked out by the ranker here, never on the wire.
+  final double? plannedSubS;
+
   /// §36.8 slice-4 moon advisory (all three null on a pre-slice-4 daemon).
   /// Great-circle distance (degrees) from the target to the moon at the
   /// object's window midpoint. Display context only — never a gate or a score
@@ -182,6 +186,7 @@ class TonightSkyObject {
     this.filterAdvice,
     this.adviceReason,
     this.optimalSubS,
+    this.plannedSubS,
     this.moonSeparationDeg,
     this.moonIlluminationPct,
     this.moonUpFraction,

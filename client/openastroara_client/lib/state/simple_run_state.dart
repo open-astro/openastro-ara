@@ -13,6 +13,7 @@ import '../services/refusal.dart' show Refusal;
 import '../services/sequence_api.dart' show SequenceClient;
 import 'equipment/filter_wheel_state.dart';
 import 'guider/guider_state.dart' show guiderStatusProvider;
+import 'planning/suggested_sub.dart';
 import 'saved_server_state.dart';
 import 'sequencer/create_imaging_run.dart';
 import 'sequencer/rig_capabilities_state.dart';
@@ -40,6 +41,7 @@ import 'sky_atlas/plan_framing_state.dart';
 import 'sky_atlas/planetarium_selection_state.dart';
 import 'sky_atlas/tonight_sky_state.dart';
 import '../services/tonight_sky_api.dart' show TonightFilterAdvice;
+import '../util/mosaic_geometry.dart' show MosaicGridX;
 import '../util/session_planner.dart' show SessionOverheads, SessionPlanTarget;
 import '../l10n/l10n.dart';
 import 'app_locale_state.dart';
@@ -58,100 +60,100 @@ import 'ws/ws_providers.dart';
 import '../models/ws_event_types.dart';
 import '../widgets/stop_mount_overlay.dart' show SlewWsEvents;
 
-/// The first plan for a filter set: LRGB when the set has any of it, else the
-/// narrowband filters, else every filter; one row with no filter name when
-/// there is no choice to make (OSC) or the rig cannot change filters
-/// ([canChangeFilters] false: every row would shoot through the same glass). The rows split [remainingDarkHours]
-/// (60 frames without a window) evenly. Pure — unit-tested.
-// Subs start at the profile's default exposure; the sheet offers the
-// suggested ones (simpleRunSuggestion).
+/// The filters of a first plan: LRGB when the set has any of it, else the
+/// narrowband filters, else every filter; one unnamed row when there is no
+/// choice to make (OSC) or the rig cannot change filters ([canChangeFilters]
+/// false: every row would shoot through the same glass).
+List<String> _planFilters(
+  List<PlanningFilter> filters, {
+  required bool canChangeFilters,
+}) {
+  if (!canChangeFilters || !planOptionsAvailable(filters)) return const [''];
+  final picked = switch (_ofKinds(filters, const [
+    FilterKind.l,
+    FilterKind.r,
+    FilterKind.g,
+    FilterKind.b,
+  ])) {
+    [] => _ofKinds(filters, _narrowband),
+    final broad => broad,
+  };
+  return picked.isNotEmpty ? picked : [for (final f in filters) f.name];
+}
+
+const _narrowband = [FilterKind.ha, FilterKind.oiii, FilterKind.sii];
+
+/// The set's first filter of each of [kinds], by name.
+List<String> _ofKinds(List<PlanningFilter> filters, List<FilterKind> kinds) => [
+  for (final k in kinds) ?filters.where((f) => f.kind == k).firstOrNull?.name,
+];
+
+/// The first plan for a filter set ([_planFilters]), each filter at its own
+/// sub ([subFor], #1532). The rows split [remainingDarkHours] (60 frames
+/// without a window) evenly. Pure — unit-tested.
 List<FilterPlanStep> simpleRunDefaultPlan(
   List<PlanningFilter> filters,
-  double exposureSeconds, {
+  double Function(String filterName) subFor, {
   double? remainingDarkHours,
   bool canChangeFilters = true,
 }) {
-  if (!canChangeFilters || !planOptionsAvailable(filters)) {
-    return [
-      FilterPlanStep(
-        filterName: '',
-        exposureSeconds: exposureSeconds,
-        frameCount: planFrameCount(
-          exposureSeconds,
-          remainingDarkHours: remainingDarkHours,
-          filterCount: 1,
-        ),
-      ),
-    ];
-  }
-  List<PlanningFilter> of(List<FilterKind> kinds) => [
-    for (final k in kinds) ...filters.where((f) => f.kind == k).take(1),
-  ];
-  var picked = of([FilterKind.l, FilterKind.r, FilterKind.g, FilterKind.b]);
-  if (picked.isEmpty) {
-    picked = of([FilterKind.ha, FilterKind.oiii, FilterKind.sii]);
-  }
-  if (picked.isEmpty) picked = filters;
+  final names = _planFilters(filters, canChangeFilters: canChangeFilters);
   return [
-    for (final f in picked)
+    for (final name in names)
       FilterPlanStep(
-        filterName: f.name,
-        exposureSeconds: exposureSeconds,
+        filterName: name,
+        exposureSeconds: subFor(name),
         frameCount: planFrameCount(
-          exposureSeconds,
+          subFor(name),
           remainingDarkHours: remainingDarkHours,
-          filterCount: picked.length,
+          filterCount: names.length,
         ),
       ),
   ];
 }
 
 /// The rows a slot of the session planner ([planImagingSession]) becomes in
-/// Simple's plan (Plan my night): the planner's sub length, else the
-/// profile's [exposureSeconds]; its sub count shared by the filters, at least
-/// one frame each. A narrowband target takes Hα, OIII and SII, a dual-band
-/// one the duo or tri-band filter, when the set has them; anything else
-/// takes the first plan's filters ([simpleRunDefaultPlan]). Pure —
-/// unit-tested.
+/// Simple's plan (Plan my night): each filter at its own sub ([subFor]), with
+/// an equal share of the slot's time and at least one frame. A narrowband
+/// target takes Hα, OIII and SII, a dual-band one the duo or tri-band filter,
+/// when the set has them; anything else takes the first plan's filters
+/// ([simpleRunDefaultPlan]). Pure — unit-tested.
 List<FilterPlanStep> simpleNightPlanSteps(
   SessionPlanTarget slot,
   SessionOverheads overheads,
   List<PlanningFilter> filters,
-  double exposureSeconds, {
+  SuggestedSub Function(String filterName) subFor, {
   bool canChangeFilters = true,
 }) {
-  final sub = slot.subSeconds ?? exposureSeconds;
-  final total =
-      slot.subsPerPanel(overheads) ??
-      planFrameCount(sub, remainingDarkHours: slot.hours, filterCount: 1);
-  List<PlanningFilter> of(List<FilterKind> kinds) => [
-    for (final k in kinds) ...filters.where((f) => f.kind == k).take(1),
-  ];
   final advised = !canChangeFilters || !planOptionsAvailable(filters)
-      ? const <PlanningFilter>[]
+      ? const <String>[]
       : switch (slot.object.filterAdvice) {
-          TonightFilterAdvice.narrowband => of([
-            FilterKind.ha,
-            FilterKind.oiii,
-            FilterKind.sii,
+          TonightFilterAdvice.narrowband => _ofKinds(filters, _narrowband),
+          TonightFilterAdvice.duoband => _ofKinds(filters, const [
+            FilterKind.duo,
+            FilterKind.tri,
           ]),
-          TonightFilterAdvice.duoband => of([FilterKind.duo, FilterKind.tri]),
-          _ => const <PlanningFilter>[],
+          _ => const <String>[],
         };
   final names = advised.isNotEmpty
-      ? [for (final f in advised) f.name]
-      : [
-          for (final s in simpleRunDefaultPlan(
-            filters,
-            sub,
-            canChangeFilters: canChangeFilters,
-          ))
-            s.filterName,
-        ];
-  final each = math.max(1, total ~/ names.length);
+      ? advised
+      : _planFilters(filters, canChangeFilters: canChangeFilters);
+  final hours = slot.hours / slot.mosaic.panelCount;
+  int frames(SuggestedSub sub) => sub.recommended
+      ? math.max(1, overheads.subsIn(hours, sub.seconds) ~/ names.length)
+      // The default exposure can be a few seconds: a plan row's usual bounds.
+      : planFrameCount(
+          sub.seconds,
+          remainingDarkHours: hours,
+          filterCount: names.length,
+        );
   return [
     for (final name in names)
-      FilterPlanStep(filterName: name, exposureSeconds: sub, frameCount: each),
+      FilterPlanStep(
+        filterName: name,
+        exposureSeconds: subFor(name).seconds,
+        frameCount: frames(subFor(name)),
+      ),
   ];
 }
 
@@ -263,25 +265,50 @@ final simpleDarkHoursProvider = Provider<double?>((ref) {
   return hours != null && hours > 0 ? hours : null;
 });
 
-/// The plan the sheet edits: one row per filter. A new target's window refits
-/// every row's frames; a new sub length refits its row's.
-class SimpleRunPlanNotifier extends Notifier<List<FilterPlanStep>> {
-  double? _darkHours;
+/// The sub a row of the plan starts at, by filter, on the picked target
+/// (#1532).
+final simpleSuggestedSubProvider =
+    Provider<SuggestedSub Function(String filterName)>((ref) {
+      final inputs = ref.watch(suggestedSubInputsProvider);
+      final at = ref.watch(
+        planetariumSelectionProvider.select(
+          (s) => s == null ? null : (s.raJ2000Hours * 15, s.decJ2000Deg),
+        ),
+      );
+      return (filterName) =>
+          inputs.of(filterName: filterName, raDeg: at?.$1, decDeg: at?.$2);
+    });
 
-  /// A queued target's rows ([load]): settings changes leave them alone.
+/// The plan the sheet edits: one row per filter, at the suggested sub and with
+/// an equal share of the target's dark window. A new target, a setting or the
+/// time refits the rows; a length the user set stays until they change it, a
+/// count until they pick another target.
+class SimpleRunPlanNotifier extends Notifier<List<FilterPlanStep>> {
+  /// A queued target's rows ([load]): nothing but the user changes them.
   bool _loaded = false;
+
+  /// The filters whose length, or count, the user set.
+  final _setSubs = <String>{}, _setFrames = <String>{};
 
   @override
   List<FilterPlanStep> build() {
     _loaded = false;
-    ref.listen(simpleDarkHoursProvider, (prev, next) {
-      if (prev == next) return;
-      _darkHours = next;
-      state = [for (final s in state) _fit(s, s.exposureSeconds)];
-    });
+    _setSubs.clear();
+    _setFrames.clear();
+    ref.listen(
+      planetariumSelectionProvider.select(
+        (s) => (s?.name, s?.raJ2000Hours, s?.decJ2000Deg),
+      ),
+      (_, _) {
+        _setFrames.clear();
+        _refit();
+      },
+    );
+    ref.listen(simpleDarkHoursProvider, (_, _) => _refit());
+    ref.listen(simpleSuggestedSubProvider, (_, _) => _refit());
     // A re-read of the settings assigns new objects (they have no ==), so
-    // only a real change of filters or default sub starts the rows afresh,
-    // and never under a queued target's own rows.
+    // only a real change of filters starts the rows afresh, and never under a
+    // queued target's own rows.
     _seededFrom = _seed;
     void reread() {
       final now = _seed;
@@ -293,48 +320,80 @@ class SimpleRunPlanNotifier extends Notifier<List<FilterPlanStep>> {
     ref.listen(filterSetProvider, (_, _) => reread());
     ref.listen(imagingDefaultsProvider, (_, _) => reread());
     ref.listen(filterWheelProvider.select((w) => w.value != null), (_, _) => _reseed());
-    _darkHours = ref.read(simpleDarkHoursProvider);
     return _defaults();
   }
 
-  // What the rows are made from: the rig's copies, not an unsaved edit.
-  late (String, Duration?) _seededFrom;
-  (String, Duration?) get _seed => (
+  // What the rows are made for: the rig's copies, not an unsaved edit.
+  late (String, bool) _seededFrom;
+  (String, bool) get _seed => (
     [for (final f in _filters) '${f.name}/${f.kind}'].join('|'),
-    _imaging?.defaultExposure,
+    _hasDefaults,
   );
   List<PlanningFilter> get _filters =>
       ref.read(filterSetProvider.notifier).saved?.filters ?? const [];
-  ImagingDefaults? get _imaging =>
-      ref.read(imagingDefaultsProvider.notifier).saved;
+  bool get _hasDefaults =>
+      ref.read(imagingDefaultsProvider.notifier).saved != null;
+  double? get _darkHours => ref.read(simpleDarkHoursProvider);
+  double _suggested(String filterName) =>
+      ref.read(simpleSuggestedSubProvider)(filterName).seconds;
 
   // No rows while the imaging defaults are not loaded (ADR 0015: no client
-  // default sub); the rig's copy seeds them when it lands.
-  List<FilterPlanStep> _defaults() {
-    final defaults = _imaging;
-    if (defaults == null) return const [];
-    return simpleRunDefaultPlan(
-      _filters,
-      defaults.defaultExposure.inMilliseconds / 1000,
-      remainingDarkHours: _darkHours,
-      // A wheel the daemon retains, connected or not (readRigCapabilities' rule).
-      canChangeFilters: ref.read(filterWheelProvider).value != null,
-    );
-  }
+  // default gain or offset, nor a sub without a recommendation); the rig's
+  // copy brings them.
+  List<FilterPlanStep> _defaults() => !_hasDefaults
+      ? const []
+      : simpleRunDefaultPlan(
+          _filters,
+          _suggested,
+          remainingDarkHours: _darkHours,
+          // A wheel the daemon retains, connected or not (readRigCapabilities' rule).
+          canChangeFilters: ref.read(filterWheelProvider).value != null,
+        );
 
   void _reseed() {
-    if (!_loaded) state = _defaults();
+    if (_loaded) return;
+    final was = {for (final s in state) s.filterName: s};
+    final rows = _defaults();
+    final names = {for (final s in rows) s.filterName};
+    _setSubs.retainAll(names);
+    _setFrames.retainAll(names);
+    state = [for (final s in rows) was[s.filterName] ?? s];
+    _refit();
+  }
+
+  /// Every row at its suggested sub and its share of the window, but for what
+  /// the user set.
+  void _refit() {
+    if (_loaded) return;
+    final rows = [
+      for (final s in state)
+        _fit(
+          s,
+          _setSubs.contains(s.filterName)
+              ? s.exposureSeconds
+              : _suggested(s.filterName),
+        ),
+    ];
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].exposureSeconds != state[i].exposureSeconds ||
+          rows[i].frameCount != state[i].frameCount) {
+        state = rows;
+        return;
+      }
+    }
   }
 
   FilterPlanStep _fit(FilterPlanStep s, double exposureSeconds) =>
       FilterPlanStep(
         filterName: s.filterName,
         exposureSeconds: exposureSeconds,
-        frameCount: planFrameCount(
-          exposureSeconds,
-          remainingDarkHours: _darkHours,
-          filterCount: state.length,
-        ),
+        frameCount: _setFrames.contains(s.filterName)
+            ? s.frameCount
+            : planFrameCount(
+                exposureSeconds,
+                remainingDarkHours: _darkHours,
+                filterCount: state.length,
+              ),
       );
 
   void _set(int i, {double? exposureSeconds, int? frameCount}) => state = [
@@ -348,34 +407,66 @@ class SimpleRunPlanNotifier extends Notifier<List<FilterPlanStep>> {
           : state[j],
   ];
 
-  // Without a window the count the user set stays.
   /// Editing a queued target: its rows, to change and save back.
   void load(List<FilterPlanStep> steps) {
     _loaded = true;
     state = [...steps];
   }
 
-  void setExposure(int i, double seconds) => _darkHours == null
-      ? _set(i, exposureSeconds: seconds)
-      : state = [
-          for (var j = 0; j < state.length; j++)
-            j == i ? _fit(state[j], seconds) : state[j],
-        ];
-  void setFrames(int i, int count) => _set(i, frameCount: count);
+  // Without a window the count the user set stays.
+  void setExposure(int i, double seconds) {
+    final name = state[i].filterName;
+    _setSubs.add(name);
+    if (_darkHours == null) {
+      _set(i, exposureSeconds: seconds);
+      return;
+    }
+    _setFrames.remove(name);
+    state = [
+      for (var j = 0; j < state.length; j++)
+        j == i ? _fit(state[j], seconds) : state[j],
+    ];
+  }
+
+  void setFrames(int i, int count) {
+    _setFrames.add(state[i].filterName);
+    _set(i, frameCount: count);
+  }
+
+  /// Use all: every row at its suggestion ([seconds], null for a row without
+  /// one), and following it again.
+  void useSuggested(List<double?> seconds) {
+    for (final (i, s) in seconds.indexed) {
+      if (s == null) continue;
+      if (s != state[i].exposureSeconds) setExposure(i, s);
+      _setSubs.remove(state[i].filterName);
+    }
+  }
 
   // The last row stays: a run needs something to take.
   void remove(int i) {
-    if (state.length > 1) state = [...state]..removeAt(i);
+    if (state.length <= 1) return;
+    _setSubs.remove(state[i].filterName);
+    _setFrames.remove(state[i].filterName);
+    state = [...state]..removeAt(i);
+    _refit();
   }
 
-  void add(String filterName) => state = state.isEmpty ? state : [
-    ...state,
-    FilterPlanStep(
-      filterName: filterName,
-      exposureSeconds: state.last.exposureSeconds,
-      frameCount: state.last.frameCount,
-    ),
-  ];
+  /// A row more, at its own filter's suggested sub. In a queued target's rows
+  /// it takes the last one's count; the others stay.
+  void add(String filterName) {
+    if (state.isEmpty) return;
+    final sub = _suggested(filterName);
+    state = [
+      ...state,
+      FilterPlanStep(
+        filterName: filterName,
+        exposureSeconds: sub,
+        frameCount: state.last.frameCount,
+      ),
+    ];
+    _refit();
+  }
 }
 
 final simpleRunPlanProvider =
@@ -1163,15 +1254,12 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     );
   }
 
-  /// The plan's rows. Nothing reads the imaging defaults before Plan opens, so
-  /// a target queued from Tonight's Best or the Framing card first loads them
-  /// here, with the filters the rows are made for; still none when the rig does
-  /// not answer (ADR 0015).
+  /// The plan's rows. Nothing reads the settings behind them before Plan opens,
+  /// so a target queued from Tonight's Best or the Framing card first loads
+  /// them here: the defaults, the filters, and what the subs are worked out
+  /// from. Still none when the rig does not answer (ADR 0015).
   Future<List<FilterPlanStep>> _loadRows() async {
-    await Future.wait([
-      ref.read(imagingDefaultsProvider.notifier).rigCopy(),
-      ref.read(filterSetProvider.notifier).rigCopy(),
-    ]);
+    await loadPlanSettings(ref.container);
     return ref.read(simpleRunPlanProvider);
   }
 
@@ -1182,13 +1270,13 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// dark, else now). True once on the rig.
   Future<bool> create({bool first = false, DateTime? startsAt}) async {
     final sel = ref.read(planetariumSelectionProvider);
-    var steps = ref.read(simpleRunPlanProvider);
     final gain = ref.read(simpleRunGainProvider);
     final flats = ref.read(simpleRunFlatsProvider);
     final guide = ref.read(simpleRunGuideProvider);
     final framing = ref.read(planFramingProvider);
-    if (sel != null && steps.isEmpty) steps = await _loadRows();
     if (sel == null || state.busy) return false;
+    final steps = await _loadRows();
+    if (state.busy) return false;
     // No rows: the imaging defaults are not loaded, so there is no sub to
     // plan with (ADR 0015).
     if (steps.isEmpty) {
@@ -1325,14 +1413,14 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// centred and turned to the box's angle. The rig keeps them as a mosaic, as
   /// it keeps the full UI's. True once on the rig.
   Future<bool> addMosaic(SimpleMosaic mosaic) async {
-    var steps = ref.read(simpleRunPlanProvider);
     final gain = ref.read(simpleRunGainProvider);
     final flats = ref.read(simpleRunFlatsProvider);
     final guide = ref.read(simpleRunGuideProvider);
     final l = l10nFor(ref.read(appLocaleProvider));
     final n = mosaic.panels.length;
-    if (steps.isEmpty) steps = await _loadRows();
     if (state.busy || n < 2) return false;
+    final steps = await _loadRows();
+    if (state.busy) return false;
     if (steps.isEmpty) {
       state = state.copyWith(error: l.settingsSectionNotLoaded);
       return false;

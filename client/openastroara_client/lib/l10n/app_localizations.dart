@@ -3660,6 +3660,114 @@ abstract class AppLocalizations {
   /// **'Use all'**
   String get planUseAll;
 
+  /// A line about sub lengths on a plan, with the filters it is about in front, e.g. "L, R, G: 30 s is Ara's shortest sub, and your sky needs less."
+  ///
+  /// In en, this message translates to:
+  /// **'{filters}: {note}'**
+  String subNoteFor(String filters, String note);
+
+  /// On a plan: the recommended exposure of one frame was under Ara's own lower limit (30 s), so the limit is used. A sub is one exposure of many.
+  ///
+  /// In en, this message translates to:
+  /// **'{sub} is Ara\'s shortest sub, and your sky needs less.'**
+  String subNoteShortest(String sub);
+
+  /// On a plan: the recommended exposure of one frame was over Ara's own upper limit (10 min), so the limit is used
+  ///
+  /// In en, this message translates to:
+  /// **'{sub} is Ara\'s longest sub, and a longer one would have less noise.'**
+  String subNoteLongest(String sub);
+
+  /// On a plan: the sky is so bright that a frame of Ara's shortest usual length would be overexposed, so a shorter one is used
+  ///
+  /// In en, this message translates to:
+  /// **'{sub}, because longer subs overexpose under your bright sky.'**
+  String subNoteBrightSky(String sub);
+
+  /// On a plan: no exposure length can be recommended because the aperture, the focal length or the pixel size is not set
+  ///
+  /// In en, this message translates to:
+  /// **'{sub} is your default exposure. Set your telescope and camera in Settings to get a recommended length.'**
+  String subNoteDefaultOptics(String sub);
+
+  /// On a plan: no exposure length can be recommended because the site or the telescope and camera settings have not come from the rig
+  ///
+  /// In en, this message translates to:
+  /// **'{sub} is your default exposure: the settings are not loaded from the rig.'**
+  String subNoteDefaultNotLoaded(String sub);
+
+  /// On a plan: no exposure length can be recommended for the filters named in front of this line, because the filter set in Settings does not have them
+  ///
+  /// In en, this message translates to:
+  /// **'{sub} is your default exposure: {count, plural, =1{this filter is} other{these filters are}} not in your filter set.'**
+  String subNoteDefaultFilter(int count, String sub);
+
+  /// On a plan: the exposure of one frame is under the useful range for this filter and sky
+  ///
+  /// In en, this message translates to:
+  /// **'{sub} is short for this sky and adds noise.'**
+  String subNoteShort(String sub);
+
+  /// On a plan: the exposure of one frame is over the useful range for this filter and sky
+  ///
+  /// In en, this message translates to:
+  /// **'{sub} is long for this sky and can overexpose.'**
+  String subNoteLong(String sub);
+
+  /// Plan on a phone held sideways, a warning in the foot where there is no room for subNoteShort
+  ///
+  /// In en, this message translates to:
+  /// **'Subs too short'**
+  String get subFootShort;
+
+  /// Plan on a phone held sideways, a warning in the foot where there is no room for subNoteLong
+  ///
+  /// In en, this message translates to:
+  /// **'Subs too long'**
+  String get subFootLong;
+
+  /// Plan held sideways, in the foot where there is no room for subNoteDefaultOptics: the default exposure is used, because the telescope's numbers or the pixel size are not set
+  ///
+  /// In en, this message translates to:
+  /// **'Default exposure: optics not set'**
+  String get subFootDefaultOptics;
+
+  /// Plan held sideways, in the foot where there is no room for subNoteDefaultNotLoaded
+  ///
+  /// In en, this message translates to:
+  /// **'Default exposure: settings not loaded'**
+  String get subFootDefaultNotLoaded;
+
+  /// Plan held sideways, in the foot where there is no room for subNoteDefaultFilter
+  ///
+  /// In en, this message translates to:
+  /// **'Default exposure: unknown filter'**
+  String get subFootDefaultFilter;
+
+  /// Plan held sideways, in the foot where there is no room for subNoteShortest, subNoteLongest or subNoteBrightSky: a limit changed the recommended exposure of one frame
+  ///
+  /// In en, this message translates to:
+  /// **'Sub length limited'**
+  String get subFootLimit;
+
+  /// On a plan: the exposure lengths Ara suggests are worked out with the read noise of a typical camera, because the user has not entered that of their own
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested lengths are for a typical camera. Set your camera\'s read noise in Settings for better ones.'**
+  String get subNoteTypicalCamera;
+
+  /// Plan held sideways, in the foot where there is no room for subNoteTypicalCamera
+  ///
+  /// In en, this message translates to:
+  /// **'Typical camera: read noise not set'**
+  String get subFootTypical;
+
+  /// Full UI, Run tab: button beside a line about a sub outside the useful range; selects that step in the sequence
+  ///
+  /// In en, this message translates to:
+  /// **'Show'**
+  String get subNoteShow;
+
   /// Plan sheet: total frames in the plan; progress panel frame count
   ///
   /// In en, this message translates to:

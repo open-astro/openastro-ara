@@ -16,6 +16,7 @@ import '../../theme/ara_colors.dart';
 import '../../widgets/sequencer/target_plan_dialog.dart';
 import '../app_shell_state.dart';
 import '../library/mosaics_state.dart';
+import '../planning/suggested_sub.dart';
 import '../saved_server_state.dart';
 import '../settings/autofocus_settings_state.dart';
 import '../settings/unguided_settings_state.dart';
@@ -287,8 +288,11 @@ Future<ImagingRunResult?> _createImagingRunPinned(
       guiding: guiding,
     );
     if (choice == null) return ImagingRunResult.userCancelled;
-    final exposureSeconds = exposureOverride ??
-        defaults.defaultExposure.inMilliseconds / Duration.millisecondsPerSecond;
+    final exposureSeconds =
+        exposureOverride ??
+        _loopSub(container, choice, defaults, raDeg: raDeg, decDeg: decDeg);
+    _logSubLengths(container, targetName, choice, exposureSeconds,
+        raDeg: raDeg, decDeg: decDeg);
     final frameCount = frameCountOverride ??
         defaultFrameCount(exposureSeconds,
             remainingDarkHours: remainingDarkHours);
@@ -446,8 +450,11 @@ Future<ImagingRunResult?> _createImagingRunPinned(
   final stopGuidingFirst = _stopsGuidingFirst(choice, rig);
   final ditherEvery = _ditherCadence(container, choice);
 
-  final exposureSeconds = exposureOverride ??
-      defaults.defaultExposure.inMilliseconds / Duration.millisecondsPerSecond;
+  final exposureSeconds =
+      exposureOverride ??
+      _loopSub(container, choice, defaults, raDeg: raDeg, decDeg: decDeg);
+  _logSubLengths(container, targetName, choice, exposureSeconds,
+      raDeg: raDeg, decDeg: decDeg);
   final frameCount = frameCountOverride ?? defaultFrameCount(
     exposureSeconds,
     remainingDarkHours: remainingDarkHours,
@@ -635,7 +642,8 @@ Future<ImagingRunResult?> _createImagingRunPinned(
 
 /// Best-effort hydration of the planning-relevant settings sections from the
 /// active server's profile (imaging defaults + autofocus + the filter set and
-/// OpenAstro Guider settings the plan chooser reads). No server → no-op; a transport
+/// OpenAstro Guider settings the plan chooser reads), and what a suggested sub
+/// is worked out from ([suggestedSubInputsProvider]). No server → no-op; a transport
 /// failure keeps the notifiers' current state.
 Future<void> hydratePlanningSettings(ProviderContainer container) async {
   final server = container.read(activeServerProvider);
@@ -648,9 +656,59 @@ Future<void> hydratePlanningSettings(ProviderContainer container) async {
       container.read(unguidedSettingsProvider.notifier).hydrateFromServer(api),
       container.read(filterSetProvider.notifier).hydrateFromServer(api),
       container.read(phd2SettingsProvider.notifier).hydrateFromServer(api),
+      loadSuggestedSubInputs(container),
     ]);
   } catch (e) {
     debugPrint('[planning] settings hydration failed (using local values): $e');
+  }
+}
+
+/// The sub of a run with one loop and no plan (#1532): the suggested one when
+/// nobody was asked, and the default exposure when the user picked Basic.
+double _loopSub(
+  ProviderContainer container,
+  TargetPlanChoice choice,
+  ImagingDefaults defaults, {
+  required double raDeg,
+  required double decDeg,
+}) => choice.silent
+    ? container
+          .read(suggestedSubInputsProvider)
+          .of(raDeg: raDeg, decDeg: decDeg)
+          .seconds
+    : defaults.defaultExposure.inMilliseconds / Duration.millisecondsPerSecond;
+
+/// The length each filter of a new target is imaged at, beside what was
+/// recommended, for which sky and why, for the client's log.
+void _logSubLengths(
+  ProviderContainer container,
+  String targetName,
+  TargetPlanChoice choice,
+  double exposureSeconds, {
+  required double raDeg,
+  required double decDeg,
+}) {
+  final inputs = container.read(suggestedSubInputsProvider);
+  final loops =
+      choice.filterPlan?.map((s) => (s.filterName, s.exposureSeconds)) ??
+      [('', exposureSeconds)];
+  for (final (filter, used) in loops) {
+    final sub = inputs.of(filterName: filter, raDeg: raDeg, decDeg: decDeg);
+    final why = switch (sub.result) {
+      null => 'the default, for want of the ${sub.missing?.gap.name}',
+      final r =>
+        'recommended ${r.recommendedSec.toStringAsFixed(1)} s, useful from '
+            '${r.floorSec.toStringAsFixed(1)} to '
+            '${r.ceilingSec.toStringAsFixed(0)} s, bound by ${r.limitingBound}, '
+            '${inputs.sky?.label}, '
+            'sky ${r.skyFluxEPerSecPerPx.toStringAsFixed(3)} e-/s/px'
+            '${sub.limit == null ? '' : ', limit ${sub.limit!.name}'}'
+            '${r.assumedDefaults == null ? '' : ', assumed ${r.assumedDefaults!.join(', ')}'}',
+    };
+    debugPrint(
+      '[planning] $targetName${filter.isEmpty ? '' : ' $filter'}: sub $used s, '
+      'suggested ${sub.seconds} s ($why)',
+    );
   }
 }
 
@@ -672,12 +730,12 @@ Future<TargetPlanChoice?> _choosePlan(
   if (!planOptionsAvailable(
     container.read(filterSetProvider.notifier).saved?.filters ?? const [],
   )) {
-    return TargetPlanChoice(guide: rig.guider && guiding);
+    return TargetPlanChoice(guide: rig.guider && guiding, silent: true);
   }
   // No widget (a container caller), or it is gone: the silent choice.
   final context = ref?.context;
   if (context == null || !context.mounted) {
-    return TargetPlanChoice(guide: rig.guider && guiding);
+    return TargetPlanChoice(guide: rig.guider && guiding, silent: true);
   }
   return showTargetPlanDialog(
     context,
