@@ -233,7 +233,6 @@ public sealed class PlaceholderSequencerService : ISequencerService {
 
     private async Task RunWorkerAsync(Guid sequenceId, RunState run) {
         try {
-            run.State = SequenceRunState.Running;
             await EmitAsync(WsEventCatalog.SequenceStarted, sequenceId, run);
             for (var i = 0; i < run.InstructionCount; i++) {
                 if (run.Cts.IsCancellationRequested) break;
@@ -295,7 +294,8 @@ public sealed class PlaceholderSequencerService : ISequencerService {
 
     private sealed class RunState {
         public Guid RunId { get; } = Guid.NewGuid();
-        public SequenceRunState State { get; set; } = SequenceRunState.Starting;
+        // Running from the start: a worker that wrote it later could write over an Abort or a Stop that came first.
+        public SequenceRunState State { get; set; } = SequenceRunState.Running;
         public int? CurrentInstructionIndex { get; set; }
         public string? CurrentInstructionDescription { get; set; }
         public int InstructionsCompleted { get; set; }
