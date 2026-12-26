@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -120,6 +121,36 @@ Future<void> _hold(
   expect(rig.told.where((p) => p == _stopRoute), hasLength(1));
   await finger.up();
   await settle(tester);
+}
+
+/// The link drops, and an address is typed in the card that says so, over a
+/// [keyboard] of that height.
+Future<void> _typeAddress(WidgetTester tester, RigLink link, {required double keyboard}) async {
+  link.drop();
+  await settle(tester);
+  await tester.pump(const Duration(seconds: 3));
+  await settle(tester);
+  final open = _key('simple-rig-card-address-open');
+  await tester.ensureVisible(open);
+  await settle(tester);
+  await tester.tap(open);
+  await settle(tester);
+  tester.view.viewInsets = FakeViewPadding(bottom: keyboard * tester.view.devicePixelRatio);
+  addTearDown(tester.view.resetViewInsets);
+  await settle(tester);
+  await tester.enterText(_key('simple-rig-card-address'), '192.0.2.24');
+  await settle(tester);
+}
+
+/// Whether [button] can be pressed, now or once its card is scrolled.
+Future<bool> _inReach(WidgetTester tester, Finder button) async {
+  final scroll = Scrollable.of(tester.element(button)).position;
+  for (var at = 0.0; ; at += 10) {
+    scroll.jumpTo(at.clamp(0, scroll.maxScrollExtent));
+    await tester.pump();
+    if (button.hitTestable().evaluate().isNotEmpty) return true;
+    if (at >= scroll.maxScrollExtent) return false;
+  }
 }
 
 void main() {
@@ -324,6 +355,7 @@ void main() {
         _phone,
         Size(667, 375),
         Size(844, 390),
+        Size(1024, 768),
       ]) {
         final link = RigLink();
         final shell = await _show(tester, size: size, text: text, link: link);
@@ -339,7 +371,8 @@ void main() {
         final card = tester.getRect(_key('simple-rig-card'));
         expect(said.overlaps(card), isFalse, reason: '${_at(size)}: $said, $card');
 
-        // More than the screen has room for: the card stays in reach.
+        // Three can be more than the screen has room for: the card keeps some,
+        // and its Reconnect is a scroll away at most.
         messages
           ..show(SimpleMessageKind.error, 'The camera does not answer')
           ..show(SimpleMessageKind.error, 'The mount does not answer');
@@ -348,9 +381,77 @@ void main() {
         expect(small.height, greaterThan(140), reason: '${_at(size)}: $small');
         expect(small.overlaps(tester.getRect(_hint)), isFalse, reason: _at(size));
         expect(small.overlaps(tester.getRect(_stop)), isFalse, reason: _at(size));
+        expect(
+          await _inReach(tester, _key('simple-rig-card-reconnect')),
+          isTrue,
+          reason: 'Reconnect at ${_at(size)}',
+        );
         expect(tester.takeException(), isNull);
         await closeLook(tester, shell);
       }
+    });
+
+    testWidgets("at text ${text}x a message on a tablet leaves a rig's address that is typed over the full picture in reach", (tester) async {
+      for (final (size, keyboard) in const [
+        (Size(1024, 768), 398.0),
+        (Size(1133, 744), 390.0),
+        (Size(820, 1180), 337.0),
+      ]) {
+        final link = RigLink();
+        final shell = await _show(tester, size: size, text: text, link: link);
+        await _tapPicture(tester);
+        await _typeAddress(tester, link, keyboard: keyboard);
+        final typed = tester.getRect(_key('simple-rig-card'));
+
+        final messages = shell.read(simpleMessagesProvider.notifier);
+        for (final say in [
+          () {},
+          () => messages.show(SimpleMessageKind.error, 'The disk is almost full'),
+          () => messages.show(
+            SimpleMessageKind.error,
+            'The guide star was lost and the run is paused until it is back',
+            detail: 'Clouds or a loose cable can do this. Look at the guide camera.',
+          ),
+        ]) {
+          say();
+          await settle(tester);
+          final why = '${_at(size)} with ${shell.read(simpleMessagesProvider).length} messages';
+          // At once: nobody scrolls to what they type in.
+          for (final key in ['simple-rig-card-address', 'simple-rig-card-address-connect']) {
+            expect(_key(key).hitTestable(), findsOneWidget, reason: '$key at $why');
+          }
+          expect(tester.getRect(_key('simple-rig-card')), _isAt(typed), reason: why);
+          expect(typed.overlaps(tester.getRect(_stop)), isFalse, reason: why);
+        }
+        expect(_hint, findsNothing, reason: 'its room is for the card at ${_at(size)}');
+
+        tester.view.resetViewInsets();
+        await settle(tester);
+        expect(_hint, findsOneWidget, reason: 'the keyboard has gone at ${_at(size)}');
+        expect(find.text('192.0.2.24'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await closeLook(tester, shell);
+      }
+    });
+  }
+
+  // A panel that the full picture hides is no panel in the card's way.
+  for (final size in const [_phone, Size(1024, 768)]) {
+    testWidgets("at ${_at(size)} a rig's address can be typed over the full picture after a mode was picked by its key", (tester) async {
+      final link = RigLink();
+      final shell = await _show(tester, size: size, link: link);
+      await _tapPicture(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit4);
+      await settle(tester);
+      expect(_hint, findsOneWidget, reason: 'the picture is still full');
+      await _typeAddress(tester, link, keyboard: 300);
+      for (final key in ['simple-rig-card-address', 'simple-rig-card-address-connect']) {
+        expect(_key(key).hitTestable(), findsOneWidget, reason: key);
+      }
+      expect(find.text('192.0.2.24'), findsOneWidget);
+      tester.view.resetViewInsets();
+      await settle(tester);
+      await closeLook(tester, shell);
     });
   }
 }

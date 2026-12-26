@@ -1896,10 +1896,12 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // on-screen keyboard leaves, over the strip and the bottom row: a phone
     // held sideways had none. Stop, beside or under it, stays in reach.
     // A tablet or a computer has the room, also over a hardware keyboard's bar:
-    // there nothing gives way.
+    // there nothing gives way. But in the full picture a tablet is as a phone:
+    // only a rig's address is typed there, and a message would push its card
+    // out of what the keyboard leaves of a tablet held sideways.
     final typing =
         MediaQuery.viewInsetsOf(context).bottom > 0 &&
-        MediaQuery.sizeOf(context).shortestSide < 600;
+        (!panels || MediaQuery.sizeOf(context).shortestSide < 600);
     final typingInSheet = runSheet && typing;
     // The messages and an open panel never share the screen's top: a panel
     // leaves one line, which the messages fold into; a window takes the line
@@ -3115,12 +3117,14 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                         // #1559 — the rig's bar, or the card it opens.
                         if (noRig && cardNarrow && !(typing && opened))
                           cardOpen ? rigCard : rigBar
-                        else if (noRig && typing && !opened)
+                        // What is open but hidden by the full picture is not
+                        // in its way.
+                        else if (noRig && typing && !(opened && panels))
                           rigCard,
                         // Above an open window or panel once opened.
                         messagesOpen ? messagePills : emptyPillSlot,
                         // The full picture says how to bring the controls back,
-                        // but not over a rig's address that is typed on a phone.
+                        // but not over a rig's address that is typed.
                         if (!panels && !typing)
                           Positioned(
                             left: column,
