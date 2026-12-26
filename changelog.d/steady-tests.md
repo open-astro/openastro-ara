@@ -6,3 +6,6 @@
 
 ### Fixed (plate solving)
 - **A new star database is seen at once**: when Ara looked at the folder in the same moment as a file arrived there, it could go on saying that there is no star database until the folder changed again or the server restarted.
+
+### Fixed (daemon)
+- **The server stops cleanly**: its check for dew could run once more after the server had closed it. The server then ended with a crash report, not with a normal stop.
