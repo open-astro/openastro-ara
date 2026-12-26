@@ -6938,6 +6938,28 @@ class AppLocalizationsPt extends AppLocalizations {
       'Noisy measurement: the solves at one point scattered more than 3″, even after a retake. Check focus and seeing, or take more frames per point.';
 
   @override
+  String get polarShiftTitle =>
+      'The mount or the camera shifted while the bolts were turned';
+
+  @override
+  String get polarShiftBody =>
+      'The mount may have slipped, the tripod may lean, or the camera may have turned in its holder. These numbers no longer count. Take your hands off the mount, then measure again. The mount will move.';
+
+  @override
+  String get polarMeasureAgain => 'Measure again';
+
+  @override
+  String get polarActionMeasureAgain => 'measure again';
+
+  @override
+  String get polarTurnNotClean =>
+      'The mount did not turn cleanly during this check, so its result is less sure. Check that nothing is loose, then tap Adjust again to measure again.';
+
+  @override
+  String get polarAlignerStopMountShifted =>
+      'The mount or the camera shifted, so Ara stopped the motors. They start again after Measure again.';
+
+  @override
   String polarErrorWithSigma(String value, String sigma) {
     return '$value ± $sigma';
   }
@@ -9751,7 +9773,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get paKnobSpreadHint =>
-      'Wider measures the axis more accurately; each of the two turns is half';
+      'Wider measures the axis more accurately; this is all the turns together';
 
   @override
   String paAdvancedSummary(String spread, String exposure) {
@@ -18292,6 +18314,28 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Medição ruidosa: os plate solves de um ponto se espalharam mais de 3″, mesmo depois de refeitos. Verifique o foco e o seeing, ou use mais quadros por ponto.';
 
   @override
+  String get polarShiftTitle =>
+      'A montagem ou a câmera se deslocou enquanto os parafusos eram girados';
+
+  @override
+  String get polarShiftBody =>
+      'A montagem pode ter escorregado, o tripé pode estar cedendo, ou a câmera pode ter girado no encaixe. Estes números não valem mais. Tire as mãos da montagem e meça de novo. A montagem vai se mover.';
+
+  @override
+  String get polarMeasureAgain => 'Medir de novo';
+
+  @override
+  String get polarActionMeasureAgain => 'medir de novo';
+
+  @override
+  String get polarTurnNotClean =>
+      'A montagem não girou de forma limpa nesta verificação, então o resultado é menos seguro. Verifique se nada está solto e toque em Ajustar de novo para medir outra vez.';
+
+  @override
+  String get polarAlignerStopMountShifted =>
+      'A montagem ou a câmera se deslocou, então o Ara parou os motores. Eles voltam depois de Medir de novo.';
+
+  @override
   String polarErrorWithSigma(String value, String sigma) {
     return '$value ± $sigma';
   }
@@ -21140,7 +21184,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get paKnobSpreadHint =>
-      'Mais aberta mede o eixo com mais precisão; cada um dos dois giros é a metade';
+      'Mais aberta mede o eixo com mais precisão; é a soma de todos os giros';
 
   @override
   String paAdvancedSummary(String spread, String exposure) {

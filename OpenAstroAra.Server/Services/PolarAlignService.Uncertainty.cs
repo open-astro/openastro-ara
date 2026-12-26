@@ -109,7 +109,26 @@ namespace OpenAstroAra.Server.Services {
             var scale = solves.Select(p => p.S.PixelScaleArcsec).FirstOrDefault(v => v is double x && double.IsFinite(x) && x > 0);
             // The frames' position angle (the first that has one): a start from here checks the mount's pier side with it.
             var angle = solves.Select(p => p.S.PositionAngleDeg).FirstOrDefault(v => v is double x && double.IsFinite(x));
-            return (new PolarAlignSolveOutcome(true, ra, dec, angle, SigmaArcsec: sigma, Solves: solves.Count, PixelScaleArcsec: scale), meanAt, scatter);
+            var (roll, rollSpread) = MedianAngle(solves.Select(p => p.S.PositionAngleJnowDeg));
+            return (new PolarAlignSolveOutcome(true, ra, dec, angle, SigmaArcsec: sigma, Solves: solves.Count, PixelScaleArcsec: scale,
+                PositionAngleJnowDeg: roll, PositionAngleSpreadDeg: rollSpread), meanAt, scatter);
+        }
+
+        /// <summary>The median of a point's position angles (so one bad one does not set the camera's roll) and their sample
+        /// standard deviation, null for one angle; no angle, no median. Taken about the first, so 359.99° and 0.01° are 0.02°
+        /// apart.</summary>
+        internal static (double? MedianDeg, double? SpreadDeg) MedianAngle(IEnumerable<double?> anglesDeg) {
+            var angles = anglesDeg.Where(a => a is double x && double.IsFinite(x)).Select(a => a!.Value).ToList();
+            if (angles.Count == 0) {
+                return (null, null);
+            }
+            var off = angles.Select(a => Wrap180(a - angles[0])).ToList();
+            var median = ((angles[0] + PolarAlignShiftWatch.Median(off)) % 360.0 + 360.0) % 360.0;
+            if (off.Count == 1) {
+                return (median, null);
+            }
+            var mean = off.Average();
+            return (median, Math.Sqrt(off.Sum(o => (o - mean) * (o - mean)) / (off.Count - 1)));
         }
 
         /// <summary>The uncertainty of the three-point fit of <see cref="FitThreePointOrFail"/>:
@@ -119,21 +138,31 @@ namespace OpenAstroAra.Server.Services {
         /// succeeded on these points does not refuse 1″ away from them).</exception>
         internal static FitUncertainty FitUncertaintyFor(
                 (PolarAlignSolveOutcome S, DateTimeOffset At) p1, (PolarAlignSolveOutcome S, DateTimeOffset At) p2,
-                (PolarAlignSolveOutcome S, DateTimeOffset At) p3, bool north, SiteSettingsDto site) {
+                (PolarAlignSolveOutcome S, DateTimeOffset At) p3, bool north, SiteSettingsDto site) =>
+            FitUncertaintyFor([p1, p2, p3], north, site);
+
+        /// <summary>The same for the fit through <paramref name="points"/>, three or more.</summary>
+        /// <param name="extraArcsec">Scatter every point has beyond its solves' own (1σ per axis): a mount that did not turn
+        /// cleanly (<see cref="TurnMisfit"/>).</param>
+        /// <exception cref="RoutineFailedException"><c>axis_fit_failed</c>, as the fit itself.</exception>
+        internal static FitUncertainty FitUncertaintyFor(
+                IReadOnlyList<(PolarAlignSolveOutcome S, DateTimeOffset At)> points, bool north, SiteSettingsDto site, double extraArcsec = 0.0) {
+            ArgumentNullException.ThrowIfNull(points);
             ArgumentNullException.ThrowIfNull(site);
+            var last = points[^1].At;
             (double RaDeg, double DecDeg, double SigmaArcsec) ToRef((PolarAlignSolveOutcome S, DateTimeOffset At) p) =>
-                (p.S.RaDegJnow + (p3.At - p.At).TotalSeconds * SiderealDegPerSecond, p.S.DecDegJnow, PointSigmaArcsec(p.S));
-            var (a, b, c) = (ToRef(p1), ToRef(p2), ToRef(p3));
+                (p.S.RaDegJnow + (last - p.At).TotalSeconds * SiderealDegPerSecond, p.S.DecDegJnow,
+                    extraArcsec > 0.0 ? Math.Sqrt((PointSigmaArcsec(p.S) * PointSigmaArcsec(p.S)) + (extraArcsec * extraArcsec)) : PointSigmaArcsec(p.S));
             (double Alt, double Az, double Total) sigma;
             try {
-                sigma = PolarAlignGeometry.AxisErrorSigma(a, b, c, north, site.LatitudeDeg, site.LongitudeDeg, p3.At);
+                sigma = PolarAlignGeometry.AxisErrorSigma(points.Select(ToRef).ToArray(), north, site.LatitudeDeg, site.LongitudeDeg, last);
             } catch (ArgumentOutOfRangeException ex) {
                 throw new RoutineFailedException("axis_fit_failed", ex.Message);
             }
             static string Solve((PolarAlignSolveOutcome S, DateTimeOffset At) p) => string.Create(CultureInfo.InvariantCulture,
                 $"RA {p.S.RaDegJnow:F5}° Dec {p.S.DecDegJnow:F5}° ±{PointSigmaArcsec(p.S):F2}″{(PointSigmaIsFloor(p.S) ? " (floor)" : "")}");
-            return new FitUncertainty(sigma.Alt, sigma.Az, sigma.Total, string.Join("; ", Solve(p1), Solve(p2), Solve(p3)),
-                FloorText([p1.S, p2.S, p3.S]));
+            return new FitUncertainty(sigma.Alt, sigma.Az, sigma.Total, string.Join("; ", points.Select(Solve)),
+                FloorText(points.Select(p => p.S)));
         }
 
         /// <summary>#2072 — what the verdict rates (Joey, 2026-11-21): the total error plus twice its 1σ, so a noisy

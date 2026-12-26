@@ -1077,6 +1077,14 @@ public static partial class EquipmentEndpoints {
         polar.MapPost("/complete", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
             Results.Accepted(value: await svc.CompleteAsync(key, ct)))
             .WithSummary("Done adjusting: the mount goes Home, the alignment is verified, and the mount goes Home again.");
+        // "Measure again" in the adjust phase, for a readout that something besides the knobs has spoiled (readout_caution
+        // mount_shifted): the mount goes back to where the run began and is measured as at a start. 409 outside the adjust
+        // phase, and polar-align-not-safe-here when a run from here has no safe turn left (it goes on adjusting).
+        polar.MapPost("/remeasure", async ([FromHeader(Name = "Idempotency-Key")] string? key, IPolarAlignService svc, CancellationToken ct) =>
+            await PolarAlignMeasureAgainAsync(svc, key, ct))
+            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .WithSummary("Measure again while adjusting: the mount goes back to where the run began and the axis is measured afresh.");
         // Live view: the guide camera's latest frame as a JPEG (proxied from the guider daemon).
         polar.MapGet("/frame.jpg", async (IPolarAlignService svc, CancellationToken ct) =>
             await svc.GetLiveFrameJpegAsync(ct) is byte[] jpeg
@@ -1391,6 +1399,16 @@ public static partial class EquipmentEndpoints {
         try {
             return Results.Accepted(value: await command());
         } catch (System.InvalidOperationException ex) {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
+        }
+    }
+
+    /// <summary>POST /polaralign/remeasure: a declared Refusal (no safe turn from here) keeps its own answer.</summary>
+    public static async Task<IResult> PolarAlignMeasureAgainAsync(IPolarAlignService svc, string? idempotencyKey, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(svc);
+        try {
+            return Results.Accepted(value: await svc.MeasureAgainAsync(idempotencyKey, ct));
+        } catch (System.InvalidOperationException ex) when (ex is not RefusalException) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         }
     }

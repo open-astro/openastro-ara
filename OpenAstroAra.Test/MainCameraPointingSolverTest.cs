@@ -140,6 +140,8 @@ namespace OpenAstroAra.Test {
 
             Assert.That(outcome.Success, Is.True);
             Assert.That(outcome.PositionAngleDeg, Is.EqualTo(77.0).Within(1e-9), "#2067 ARA-13 — the solve's position angle reaches the field check");
+            Assert.That(outcome.PositionAngleJnowDeg, Is.EqualTo(77.0).Within(5.0).And.Not.EqualTo(77.0).Within(0.01),
+                "and from north of date, which a shift of the mount is told by");
             Assert.That(param, Is.Not.Null);
             Assert.That(param!.BlindFailoverEnabled, Is.EqualTo(blindFailover));
             Assert.That(param.StagedSearchEnabled, Is.EqualTo(blindFailover));

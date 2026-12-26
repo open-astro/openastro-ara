@@ -1329,7 +1329,7 @@
   "polarPhaseHoming": "Going Home…",
   "@polarPhaseHoming": {"description": "Polar align: the calm line while the mount goes Home (the Home button, and after Done)"},
   "polarPhaseChecking": "Checking the alignment — {point} of {total}",
-  "@polarPhaseChecking": {"description": "Polar align: the calm line while the three solves after Done run: the solve being taken of the daemon's total", "placeholders": {"point": {"type": "int"}, "total": {"type": "int"}}},
+  "@polarPhaseChecking": {"description": "Polar align: the calm line while the solves after Done run: the solve being taken of the daemon's total", "placeholders": {"point": {"type": "int"}, "total": {"type": "int"}}},
   "polarVerdictExcellent": "Excellent",
   "@polarVerdictExcellent": {
     "description": "Simple Mode Polar align panel: the daemon's check verdict 'excellent' (1 arcminute or better)"
@@ -8616,6 +8616,30 @@
   "@polarNoisyMeasurement": {
     "description": "Polar align (#2082): caution under the readout or the check's verdict when a point's frames stayed scattered after their retake"
   },
+  "polarShiftTitle": "The mount or the camera shifted while the bolts were turned",
+  "@polarShiftTitle": {
+    "description": "Polar align, while the bolts are turned: heading of the notice that the live numbers count no more, because more than the bolts moved. The cause is not known: a slipped mount, a leaning tripod or a camera that turned in its holder"
+  },
+  "polarShiftBody": "The mount may have slipped, the tripod may lean, or the camera may have turned in its holder. These numbers no longer count. Take your hands off the mount, then measure again. The mount will move.",
+  "@polarShiftBody": {
+    "description": "Polar align: what may have happened and what to do, under polarShiftTitle, over the Measure again button"
+  },
+  "polarMeasureAgain": "Measure again",
+  "@polarMeasureAgain": {
+    "description": "Polar align: button under polarShiftBody; the mount goes back to where the run began and measures the axis afresh"
+  },
+  "polarActionMeasureAgain": "measure again",
+  "@polarActionMeasureAgain": {
+    "description": "Polar align: error message tail after \"Couldn't \" when Measure again fails; lower-case, no period"
+  },
+  "polarTurnNotClean": "The mount did not turn cleanly during this check, so its result is less sure. Check that nothing is loose, then tap Adjust again to measure again.",
+  "@polarTurnNotClean": {
+    "description": "Polar align result: the four points of the check do not lie on one circle. Names the button polarAdjustAgain"
+  },
+  "polarAlignerStopMountShifted": "The mount or the camera shifted, so Ara stopped the motors. They start again after Measure again.",
+  "@polarAlignerStopMountShifted": {
+    "description": "Polar Aligner stop cause mount_shifted. Names the button polarMeasureAgain"
+  },
   "polarErrorWithSigma": "{value} ± {sigma}",
   "@polarErrorWithSigma": {
     "description": "Polar align readout (#2072): an error with its 1σ uncertainty, e.g. '+0.2′ ± 1.1′'",
@@ -8664,7 +8688,7 @@
   },
   "polarKnobFramesPerPoint": "Frames per point (1 to 5)",
   "@polarKnobFramesPerPoint": {
-    "description": "Settings > Imaging > Polar align (#2082): how many frames are averaged at each of the three points, with its accepted range"
+    "description": "Settings > Imaging > Polar align (#2082): how many frames are averaged at each point of a measurement, with its accepted range"
   },
   "polarKnobFramesPerPointHint": "Averaged; a point scattered over 3″ is retaken once",
   "@polarKnobFramesPerPointHint": {
@@ -10953,7 +10977,7 @@
   "@stepTipMountBacklash": {"description": "Checklist Guiding step: what it set on its own, and what it found"},
   "paKnobSpread": "Measurement spread (°, 20 to 90)",
   "@paKnobSpread": {"description": "Polar align setting: the total RA turn across the measurement"},
-  "paKnobSpreadHint": "Wider measures the axis more accurately; each of the two turns is half",
+  "paKnobSpreadHint": "Wider measures the axis more accurately; this is all the turns together",
   "@paKnobSpreadHint": {"description": "Polar align setting hint"},
   "paAdvancedSummary": "{spread}° spread · {exposure} s",
   "@paAdvancedSummary": {"description": "Polar align Advanced row summary when collapsed", "placeholders": {"spread": {"type": "String"}, "exposure": {"type": "String"}}},
