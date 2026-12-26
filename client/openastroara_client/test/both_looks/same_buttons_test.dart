@@ -225,6 +225,14 @@ Map<String, Set<String>> _loose() {
           : '$key: "$said"';
       (out[id] ??= {}).add('${seen(t.text.style?.color)}$disc');
     }
+    if (e.widget is Slider) {
+      final t = SliderTheme.of(e);
+      out['$key: the slider'] = {
+        [t.thumbColor, t.activeTrackColor, t.inactiveTrackColor]
+            .map(_name)
+            .join(', '),
+      };
+    }
     final (fill, outline) = _painted(e);
     final round = switch (e.widget) {
       DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle)) => true,

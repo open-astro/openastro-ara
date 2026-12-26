@@ -4684,6 +4684,11 @@ ThemeData simpleTheme(ThemeData base) {
           )
           .merge(base.outlinedButtonTheme.style),
     ),
+    sliderTheme: base.sliderTheme.copyWith(
+      activeTrackColor: AraColors.selectionBg,
+      inactiveTrackColor: AraColors.textDisabled,
+      thumbColor: AraColors.textPrimary,
+    ),
     inputDecorationTheme: base.inputDecorationTheme.copyWith(
       // 48 px tiles (DESIGN.md layout C), label inside.
       isDense: true,

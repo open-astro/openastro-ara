@@ -50,13 +50,7 @@ class _GuidingNightSectionState extends ConsumerState<GuidingNightSection>
       key: const Key('stats-guiding-night'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          l10n.frameNightTitle,
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            // As a heading of Simple is sideways.
-            color: simple ? AraColors.textSecondary : null,
-          ),
-        ),
+        _title(l10n),
         const SizedBox(height: 8),
         switch (async) {
           AsyncData(value: final night?) => _body(l10n, night, small),
@@ -91,6 +85,12 @@ class _GuidingNightSectionState extends ConsumerState<GuidingNightSection>
   /// The lines under the numbers, on a phone held sideways.
   bool _open = false;
 
+  /// The heading, as those of the sections beside it.
+  Widget _title(AppLocalizations l10n) => Text(
+    l10n.frameNightTitle,
+    style: Theme.of(context).textTheme.titleMedium,
+  );
+
   /// The night in numbers; a tap opens the lines [_body] has under them.
   Widget _sideways(AppLocalizations l10n, GuidingNight night) {
     final usual = night.flagged
@@ -98,9 +98,11 @@ class _GuidingNightSectionState extends ConsumerState<GuidingNightSection>
         .nonNulls
         .firstOrNull;
     final numbers = night.measuredFrames > 0;
-    return PhoneGroup(
+    return Column(
       key: const Key('stats-guiding-night'),
-      head: l10n.frameNightTitle,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: AraSpace.s8,
+      children: [_title(l10n), PhoneGroup(
       rows: [
         if (numbers)
           // One button to a screen reader, its numbers in its name.
@@ -156,6 +158,7 @@ class _GuidingNightSectionState extends ConsumerState<GuidingNightSection>
           ),
         _guideStats(l10n),
       ],
+      )],
     );
   }
 
