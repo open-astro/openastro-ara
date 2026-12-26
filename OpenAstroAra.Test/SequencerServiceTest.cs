@@ -68,11 +68,22 @@ namespace OpenAstroAra.Test {
             factory ??= HeadlessSequencerFactory.WithDefaults();
             var deserializer = new SequenceBodyDeserializer(factory);
             var fake = new FakeSequenceService(id, body, templateOrigin);
-            return new SequencerService(deserializer, ws: ws, sequencesResolver: () => fake, checkpoint: null,
+            var told = ws is null ? null : new RunEventLog(ws);
+            var svc = new SequencerService(deserializer, ws: told, sequencesResolver: () => fake, checkpoint: null,
                 frames: frames, unattendedShutdown: unattendedShutdown,
                 profileStore: profileStore, calibrationResolver: () => calibration, notifications: notifications,
                 cameraResolver: () => camera, polarAlignResolver: () => polarAlign, telescopeServiceResolver: () => telescope);
+            if (told is not null) {
+                EventLogs.Add(svc, told);
+            }
+            return svc;
         }
+
+        /// <summary>The event log of each service whose test looks at the events, for the waits below.</summary>
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SequencerService, RunEventLog> EventLogs = new();
+
+        private static Task ToldAsync(SequencerService svc, Guid id) =>
+            EventLogs.TryGetValue(svc, out var told) ? told.ToldAsync(svc, id) : Task.CompletedTask;
 
         [Test]
         public async Task A_run_started_over_an_open_polar_align_ends_that_routine_before_its_first_instruction() {
@@ -267,6 +278,7 @@ namespace OpenAstroAra.Test {
             for (var i = 0; i < 250; i++) { // up to ~5s
                 var s = await svc.GetRunStateAsync(id, CancellationToken.None);
                 if (s is not null && s.State is SequenceRunState.Completed or SequenceRunState.Failed or SequenceRunState.Stopped) {
+                    await ToldAsync(svc, id);
                     return s;
                 }
                 await Task.Delay(20);
@@ -278,7 +290,10 @@ namespace OpenAstroAra.Test {
             SequenceRunStateDto? s = null;
             for (var i = 0; i < 250; i++) { // up to ~5s
                 s = await svc.GetRunStateAsync(id, CancellationToken.None);
-                if (s is not null && s.State == target) return;
+                if (s is not null && s.State == target) {
+                    await ToldAsync(svc, id);
+                    return;
+                }
                 await Task.Delay(20);
             }
             // #1244 — a missed transition fails here, where it happened, not three asserts later.
@@ -715,6 +730,9 @@ namespace OpenAstroAra.Test {
             await svc.StartAsync(id, StartReq, null, CancellationToken.None);
             var state = await WaitForTerminalAsync(svc, id);
             Assert.That(state!.State, Is.EqualTo(SequenceRunState.Completed));
+            for (var i = 0; i < 250 && !scopeAtEvent.ContainsKey("session.ended"); i++) { // up to ~5s
+                await Task.Delay(20); // the session ends after the run's own last event
+            }
 
             frames.Verify(f => f.CreateRunSessionAsync(It.IsAny<CancellationToken>()), Times.Once);
             frames.Verify(f => f.EndSessionAsync(sid, It.IsAny<CancellationToken>()), Times.Once);
@@ -1819,7 +1837,11 @@ namespace OpenAstroAra.Test {
                 c.Items.Add(new Annotation { Name = "after-skip" });
             }), ws);
             await svc.StartAsync(id, StartReq, null, CancellationToken.None);
-            await WaitForStateAsync(svc, id, SequenceRunState.Running);
+            // One skip only, so the wait must be there to be skipped. The run reads Running before its first
+            // step starts, and the step reads RUNNING before the root holds it as a running item. Its own
+            // progress comes from inside the wait, after both.
+            await Poll.UntilAsync(async () => (await svc.GetRunStateAsync(id, CancellationToken.None))?.CurrentInstructionProgress is not null,
+                TimeSpan.FromSeconds(10), "the hour-long wait to report its progress", TimeSpan.FromMilliseconds(20));
 
             var skipped = await svc.SkipActiveRunsAsync(CancellationToken.None);
             Assert.That(skipped, Is.EqualTo(1));
@@ -2417,15 +2439,18 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task The_unconfirmed_flip_flag_stays_up_under_a_tracking_hold() {
             // The hold keeps the status reason (SetMeridianReason), but the mount will still be flipped after it.
+            var flipping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var held = new TaskCompletionSource();
             var (svc, id) = FlipRun(async (p, token) => {
+                flipping.TrySetResult();
                 await held.Task;
                 p.Report(UnconfirmedWait("Passing meridian — 00:09:35", 576));
                 await Task.Delay(Timeout.Infinite, token);
                 return true;
             });
             await svc.StartAsync(id, StartReq, null, CancellationToken.None);
-            await WaitForStateAsync(svc, id, SequenceRunState.Running);
+            // Inside the flip, not only Running: a hold before it pauses the run at its first step, and no flip starts.
+            await flipping.Task.WaitAsync(TimeSpan.FromSeconds(10));
             await svc.HoldRunsForUserAsync(new[] { id }, SequencerService.TrackingLostReasonCode, "The mount stopped tracking.", CancellationToken.None);
             held.SetResult();
 

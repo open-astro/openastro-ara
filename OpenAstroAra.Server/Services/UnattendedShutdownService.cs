@@ -53,7 +53,8 @@ namespace OpenAstroAra.Server.Services;
 ///   2. park the mount when it can park (90 s cap), else stop tracking
 ///   3. disconnect filter wheel / focuser / rotator / flat panel
 ///   4. warm the cooler by stepping the set-point toward ambient at the
-///      profile's <c>CoolerRampCPerMin</c> (hard 30-minute cap), then cooler off
+///      profile's <c>CoolerRampCPerMin</c> (hard 30-minute cap, sooner once the
+///      sensor is as warm as the night), then cooler off
 ///   5. disconnect the camera — only AFTER the warm-up, per §58.12 (a
 ///      disconnect mid-warm-up strands the TEC cold and the sensor warms
 ///      violently when power drops)

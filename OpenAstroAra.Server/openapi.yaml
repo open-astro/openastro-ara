@@ -11341,6 +11341,13 @@ components:
           type: array
           items:
             type: string
+        warm_minutes_left:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - 'null'
+            - integer
+            - string
+          format: int32
     EndNightStepDto:
       required:
         - id

@@ -26,6 +26,14 @@ void main() {
     }
   });
 
+  test('low-disk help sends you to the limit and names no Ara version', () {
+    final help = helpRegistry['session.notifications.on_disk_space_low']!;
+    expect(help.body, contains('Warn below (GB free)'));
+    expect(help.body, isNot(matches(RegExp(r'v\d+\.\d+'))));
+    expect(help.relatedSettings,
+        contains('session.storage.min_free_disk_warn_gb'));
+  });
+
   test('file-format copy names the stackers that need FITS', () {
     final help = helpRegistry['session.storage.file_format']!.body;
     final setting = settingsRegistry
