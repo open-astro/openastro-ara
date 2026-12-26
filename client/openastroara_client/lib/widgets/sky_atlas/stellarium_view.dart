@@ -69,6 +69,10 @@ class _StellariumViewState extends ConsumerState<StellariumView> {
   late final List<ProviderSubscription<Object?>> _rig;
   final _searchCtrl = TextEditingController();
 
+  /// The targets on their way to the rig. While a run starts that takes
+  /// seconds, and the page's button can be pressed again before it is over.
+  final _adding = <String>{};
+
   @override
   void initState() {
     super.initState();
@@ -202,6 +206,8 @@ class _StellariumViewState extends ConsumerState<StellariumView> {
     // stream as an uncaught async error (#1111).
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
+    // The same target again would be imaged twice; another one goes its way.
+    if (!_adding.add(targetName)) return;
     ImagingRunResult? result;
     try {
       // A full imaging run (cool/unpark/track/slew/AF + exposure loop from the
@@ -222,6 +228,8 @@ class _StellariumViewState extends ConsumerState<StellariumView> {
         showImagingRunFeedback(messenger, targetName: targetName, error: e);
       }
       return;
+    } finally {
+      _adding.remove(targetName);
     }
     if (!mounted) return;
     showImagingRunFeedback(messenger, targetName: targetName, result: result);
