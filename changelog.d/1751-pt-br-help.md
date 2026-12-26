@@ -2,7 +2,7 @@
 
 - **The help behind the info buttons speaks Brazilian Portuguese** (#1751), in Standard and in Simple: connecting, the profile, the site, optics and filters, focus, polar align, guiding and planning (98 of 226 texts). The name of a button in a help text is the word on that button; a button that is still in English keeps its English name, with the meaning beside it. The other help texts stay English for now.
 - **The two buttons above the sky in Standard's Planning tab, "Tonight's Sky" and "Rotate camera", speak Brazilian Portuguese** (#1751), because help texts name them.
-- **Names on three more pages of Standard speak Brazilian Portuguese** (#1751), as their help does: the question to swap a filter by hand, "Reverse direction" of the rotator, and "Azimuth" and the camera above the picture in Polar Align.
+- **Names on three more pages speak Brazilian Portuguese** (#1751), as their help does: "Reverse direction" of the rotator, "Azimuth" and the camera above the picture in Standard's Polar Align, and "Fill from GPS" on the site page, with its message when you edited the site meanwhile.
 - **The search finds help by its Portuguese and by its English name** (#1751).
 
 ### Fixed (help)
