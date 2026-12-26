@@ -316,4 +316,41 @@ void main() {
       });
     }
   }
+
+  for (final text in [1.0, 2.0]) {
+    testWidgets('at text ${text}x a message over the full picture does not cover the card of a lost rig', (tester) async {
+      for (final size in const [
+        Size(360, 640),
+        _phone,
+        Size(667, 375),
+        Size(844, 390),
+      ]) {
+        final link = RigLink();
+        final shell = await _show(tester, size: size, text: text, link: link);
+        await _tapPicture(tester);
+        final messages = shell.read(simpleMessagesProvider.notifier)
+          ..show(SimpleMessageKind.error, 'The disk is almost full');
+        link.drop();
+        await settle(tester);
+        await tester.pump(const Duration(seconds: 3));
+        await settle(tester);
+        expect(_hint, findsOneWidget, reason: 'the picture is full');
+        final said = tester.getRect(_key('simple-message-${shell.read(simpleMessagesProvider).single.id}'));
+        final card = tester.getRect(_key('simple-rig-card'));
+        expect(said.overlaps(card), isFalse, reason: '${_at(size)}: $said, $card');
+
+        // More than the screen has room for: the card stays in reach.
+        messages
+          ..show(SimpleMessageKind.error, 'The camera does not answer')
+          ..show(SimpleMessageKind.error, 'The mount does not answer');
+        await settle(tester);
+        final small = tester.getRect(_key('simple-rig-card'));
+        expect(small.height, greaterThan(140), reason: '${_at(size)}: $small');
+        expect(small.overlaps(tester.getRect(_hint)), isFalse, reason: _at(size));
+        expect(small.overlaps(tester.getRect(_stop)), isFalse, reason: _at(size));
+        expect(tester.takeException(), isNull);
+        await closeLook(tester, shell);
+      }
+    });
+  }
 }

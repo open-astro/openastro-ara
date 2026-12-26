@@ -2142,6 +2142,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // #1559 — the rig card keeps clear of the strip and the deck. Upright it
     // folds into a bar over the deck, which stays usable; the bar's Connect
     // opens it, never over an open window or popover.
+    // In the full picture it stands between the messages and the words at the
+    // foot; many messages leave it room for its buttons.
+    final fullFoot = stopFoot + _footHeight + AraSpace.s8;
     final rigCard = Positioned(
       left: side
           // On the Sky Map in its corner, clear of the page's buttons.
@@ -2156,10 +2159,14 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                     : railTop)
               : panels
               ? railTop
-              : kSimpleInset),
-      bottom:
-          typingBottom ??
-          (panels ? aboveRow : stopFoot + _footHeight + AraSpace.s8),
+              : math.max(
+                  kSimpleInset,
+                  math.min(
+                    edge + _messagesHeight + AraSpace.s8,
+                    height - fullFoot - 160,
+                  ),
+                )),
+      bottom: typingBottom ?? (panels ? aboveRow : fullFoot),
       child: Center(
         child: SimpleRigCard(
           // Keeps its open address field when typing brings it to the front.
