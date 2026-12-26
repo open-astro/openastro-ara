@@ -400,12 +400,14 @@ public sealed partial class GuiderService : IGuiderMediator {
         var (graceSeconds, window) = ReconnectGraceWindow();
         var deadline = DateTimeOffset.UtcNow + window;
 
-        if (pass is not null) {
+        // A loop: a link that drops again while one pass finishes starts the next (#1185).
+        while (pass is not null) {
             LogMediatorAwaitingRecovery(graceSeconds);
             // RunRecoveryAsync contains its own faults, so the pass task never faults; WhenAny just
             // bounds the wait. The timer is cancelled once the pass wins so it does not stay armed.
             using var timerCts = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var timer = Task.Delay(window, timerCts.Token);
+            var left = deadline - DateTimeOffset.UtcNow;
+            var timer = Task.Delay(left > TimeSpan.Zero ? left : TimeSpan.Zero, timerCts.Token);
             var winner = await Task.WhenAny(pass, timer).ConfigureAwait(false);
             if (winner == timer) {
                 token.ThrowIfCancellationRequested();
@@ -419,10 +421,11 @@ public sealed partial class GuiderService : IGuiderMediator {
                 if (_state == EquipmentConnectionState.Connected && _guider is not null) {
                     return true;
                 }
-                if (_recovering) {
+                if (_recovering && winner == timer) {
                     LogMediatorRecoveryStillRunning(graceSeconds);
                     return false;
                 }
+                pass = _recovering ? _recoveryPassTask : null;
             }
         }
 

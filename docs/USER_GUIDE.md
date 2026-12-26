@@ -625,7 +625,8 @@ Ara assumes you're asleep while it works:
   not ARA's to restart: you get a "Guider connection lost" notification, ARA keeps retrying the
   connection for the same retry window, and reconnects when that machine's guider is back. The
   same rule gates the guider restart action (`POST /api/v1/equipment/guider/restart`), which
-  only restarts the SBC's own guider daemon.
+  only restarts the SBC's own guider daemon. If the SBC does not let Ara restart the guider, a
+  notification says so, and Ara does not claim that it did.
 - **Meridian flips** run a guarded pipeline when flip safety (**Extra care on flips when you are
   away**) is on, the default: a pre-flight check (predicted altitude, mount health, required
   equipment), an in-slew watchdog (stall and timeout), a pier-side check as soon as the flip slew
