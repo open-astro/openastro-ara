@@ -336,8 +336,9 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
           }
         } catch (e) {
           messenger.showSnackBar(SnackBar(
-            content:
-                Text("Couldn't connect ${device.name}: ${failureReason(l10n, e)}"),
+            content: Text(
+              '${l10n.shellGearActionFailed(l10n.shellConnect, device.name)}: ${failureReason(l10n, e)}',
+            ),
             backgroundColor: AraColors.accentError,
           ));
         }

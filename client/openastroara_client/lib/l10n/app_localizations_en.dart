@@ -8884,6 +8884,30 @@ class AppLocalizationsEn extends AppLocalizations {
       'No filter wheel is connected. Connect it, then try again.';
 
   @override
+  String get refusalNotManualFilterWheel =>
+      'The manual filter wheel is not in use, so there is no hand swap to confirm or cancel.';
+
+  @override
+  String get refusalManualWheelNoFilters =>
+      'The manual filter wheel has no filters yet. Name them in Filter wheel settings, then try again.';
+
+  @override
+  String get refusalGuideCameraInUse =>
+      'That is the guide camera, and the guider is using it. Two programs on one camera break guiding. Pick another camera, or disconnect the guider first. To focus the guide camera, use its live focus instead.';
+
+  @override
+  String get refusalOffsetCalibrationNotRunning =>
+      'No focus offset calibration is running, so there is nothing to stop.';
+
+  @override
+  String get refusalOffsetCalibrationNoResults =>
+      'There are no newly measured focus offsets to save or discard.';
+
+  @override
+  String get refusalAutofocusNotRunning =>
+      'No autofocus is running, so there is nothing to cancel.';
+
+  @override
   String get runNowhereToSaveTitle => 'Can\'t save frames';
 
   @override

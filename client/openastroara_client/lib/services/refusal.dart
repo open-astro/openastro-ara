@@ -46,6 +46,12 @@ enum RefusalCause {
   offsetCalibrationManualWheel('offset-calibration-manual-wheel'),
   offsetCalibrationRelativeFocuser('offset-calibration-relative-focuser'),
   offsetCalibrationNoFilter('offset-calibration-no-filter'),
+  offsetCalibrationNotRunning('offset-calibration-not-running'),
+  offsetCalibrationNoResults('offset-calibration-no-results'),
+  autofocusNotRunning('autofocus-not-running'),
+  notManualFilterWheel('not-manual-filter-wheel'),
+  manualWheelNoFilters('manual-wheel-no-filters'),
+  guideCameraInUse('guide-camera-in-use'),
   domeNotOpen('dome-not-open');
 
   const RefusalCause(this.token);

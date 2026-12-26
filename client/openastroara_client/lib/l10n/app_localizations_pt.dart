@@ -8884,6 +8884,30 @@ class AppLocalizationsPt extends AppLocalizations {
       'No filter wheel is connected. Connect it, then try again.';
 
   @override
+  String get refusalNotManualFilterWheel =>
+      'The manual filter wheel is not in use, so there is no hand swap to confirm or cancel.';
+
+  @override
+  String get refusalManualWheelNoFilters =>
+      'The manual filter wheel has no filters yet. Name them in Filter wheel settings, then try again.';
+
+  @override
+  String get refusalGuideCameraInUse =>
+      'That is the guide camera, and the guider is using it. Two programs on one camera break guiding. Pick another camera, or disconnect the guider first. To focus the guide camera, use its live focus instead.';
+
+  @override
+  String get refusalOffsetCalibrationNotRunning =>
+      'No focus offset calibration is running, so there is nothing to stop.';
+
+  @override
+  String get refusalOffsetCalibrationNoResults =>
+      'There are no newly measured focus offsets to save or discard.';
+
+  @override
+  String get refusalAutofocusNotRunning =>
+      'No autofocus is running, so there is nothing to cancel.';
+
+  @override
   String get runNowhereToSaveTitle => 'Can\'t save frames';
 
   @override
@@ -22021,6 +22045,30 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get refusalFilterWheelNotConnected =>
       'Nenhuma roda de filtros está conectada. Conecte-a e tente de novo.';
+
+  @override
+  String get refusalNotManualFilterWheel =>
+      'A roda de filtros manual não está em uso, então não há troca manual para confirmar ou cancelar.';
+
+  @override
+  String get refusalManualWheelNoFilters =>
+      'A roda de filtros manual ainda não tem filtros. Dê nome a eles em Configurações da roda de filtros e tente de novo.';
+
+  @override
+  String get refusalGuideCameraInUse =>
+      'Essa é a câmera de guia, e o guiador a está usando. Dois programas na mesma câmera quebram a guiagem. Escolha outra câmera ou desconecte o guiador primeiro. Para focar a câmera de guia, use o foco ao vivo dela.';
+
+  @override
+  String get refusalOffsetCalibrationNotRunning =>
+      'Nenhuma calibração dos offsets de foco está em andamento, então não há nada para parar.';
+
+  @override
+  String get refusalOffsetCalibrationNoResults =>
+      'Não há offsets de foco recém-medidos para salvar ou descartar.';
+
+  @override
+  String get refusalAutofocusNotRunning =>
+      'Nenhum foco automático está em andamento, então não há nada para cancelar.';
 
   @override
   String get runNowhereToSaveTitle => 'Não é possível salvar os quadros';

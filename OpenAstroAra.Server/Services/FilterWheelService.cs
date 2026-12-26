@@ -15,6 +15,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -222,7 +223,7 @@ public sealed partial class FilterWheelService : IFilterWheelService, IRetainedD
                 $"Position is out of range (0..{(slots!.Count - 1).ToString(System.Globalization.CultureInfo.InvariantCulture)}).");
         }
         if (client is null) {
-            throw new InvalidOperationException("filter wheel is not connected");
+            throw new RefusalException(RefusalCatalog.FilterWheelNotConnected, "filter wheel is not connected");
         }
         var position = request.Position;
         // #1066 — an explicitly requested slot is a deliberate position: it retires the pending

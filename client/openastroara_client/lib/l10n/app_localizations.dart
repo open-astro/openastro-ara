@@ -14645,11 +14645,47 @@ abstract class AppLocalizations {
   /// **'No focuser is connected. Connect it, then try again.'**
   String get refusalFocuserNotConnected;
 
-  /// Refusal (filter-wheel-not-connected): the focus offset calibration was started with no filter wheel connected
+  /// Refusal (filter-wheel-not-connected): the focus offset calibration was started, or a filter picked, with no filter wheel connected
   ///
   /// In en, this message translates to:
   /// **'No filter wheel is connected. Connect it, then try again.'**
   String get refusalFilterWheelNotConnected;
+
+  /// Refusal (not-manual-filter-wheel): a filter swapped by hand was confirmed or cancelled, but another filter wheel, or none, is the selected one
+  ///
+  /// In en, this message translates to:
+  /// **'The manual filter wheel is not in use, so there is no hand swap to confirm or cancel.'**
+  String get refusalNotManualFilterWheel;
+
+  /// Refusal (manual-wheel-no-filters): a filter was picked on a filter wheel turned by hand, and no filter names are saved for it
+  ///
+  /// In en, this message translates to:
+  /// **'The manual filter wheel has no filters yet. Name them in Filter wheel settings, then try again.'**
+  String get refusalManualWheelNoFilters;
+
+  /// Refusal (guide-camera-in-use): the camera picked as the main camera is the one the connected guider uses
+  ///
+  /// In en, this message translates to:
+  /// **'That is the guide camera, and the guider is using it. Two programs on one camera break guiding. Pick another camera, or disconnect the guider first. To focus the guide camera, use its live focus instead.'**
+  String get refusalGuideCameraInUse;
+
+  /// Refusal (offset-calibration-not-running): a cancel of the focus offset calibration while none runs
+  ///
+  /// In en, this message translates to:
+  /// **'No focus offset calibration is running, so there is nothing to stop.'**
+  String get refusalOffsetCalibrationNotRunning;
+
+  /// Refusal (offset-calibration-no-results): a save or discard of the focus offset calibration's results while none has finished, or they were saved or discarded already
+  ///
+  /// In en, this message translates to:
+  /// **'There are no newly measured focus offsets to save or discard.'**
+  String get refusalOffsetCalibrationNoResults;
+
+  /// Refusal (autofocus-not-running): a cancel of autofocus while none runs
+  ///
+  /// In en, this message translates to:
+  /// **'No autofocus is running, so there is nothing to cancel.'**
+  String get refusalAutofocusNotRunning;
 
   /// Title of the dialog when Run is refused because the storage disk is missing or full; the text under it says which
   ///
