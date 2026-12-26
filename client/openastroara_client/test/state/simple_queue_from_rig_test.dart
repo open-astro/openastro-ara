@@ -1159,6 +1159,93 @@ void main() {
     });
   });
 
+  group('a list that is over takes nothing more, so a Start does not run it again,', () {
+    /// This device's list, started and at its end, still the open plan.
+    Future<SimpleRunNotifier> over([
+      SequenceRunState end = SequenceRunState.completed,
+    ]) async {
+      final list = phone.read(simpleRunProvider.notifier);
+      await _queue(phone, _m31, _oiii);
+      expect(await list.start(), isTrue);
+      rig.runs['seq-1'] = end;
+      await phone.read(sequenceRunStateProvider.notifier).refresh();
+      return list;
+    }
+
+    /// The next Start runs only [names], in a plan of their own.
+    Future<void> startsOnly(List<String> names) async {
+      final own = phone.read(simpleRunProvider);
+      expect([for (final t in own.targets) t.name], names);
+      expect(rig.blocks(own.sequenceId!), names);
+      expect(rig.blocks('seq-1'), ['Andromeda Galaxy']);
+      rig.starts.clear();
+      expect(await phone.read(simpleRunProvider.notifier).start(), isTrue);
+      expect(rig.starts, [own.sequenceId]);
+      expect(own.sequenceId, isNot('seq-1'));
+    }
+
+    test('also when it is the open plan', () async {
+      await over();
+      expect(
+        simpleRunPhase(
+          phone.read(simpleRunProvider),
+          phone.read(sequenceRunStateProvider).value,
+        ),
+        SimpleRunPhase.done,
+        reason: 'precondition',
+      );
+      await _queue(phone, _m42, _lrgb);
+      expect(phone.read(selectedSequenceIdProvider), isNot('seq-1'));
+      await startsOnly(['M42']);
+    });
+
+    test('also when the plan that is open is over too', () async {
+      await over();
+      rig.bodies['other'] = const {};
+      rig.runs['other'] = SequenceRunState.completed;
+      phone.read(selectedSequenceIdProvider.notifier).select('other');
+      await pumpEventQueue();
+      await _queue(phone, _m42, _lrgb);
+      await startsOnly(['M42']);
+    });
+
+    test('also when this app has not heard of its end', () async {
+      await over(SequenceRunState.running);
+      rig.runs['seq-1'] = SequenceRunState.stopped;
+      await _queue(phone, _m42, _lrgb);
+      await startsOnly(['M42']);
+    });
+
+    test('a mosaic too', () async {
+      final list = await over();
+      const mosaic = SimpleMosaic(
+        name: 'M 33',
+        raDeg: 23.46,
+        decDeg: 30.66,
+        rotationDeg: 0,
+        panels: [(raDeg: 23, decDeg: 30.66), (raDeg: 24, decDeg: 30.66)],
+      );
+      expect(await list.addMosaic(mosaic), isTrue);
+      await startsOnly(['M 33 1/2', 'M 33 2/2']);
+    });
+
+    test('but it stays when there is nothing to plan the new target with', () async {
+      final list = await over();
+      phone.read(planetariumSelectionProvider.notifier).set(_m42);
+      phone.read(simpleRunPlanProvider.notifier).load(const []);
+      expect(await list.create(), isFalse);
+      final own = phone.read(simpleRunProvider);
+      expect((own.sequenceId, own.targets.single.name), ('seq-1', 'Andromeda Galaxy'));
+      expect(own.error, isNotNull);
+    });
+
+    test('and the same target can be shot once more', () async {
+      await over();
+      await _queue(phone, _m31, _lrgb);
+      await startsOnly(['Andromeda Galaxy']);
+    });
+  });
+
   test('with another plan open, a change to the list that runs goes to the run', () async {
     await _queue(phone, _m31, _oiii);
     await _queue(phone, _m42, _lrgb);

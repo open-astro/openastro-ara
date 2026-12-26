@@ -1297,12 +1297,12 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
 
   /// A list whose run is over takes no more targets: what is added now makes a
   /// new list, or the next Start would run the whole old one again. The rig is
-  /// asked only while another plan's run is open: then nothing here follows the
-  /// run of the list (#1185). False, with the reason, when it does not say.
+  /// asked: the run followed here can be another plan's, and this app may not
+  /// have heard of the end (#1185). False, with the reason, when it does not say.
   Future<bool> _leaveEndedList() async {
     final id = state.sequenceId;
     final api = ref.read(sequenceApiProvider);
-    if (id == null || api == null || _otherOpenRun(id) == null) return true;
+    if (id == null || api == null) return true;
     final SequenceRunState? run;
     try {
       run = (await runOnRig(api, id))?.state;
@@ -1327,7 +1327,6 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final framing = ref.read(planFramingProvider);
     if (sel == null || state.busy) return false;
     final steps = await _loadRows();
-    if (!await _leaveEndedList() || state.busy) return false;
     // No rows: the imaging defaults are not loaded, so there is no sub to
     // plan with (ADR 0015).
     if (steps.isEmpty) {
@@ -1336,6 +1335,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       );
       return false;
     }
+    if (!await _leaveEndedList() || state.busy) return false;
     final framed = simpleFramingFits(framing, sel) ? framing : null;
     // One block per name (the rig finds a target's block by it): a queued
     // target isn't added again; Start now moves it to the front instead.
@@ -1462,11 +1462,11 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final n = mosaic.panels.length;
     if (state.busy || n < 2) return false;
     final steps = await _loadRows();
-    if (!await _leaveEndedList() || state.busy) return false;
     if (steps.isEmpty) {
       state = state.copyWith(error: l.settingsSectionNotLoaded);
       return false;
     }
+    if (!await _leaveEndedList() || state.busy) return false;
     final names = [for (var i = 0; i < n; i++) '${mosaic.name} ${i + 1}/$n'];
     // One block per name: a mosaic already queued is not added again.
     if (state.targets.any((t) => names.contains(t.name))) {
