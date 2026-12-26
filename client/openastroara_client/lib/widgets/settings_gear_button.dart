@@ -25,7 +25,11 @@ class SettingsGearButton extends ConsumerWidget {
         child: Icon(open ? Icons.settings : Icons.settings_outlined,
             size: 22, color: open ? AraColors.accentInfo : null),
       ),
-      tooltip: withUpdate(ref, 'Settings', context.l10n.softwareReady),
+      tooltip: withUpdate(
+        ref,
+        context.l10n.appShellTabSettings,
+        context.l10n.softwareReady,
+      ),
       onPressed: () =>
           ref.read(selectedTabIndexProvider.notifier).select(kOptionsTabIndex),
     );

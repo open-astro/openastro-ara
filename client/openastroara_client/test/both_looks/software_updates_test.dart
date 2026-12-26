@@ -87,6 +87,14 @@ void main() {
       final app = await _app(tester, look, box, link, size: size);
       expect(find.byTooltip('Settings. An update is ready'), findsOneWidget, reason: why);
       expect(_key('update-dot'), findsWidgets, reason: why);
+      if (look == Look.phone && size == null) {
+        await _tap(tester, find.byTooltip('Settings. An update is ready'));
+        double arrow(String row) => tester
+            .getRect(find.descendant(of: _key(row), matching: find.byIcon(Icons.chevron_right)))
+            .right;
+        expect(arrow('simple-software'), arrow('simple-all-settings'));
+        await _tap(tester, find.byTooltip('Settings. An update is ready'));
+      }
 
       await _openPage(tester, look);
       for (final text in ['This app', 'Ara Server with Ara Solver', '0.9.0', 'New: 0.9.1', 'Ara Guider', '3.1.0', 'AlpacaBridge', '7.1.0', 'New: 7.2.0']) {
@@ -229,6 +237,9 @@ void main() {
       await settle(tester);
       expect(find.text('Software e atualizações'), findsWidgets, reason: why);
       expect(find.text('Software & updates'), findsNothing, reason: why);
+      if (look == Look.full) {
+        expect(find.byTooltip('Configurações. Há uma atualização'), findsOneWidget);
+      }
       await closeLook(tester, app);
     }
   });
