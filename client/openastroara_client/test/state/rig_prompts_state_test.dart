@@ -276,6 +276,8 @@ void main() {
       ],
     );
     addTearDown(c.dispose);
+    // Another part of the app has read the wheel by then.
+    await c.read(filterWheelProvider.future);
     c.listen(rigPromptsProvider, (_, _) {});
     await pumpEventQueue();
   }
@@ -598,6 +600,12 @@ void main() {
       wheel.now(_Wheel.waits(1));
       await pumpEventQueue();
       expect(prompts(), isEmpty);
+      wheel.now(null);
+      swapEvent(1, name: 'Ha', current: 'L');
+      await pumpEventQueue();
+      wheel.unread();
+      await pumpEventQueue();
+      expect(prompts(), [swapToHa], reason: 'heard of, and never read');
     });
 
     test('is never asked for a wheel with a motor', () async {

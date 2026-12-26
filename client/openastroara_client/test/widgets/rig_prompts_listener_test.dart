@@ -199,6 +199,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(prompts.calls, ['in 1']);
     expect(install, findsOneWidget, reason: 'it goes when the wheel says so');
+    expect(find.textContaining("Couldn't confirm"), findsNothing);
     await tester.tap(find.text('Cancel swap'));
     await tester.pumpAndSettle();
     expect(prompts.calls, ['in 1', 'cancel']);
