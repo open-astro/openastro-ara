@@ -119,6 +119,12 @@ public static class SequenceEndpoints {
         if (camera.StoreRefusal() is { } noStore) {
             return Results.Problem(title: NoStoreProblemTitle, detail: noStore, statusCode: StatusCodes.Status409Conflict);
         }
+        // #1362 — a swap made since the devices connected is caught before the first frame: the profile's
+        // driver-reported facts and the derived calibrations are current when the run reads them. It can take
+        // seconds, so it comes before the checks: another plan's run may end meanwhile (#1185).
+        if (identity is not null) {
+            await identity.ReconcileConnectedAsync(ct).ConfigureAwait(false);
+        }
         // A Start on a run that is already under way (a second press, or a retry with the same Idempotency-Key whose
         // first reply was lost) gets StartAsync's 202 replay: the pose check below is for a run that would begin now.
         // While another plan's run is, StartAsync refuses by that plan's name: "press Home" would move the mount under it.
@@ -129,11 +135,6 @@ public static class SequenceEndpoints {
                 && await telescope.PositionUnverifiedRefusalAsync(ct).ConfigureAwait(false) is { } unverified
                 && await svc.PlanMovesMountAsync(id, ct).ConfigureAwait(false)) {
             throw unverified;
-        }
-        // #1362 — a swap made since the devices connected is caught before the first frame: the profile's
-        // driver-reported facts and the derived calibrations are current when the run reads them.
-        if (identity is not null) {
-            await identity.ReconcileConnectedAsync(ct).ConfigureAwait(false);
         }
         return Results.Accepted(value: await svc.StartAsync(id, request, key, ct));
     }

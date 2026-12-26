@@ -131,6 +131,29 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task Another_run_that_ends_while_the_gear_is_read_leaves_the_pose_check_in_place() {
+            // #1185 — another plan's run was still stopping, so its own refusal was due. It ends during the gear read
+            // (up to 5 s, and 5 s for the guider), and then nothing but the pose check stands before the start.
+            var id = Guid.NewGuid();
+            var stopping = true;
+            var sequencer = new Mock<ISequencerService>(MockBehavior.Strict);
+            sequencer.SetupGet(s => s.HasUnfinishedRun).Returns(() => stopping);
+            sequencer.Setup(s => s.PlanMovesMountAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            sequencer.Setup(s => s.StartAsync(id, Start, null, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new OperationAcceptedDto(Guid.NewGuid(), "sequencer.start", DateTimeOffset.UtcNow, null));
+            var gear = new Mock<IEquipmentIdentityReconciler>();
+            gear.Setup(g => g.ReconcileConnectedAsync(It.IsAny<CancellationToken>()))
+                .Returns(() => { stopping = false; return Task.CompletedTask; });
+
+            var refusal = await Assert.ThrowsAsync<RefusalException>(() => SequenceEndpoints.StartSequenceAsync(id, Start, null,
+                sequencer.Object, NoReadout().Object, Disk().Object, CancellationToken.None, gear.Object, Unverified().Object));
+
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.MountPositionUnverified));
+            sequencer.Verify(s => s.StartAsync(It.IsAny<Guid>(), It.IsAny<SequenceStartRequestDto>(), It.IsAny<string?>(),
+                It.IsAny<CancellationToken>()), Times.Never, "never started");
+        }
+
+        [Test]
         public async Task A_plan_that_does_not_move_the_mount_starts_with_an_unverified_position() {
             // Darks, flats on a panel, imaging where the scope already points: nothing to refuse.
             var id = Guid.NewGuid();
