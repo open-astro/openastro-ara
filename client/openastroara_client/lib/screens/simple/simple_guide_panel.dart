@@ -218,6 +218,27 @@ Future<void> simpleGuideRun(
   }
 }
 
+/// A run images already (a paused one too); one that waits for dark has not
+/// started.
+bool _imaging(WidgetRef ref) => ref.watch(
+  simpleRunProvider.select(
+    (r) =>
+        r.started && !(r.startAt?.isAfter(ref.read(clockProvider)()) ?? false),
+  ),
+);
+
+/// Preflight's Guide step before imaging: the plan starts guiding at its
+/// target, so nothing there asks the person to.
+bool simplePlanStartsGuiding(WidgetRef ref) =>
+    ref.watch(simplePreflightProvider) == SimplePreflightStep.guide &&
+    !_imaging(ref) &&
+    // What the queue holds, not Plan's switch for the next target.
+    ref.watch(
+      simpleRunProvider.select(
+        (r) => r.targets.where((t) => !t.calibration).firstOrNull?.guide ?? true,
+      ),
+    );
+
 /// Guide mode's panel: what the guider is doing, the RMS, and how often
 /// the plans dither.
 class SimpleGuidePanel extends ConsumerWidget {
@@ -250,29 +271,27 @@ class SimpleGuidePanel extends ConsumerWidget {
     final dec = guiding ? g!.rmsDecArcsec : null;
     // Preflight's Guide step, the last before imaging: its Done starts it, and
     // the plan then starts guiding. Not over a calibration under way, and not
-    // over a run that already images (a paused one too): that start is past.
-    // One that waits for dark has not started.
-    final imaging = ref.watch(
-      simpleRunProvider.select(
-        (r) =>
-            r.started &&
-            !(r.startAt?.isAfter(ref.read(clockProvider)()) ?? false),
-      ),
-    );
-    final inPreflight =
-        ref.watch(simplePreflightProvider) == SimplePreflightStep.guide;
-    // What the queue holds, not Plan's switch for the next target.
-    final planGuides = ref.watch(
-      simpleRunProvider.select(
-        (r) => r.targets.where((t) => !t.calibration).firstOrNull?.guide ?? true,
-      ),
+    // over a run that already images: that start is past.
+    final byItself = simplePlanStartsGuiding(ref);
+    final tuning = ref.watch(
+      guidingTuneProvider.select((s) => s.tune.isRunning),
     );
     final preflightDone =
-        inPreflight &&
-        (guiding || (!active && !imaging)) &&
+        ref.watch(simplePreflightProvider) == SimplePreflightStep.guide &&
+        (guiding || (!active && !_imaging(ref))) &&
         pending == null &&
-        !ref.watch(guidingTuneProvider.select((s) => s.tune.isRunning)) &&
+        !tuning &&
         simplePreflightNext(ref, after: SimplePreflightStep.guide) == null;
+    // Before it runs, once connected: what comes next, or what is wrong. The
+    // Guiding step's own card says what that does.
+    final line = connected && !active && pending == null
+        ? g.outOfStepReason ??
+              (byItself
+                  ? l10n.preflightGuidingWithImaging
+                  : tuning
+                  ? null
+                  : l10n.guideTapShutter)
+        : null;
     if (PhoneLook.sidewaysOf(context)) {
       return _Sideways(
         key: const Key('simple-guide-panel'),
@@ -280,13 +299,7 @@ class SimpleGuidePanel extends ConsumerWidget {
         onResume: () => _resume(ref),
         every: every,
         onDither: (by) => _stepDither(context, ref, by),
-        // Before it runs, once connected: what comes next, or what is wrong.
-        line: connected && !active && pending == null
-            ? g.outOfStepReason ??
-                  (inPreflight && planGuides && !imaging
-                      ? l10n.preflightGuidingWithImaging
-                      : l10n.guideTapShutter)
-            : null,
+        line: line,
         preflightDone: preflightDone
             ? FilledButton(
                 key: const Key('simple-guide-preflight-done'),
@@ -304,14 +317,7 @@ class SimpleGuidePanel extends ConsumerWidget {
               busy: ref.watch(simpleRunProvider.select((r) => r.busy)),
               onResume: () => _resume(ref),
             ),
-            if (connected && !active && pending == null)
-              Text(
-                g.outOfStepReason ??
-                    (inPreflight && planGuides && !imaging
-                        ? l10n.preflightGuidingWithImaging
-                        : l10n.guideTapShutter),
-                style: AraText.caption,
-              ),
+            if (line != null) Text(line, style: AraText.caption),
             if (!connected)
               Text(l10n.guideConnectFirst, style: AraText.caption),
             if (preflightDone)

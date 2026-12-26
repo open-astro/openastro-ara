@@ -41,6 +41,14 @@ class SimpleFocusScreen extends SimpleScreen {
   Widget get shutter => const SimpleFocusShutter();
 
   @override
+  String? hint(BuildContext context, WidgetRef ref) {
+    final action = simpleFocusAction(context, ref);
+    // Off without a reason: the rig is being asked.
+    final asked = action.onPressed == null && action.whyOff == null;
+    return action.running || asked ? null : action.hint;
+  }
+
+  @override
   String caption(BuildContext context, WidgetRef ref) => simpleFocusSummary(ref);
 
   /// The run's frame, measured stars circled, when asked; Manual's Bahtinov
