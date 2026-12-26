@@ -3191,6 +3191,27 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 ---
 
+## 2026-12-25 — The guider's guide logs: `GET /equipment/guider/logs` and `/logs/{name}`
+
+**Endpoint(s) or area:** new `GET /api/v1/equipment/guider/logs` (a list of `GuiderLogDto`) and `GET /api/v1/equipment/guider/logs/{name}` (the log as `text/plain`).
+
+**Decision:**
+- The list holds the `PHD2_GuideLog_*.txt` files of the guider's log folder (`/var/lib/openastro-guider/PHD2`, the bug report's folder): `name`, `size_bytes`, `modified_utc`, the one written to last first. The guider's debug logs and links are left out.
+- `name` is the key to read a log with. Only a name from the list opens a file, letter for letter; anything else is a 404. So no path, `..` or link leads out of the folder.
+- A folder that does not exist is an empty list (no guider on this host, or it never guided). A folder that Ara may not read is a 500 with the type `https://openastro.net/errors/guide-logs-unreadable`, on both routes, never an empty list.
+- One log is the text up to what the guider had written when the client asked: the guider adds a line for every guide frame, also while the log is sent. It is packed with gzip for a client that sends `Accept-Encoding: gzip` (`Content-Encoding: gzip`), and plain for any other.
+- The daemon does not read the log's content. The client does (`Phd2GuideLog`, `GuideLogStats`): one parser, also for a log that the user loads from a file.
+
+**Reasoning:** The app keeps only the last 1200 guide points and starts again with each session, so numbers over a whole session, and anything of an earlier night, need the guider's own log. #1874 asked for `/api/v1/guider/logs`; every other guider route is under `/api/v1/equipment/guider`, so these are too.
+
+**Compatibility:** additive. On an older daemon the list is a 404, and the app says that Ara on the rig needs an update.
+
+**Spec ref:** `OpenAstroAra.Server/Services/GuiderLogService.cs`, `OpenAstroAra.Server/Endpoints/GuiderLogEndpoints.cs`; tests `GuiderLogServiceTest`, `GuiderLogEndpointsTest`.
+
+**Related:** #1874, #1995.
+
+---
+
 ## 2026-12-25 — What holds a restart when idle: all that `GET /server/busy` counts but tracking; work inside the notice queues it again (#1951)
 
 **Endpoint(s) or area:** `POST` and `DELETE /api/v1/server/restart-on-idle`, `pending_restart` of `GET /api/v1/server/state`, and the event `server.restart_pending`. No field changes.

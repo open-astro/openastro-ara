@@ -172,4 +172,15 @@ void main() {
     expect(s.verdict.steadyDriftAxis, isNull);
     expect(s.verdict.weakerAxis, GuideAxis.ra);
   });
+
+  test('the axes are about even until one is a quarter worse', () {
+    GuideAxis? weaker(double ra, double dec) => GuideLogStats.compute([
+      for (var i = 0; i < 8; i++)
+        _f(i, i.isEven ? ra : -ra, i.isEven ? dec : -dec),
+    ]).verdict.weakerAxis;
+    expect(weaker(0.6, 0.5), isNull);
+    expect(weaker(0.5, 0.6), isNull);
+    expect(weaker(0.7, 0.5), GuideAxis.ra);
+    expect(weaker(0.5, 0.7), GuideAxis.dec);
+  });
 }
