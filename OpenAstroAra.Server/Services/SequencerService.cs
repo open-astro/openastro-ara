@@ -116,7 +116,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // #1589 — Resume after a failed flip reads the mount, and asks the safety monitor and the safety
             // reaction (monitor and weather limits together) before it moves the mount.
             Func<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator?>? telescopeResolver = null,
-            Func<OpenAstroAra.Equipment.Interfaces.Mediator.ISafetyMonitorMediator?>? safetyMonitorResolver = null,
+            Func<OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole?>? safetyMonitorResolver = null,
             Func<SafetyReactionService?>? safetyReactionResolver = null,
             // 2026-12-03 — the mount service: a user's Resume re-arms its tracking watch, and turns tracking
             // back on after a tracking_lost hold.

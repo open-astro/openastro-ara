@@ -54,6 +54,16 @@ class WsEvent {
     );
   }
 
+  /// The typed payload, read by the generated class's `fromJson` (ws_event_types.dart),
+  /// or null when a field is missing or has the wrong type: the listener ignores that event.
+  T? payloadAs<T extends Object>(T Function(Map<String, dynamic>) fromJson) {
+    try {
+      return fromJson(payload);
+    } on TypeError {
+      return null;
+    }
+  }
+
   static DateTime _parseTs(dynamic ts) {
     if (ts is String) {
       return DateTime.tryParse(ts) ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);

@@ -29,8 +29,7 @@ namespace OpenAstroAra.Server.Services.Equipment;
 
 /// <summary>
 /// §38k-10 — headless no-op stub for <see cref="ITelescopeMediator"/>.
-/// Matches <see cref="HeadlessSafetyMonitorMediator"/>'s pattern: every
-/// operation returns a "not connected" / "didn't succeed" sentinel; events
+/// Every operation returns a "not connected" / "didn't succeed" sentinel; events
 /// are declared but never fired. Used by the daemon's
 /// <see cref="HeadlessSequencerFactory"/> to construct telescope-bound
 /// sequence-item prototypes (<see cref="OpenAstroAra.Sequencer.SequenceItem.Telescope.SetTracking"/>)

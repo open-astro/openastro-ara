@@ -102,7 +102,7 @@ class ExposureActivityNotifier extends Notifier<ExposureActivity?> {
   /// exposure's id, for all three: a stale frame registering late (the §28.8
   /// orphan scan) or a late failed for an earlier exposure must not kill a
   /// live timer.
-  void _endIfCurrent(Object? id) {
+  void _endIfCurrent(String? id) {
     final current = state;
     if (current != null && id == current.frameId) _end();
   }
@@ -150,7 +150,7 @@ class ExposureActivityNotifier extends Notifier<ExposureActivity?> {
           }
           _endIfCurrent(id);
         case WsEventTypes.frameComplete:
-          _endIfCurrent(event.payload['frame_id']);
+          _endIfCurrent(event.payloadAs(FrameCompletePayload.fromJson)?.frameId);
       }
     });
     // A dropped link means we may never hear the complete event; a frozen

@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/ws_event_types.dart';
 import '../../services/frames_api.dart';
 import '../saved_server_state.dart';
 import '../ws/ws_providers.dart';
@@ -18,9 +19,9 @@ class LastCapturedFrameId extends Notifier<String?> {
     // imaged, 2026-10-03). "Take One" still sets it directly below.
     ref.listen(wsEventsProvider, (prev, next) {
       final event = next.asData?.value;
-      if (event == null || event.type != 'frame.complete') return;
-      final frameId = event.payload['frame_id'];
-      if (frameId is String && frameId.isNotEmpty) state = frameId;
+      if (event == null || event.type != WsEventTypes.frameComplete) return;
+      final frameId = event.payloadAs(FrameCompletePayload.fromJson)?.frameId ?? '';
+      if (frameId.isNotEmpty) state = frameId;
     });
     return null;
   }
