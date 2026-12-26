@@ -285,6 +285,7 @@ class InlineNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final words = Text(text, style: theme.textTheme.bodyMedium);
     return Container(
       padding: AraBreakpoints.isShort(context)
           ? const EdgeInsets.fromLTRB(14, 8, 14, 8)
@@ -297,8 +298,14 @@ class InlineNotice extends StatelessWidget {
         children: [
           Icon(icon, size: 18, color: tint),
           const SizedBox(width: 10),
-          Expanded(child: Text(text, style: theme.textTheme.bodyMedium)),
-          if (action != null) ...[const SizedBox(width: 10), action!],
+          Expanded(
+            // On a narrow card the action goes under the text, which needs the width.
+            child: action == null
+                ? words
+                : LayoutBuilder(builder: (context, c) => c.maxWidth < 420
+                    ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [words, action!])
+                    : Row(children: [Expanded(child: words), const SizedBox(width: 10), action!])),
+          ),
         ],
       ),
     );

@@ -282,10 +282,11 @@ class MainFocusCard extends ConsumerWidget {
     final apiAvailable = ref.watch(autofocusApiProvider) != null;
     final measured = run.probes.any((p) => p.kept) || run.fit != null;
     final hasData = measured || live.frame != null;
-    final nothingMeasured = EmptyState(
+    Widget nothingMeasured([double height = 180]) => EmptyState(
       icon: Icons.center_focus_weak,
       title: l10n.focusNothingMeasured,
       message: l10n.focusNothingMeasuredDetail,
+      height: height,
     );
 
     final subheadParts = <String>[
@@ -374,7 +375,7 @@ class MainFocusCard extends ConsumerWidget {
           ],
           if (!hasData && !run.isRunning) ...[
             FitFill(child: run.isFailed || run.isCancelled
-                ? nothingMeasured
+                ? nothingMeasured()
                 : EmptyState(
                     icon: Icons.center_focus_weak,
                     title: l10n.focusNoRunYet,
@@ -395,10 +396,10 @@ class MainFocusCard extends ConsumerWidget {
             SizedBox(height: AraBreakpoints.isShort(context) ? 12 : 16),
             FitFill(child: FitBand(builder: (context, width, height) {
               // A picture with too few stars to measure leaves no curve: the
-              // advice takes its place.
-              final chart = !measured && (run.isFailed || run.isCancelled)
-                  ? nothingMeasured
-                  : VCurveChart(run: run);
+              // advice takes its place, as high as large text needs.
+              Widget chart(double h) => !measured && (run.isFailed || run.isCancelled)
+                  ? nothingMeasured(h)
+                  : SizedBox(height: h, child: VCurveChart(run: run));
               Widget frame(double h) => FocusFrameView(
                 frame: live.frame,
                 height: h,
@@ -424,16 +425,12 @@ class MainFocusCard extends ConsumerWidget {
                 final h = math.min(band, frameWidth * 0.75);
                 return Align(
                   alignment: Alignment.topCenter,
-                  child: SizedBox(
-                    height: h,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: chart),
-                        const SizedBox(width: 16),
-                        SizedBox(width: frameWidth, child: frame(h)),
-                      ],
-                    ),
+                  child: Row(
+                    children: [
+                      Expanded(child: chart(h)),
+                      const SizedBox(width: 16),
+                      SizedBox(width: frameWidth, child: frame(h)),
+                    ],
                   ),
                 );
               }
@@ -443,7 +440,7 @@ class MainFocusCard extends ConsumerWidget {
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox(height: each, child: chart),
+                  chart(each),
                   const SizedBox(height: 12),
                   frame(math.min(each, width * 0.75)),
                 ],

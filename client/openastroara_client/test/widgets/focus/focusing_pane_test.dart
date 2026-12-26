@@ -946,6 +946,41 @@ void main() {
         expect(view.expandToInclude(t.getRect(find.text('em 10150 · HFR 1,42'))), view);
         expect(t.takeException(), isNull);
       });
+
+      for (final width in const [382.0, 1108.0]) {
+        testWidgets('the advice after a run that measured nothing has room at large text in Brazilian Portuguese, ${width.toInt()} px page', (t) async {
+          final pane = await _window(t, Size(width + 362, 860));
+          t.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+          const failed = AutofocusRun(state: AutofocusRunStates.failed, reason: 'no probe had measurable stars', probes: [
+            AutofocusProbe(index: 1, phase: 'coarse', position: 10000, hfr: 0, stars: 1, kept: false),
+          ]);
+          await t.pumpWidget(_harness(locale: _ptBr, autofocus: AutofocusLive(run: failed, frame: picture), pane: pane));
+          await settle(t);
+          expect(t.takeException(), isNull);
+          expect(t.getRect(find.textContaining('Nenhum ponto teve estrelas')).bottom, lessThanOrEqualTo(t.getRect(find.byType(DetailsDisclosure)).top));
+        });
+      }
+
+      testWidgets('the notice to focus the main telescope first is readable on a narrow card in Brazilian Portuguese', (t) async {
+        final pane = await _window(t, const Size(744, 1133));
+        addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+        for (final textScale in const [1.0, 2.0]) {
+          t.platformDispatcher.textScaleFactorTestValue = textScale;
+          await t.pumpWidget(const SizedBox());
+          await t.pumpWidget(_harness(locale: _ptBr, oag: true, pane: pane));
+          await settle(t);
+          await t.ensureVisible(find.text('Câmera de guiagem')); // the tabs scroll at large text
+          await settle(t);
+          await t.tap(find.text('Câmera de guiagem'));
+          await settle(t);
+          expect(t.takeException(), isNull, reason: 'at $textScale x text');
+          final notice = find.widgetWithText(InlineNotice, 'Já está em foco');
+          final words = t.renderObject<RenderParagraph>(find.descendant(of: notice, matching: find.textContaining('Foque o telescópio')));
+          expect(words.size.width, greaterThan(t.getSize(notice).width * 0.7), reason: 'the sentence has the width of the notice at $textScale x text');
+          expect(words.size.width, greaterThanOrEqualTo(words.getMinIntrinsicWidth(double.infinity)), reason: 'no word is broken at $textScale x text');
+        }
+      });
     });
   });
 }
