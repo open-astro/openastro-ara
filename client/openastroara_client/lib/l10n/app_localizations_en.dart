@@ -8741,7 +8741,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noticeSkyFlatsOtherPlanDetail =>
-      'Both would use the telescope and the camera, so Ara does not take them. You can start them from Calibration when the other plan is over.';
+      'You can start them from Calibration when the other plan is over.';
 
   @override
   String get rigNoticesReview => 'Review';

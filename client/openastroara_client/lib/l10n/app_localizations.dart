@@ -14373,7 +14373,7 @@ abstract class AppLocalizations {
   /// The text under noticeSkyFlatsOtherPlan
   ///
   /// In en, this message translates to:
-  /// **'Both would use the telescope and the camera, so Ara does not take them. You can start them from Calibration when the other plan is over.'**
+  /// **'You can start them from Calibration when the other plan is over.'**
   String get noticeSkyFlatsOtherPlanDetail;
 
   /// Button on a message: opens the list of the rig's notifications

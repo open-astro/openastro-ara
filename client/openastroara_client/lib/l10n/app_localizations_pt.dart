@@ -8741,7 +8741,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get noticeSkyFlatsOtherPlanDetail =>
-      'Both would use the telescope and the camera, so Ara does not take them. You can start them from Calibration when the other plan is over.';
+      'You can start them from Calibration when the other plan is over.';
 
   @override
   String get rigNoticesReview => 'Review';
@@ -20293,7 +20293,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get noticeSkyFlatsOtherPlanDetail =>
-      'Os dois usariam o telescópio e a câmera, então o Ara não faz esses flats. Você pode começá-los em Calibração quando o outro plano terminar.';
+      'Você pode começá-los em Calibração quando o outro plano terminar.';
 
   @override
   String get rigNoticesReview => 'Ver';
