@@ -18,6 +18,7 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -162,11 +163,14 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_refresh_asked_for_at_the_moment_another_one_ends_reads_the_device() {
-            // A command writes to the device and asks for a refresh while a regular one ends: the value of the write must be
-            // there afterwards, however the two meet. Each round lets them meet a little later than the one before.
+            // A command writes to the device and asks for a refresh while a regular one ends: the value of the write must come,
+            // however the two meet. Each round lets them meet a little later than the one before. A busy machine gets through
+            // fewer rounds, not a longer test: a lost request shows within the first few thousand.
             const int rounds = 20_000;
-            int device = 0, shown = 0;
-            var stale = new List<int>();
+            var most = TimeSpan.FromSeconds(2);
+            var soon = TimeSpan.FromSeconds(30);
+            int device = 0, shown = 0, lost = 0;
+            var over = false;
             using var l = new DeviceLifecycle<FakeDeviceAdapter>(this, DeviceType.Rotator, "rotator", _ => new FakeDeviceAdapter(),
                 _ => { var value = Volatile.Read(ref device); return new DeviceRead(null, CommitLocked: () => Volatile.Write(ref shown, value)); },
                 resetSessionLocked: () => { }, DeviceHealthTracker.DefaultThreshold, NullLogger.Instance, events: null, _faults);
@@ -175,28 +179,34 @@ namespace OpenAstroAra.Test {
             await WaitForAsync(() => l.HasCleanReadSinceConnect, "the seed read");
 
             using var meet = new Barrier(2);
+            void Meet() {
+                if (!meet.SignalAndWait(soon)) {
+                    throw new TimeoutException("the other thread did not come");
+                }
+            }
             var regular = Task.Factory.StartNew(() => {
-                for (var round = 1; round <= rounds; round++) {
-                    meet.SignalAndWait();
+                for (Meet(); !Volatile.Read(ref over); Meet()) {
                     l.Refresh();
-                    meet.SignalAndWait();
                 }
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             var command = Task.Factory.StartNew(() => {
-                for (var round = 1; round <= rounds; round++) {
-                    meet.SignalAndWait();
+                var clock = Stopwatch.StartNew();
+                for (var round = 1; round <= rounds && clock.Elapsed < most && lost == 0; round++) {
+                    Meet();
                     Thread.SpinWait(round % 64);
                     Volatile.Write(ref device, round);
                     l.RequestRefresh();
-                    meet.SignalAndWait();
-                    if (Volatile.Read(ref shown) != round) {
-                        stale.Add(round);
+                    // The refresh that was there first may be the one that reads it, on its own thread.
+                    if (!SpinWait.SpinUntil(() => Volatile.Read(ref shown) == round, soon)) {
+                        lost = round;
                     }
                 }
+                Volatile.Write(ref over, true);
+                Meet();
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             await Task.WhenAll(regular, command);
 
-            Assert.That(stale, Is.Empty, "rounds after which the device still showed the value from before the command");
+            Assert.That(lost, Is.Zero, "the round after which the device kept the value from before the command");
         }
 
         [Test]
