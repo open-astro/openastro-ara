@@ -23,7 +23,7 @@ namespace OpenAstroAra.Server.Services;
 /// the routine, and a PUT of the whole document must never be refused over a field the user cannot
 /// reach. One table, used by <c>PUT /profile/polar-align</c> and by every read in the service.</summary>
 public static class PolarAlignSettingsClamp {
-    /// <summary>The total RA spread of a measurement's three points (two turns of half of it): 20° is NINA's.</summary>
+    /// <summary>The total RA spread of a measurement's points: 20° is NINA's.</summary>
     public const double MinTurnSpreadDeg = 20.0;
     /// <summary>90° from Home is the counterweight level: never more.</summary>
     public const double MaxTurnSpreadDeg = 90.0;

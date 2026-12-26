@@ -37,10 +37,15 @@ namespace OpenAstroAra.Server.Services;
 /// </summary>
 public sealed class CoalescingAsyncPublisher {
     private readonly Func<Task> _publish;
-    private int _publishing;          // 1 = a pump owns the publish loop
-    private int _pending;             // 1 = a poke arrived that no publish has consumed yet
-    private int _sealed;              // 1 = no further publishes accepted (terminal ordering)
-    private volatile Task? _pumpTask; // the live pump, for DrainAsync to await
+
+    // One lock for the three, so a poke and the pump's end cannot pass each other. They were
+    // separate flags once: a processor may read the next flag before its write of the last one
+    // is seen, and a poke in that gap was left with no pump. The drain then waited for ever,
+    // and a finished run stayed "running". Never held while a publish runs.
+    private readonly object _gate = new();
+    private bool _pending;                  // a poke arrived that no publish has consumed yet
+    private bool _sealed;                   // no further publishes accepted (terminal ordering)
+    private TaskCompletionSource? _running; // there while a pump runs; completed when it ends
 
     public CoalescingAsyncPublisher(Func<Task> publish) {
         _publish = publish ?? throw new ArgumentNullException(nameof(publish));
@@ -51,77 +56,59 @@ public sealed class CoalescingAsyncPublisher {
     /// delegate's synchronous prefix cheap (the sequencer's EmitAsync only builds
     /// a small JSON payload before its first await).</summary>
     public void Poke() {
-        if (Volatile.Read(ref _sealed) == 1) {
-            // Sealed: a late tick (Progress<T> queues callbacks to the thread pool,
-            // so ticks can land after the run has ended — the #648 lesson) must not
-            // race a publish past the terminal event.
-            return;
+        lock (_gate) {
+            if (_sealed) {
+                // A late tick (Progress<T> queues callbacks to the thread pool, so ticks
+                // can land after the run has ended — the #648 lesson) must not race a
+                // publish past the terminal event.
+                return;
+            }
+            _pending = true;
+            if (_running is not null) {
+                return; // it looks at _pending once more before it ends
+            }
+            _running = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
-        // Pending FIRST, then try to acquire: a concurrent pump that just consumed
-        // pending will either see this one in its loop check, or the release-recheck
-        // below restarts it — a poke can never be lost between the two flags.
-        // Interlocked (full fence), NOT Volatile.Write: the seal re-check below is
-        // the store→load half of a Dekker pair with SealAndDrainAsync's
-        // seal-store→pending-load, and acquire/release alone permits the StoreLoad
-        // reordering that would let both sides miss each other (r2).
-        Interlocked.Exchange(ref _pending, 1);
-        if (Volatile.Read(ref _sealed) == 1) {
-            // r2 TOCTOU close: the seal landed between the fast-path check above and
-            // our pending-store. The drain loop may be spinning on our pending flag —
-            // clear it and DON'T start a pump. (Sealed is permanent, so clearing can
-            // only ever suppress a publish, which is exactly what sealed means; a
-            // poke racing the seal is concurrent, and either outcome is linearizable.)
-            Volatile.Write(ref _pending, 0);
-            return;
-        }
-        if (Interlocked.CompareExchange(ref _publishing, 1, 0) == 0) {
-            _pumpTask = PumpAsync();
-        }
+        _ = PumpAsync();
     }
 
     /// <summary>Stop accepting pokes, then wait until any in-flight/trailing publish
     /// has fully completed. Call before emitting an ordered terminal event so a
     /// coalesced progress publish can never arrive after it. Late pokes (queued
     /// Progress&lt;T&gt; callbacks landing post-run) become no-ops.</summary>
-    public async Task SealAndDrainAsync() {
-        // Full fence (see Poke): the drain loop's pending/publishing loads must not
-        // reorder ahead of this seal-store, or a racing poke could slip past both
-        // sides' checks.
-        Interlocked.Exchange(ref _sealed, 1);
-        // The pump may tail-restart (release-recheck; each restart can itself
-        // restart, so not bounded to one), so loop over snapshots of the live
-        // pump task until the machine is quiescent.
-        while (Volatile.Read(ref _publishing) == 1 || Volatile.Read(ref _pending) == 1) {
-            var t = _pumpTask;
-            if (t is not null) {
-                await t.ConfigureAwait(false);
-            } else {
-                await Task.Yield();
-            }
+    public Task SealAndDrainAsync() {
+        lock (_gate) {
+            _sealed = true;
+            return _running?.Task ?? Task.CompletedTask;
         }
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Fire-and-forget pump boundary: the publish delegate is documented as non-throwing (the sequencer's EmitAsync swallows its own failures), so anything escaping here is already a contract breach — and letting it fault this thread-pool task would kill the pump and starve every later poke of its publish. CA1031's log-and-recover boundary applies; recovery IS the next loop iteration.")]
     private async Task PumpAsync() {
-        try {
-            while (Interlocked.Exchange(ref _pending, 0) == 1) {
-                try {
-                    await _publish().ConfigureAwait(false);
-                } catch {
-                    // Second line of defence (see class doc): the pump must survive a
-                    // throwing delegate — the NEXT poke still gets its publish.
-                }
-            }
-        } finally {
-            Volatile.Write(ref _publishing, 0);
-            // Close the release window: a poke may have set pending after our last
-            // pending-exchange but before the release above — it saw publishing == 1
-            // and didn't start a pump, so restart one here if we can re-acquire.
-            if (Volatile.Read(ref _pending) == 1
-                    && Interlocked.CompareExchange(ref _publishing, 1, 0) == 0) {
-                _pumpTask = PumpAsync();
+        while (TakePokeOrEnd()) {
+            try {
+                await _publish().ConfigureAwait(false);
+            } catch {
+                // Second line of defence (see class doc): the pump must survive a
+                // throwing delegate — the NEXT poke still gets its publish.
             }
         }
+    }
+
+    /// <summary>The pump's next step: true with a poke to publish; false when there is none, and
+    /// the pump is over.</summary>
+    private bool TakePokeOrEnd() {
+        TaskCompletionSource? ended;
+        lock (_gate) {
+            if (_pending) {
+                _pending = false;
+                return true;
+            }
+            ended = _running;
+            _running = null;
+        }
+        ended?.SetResult();
+        return false;
     }
 }

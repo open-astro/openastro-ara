@@ -29,6 +29,7 @@ Map<String, dynamic> _status(
   bool cancellable = true,
   bool restart = false,
   List<String>? can = const ['shut_down', 'restart'],
+  int? warmMinutes,
 }) {
   final ids = [
     'abort_run',
@@ -55,6 +56,7 @@ Map<String, dynamic> _status(
           },
     ],
     'host_actions': ?can,
+    'warm_minutes_left': ?warmMinutes,
   };
 }
 
@@ -240,6 +242,19 @@ void main() {
     n.hear('running', step: 'host_poweroff', stepState: 'running', cancellable: false);
     expect(n.state.open, isTrue);
     expect(n.state.stage, ShutdownStage.goingDown);
+  }));
+
+  test('the minutes of the warm-up come with the status, and an event without them does not lose them', _night((n) {
+    n.shutdown.show();
+    unawaited(n.shutdown.start(mount: ShutdownMount.leave, restart: false));
+    n.settle();
+    n.hear('running', step: 'warm_cooler', stepState: 'running');
+    expect(n.state.status!.warmMinutesLeft, isNull);
+    n.rig.now = _status('running', step: 'warm_cooler', warmMinutes: 12);
+    n.hear('running');
+    expect(n.state.status!.warmMinutesLeft, 12);
+    n.hear('running', step: 'warm_cooler', stepState: 'running');
+    expect(n.state.status!.warmMinutesLeft, 12);
   }));
 
   test('one that another device started is followed, without a window', _night((n) {

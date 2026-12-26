@@ -985,6 +985,154 @@ namespace OpenAstroAra.Test {
             await FinishedAsync(sut);
         }
 
+        // ─── the warm-up on a night colder than its +10 °C target (#1901) ───
+
+        /// <summary>A cooled camera, warmed 1 °C a minute, whose reading follows from the last set-point (null before the
+        /// first). The list fills with the set-points it was given.</summary>
+        private List<double> WarmingCamera(Func<double?, CameraDto?> read, double rampCPerMin = 1) {
+            profiles.Setup(p => p.GetImagingDefaults()).Returns(new ImagingDefaultsDto(
+                ExposureSeconds: 60, Gain: 100, Offset: 10, Bin: 1, FrameKind: "light",
+                CoolerTargetC: -10, CoolerRampCPerMin: rampCPerMin, WarmupAtSessionEnd: false));
+            var setpoints = new List<double>();
+            camera.Setup(c => c.SetCoolerAsync(true, It.IsAny<double?>(), It.IsAny<CancellationToken>()))
+                .Callback<bool, double?, CancellationToken>((_, target, _) => setpoints.Add(target!.Value))
+                .Returns(Task.CompletedTask);
+            camera.Setup(c => c.GetAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => read(setpoints.Count == 0 ? null : setpoints[^1]));
+            return setpoints;
+        }
+
+        private static CameraDto Reading(double? temperature, double? power, EquipmentConnectionState state = EquipmentConnectionState.Connected) =>
+            new("cam-1", "Test Cam", state, null, new CameraStateDto("idle", temperature, power, true, null));
+
+        [Test]
+        public async Task The_warm_up_ends_when_the_sensor_stops_at_the_outside_temperature() {
+            var setpoints = WarmingCamera(setpoint => setpoint > -2 ? Reading(-2, 0) : Reading(setpoint ?? -10, 40));
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.Multiple(() => {
+                Assert.That(setpoints[^1], Is.EqualTo(0), "two minutes past the -2 °C it stopped at, and not on to +10 °C");
+                Assert.That(Calls(), Does.Contain("cooler-off").And.Contain("disconnect-camera"));
+                var warm = status.Steps.Single(s => s.Id == EndNightStepIds.WarmCooler);
+                Assert.That(warm.State, Is.EqualTo(EndNightStepStates.Done));
+                Assert.That(warm.Detail, Is.EqualTo("Cooler warmed from -10°C to -2°C, as warm as the night is, and switched off."));
+            });
+        }
+
+        [Test]
+        public async Task A_night_just_below_freezing_reads_0_and_not_minus_0() {
+            WarmingCamera(setpoint => setpoint > -0.3 ? Reading(-0.3, 0) : Reading(setpoint ?? -10, 40));
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(status.Steps.Single(s => s.Id == EndNightStepIds.WarmCooler).Detail,
+                Is.EqualTo("Cooler warmed from -10°C to 0°C, as warm as the night is, and switched off."));
+        }
+
+        [Test]
+        public async Task A_sensor_that_lags_while_the_cooler_still_works_is_warmed_to_the_end() {
+            var setpoints = WarmingCamera(_ => Reading(-10, 80));
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(setpoints[^1], Is.EqualTo(ShutdownLadder.WarmTargetC));
+            Assert.That(StepState(status, EndNightStepIds.WarmCooler), Is.EqualTo(EndNightStepStates.Done));
+        }
+
+        [Test]
+        public async Task A_camera_that_gives_no_power_reading_ends_the_warm_up_only_after_the_sensor_stood_still() {
+            // It stands still at first, then warms 3 °C behind the set-point all the way up to the -2 °C outside.
+            var setpoints = WarmingCamera(setpoint => Reading(setpoint is double sp ? Math.Clamp(sp - 3, -10, -2) : -10, null));
+            await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(setpoints[^1], Is.EqualTo(3), "-2 °C came at the set-point 1 °C; two minutes without a change follow");
+            Assert.That(Calls(), Does.Contain("cooler-off"));
+        }
+
+        [Test]
+        public async Task A_sensor_that_never_got_warmer_is_no_sign_of_a_cold_night_without_a_power_reading() {
+            var setpoints = WarmingCamera(_ => Reading(-10, null));
+            await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(setpoints[^1], Is.EqualTo(ShutdownLadder.WarmTargetC), "it may be a cold sensor that has not begun to warm");
+        }
+
+        [TestCase(null)]
+        [TestCase(0.4)]
+        public async Task A_slow_ramp_that_the_sensor_follows_is_warmed_to_the_end(double? power) {
+            // 0.2 °C a minute never makes 0.5 °C in two minutes, so this sensor seems to stand still while it warms as told.
+            var setpoints = WarmingCamera(setpoint => Reading(setpoint ?? 0, power), rampCPerMin: 0.2);
+            await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(setpoints[^1], Is.EqualTo(ShutdownLadder.WarmTargetC).Within(0.01), "the set-point is never 2 °C ahead of this sensor, so the cooler still sets its pace");
+        }
+
+        [TestCase(-12)]
+        [TestCase(-11.6)] // reads as -12 °C too
+        [TestCase(-13)]
+        public async Task A_camera_that_is_as_warm_as_the_night_from_the_start_does_not_say_that_it_warmed(double later) {
+            WarmingCamera(setpoint => Reading(setpoint is null ? -12 : later, 0));
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            var warm = status.Steps.Single(s => s.Id == EndNightStepIds.WarmCooler);
+            Assert.That(warm.State, Is.EqualTo(EndNightStepStates.Done));
+            Assert.That(warm.Detail, Is.EqualTo($"The camera was already as warm as the night ({later:F0}°C), and its cooler was switched off."));
+        }
+
+        [TestCase("throws")]
+        [TestCase("no camera")]
+        [TestCase("no temperature")]
+        [TestCase("no contact")]
+        public async Task A_camera_read_that_fails_does_not_end_the_warm_up(string fault) {
+            var setpoints = WarmingCamera(setpoint => (setpoint is null ? "" : fault) switch {
+                "throws" => throw new InvalidOperationException("the camera did not answer"),
+                "no camera" => null,
+                "no temperature" => Reading(null, null),
+                "no contact" => Reading(-10, 0, EquipmentConnectionState.Error),
+                _ => Reading(-10, 0),
+            });
+            var status = await RunAsync(EndNightMountChoices.Leave);
+
+            Assert.That(setpoints[^1], Is.EqualTo(ShutdownLadder.WarmTargetC));
+            Assert.That(StepState(status, EndNightStepIds.WarmCooler), Is.EqualTo(EndNightStepStates.Done));
+        }
+
+        // The status that a client reads on each event about the action itself, while the camera warms and after it.
+        private List<int?> MinutesLeftAtEvents(Func<EndNightService> sut) {
+            var left = new List<int?>();
+            ws.Setup(w => w.PublishAsync(It.IsAny<WsEvent>(), It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
+                .Callback<WsEvent, JsonElement, CancellationToken>((_, p, _) => {
+                    if (p.GetProperty("step").ValueKind == JsonValueKind.Null) lock (left) left.Add(sut().GetStatus().WarmMinutesLeft);
+                }).Returns(Task.CompletedTask);
+            return left;
+        }
+
+        [Test]
+        public async Task The_status_says_how_long_the_warm_up_still_takes() {
+            var sut = CreateSUT(); // from -10 °C to +10 °C in four steps of 5 °C
+            var left = MinutesLeftAtEvents(() => sut);
+            Assert.That(sut.GetStatus().WarmMinutesLeft, Is.Null);
+            sut.Start(shutDownHost: true, EndNightMountChoices.Leave);
+            await FinishedAsync(sut);
+
+            Assert.That(left, Is.EqualTo(new int?[] { null, 3, 2, 1, null }), "the start, one event a minute of the warm-up, the end");
+            Assert.That(sut.GetStatus().WarmMinutesLeft, Is.Null);
+        }
+
+        [Test]
+        public async Task The_time_left_is_never_longer_than_the_warm_up_may_take() {
+            profiles.Setup(p => p.GetImagingDefaults()).Returns(new ImagingDefaultsDto(
+                ExposureSeconds: 60, Gain: 100, Offset: 10, Bin: 1, FrameKind: "light",
+                CoolerTargetC: -10, CoolerRampCPerMin: 0.1, WarmupAtSessionEnd: false));
+            var sut = CreateSUT(warmTimeScale: 60); // the cap of 5 s is 5 minutes then, and the ramp would take 200
+            sut.Start(shutDownHost: true, EndNightMountChoices.Leave);
+            await WaitUntilAsync(() => sut.GetStatus().WarmMinutesLeft is not null, "the warm-up began");
+            var first = sut.GetStatus().WarmMinutesLeft;
+            sut.Cancel();
+            await FinishedAsync(sut);
+
+            Assert.That(first, Is.InRange(1, 5));
+            Assert.That(sut.GetStatus().WarmMinutesLeft, Is.Null, "a cancelled warm-up takes no more time");
+        }
+
         // ─── the endpoint wiring ───
 
         [Test]

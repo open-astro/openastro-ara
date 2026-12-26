@@ -961,7 +961,7 @@ public sealed record GuiderAlpacaDiscoveryDto(IReadOnlyList<string> Servers);
 
 /// <summary>The two measurements of one run (<see cref="PolarAlignStateDto.Stage"/>). <c>align</c>: three points with two
 /// timed RA-motor turns, the three-point axis fit, then the live adjust loop, until Done. <c>verify</c>: from Done on —
-/// the mount goes Home, the three-point measurement is made again and gives its verdict, and the mount goes Home again
+/// the mount goes Home, the axis is measured afresh over the same turn (four points where a fourth fits, else three) and gives its verdict, and the mount goes Home again
 /// (a mount that cannot find Home turns back the way it came instead). Both measure with the profile's
 /// <c>polar_align.camera</c>.</summary>
 public static class PolarAlignStages {
@@ -969,8 +969,8 @@ public static class PolarAlignStages {
     public const string Verify = "verify";
 }
 
-/// <summary>The verify measurement's three-point result: the axis error against the apparent pole, the
-/// cone half-angle the three pointings sat at (how far the camera looks off the RA axis), how far the solved turns
+/// <summary>The verify measurement's result, from four points or three: the axis error against the apparent pole, the
+/// cone half-angle the solved pointings sat at (how far the camera looks off the RA axis), how far the solved turns
 /// disagreed with the turns the RA motor was told, the run's adjust readout at Done for comparison
 /// (<c>FineErrorArcmin</c>; <c>FineDeltaArcmin</c> is the distance between the two measured axes — alt
 /// and az both — so a readout of the same size on the other side of the pole still reads as a disagreement), the verdict band
@@ -995,13 +995,21 @@ public sealed record PolarAlignCheckResultDto(
     // #2072 — the fit's 1σ on each error (arcmin).
     double? AltitudeSigmaArcmin = null,
     double? AzimuthSigmaArcmin = null,
-    double? TotalSigmaArcmin = null);
+    double? TotalSigmaArcmin = null,
+    // How far the solved points lie off one circle (arcseconds, the length of their distances from it): the solves' own noise
+    // when the mount only turned about its axis. It is in the sigmas above. Null for a check of three points, which always lie
+    // on one circle.
+    double? MisfitArcsec = null,
+    // That misfit is far over the noise and is worth 1′ of the result or more: the mount shifted once or did not turn cleanly
+    // during the check. The app says so and offers to measure again.
+    bool TurnNotClean = false);
 
 public sealed record PolarAlignStateDto(
     // §45 engine states: seeding (3-point axis measurement: two RA-motor turns), adjusting (live loop, error
-    // fields populated — reached through seeding), paused (5 consecutive failed solves — still retrying), homing (from
-    // Done on: the mount is stopped and goes Home, before the verify measurement and again after it), checking (the
-    // verify measurement's three solves), checked (terminal: CheckResult populated; the mount is back Home, or back where
+    // fields populated — reached through seeding), paused (5 consecutive failed solves — still retrying), homing (the
+    // mount is stopped and goes Home: with stage align for Measure again, before the axis is measured afresh; with stage
+    // verify from Done on, before the verify measurement and again after it), checking (the verify measurement's solves,
+    // CheckSolvesTotal of them: four or three), checked (terminal: CheckResult populated; the mount is back Home, or back where
     // the run started on a mount that cannot find Home), failed (fatal routine error; see the polar_align.error WS event).
     string State,    // "idle" | "seeding" | "adjusting" | "paused" | "homing" | "checking" | "checked" | "stopped" | "failed"
     double? CurrentErrorArcmin,
@@ -1014,19 +1022,20 @@ public sealed record PolarAlignStateDto(
     PolarAlignLastFrameDto? LastFrame = null,
     // The run's measurement (PolarAlignStages): align until Done, verify from the first homing on; null before any run.
     string? Stage = null,
-    // The verify measurement: solves done so far (0–3).
+    // The verify measurement: points solved so far (0 to CheckSolvesTotal).
     int CheckSolvesDone = 0,
     // The verify measurement's verdict, from the moment it is known (the last homing still runs then).
     PolarAlignCheckResultDto? CheckResult = null,
     // #1565 — the last routine to stop or finish with an error reading, kept in memory per
     // daemon boot (like the autofocus run tracker); null until one has. A new run does not clear it: it describes
-    // the last finished one.
+    // the last finished one. A run whose mount shifts (PolarAlignReadoutCautions.MountShifted) does.
     PolarAlignLastResultDto? LastResult = null,
     // #1971 — what the Polar Aligner is doing in this run; null when the rig has none, when Ara cannot
     // drive the one it has, or before the run's first measurement.
     PolarAlignCorrectionDto? Correction = null,
-    // #2072 — a caution on the live readout from the last seed (PolarAlignReadoutCautions), also on each
-    // polar_align.progress event; null when the readout is sound, before the first seed, and outside adjusting/paused.
+    // #2072 — a caution on the live readout (PolarAlignReadoutCautions), also on each polar_align.progress event; null when
+    // the readout is sound, before the first seed, and outside adjusting/paused. mount_shifted stays after a Stop or a
+    // failure too, where the errors are null: it says why.
     string? ReadoutCaution = null,
     // #2082 — the camera this run measures with (PolarAlignCameras); null before the first run.
     string? Camera = null,
@@ -1039,7 +1048,7 @@ public sealed record PolarAlignStateDto(
     double? CurrentSigmaArcmin = null,
     double? AzimuthSigmaArcmin = null,
     double? AltitudeSigmaArcmin = null,
-    // The total RA spread of this run's measurements (degrees; two turns of half of it), after the safety cut; null before
+    // The total RA spread of this run's measurements (degrees; two turns of half of it, or three of a third for a check of four points), after the safety cut; null before
     // a run. TurnSpreadNote says in plain words when it is less than polar_align.turn_spread_deg, and why.
     double? TurnSpreadDeg = null,
     string? TurnSpreadNote = null,
@@ -1057,7 +1066,10 @@ public sealed record PolarAlignStateDto(
     PolarAlignDriftCheckDto? DriftCheck = null,
     // Where this run started (PolarAlignStartModes: "home" or "here"); null before the first run. From here a run never
     // goes Home: its verify measurement and its repeat test turn back the way they came.
-    string? StartMode = null);
+    string? StartMode = null,
+    // The points of the verify measurement: 4 (the fourth shows whether the mount turned cleanly), or 3 where there is no safe
+    // room or not enough time for a fourth, and in a repeat test. Set when the measurement begins.
+    int CheckSolvesTotal = 3);
 
 /// <summary>One measurement of a repeat test: the verify measurement's errors and its stated 1σ (arcmin).</summary>
 public sealed record PolarAlignPrecisionMeasurementDto(
@@ -1128,9 +1140,14 @@ public sealed record PolarAlignPrecisionRequestDto(int? Count = null);
 public static class PolarAlignReadoutCautions {
     /// <summary>The camera sits nearly square to the mount axis, due east or west of it (|cos ψ| under 0.2): the live readout
     /// amplifies solve noise in altitude five times or more, and near ψ = ±90° it reads a turn of the altitude knob
-    /// short or even the wrong way, and the azimuth wrong with it. The verify measurement (a fresh three-point measurement)
+    /// short or even the wrong way, and the azimuth wrong with it. The verify measurement (the axis measured afresh)
     /// is the number to trust.</summary>
     public const string AltitudeWeak = "altitude_weak";
+
+    /// <summary>Something besides the two knobs moved while they were turned (the mount slipped, the tripod leans, or the camera
+    /// turned in its holder), so the readout no longer shows where the axis is. It stays until the next measurement: the user
+    /// taps Measure again (<c>POST /equipment/polaralign/remeasure</c>), or Done, whose check measures afresh.</summary>
+    public const string MountShifted = "mount_shifted";
 }
 
 /// <summary>#1971 the Polar Aligner in a running routine, also the payload of <c>polar_align.correction</c>.

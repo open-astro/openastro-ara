@@ -47,6 +47,7 @@ class EndNightStatus {
     this.cancelRequested = false,
     this.steps = const [],
     this.hostActions,
+    this.warmMinutesLeft,
   });
 
   factory EndNightStatus.fromJson(Map<String, dynamic> json) => EndNightStatus(
@@ -60,6 +61,7 @@ class EndNightStatus {
           EndNightStep(s['id'] as String, EndNightStepState.fromWire(s['state'])),
     ],
     hostActions: (json['host_actions'] as List?)?.whereType<String>().toSet(),
+    warmMinutesLeft: (json['warm_minutes_left'] as num?)?.toInt(),
   );
 
   /// idle · running · complete · cancelled · stopped (it ended by itself, the
@@ -74,6 +76,10 @@ class EndNightStatus {
   /// from an older daemon, which does not know the mount choice either: it
   /// would send the mount Home and park it without being asked.
   final Set<String>? hostActions;
+
+  /// About how long the camera's warm-up still takes, at most. Null while none
+  /// runs, and from an older daemon.
+  final int? warmMinutesLeft;
 
   bool get isRunning => state == 'running';
 
@@ -107,6 +113,7 @@ class EndNightStatus {
     cancelRequested: cancelRequested ?? this.cancelRequested,
     steps: steps ?? this.steps,
     hostActions: hostActions,
+    warmMinutesLeft: warmMinutesLeft,
   );
 
   /// This status with one event of the same run folded in.

@@ -138,7 +138,7 @@ class _SimpleStorageBlockState extends ConsumerState<SimpleStorageBlock> {
     final connected = !reading && !noRig;
     final store = devices?.where((d) => d.isAraStore).firstOrNull;
     final name =
-        store?.friendlyName ??
+        store?.friendlyName(l10n) ??
         (space.hasError || devices == null
             ? l10n.shellStorageUnknownDisk
             : l10n.shellStorageInternal);
@@ -200,6 +200,12 @@ class _SimpleStorageBlockState extends ConsumerState<SimpleStorageBlock> {
             problem,
             key: const Key('simple-storage-problem'),
             style: kSimpleText.copyWith(color: AraColors.errorText),
+          ),
+        // With no store, frames go to a folder on the server's own disk.
+        if (store?.wearsOut ?? (devices != null && hasFigures))
+          Text(
+            storageInternalReminder(l10n),
+            style: kSimpleText.copyWith(color: AraColors.textSecondary),
           ),
         SizedBox(
           width: double.infinity,

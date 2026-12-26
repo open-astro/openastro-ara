@@ -66,6 +66,8 @@ class _Api implements PolarAlignClient {
   @override
   Future<void> requestCapture() async => calls.add('capture');
   @override
+  Future<void> measureAgain() async => calls.add('measureAgain');
+  @override
   Future<Uint8List?> getLiveFrame() async => null;
   @override
   void close() {}

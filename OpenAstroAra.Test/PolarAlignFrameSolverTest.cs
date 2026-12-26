@@ -128,6 +128,47 @@ namespace OpenAstroAra.Test {
             Assert.That(measured, Is.EqualTo(128).Within(0.1));
         }
 
+        // The solver counts the angle from J2000's north. North of date is somewhere else, by about 0.1° at Dec 0 and more
+        // toward the pole: the camera's roll must be counted from the north its coordinates are given in.
+        [TestCase(30.0, 20.0, 40.0)]
+        [TestCase(200.0, 85.0, 310.0)]
+        [TestCase(110.0, -60.0, 0.0)]
+        public void The_position_angle_of_date_points_at_the_same_star(double raDeg, double decDeg, double angleDeg) {
+            var j2000 = new Coordinates(raDeg, decDeg, Epoch.J2000, Coordinates.RAType.Degrees);
+            var ofDate = j2000.Transform(Epoch.JNOW);
+            // A star two degrees from the photo's middle, along the solver's angle.
+            var (starRa, starDec) = PolarAlignGeometry.AlongPositionAngle(raDeg, decDeg, angleDeg, 2.0);
+            var star = new Coordinates(starRa, starDec, Epoch.J2000, Coordinates.RAType.Degrees).Transform(Epoch.JNOW);
+
+            var angle = PolarAlignSolveOutcome.PositionAngleOfDate(new PlateSolveResult { Success = true, Coordinates = j2000, PositionAngle = angleDeg }, ofDate);
+
+            var expected = PolarAlignGeometry.PositionAngleDeg(ofDate.RADegrees, ofDate.Dec, star.RADegrees, star.Dec);
+            Assert.That(((angle!.Value - expected + 540.0) % 360.0) - 180.0, Is.EqualTo(0.0).Within(0.002));
+            Assert.That(Math.Abs(((angle.Value - angleDeg + 540.0) % 360.0) - 180.0), Is.GreaterThan(0.02), "and it is not the solver's number");
+            Assert.That(PolarAlignSolveOutcome.PositionAngleOfDate(new PlateSolveResult { Success = true, Coordinates = j2000, PositionAngle = double.NaN }, ofDate), Is.Null);
+        }
+
+        // A mirrored photo (a diagonal, or the camera's own row order) must tell the same turn of the camera as a straight one:
+        // its angle may start elsewhere, but it must grow the same way.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void The_solvers_angle_grows_with_the_cameras_turn_in_a_straight_and_in_a_mirrored_photo(bool mirrored) {
+            // The image's up direction toward a position angle, as a WCS matrix: up = (sin, cos) and right = ±(cos, -sin) in
+            // (east, north).
+            static double Angle(double upDeg, bool mirrored) {
+                var (sin, cos) = Math.SinCos(upDeg * Math.PI / 180.0);
+                var right = mirrored ? 1.0 : -1.0;
+                const double Scale = 1.0 / 3600.0;
+                var wcs = new WorldCoordinateSystem(10.0, 20.0, 100.0, 100.0, right * cos * Scale, sin * Scale, -right * sin * Scale, cos * Scale);
+                return 360.0 - (wcs.Rotation - 180.0); // as ASTAPSolver reads it
+            }
+
+            foreach (var up in new[] { 5.0, 80.0, 170.0, 200.0, 300.0 }) {
+                var turned = Angle(up + 3.0, mirrored) - Angle(up, mirrored);
+                Assert.That(((turned + 540.0) % 360.0) - 180.0, Is.EqualTo(3.0).Within(1e-6), $"from {up}°");
+            }
+        }
+
         [Test]
         public async Task A_solved_frame_carries_the_plate_solves_position_angle() {
             // #2067 ARA-13 — the field check between frames runs only on solves that carry the angle: one dropped here
@@ -151,6 +192,8 @@ namespace OpenAstroAra.Test {
 
             Assert.That(outcome.Success, Is.True);
             Assert.That(outcome.PositionAngleDeg, Is.EqualTo(123.4).Within(1e-9));
+            Assert.That(outcome.PositionAngleJnowDeg, Is.EqualTo(123.4).Within(5.0).And.Not.EqualTo(123.4).Within(0.01),
+                "and from north of date, which a shift of the mount is told by");
         }
 
         [Test]

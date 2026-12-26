@@ -46,6 +46,17 @@ void main() {
       'Going Home…',
     );
     expect(
+      line(
+        const PolarAlignLive(
+          phase: PolarAlignStates.homing,
+          stage: PolarAlignStages.align,
+          measuringPoint: 3,
+        ),
+      ),
+      'Going Home…',
+      reason: 'Measure again goes Home before its first point',
+    );
+    expect(
       line(const PolarAlignLive(phase: PolarAlignStates.checking)),
       'Checking the alignment — 1 of 3',
       reason: 'the solve being taken',

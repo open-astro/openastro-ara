@@ -82,6 +82,7 @@ String polarAlignerStopText(AppLocalizations l, PolarAlignerRun run) {
     PolarAlignerCauses.stopConfirmed => l.polarAlignerStopConfirmed,
     PolarAlignerCauses.travelLimit => l.polarAlignerStopTravelLimit,
     PolarAlignerCauses.moveLimit => l.polarAlignerStopMoveLimit,
+    PolarAlignerCauses.mountShifted => l.polarAlignerStopMountShifted,
     _ => unknown,
   };
 }
@@ -185,6 +186,9 @@ class PolarAlignerBlock extends ConsumerWidget {
       final lost = run!.cause == PolarAlignerCauses.linkLost;
       // #2069: Home is a move, and the daemon refuses it while a Stop is owed.
       final unconfirmed = run.cause == PolarAlignerCauses.stopNotConfirmed;
+      // The daemon refuses Resume on numbers that count no more, and the
+      // arrows mean nothing: Measure again starts the motors.
+      final shifted = run.cause == PolarAlignerCauses.mountShifted || live.shifted;
       titled = !(unconfirmed && stopFirst);
       final buttons = Row(
         spacing: AraSpace.s8,
@@ -194,7 +198,7 @@ class PolarAlignerBlock extends ConsumerWidget {
           // person gets Stop to send again in its place.
           if (unconfirmed && !stopFirst)
             Expanded(child: stopMotors(aligner.stopInRoutine))
-          else if (!unconfirmed)
+          else if (!unconfirmed && !shifted)
             Expanded(
               child: FilledButton(
                 key: const Key('polar-aligner-resume'),
@@ -220,7 +224,7 @@ class PolarAlignerBlock extends ConsumerWidget {
         ),
         // Right under why, where Stop motors was.
         if (stopFirst) buttons,
-        line(l10n.polarAlignerCarryOn),
+        if (!shifted) line(l10n.polarAlignerCarryOn),
         if (!lost) position,
         if (!stopFirst) buttons,
         if (lost) Text(l10n.polarAlignerLinkLostCaption, style: AraText.caption),

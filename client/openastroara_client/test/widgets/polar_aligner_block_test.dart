@@ -32,6 +32,8 @@ class _Api implements PolarAlignClient {
   @override
   Future<void> requestCapture() async {}
   @override
+  Future<void> measureAgain() async {}
+  @override
   Future<Uint8List?> getLiveFrame() async => null;
   @override
   void close() {}
@@ -273,6 +275,8 @@ void main() {
     'travel_limit': ('azimuth', null,
         'The Polar Aligner has moved as far as one run allows, so Ara stopped the motors. Check the alignment by hand.'),
     'move_limit': (null, null, 'The Polar Aligner made 40 moves without reaching your tolerance, so Ara stopped the motors.'),
+    'mount_shifted': (null, null,
+        'The mount or the camera shifted, so Ara stopped the motors. They start again after Measure again.'),
   };
 
   test('every stop cause has its own sentence in English and pt-BR', () {
@@ -294,9 +298,9 @@ void main() {
         'Ara stopped the motors: “Overheated”.');
   });
 
-  // stop_not_confirmed has its own test below: Stop in place of Resume.
+  // stop_not_confirmed has its own test below: Stop in place of Resume. So has mount_shifted: no Resume.
   for (final MapEntry(key: cause, value: (axis, text, sentence))
-      in causes.entries.where((e) => e.key != 'stop_not_confirmed')) {
+      in causes.entries.where((e) => e.key != 'stop_not_confirmed' && e.key != 'mount_shifted')) {
     testWidgets('stopped ($cause): its sentence, carry on by hand, Home and Resume', (tester) async {
       final c = await _pump(tester,
           live: _run(PolarAlignerRun(state: 'stopped', cause: cause, axis: axis, deviceText: text, moves: 2)));
@@ -351,6 +355,20 @@ void main() {
     expect(
         find.text("Ara couldn't read what this Polar Aligner can do, so it won't move it. Turn the bolts by hand."),
         findsOneWidget);
+  });
+
+  testWidgets('stopped because the mount shifted: Measure again starts the motors, not Resume, and no arrow is to be followed', (tester) async {
+    await _pump(tester, live: _run(const PolarAlignerRun(state: 'stopped', cause: 'mount_shifted')));
+    expect(find.text(en.polarAlignerStopMountShifted), findsOneWidget);
+    expect(_key('polar-aligner-resume'), findsNothing);
+    expect(find.text(en.polarAlignerCarryOn), findsNothing);
+    // Stopped by the user before it: the same.
+    const stopped = PolarAlignerRun(state: 'stopped', cause: 'stopped_by_user');
+    await _pump(tester, live: _run(stopped));
+    expect(_key('polar-aligner-resume'), findsOneWidget);
+    await _pump(tester, live: _run(stopped).copyWith(readoutCaution: PolarAlignReadoutCautions.mountShifted));
+    expect(_key('polar-aligner-resume'), findsNothing);
+    expect(find.text(en.polarAlignerCarryOn), findsNothing);
   });
 
   testWidgets('homing: the device moving outside a correction says so, and Stop stops the device', (tester) async {

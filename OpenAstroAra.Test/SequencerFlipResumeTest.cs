@@ -155,6 +155,7 @@ namespace OpenAstroAra.Test {
         private sealed class Bench : IDisposable {
             private readonly List<string> _sent = new();
             private readonly List<string> _events = new();
+            private readonly RunEventLog _told;
             private readonly List<NotificationDto> _alerts = new();
             private readonly List<string> _stops = new();
             private TelescopeInfo _mount = Tracking(hoursToFlip: 0.2);
@@ -401,7 +402,8 @@ namespace OpenAstroAra.Test {
                     Id: Id, Name: "night", Description: null,
                     CreatedUtc: DateTimeOffset.UnixEpoch, ModifiedUtc: DateTimeOffset.UnixEpoch, Body: body, TemplateOrigin: null));
 
-                Svc = new SequencerService(new SequenceBodyDeserializer(factory), ws: new RecordingWs(_events),
+                _told = new RunEventLog(new RecordingWs(_events));
+                Svc = new SequencerService(new SequenceBodyDeserializer(factory), ws: _told,
                     sequencesResolver: () => sequences.Object, checkpoint: null, unattendedShutdown: Shutdown, profileStore: Store,
                     notifications: notifications.Object, centeringResolver: () => centering.Object, autofocusResolver: () => Focus,
                     telescopeResolver: () => telescope.Object, safetyMonitorResolver: () => safety.Object,
@@ -420,6 +422,7 @@ namespace OpenAstroAra.Test {
                 while (waited.Elapsed < TimeSpan.FromSeconds(15)) {
                     last = await Svc.GetRunStateAsync(Id, CancellationToken.None);
                     if (last is not null && reached(last)) {
+                        await _told.ToldAsync(Svc, Id);
                         return last;
                     }
                     await Task.Delay(10);

@@ -101,6 +101,11 @@ class BoltNudgeTracker {
       nudge = null;
       return;
     }
+    // Numbers that count no more say nothing of a turn.
+    if (live.shifted) {
+      nudge = null;
+      return;
+    }
     // One odd photo is no knob turn: wait for the next one to agree.
     if (!live.readingConfirmed) return;
     if (live.iteration == _iteration) return;

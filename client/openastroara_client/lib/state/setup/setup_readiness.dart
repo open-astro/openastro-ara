@@ -56,7 +56,8 @@ SetupStepState connectStepState(MountStatus? mount, CameraStatus? camera) {
 /// Polar-align readiness from the live routine view. Pure — unit-tested.
 ///
 /// done = the last solved error sat in the green zone (the zone survives a
-/// clean Stop, so "aligned then stopped the loop" stays satisfied);
+/// clean Stop, so "aligned then stopped the loop" stays satisfied), unless
+/// something besides the knobs has moved since ([PolarAlignLive.spoiled]);
 /// problem = the routine failed; inProgress = any running stage;
 /// else pending. This is a THIS-SESSION signal by design: alignment is
 /// physical and per-setup, so a fresh app session starts unaligned. Simple
@@ -71,16 +72,16 @@ SetupStepState polarAlignStepState(
 }) {
   // A new stage starts with no readout (the daemon and the fold both clear
   // it), so a green is the running stage's own.
-  if (live.zone == 'green') return SetupStepState.done;
+  if (live.zone == 'green' && !live.spoiled) return SetupStepState.done;
   if (live.phase == PolarAlignStates.failed) return SetupStepState.problem;
   // A verified run outside the green zone is a measurement that says
   // "not aligned": the step needs work, it is not untouched.
   if (live.phase == PolarAlignStates.checked) return SetupStepState.problem;
   if (live.isActive) return SetupStepState.inProgress;
-  // A routine stopped outside the green here is newer than [last].
+  // A routine stopped outside the green here, or after the mount shifted, is
+  // newer than [last].
   if (live.phase == PolarAlignStates.stopped &&
-      live.zone != null &&
-      live.zone != 'green') {
+      (live.spoiled || (live.zone != null && live.zone != 'green'))) {
     return SetupStepState.pending;
   }
   if (last != null &&

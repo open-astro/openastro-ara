@@ -8,8 +8,10 @@ Run from the repo root:
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -60,6 +62,23 @@ class NightlyVersionTest(unittest.TestCase):
                             "--refs-from-stdin", "--branch", "master"], capture_output=True, text=True, input="")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertRegex(r.stdout, r"^\d+\.\d+\.\d+(?:~~|~beta[1-9]\d*\+)nightly202611190317\.gabc1234\n$")
+
+    def test_a_breaking_fragment_keeps_a_line_before_1_0_below_1_0(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            for name in ("nightly-version.py", "changelog-fragments.py", "version.py"):
+                shutil.copy(REPO_ROOT / "scripts" / name, root / "scripts" / name)
+            (root / "CHANGELOG.md").write_text("# Changelog\n")
+            (root / "changelog.d").mkdir()
+            (root / "changelog.d" / "a.md").write_text("### Breaking changes\n- x\n")
+            for version, branch, want in (("0.9.0~beta1", "stable/0.9", "0.9.0~beta1+"), ("0.0.1", "master", "0.10.0~~")):
+                (root / "VERSION").write_text(version + "\n")
+                r = subprocess.run([sys.executable, str(root / "scripts" / "nightly-version.py"), "--sha", "abc1234",
+                                    "--stamp", "202611190317", "--refs-from-stdin", "--branch", branch],
+                                   capture_output=True, text=True, input="refs/heads/stable/0.9\n")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(r.stdout, want + "nightly202611190317.gabc1234\n")
 
     def test_self_test_passes(self):
         r = subprocess.run([sys.executable, str(SCRIPT), "--self-test"], capture_output=True, text=True)

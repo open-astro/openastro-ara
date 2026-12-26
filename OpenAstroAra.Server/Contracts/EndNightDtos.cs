@@ -32,7 +32,8 @@ public sealed record EndNightStepDto(string Id, string State, string? Detail);
 /// <c>cancellable</c> is false once the host poweroff or restart has started and while nothing runs. The finished action
 /// stays readable until the next start. <c>mount</c> is the choice of the start request, null when it made none.
 /// <c>host_actions</c> is what this host can do at the end (<see cref="EndNightHostActions"/>); a daemon whose answer
-/// lacks the field does not know <c>mount</c> either and would send the mount Home and park it.</summary>
+/// lacks the field does not know <c>mount</c> either and would send the mount Home and park it.
+/// <c>warm_minutes_left</c> is about how long the camera's warm-up still takes at most; null while none runs.</summary>
 public sealed record EndNightStatusDto(
     string State,
     Guid? RunId,
@@ -44,7 +45,8 @@ public sealed record EndNightStatusDto(
     IReadOnlyList<EndNightStepDto> Steps,
     string? Mount,
     bool RestartHost,
-    IReadOnlyList<string> HostActions);
+    IReadOnlyList<string> HostActions,
+    int? WarmMinutesLeft = null);
 
 /// <summary>The <c>mount</c> tokens of the start request.</summary>
 public static class EndNightMountChoices {

@@ -37,7 +37,7 @@ lib/screens/settings/panels/session_filenames_panel.dart 44
 lib/screens/settings/panels/session_notifications_panel.dart 18
 lib/screens/settings/panels/session_stats_panel.dart 19
 lib/screens/settings/panels/sky_data_panel.dart 6
-lib/screens/settings/panels/storage_panel.dart 41
+lib/screens/settings/panels/storage_panel.dart 37
 lib/screens/settings/profile_management_screen.dart 4
 lib/screens/settings/settings_shell.dart 3
 lib/screens/simple/simple_device_windows.dart 1

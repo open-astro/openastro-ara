@@ -27,6 +27,7 @@ Map<String, Object?> _run(
   Map<String, String> steps, {
   bool cancellable = true,
   bool cancelRequested = false,
+  int? warmMinutes,
 }) => {
   'state': state,
   'run_id': 'r1',
@@ -37,6 +38,7 @@ Map<String, Object?> _run(
       {'id': key, 'state': value, 'detail': null},
   ],
   'host_actions': ['shut_down', 'restart'],
+  'warm_minutes_left': ?warmMinutes,
 };
 
 Map<String, String> _steps({
@@ -56,6 +58,12 @@ Map<String, String> _steps({
 
 FakeRig _rig([Map<String, Object?> changes = const {}]) => FakeRig(changes)
   ..replies[_start] = _run('running', _steps(warm: 'running'));
+
+/// [word] on the row of a step.
+Finder _row(String id, String word) => find.descendant(
+  of: find.byKey(Key('shutdown-step-$id')),
+  matching: find.text(word),
+);
 
 Finder _in(Finder what) => find.descendant(
   of: find.byKey(const Key('shutdown-window')),
@@ -265,12 +273,8 @@ void main() {
         final shell = await showLook(tester, look, rig, socket: link.call);
         await _open(tester);
         await _press(tester, 'shutdown-go');
-        Finder row(String id, String word) => find.descendant(
-          of: find.byKey(Key('shutdown-step-$id')),
-          matching: find.text(word),
-        );
-        expect(row('stop_tracking', 'done'), findsOneWidget);
-        expect(row('warm_cooler', 'now'), findsOneWidget);
+        expect(_row('stop_tracking', 'done'), findsOneWidget);
+        expect(_row('warm_cooler', 'now −10 °C'), findsOneWidget);
         expect(stopInReach(), isTrue);
         await _press(tester, 'shutdown-close');
         expect(find.byKey(const Key('shutdown-window')), findsNothing);
@@ -283,7 +287,63 @@ void main() {
         });
         await settle(tester);
         await _open(tester);
-        expect(row('warm_cooler', 'done'), findsOneWidget);
+        expect(_row('warm_cooler', 'done'), findsOneWidget);
+        await closeLook(tester, shell);
+      });
+
+      testWidgets('while the camera warms, the step shows its temperature and the time left', (tester) async {
+        final link = RigLink();
+        final rig = _rig();
+        rig.replies[_start] = _run('running', _steps(warm: 'running'), warmMinutes: 12);
+        final shell = await showLook(tester, look, rig, socket: link.call);
+        await _open(tester);
+        await _press(tester, 'shutdown-go');
+        expect(_row('warm_cooler', 'now −10 °C, about 12 min'), findsOneWidget);
+        expect(_in(find.textContaining('°C')), findsOneWidget, reason: 'on that step only');
+
+        // A minute later: the rig says that something changed, and not what.
+        rig.answers.addAll(_device('/api/v1/equipment/camera', 'runtime', {'ccd_temperature': -8.6}));
+        rig.answers[_statusPath] = _run('running', _steps(warm: 'running'), warmMinutes: 11);
+        link.send('end_night.progress', {
+          'run_id': 'r1', 'state': 'running', 'step': null,
+          'step_state': null, 'detail': null, 'cancellable': true,
+        });
+        await settle(tester);
+        expect(_row('warm_cooler', 'now −10 °C, about 11 min'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 16));
+        await settle(tester);
+        expect(_row('warm_cooler', 'now −8.6 °C, about 11 min'), findsOneWidget);
+        await closeLook(tester, shell);
+      });
+
+      testWidgets('an older rig without the field shows the temperature only', (tester) async {
+        final shell = await showLook(tester, look, _rig());
+        await _open(tester);
+        await _press(tester, 'shutdown-go');
+        expect(_row('warm_cooler', 'now −10 °C'), findsOneWidget);
+        expect(_in(find.textContaining('about')), findsNothing);
+        await closeLook(tester, shell);
+      });
+
+      testWidgets('a camera with no reading, or a lost link, leaves the plain word: no old numbers', (tester) async {
+        final link = RigLink();
+        final rig = _rig(_device('/api/v1/equipment/camera', 'runtime', {'ccd_temperature': null}));
+        rig.replies[_start] = _run('running', _steps(warm: 'running'), warmMinutes: 12);
+        final blind = await showLook(tester, look, rig);
+        await _open(tester);
+        await _press(tester, 'shutdown-go');
+        expect(_row('warm_cooler', 'now'), findsOneWidget);
+        await closeLook(tester, blind);
+
+        final other = _rig();
+        other.replies[_start] = _run('running', _steps(warm: 'running'), warmMinutes: 12);
+        final shell = await showLook(tester, look, other, socket: link.call);
+        await _open(tester);
+        await _press(tester, 'shutdown-go');
+        expect(_row('warm_cooler', 'now −10 °C, about 12 min'), findsOneWidget);
+        link.drop();
+        await settle(tester);
+        expect(_row('warm_cooler', 'now'), findsOneWidget);
         await closeLook(tester, shell);
       });
 
@@ -828,6 +888,46 @@ void main() {
         expect(find.byKey(Key(key)).hitTestable(), findsOneWidget, reason: key);
         expect(tester.getSize(find.byKey(Key(key))).height, greaterThanOrEqualTo(44));
       }
+      expect(stopInReach(), isTrue);
+      await closeLook(tester, shell);
+    });
+  }
+
+  for (final (locale, scale, size) in [
+    (const Locale('en'), 1.0, const Size(360, 780)),
+    (const Locale('pt', 'BR'), 1.0, const Size(360, 780)),
+    (const Locale('pt', 'BR'), 2.0, const Size(360, 780)),
+    (const Locale('pt', 'BR'), 1.0, const Size(780, 360)),
+    (const Locale('pt', 'BR'), 2.0, const Size(780, 360)),
+  ]) {
+    testWidgets('on a phone of ${size.width.round()} px at text ${scale}x in $locale the warming camera fits its row', (tester) async {
+      tester.platformDispatcher.localesTestValue = [locale];
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final rig = _rig({
+        ..._device('/api/v1/equipment/camera', 'runtime', {'ccd_temperature': -18.4}),
+        // Nothing in the bottom row, which is not what this is about.
+        '/api/v1/equipment/guider': {'device_id': 'd', 'state': 'disconnected', 'name': 'G'},
+      });
+      rig.replies[_start] = _run('running', _steps(warm: 'running'), warmMinutes: 28);
+      final shell = await showLook(tester, Look.phone, rig, size: size, frame: false);
+      await _open(tester);
+      await _press(tester, 'shutdown-go');
+      expect(tester.takeException(), isNull);
+      final window = tester.getRect(find.byKey(const Key('shutdown-window')));
+      final word = _row('warm_cooler', locale.languageCode == 'pt' ? 'agora −18.4 °C, cerca de 28 min' : 'now −18.4 °C, about 28 min');
+      await tester.ensureVisible(word);
+      await tester.pump();
+      final at = tester.getRect(word);
+      expect(at.left, greaterThan(window.left));
+      expect(at.right, lessThan(window.right));
+      double nameHeight(String id) => tester.getSize(find.descendant(
+        of: find.byKey(Key('shutdown-step-$id')),
+        matching: find.byType(Text),
+      ).first).height;
+      expect(nameHeight('warm_cooler'), nameHeight('abort_run'), reason: 'its name stays on one line');
+      expect(find.byKey(const Key('shutdown-cancel')).hitTestable(), findsOneWidget);
       expect(stopInReach(), isTrue);
       await closeLook(tester, shell);
     });

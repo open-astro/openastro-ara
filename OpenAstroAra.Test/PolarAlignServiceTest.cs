@@ -259,10 +259,13 @@ namespace OpenAstroAra.Test {
             /// <summary>Completes when a superseded (zombie) run logs its failure: event 4514, an Error, so it is
             /// checked before the Information filter below.</summary>
             public TaskCompletionSource Superseded { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            /// <summary>Runs with each entry's event id, where the run writes it: a test acts at that very moment.</summary>
+            public Action<int>? OnEntry { get; set; }
             public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
             public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
             public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId,
                     TState state, Exception? exception, Func<TState, Exception?, string> formatter) {
+                OnEntry?.Invoke(eventId.Id);
                 if (eventId.Id == 4514 && formatter(state, exception).EndsWith(": superseded", StringComparison.Ordinal)) {
                     Superseded.TrySetResult();
                 }

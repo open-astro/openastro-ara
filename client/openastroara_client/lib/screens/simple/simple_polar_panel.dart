@@ -298,8 +298,12 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
     // #2072 inside the tolerance on the error alone, but not with twice its
     // 1σ: the panel says the measurement cannot confirm it. Done never waits:
     // it is the user's call.
-    final unconfirmed = polarUnconfirmedText(l10n, total, live.totalSigmaArcmin, settings?.targetToleranceArcmin);
-    final color = zoneColor(total);
+    final shifted = live.shifted;
+    final unconfirmed = shifted
+        ? null
+        : polarUnconfirmedText(l10n, total, live.totalSigmaArcmin, settings?.targetToleranceArcmin);
+    // Numbers that count no more have no zone.
+    final color = shifted ? AraColors.textSecondary : zoneColor(total);
     // #1971 while the Polar Aligner's motors work, the arrows dim and Done
     // steps aside (user, 2026-11-16).
     final motorsBusy = polarAlignerMotorsBusy(live);
@@ -411,6 +415,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         if (aligner && step == PolarFlowStep.measuring) const PolarAlignerBlock(),
       ],
       PolarFlowStep.adjusting => [
+        if (shifted) _shiftNotice(l10n, busy: busy),
         if (!setupLast) setup,
         if (aligner) const PolarAlignerBlock(),
         // #2072 the camera sits where the readout reads the altitude bolt poorly.
@@ -418,14 +423,17 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
           caution(l10n.polarReadoutCautionAltitudeWeak, const Key('simple-polar-readout-caution')),
         // #2082 a point's frames stayed scattered after their retake: the
         // readout rests on noisy solves.
-        if (live.measurementNoisy)
+        if (live.measurementNoisy && !shifted)
           caution(l10n.polarNoisyMeasurement, const Key('simple-polar-noisy')),
         if (total != null)
           PhoneLoose(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: AraSpace.s8,
-              children: _readout(l10n, live, southern, color, motorsBusy, stack, settings != null && _single(settings)),
+              children: [
+                for (final part in _readout(l10n, live, southern, color, motorsBusy, stack, settings != null && _single(settings)))
+                  PolarStale(live: live, child: part),
+              ],
             ),
           ),
         // The full panel's nudge, cut to two lines for the 248 px panel.
@@ -520,6 +528,20 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
     );
   }
 
+  Widget _shiftNotice(
+    AppLocalizations l10n, {
+    required bool busy,
+    bool sideways = false,
+  }) =>
+      PolarShiftNotice(
+        style: sideways ? kSimpleUnit : kSimpleText,
+        buttonStyle: sideways ? RoutineBody.mainStyle : kSimpleGoStyle,
+        beside: sideways,
+        onMeasureAgain: busy
+            ? null
+            : () => _run(l10n.polarActionMeasureAgain, (api) => api.measureAgain()),
+      );
+
   Widget _loopMode(AppLocalizations l10n, PolarAlignSettings settings) {
     final options = [
       (PolarAlignLoopModes.loop, l10n.polarLoop, 'loop'),
@@ -568,7 +590,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
           bullseyeRangeArcmin(total),
           southern: southern,
         ),
-        zoneColor: zoneColor(total),
+        zoneColor: live.shifted ? AraColors.textSecondary : zoneColor(total),
         reticle: nearPoleReticle(total),
       ),
     ),
@@ -808,6 +830,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
           stop: stop,
           // What to know before trusting the numbers, or acting on them.
           notes: [
+            if (live.shifted) line(_shiftNotice(l10n, busy: busy, sideways: true)),
             failed,
             for (final (id, text) in [
               if (live.consecutiveSolveFailures > 0)
@@ -820,11 +843,12 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
                   ),
                 ),
               if (polarInitialErrorText(l10n, live.initialErrorArcmin)
-                  case final warning?)
+                  case final warning? when !live.shifted)
                 ('initial-error', warning),
               if (live.readoutCaution == PolarAlignReadoutCautions.altitudeWeak)
                 ('readout-caution', l10n.polarReadoutCautionAltitudeWeak),
-              if (live.measurementNoisy) ('noisy', l10n.polarNoisyMeasurement),
+              if (live.measurementNoisy && !live.shifted)
+                ('noisy', l10n.polarNoisyMeasurement),
               if (unconfirmed != null) ('unconfirmed', unconfirmed),
             ])
               PhoneNote(
@@ -857,7 +881,9 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
                 child: Icon(
                   Icons.circle,
                   size: 10,
-                  color: zoneColor(total),
+                  color: live.shifted
+                      ? AraColors.textSecondary
+                      : zoneColor(total),
                 ),
               ),
             ),
@@ -918,7 +944,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         axis: l10n.polarAltitude,
         value: live.altErrorArcmin,
         sigma: live.altSigmaArcmin,
-        dim: motorsBusy,
+        dim: motorsBusy || live.shifted,
       ),
       _TurnCard(
         key: const Key('simple-polar-turn-az'),
@@ -930,13 +956,16 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         note: l10n.polarAzimuthArc,
         value: live.azErrorArcmin,
         sigma: live.azSigmaArcmin,
-        dim: motorsBusy,
+        dim: motorsBusy || live.shifted,
       ),
     ];
     final noted = notes.isEmpty ? null : PhoneGroup(rows: notes);
     final far = total == null
         ? null
-        : _howFar(l10n, live, total, single: single);
+        : PolarStale(
+            live: live,
+            child: _howFar(l10n, live, total, single: single),
+          );
     // A third button leaves the foot of a small phone no room for the words.
     final text = MediaQuery.textScalerOf(context);
     // This panel covers the frame that says it.
@@ -952,7 +981,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         MediaQuery.sizeOf(context).width < 800 * math.max(1, text.scale(1));
     return RoutineBody(
       key: ValueKey(_frames),
-      fromTop: motorsFirst,
+      fromTop: motorsFirst || live.shifted,
       quiet: [
         quiet(const Key('simple-polar-start-over'), l10n.polarStartOver, stop),
         quiet(
@@ -993,15 +1022,30 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
             (unseen == null ? 0 : 8 + text.scale(18));
         // At large text one is under the other: the motors that move come first.
         final stacked = PhoneLook.columnsOf(context) < 2;
-        final over = motorsFirst && stacked;
+        // Not when they only wait for Measure again, which the notice offers.
+        final over =
+            motorsFirst &&
+            stacked &&
+            live.correction?.cause != PolarAlignerCauses.mountShifted;
         // Side by side at any text size: a card shrinks its words to fit, and
         // a turn below the fold would not be made.
         Widget bothTurns(double height) => Row(
           spacing: AraSpace.s8,
-          children: [for (final card in turns(height)) Expanded(child: card)],
+          children: [
+            for (final card in turns(height))
+              Expanded(child: PolarStale(live: live, child: card)),
+          ],
         );
         final List<Widget> shown;
-        if (_frames) {
+        if (live.shifted && noted != null && !_frames) {
+          // What happened and the way on come before numbers that count no
+          // more; the motors stand still.
+          shown = [
+            noted,
+            if (!over) ?motors,
+            bothTurns(math.max(free - (motors == null ? 140 : 280), 88)),
+          ];
+        } else if (_frames) {
           final size = math.max(free - AraSpace.s16, 120.0);
           shown = [
             PhoneSplit(
@@ -1085,7 +1129,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         sigma: live.altSigmaArcmin,
         icon: altIcon,
         words: altWords,
-        dim: motorsBusy,
+        dim: motorsBusy || live.shifted,
       ),
       _TurnTile(
         id: 'az',
@@ -1095,7 +1139,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         sigma: live.azSigmaArcmin,
         icon: azIcon,
         words: azWords,
-        dim: motorsBusy,
+        dim: motorsBusy || live.shifted,
       ),
     ];
     final summary = [
@@ -1169,7 +1213,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         ...summary,
         beside,
       ],
-      if (polarInitialErrorText(l10n, live.initialErrorArcmin) case final warning?)
+      if (polarInitialErrorText(l10n, live.initialErrorArcmin) case final warning? when !live.shifted)
         Text(
           warning,
           key: const Key('simple-polar-initial-error'),

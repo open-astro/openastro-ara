@@ -67,6 +67,12 @@ public sealed partial class BugReportService : IBugReportService, IDisposable {
     // concurrent prepares could otherwise have one's PruneOldBundles reap the other's
     // just-revealed bundle. One bundle at a time — prepares are user-initiated + occasional.
     private readonly SemaphoreSlim _gate = new(1, 1);
+    // Set at the start of each build (the gate runs one at a time): takes this computer's own name out of a text
+    // in redacted mode, and does nothing in the others.
+    private Func<string, string> _hideOwnName = text => text;
+
+    // Test seam. Read for each build: a rig can be renamed while the daemon runs.
+    internal Func<string> MachineName { get; init; } = HostLocality.SafeMachineName;
 
     public BugReportService(string profileDir, ILogger<BugReportService> logger, BugReportSources? sources = null) {
         ArgumentException.ThrowIfNullOrEmpty(profileDir);
@@ -183,6 +189,7 @@ public sealed partial class BugReportService : IBugReportService, IDisposable {
             List<BugReportManifestEntry> manifest, Action<long> progress, CancellationToken ct) {
         ct.ThrowIfCancellationRequested();
         Directory.CreateDirectory(_bugReportsDir);
+        _hideOwnName = mode == BugReportSharingMode.Redacted ? BugReportRedactor.OwnNameRemover(MachineName()) : text => text;
 
         var baseName = ZipPrefix + createdUtc.ToString("yyyyMMddTHHmmssZ", CultureInfo.InvariantCulture)
             + "-" + id.ToString("N", CultureInfo.InvariantCulture);
@@ -195,7 +202,7 @@ public sealed partial class BugReportService : IBugReportService, IDisposable {
             using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create)) {
                 // system-info.json is always present, so the bundle is never empty even
                 // before the daemon has written a log or a profile.
-                WriteTextEntry(archive, "system-info.json", BugReportRedactor.RedactText(BuildSystemInfoJson(id, createdUtc, mode), mode));
+                WriteTextEntry(archive, "system-info.json", _hideOwnName(BugReportRedactor.RedactText(BuildSystemInfoJson(id, createdUtc, mode), mode)));
 
                 // Ara's logs (the newest MaxBundledLogs without a range), and with a range every other
                 // source of the rig; a vanished or unreadable file is a manifest line, never fatal.
@@ -207,7 +214,7 @@ public sealed partial class BugReportService : IBugReportService, IDisposable {
                     // mode other than Full.
                     TryAddProfileEntry(archive, profilePath, mode);
                 }
-                WriteTextEntry(archive, ManifestFileName, BugReportRedactor.RedactText(ManifestJson(since, manifest), mode));
+                WriteTextEntry(archive, ManifestFileName, _hideOwnName(BugReportRedactor.RedactText(ManifestJson(since, manifest), mode)));
             }
 
             ct.ThrowIfCancellationRequested();
@@ -306,7 +313,7 @@ public sealed partial class BugReportService : IBugReportService, IDisposable {
             using (var reader = new StreamReader(source)) {
                 json = reader.ReadToEnd();
             }
-            WriteTextEntry(archive, ProfileFileName, BugReportRedactor.RedactProfileJson(json, mode));
+            WriteTextEntry(archive, ProfileFileName, _hideOwnName(BugReportRedactor.RedactProfileJson(json, mode)));
             return true;
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
             LogEntrySkipped(sourcePath, ex);

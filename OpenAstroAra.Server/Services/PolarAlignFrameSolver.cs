@@ -75,13 +75,30 @@ public interface IPolarAlignFrameSolver {
 /// (<see cref="PolarAlignService.PointSigmaArcsec"/>). <c>PixelScaleArcsec</c> (#2072) is the arcsec per (binned) pixel of
 /// the frame, from the optics the solver was given (the guide camera's or the main camera's, whichever took it); it
 /// scales that precision floor. Null when unknown. <c>ExposureStart</c> is when the main camera's exposure started; null when
-/// it is not known, and from the guide camera's solver, which only sees the file.</summary>
+/// it is not known, and from the guide camera's solver, which only sees the file. <c>PositionAngleJnowDeg</c> is the position
+/// angle from north of date, the frame of the coordinates (<see cref="PositionAngleOfDate"/>): with them it gives the camera's
+/// whole attitude, which tells a knob turn from a turn of anything else. On a point averaged from several solves it is
+/// their median, and <c>PositionAngleSpreadDeg</c> their scatter about it (one frame's 1σ, null on a single solve).</summary>
 public sealed record PolarAlignSolveOutcome(bool Success, double RaDegJnow, double DecDegJnow, double? PositionAngleDeg = null,
-    double? SigmaArcsec = null, int Solves = 1, double? PixelScaleArcsec = null, DateTimeOffset? ExposureStart = null) {
+    double? SigmaArcsec = null, int Solves = 1, double? PixelScaleArcsec = null, DateTimeOffset? ExposureStart = null,
+    double? PositionAngleJnowDeg = null, double? PositionAngleSpreadDeg = null) {
 
     /// <summary>The position angle of a solver's result, or null when it is not a finite number.</summary>
     public static double? PositionAngleOf(PlateSolveResult result) =>
         double.IsFinite(result.PositionAngle) ? result.PositionAngle : null;
+
+    /// <summary>The solver's position angle counted from north of date instead of J2000's north, at <paramref name="apparent"/>
+    /// (the result's coordinates of date): the two differ by precession, more the nearer the pole. A second point along the
+    /// J2000 angle is moved to the date too, and the angle is read between the two. Null when the solver gave none.</summary>
+    public static double? PositionAngleOfDate(PlateSolveResult result, Coordinates apparent) {
+        if (PositionAngleOf(result) is not double angle || result.Coordinates is null) {
+            return null;
+        }
+        var from = result.Coordinates.Transform(Epoch.J2000);
+        var (ra, dec) = PolarAlignGeometry.AlongPositionAngle(from.RADegrees, from.Dec, angle, distanceDeg: 0.5);
+        var along = new Coordinates(ra, dec, Epoch.J2000, Coordinates.RAType.Degrees).Transform(Epoch.JNOW);
+        return PolarAlignGeometry.PositionAngleDeg(apparent.RADegrees, apparent.Dec, along.RADegrees, along.Dec);
+    }
 }
 
 /// <summary>
@@ -155,7 +172,8 @@ public sealed class PolarAlignFrameSolver : IPolarAlignFrameSolver {
         var apparent = result.Coordinates.Transform(Epoch.JNOW);
         // #2072 — the scale the solver was told (guide optics × binning), for the fit's precision floor.
         return new PolarAlignSolveOutcome(true, apparent.RADegrees, apparent.Dec, PolarAlignSolveOutcome.PositionAngleOf(result),
-            PixelScaleArcsec: PixelScaleArcsecOrNull(binnedPixelSizeUm, focalLengthMm));
+            PixelScaleArcsec: PixelScaleArcsecOrNull(binnedPixelSizeUm, focalLengthMm),
+            PositionAngleJnowDeg: PolarAlignSolveOutcome.PositionAngleOfDate(result, apparent));
     }
 
     /// <summary>#2072 — the arcsec per pixel of a frame from its (binned) pixel size and focal length; null when the

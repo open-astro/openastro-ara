@@ -42,8 +42,7 @@ Skip any section that would be empty, and keep this order.
 7. `## Fixes worth knowing about`: bugs a person could have hit, one line each.
 8. `## Installing this release`: the text below, with the real version filled
    in, plus any step the breaking changes need after the upgrade. For a beta, add
-   that the rig needs the beta area of apt: `trixie main beta` in
-   `/etc/apt/sources.list.d/openastro.list`.
+   that the rig needs the beta area of apt (docs/DEPLOY.md, Betas).
 
 ## Installing this release (template)
 

@@ -20,11 +20,21 @@ Future<void> showStorageCopyDialog(BuildContext context) async {
   );
 }
 
-/// Drives a copy can go to: plugged in, not the store, not the server's own
-/// disk, and in a format ARA writes (exFAT or ext4).
+/// Where the server's helper mounts a copy's target (COPY_POINT in
+/// configure-storage.sh).
+const _copyPoint = '/media/openastroara-copy';
+
+/// Drives a copy can go to: plugged in, not the store, and in a format ARA
+/// writes (exFAT or ext4). On the server's own disk only a partition that the
+/// system does not use, or one a copy that was cut short left in place.
 List<StorageDevice> copyTargets(List<StorageDevice> devices) => devices
     .where((d) =>
-        !d.isSystemDisk && !d.isAraStore && d.isMountable && d.uuid != null)
+        !d.isAraStore &&
+        d.isMountable &&
+        d.uuid != null &&
+        (d.canErase ||
+            d.isInternal &&
+                (d.mountPoint == null || d.mountPoint == _copyPoint)))
     .toList();
 
 String _size(int bytes) {
@@ -72,7 +82,9 @@ String copyFailureMessage(AppLocalizations l, String code, String? detail,
     };
 
 /// The outcome of a finished copy, one sentence per thing worth knowing.
-List<String> copySummary(AppLocalizations l, StorageCopyStatus s) {
+/// [toInternal]: it went to the server's own disk, which nobody unplugs.
+List<String> copySummary(AppLocalizations l, StorageCopyStatus s,
+    {bool toInternal = false}) {
   final lines = <String>[];
   switch (s.state) {
     case 'done':
@@ -97,6 +109,7 @@ List<String> copySummary(AppLocalizations l, StorageCopyStatus s) {
     lines.add('${_files(s.filesFailed)} could not be copied'
         '${s.firstFailure == null ? '.' : ' (first: ${s.firstFailure}).'}');
   }
+  if (toInternal) return lines;
   if (s.targetReleased) {
     lines.add('Safe to unplug the drive.');
   } else if (s.errorCode == 'release_failed') {
@@ -256,8 +269,8 @@ class _CopyDialogState extends ConsumerState<_CopyDialog> {
             // model are what tell the source from the target.
             Text(
                 store.detailLine(context.l10n).isEmpty
-                    ? 'From ${store.friendlyName} to:'
-                    : 'From ${store.friendlyName} (${store.detailLine(context.l10n)}) to:',
+                    ? 'From ${store.friendlyName(context.l10n)} to:'
+                    : 'From ${store.friendlyName(context.l10n)} (${store.detailLine(context.l10n)}) to:',
                 style: theme.textTheme.bodySmall),
             const SizedBox(height: 4),
             for (final d in targets)
@@ -267,8 +280,9 @@ class _CopyDialogState extends ConsumerState<_CopyDialog> {
                 selected: d.uuid == _targetUuid,
                 selectedTileColor:
                     AraColors.textSecondary.withValues(alpha: 0.12),
-                leading: Icon(d.removable ? Icons.usb : Icons.storage),
-                title: Text(d.friendlyName),
+                leading: Icon(
+                    d.removable && !d.isInternal ? Icons.usb : Icons.storage),
+                title: Text(d.friendlyName(context.l10n)),
                 subtitle: Text(d.detailLine(context.l10n)),
                 onTap: _busy ? null : () => setState(() => _targetUuid = d.uuid),
               ),
@@ -323,11 +337,18 @@ class _CopyDialogState extends ConsumerState<_CopyDialog> {
   Widget _progress(StorageCopyStatus s) {
     final theme = Theme.of(context);
     if (s.isFinished) {
+      final toInternal = ref
+              .watch(storageDevicesProvider)
+              .asData
+              ?.value
+              .any((d) => d.isInternal && d.uuid == s.targetUuid) ??
+          false;
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final line in copySummary(context.l10n, s))
+          for (final line
+              in copySummary(context.l10n, s, toInternal: toInternal))
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Text(line),

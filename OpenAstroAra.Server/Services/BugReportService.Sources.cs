@@ -172,7 +172,7 @@ public sealed partial class BugReportService {
             try {
                 exit = ring([], line => {
                     bytes += line.Length + 1;
-                    writer.WriteLine(BugReportRedactor.RedactText(line, mode));
+                    writer.WriteLine(_hideOwnName(BugReportRedactor.RedactText(line, mode)));
                 }, ct);
             } catch (Exception ex) when (ex is not OperationCanceledException) {
                 exit = -1;
@@ -259,7 +259,7 @@ public sealed partial class BugReportService {
                     $"[Ara bug report: the first {omitted:N0} bytes of this file are left out; this is its newest {keep:N0} bytes.]"));
             }
             while (reader.ReadLine() is { } line) {
-                writer.WriteLine(BugReportRedactor.RedactText(line, mode));
+                writer.WriteLine(_hideOwnName(BugReportRedactor.RedactText(line, mode)));
             }
             budget[0] -= keep;
             progress(keep);
@@ -302,7 +302,7 @@ public sealed partial class BugReportService {
                             denied = true;
                         }
                         bytes += line.Length + 1;
-                        writer.WriteLine(BugReportRedactor.RedactText(line, mode));
+                        writer.WriteLine(_hideOwnName(BugReportRedactor.RedactJournalLine(line, mode)));
                     }, ct);
                 } catch (Exception ex) when (ex is not OperationCanceledException) {
                     // A journal that cannot be read is a manifest line, never a failed bundle.

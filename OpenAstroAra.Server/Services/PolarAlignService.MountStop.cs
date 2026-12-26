@@ -361,6 +361,36 @@ namespace OpenAstroAra.Server.Services {
 
             public void RequestDone() => _done.TrySetResult();
 
+            private TaskCompletionSource<RunPlan> _measureAgain = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            /// <summary>What the run turns by now (PolarAlignService.MeasureAgain.cs); null before its first measurement and in
+            /// a repeat test. Guarded by _gate.</summary>
+            public RunPlan? Plan { get; set; }
+
+            /// <summary>The align measurement's slowest later point (seconds, its retakes included) and the least distance
+            /// between two of its points: what a fourth point of the check costs and gives (PolarAlignService.FourthPoint.cs).
+            /// The run task's own.</summary>
+            public double PointSeconds { get; set; }
+
+            public double PointsApartArcsec { get; set; }
+
+            /// <summary>Completes when the user taps Measure again in the adjust loop: the run ends the loop and measures
+            /// afresh. Not an end request.</summary>
+            public Task MeasureAgain => Volatile.Read(ref _measureAgain).Task;
+
+            public void RequestMeasureAgain(RunPlan next) => Volatile.Read(ref _measureAgain).TrySetResult(next);
+
+            /// <summary>The run task, once its adjust loop ended: the plan of the measurement the user asked for, and the
+            /// next tap is waited for again; null when it was Done (which wins when both came).</summary>
+            public RunPlan? TakeMeasureAgain() {
+                var asked = Volatile.Read(ref _measureAgain).Task;
+                if (Done.IsCompleted || !asked.IsCompletedSuccessfully) {
+                    return null;
+                }
+                Volatile.Write(ref _measureAgain, new(TaskCreationOptions.RunContinuationsAsynchronously));
+                return asked.Result;
+            }
+
             public bool? MountStopped {
                 get => Volatile.Read(ref _mountStopped) switch { 1 => true, 0 => false, _ => null };
                 set => Volatile.Write(ref _mountStopped, value switch { true => 1, false => 0, null => -1 });

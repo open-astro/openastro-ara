@@ -89,6 +89,30 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void A_turn_planned_with_room_stays_safe_from_a_start_that_far_off_its_place() {
+            const double Room = PolarAlignService.ReturnRoomDeg;
+            var planned = 0;
+            foreach (var decDeg in new[] { -10.0, 10.0, 40.0 }) {
+                for (var haHours = -5.5; haHours <= 5.5; haHours += 0.05) {
+                    var side = haHours < 0 ? PierSide.pierWest : PierSide.pierEast;
+                    if (PolarAlignService.PlanFromHere(haHours, decDeg, side, AlignmentMode.GermanPolar, North, _ => 0.0, 75.0,
+                            Settings, measurements: 3, Room).Plan is not { } plan) {
+                        continue;
+                    }
+                    planned++;
+                    // The run's own check at its first point: the same turn, from where the mount ended up.
+                    var turning = Settings with { TurnSpreadDeg = plan.SpreadDeg, EastDirection = plan.East };
+                    foreach (var offDeg in new[] { -0.98 * Room, 0.0, 0.98 * Room }) {
+                        var (again, refusal) = Plan(haHours + (offDeg / 15.0), decDeg, side, clearance: 75.0, settings: turning);
+                        Assert.That(again, Is.EqualTo(new PolarAlignService.FromHerePlan(plan.East, plan.SpreadDeg, Note: null)),
+                            $"HA {haHours:F2} h, Dec {decDeg:F0}°, {offDeg:F2}° off: {refusal ?? again?.Note}");
+                    }
+                }
+            }
+            Assert.That(planned, Is.GreaterThan(100));
+        }
+
+        [Test]
         public void A_pointing_whose_counterweight_is_already_above_level_is_refused() {
             var (plan, refusal) = Plan(-2.0, 30.0, PierSide.pierEast);
 

@@ -15,8 +15,8 @@ promoted to a stable release. Day-to-day PR work on `master` does not change.
 
 One root file, `VERSION`, holds the version. It is one line: `X.Y.Z` for a stable
 release or `X.Y.Z~betaN` (N is 1 or more) for a beta. `master` holds the last
-stable version (now `0.0.1`, before 1.0). A beta `VERSION` only ever lives on a
-`stable/X.Y` branch.
+stable version (now `0.0.1`, before the first release). A beta `VERSION` only
+ever lives on a `stable/X.Y` branch.
 
 Git refs cannot hold `~`, and Debian needs `~` so a beta sorts below its final
 version. So the version has four spellings. `scripts/version.py` and
@@ -78,10 +78,13 @@ Only a release PR (`/bump-release`) or a merge down changes them.
   enough: a long-standing defect is a `master` fix that ships in the next minor.
   Build, install and release-docs fixes qualify only when the problem is new
   since the previous stable release.
-- **1.0 has no previous stable release**, so on `stable/1.0` every defect fix
-  passes the admission test. Features, refactors and new device support still
-  go to `master`. `stable/1.0` was cut on 2026-11-20 so that the community beta
-  holds only what was on `master` then.
+- **0.9 is the first release line and has no previous stable release**, so on
+  `stable/0.9` every defect fix passes the admission test. Features, refactors
+  and new device support still go to `master`. The first release is
+  `0.9.0-beta.1`. 1.0 comes later, when the update system works and a maintainer
+  names it. Its first beta then cuts a new `stable/1.0` from `master`, as for
+  every line. An old branch of that name, cut on 2026-11-20, never had a release
+  and was removed: do not restore it.
 - Some fixes go to `master` even when they pass the test, because they undo the
   hardware testing the beta exists to gather: a rewrite of an exposure, slew,
   guiding or sequencer state machine, a new device seam or fake, or a change to
@@ -302,15 +305,15 @@ You need this for the app, or to build the server yourself. Either download the
 tarball and check it:
 
 ```bash
-sha256sum -c openastro-ara-1.0.0-beta.1-source.tar.gz.sha256
-tar xzf openastro-ara-1.0.0-beta.1-source.tar.gz
-cd openastro-ara-1.0.0-beta.1
+sha256sum -c openastro-ara-<version>-source.tar.gz.sha256
+tar xzf openastro-ara-<version>-source.tar.gz
+cd openastro-ara-<version>
 ```
 
 or clone the tag with its submodules:
 
 ```bash
-git clone --branch v1.0.0-beta.1 --recurse-submodules https://github.com/open-astro/openastro-ara.git
+git clone --branch v<version> --recurse-submodules https://github.com/open-astro/openastro-ara.git
 cd openastro-ara
 ```
 

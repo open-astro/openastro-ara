@@ -81,6 +81,8 @@ public sealed partial class EndNightService : IDisposable {
     private DateTimeOffset? _startedUtc;
     private DateTimeOffset? _endedUtc;
     private List<EndNightStepDto> _steps = [];
+    // Set while the camera warms.
+    private int? _warmMinutesLeft;
     private CancellationTokenSource? _cancel;
     private Task? _worker;
 
@@ -126,7 +128,7 @@ public sealed partial class EndNightService : IDisposable {
 
     private EndNightStatusDto StatusLocked() => new(
         _state, _runId, _shutDownHost, CancellableLocked(), _cancelRequested, _startedUtc, _endedUtc, _steps.ToList(),
-        _mount, _restartHost, HostActions());
+        _mount, _restartHost, HostActions(), _warmMinutesLeft);
 
     private List<string> HostActions() {
         var actions = new List<string>(2);
@@ -307,7 +309,12 @@ public sealed partial class EndNightService : IDisposable {
                     warmFinished = true;
                     return (EndNightStepStates.Skipped, "Not warmed: a restart keeps the camera cold.");
                 }
-                var warm = await _ladder.WarmCoolerAsync(cancel).ConfigureAwait(false);
+                LadderStep warm;
+                try {
+                    warm = await _ladder.WarmCoolerAsync(cancel, left => SetWarmMinutesLeft(runId, left)).ConfigureAwait(false);
+                } finally {
+                    lock (_lock) { _warmMinutesLeft = null; }
+                }
                 // The cooler is off: the camera may go. Failed or abandoned: it stays connected.
                 warmFinished = warm.Outcome is not (LadderOutcome.Failed or LadderOutcome.Cancelled);
                 if (warm.Outcome == LadderOutcome.Cancelled) cancelled = true;
@@ -362,6 +369,12 @@ public sealed partial class EndNightService : IDisposable {
             var i = _steps.FindIndex(s => s.Id == id);
             if (i >= 0) _steps[i] = new EndNightStepDto(id, state, detail);
         }
+    }
+
+    // An event about the action itself makes the app read the status anew, which has the minutes.
+    private void SetWarmMinutesLeft(Guid runId, int minutes) {
+        lock (_lock) { _warmMinutesLeft = minutes; }
+        _ = PublishAsync(runId, null, null, null);
     }
 
     private async Task FinishAsync(Guid runId, string state) {

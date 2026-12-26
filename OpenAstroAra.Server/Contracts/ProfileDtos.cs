@@ -579,11 +579,11 @@ public sealed record Phd2SettingsDto(
 /// <c>Binning</c> 0 = auto (§45.4: the tier for the guide camera's frame size, see
 /// <see cref="OpenAstroAra.Server.Services.PolarAlignBinning"/>), 1–4 = the user's override.
 /// <c>TargetToleranceArcmin</c> gates the client's [Done] button (the server reports errors
-/// regardless); <c>TurnSpreadDeg</c> is the total RA spread of a three-point measurement's points: two RA turns of half
-/// of it each (the align measurement's and the verify measurement's alike); <c>CoarseExposureSeconds</c> the main-camera exposure (every measurement with
+/// regardless); <c>TurnSpreadDeg</c> is the total RA spread of a measurement's points (the align measurement's and the
+/// verify measurement's alike): two RA turns of half of it each, or three of a third for a check of four points; <c>CoarseExposureSeconds</c> the main-camera exposure (every measurement with
 /// <c>Camera</c> = <c>main</c>);
 /// <c>Camera</c> the camera of the measurement and its live loop (<see cref="PolarAlignCameras"/>, #2082);
-/// <c>FramesPerPoint</c> the frames averaged at each of the measurement's three points (1–5, #2082);
+/// <c>FramesPerPoint</c> the frames averaged at each point of a measurement (1–5, #2082);
 /// <c>EastDirection</c> the way a run's RA turns go (null = by hemisphere, <see cref="PolarAlignEastDirection"/>);
 /// <c>LoopCadenceMs</c> is the live loop's target period (capture+solve time is inside it).
 /// <c>LoopMode</c> is <c>"loop"</c> (re-shoot continuously) or <c>"single"</c> (the adjust phase
@@ -594,7 +594,7 @@ public sealed record PolarAlignSettingsDto(
     double ExposureSeconds = 1.0,
     int Binning = 0,
     double TargetToleranceArcmin = 1.0,
-    // 60°: the total RA spread of a measurement's three points, two turns of 30° from the mount's Home position (NINA's
+    // 60°: the total RA spread of a measurement's points, two turns of 30° (or three of 20° for a check of four) (NINA's
     // Three Point Polar Alignment spreads 20° in all; a wider spread fits the axis about nine times more surely).
     // Clamped to 20–90°, and cut further when a turn that wide could lift the counterweight above level.
     double TurnSpreadDeg = 60.0,

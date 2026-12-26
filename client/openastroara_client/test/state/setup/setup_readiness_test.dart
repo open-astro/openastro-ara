@@ -138,6 +138,25 @@ void main() {
       );
     });
 
+    test('polar: a routine in which the mount shifted is never done, whatever its number or an older result says', () {
+      const shifted = PolarAlignLive(
+        phase: PolarAlignStates.adjusting,
+        stage: PolarAlignStages.align,
+        totalErrorArcmin: 2.3,
+        zone: 'green',
+        readoutCaution: PolarAlignReadoutCautions.mountShifted,
+      );
+      SetupStepState step(String phase) => polarAlignStepState(
+        shifted.copyWith(phase: phase),
+        last: last(4, tonight),
+        now: now,
+      );
+      expect(step(PolarAlignStates.adjusting), SetupStepState.inProgress);
+      expect(step(PolarAlignStates.paused), SetupStepState.inProgress);
+      expect(step(PolarAlignStates.stopped), SetupStepState.pending);
+      expect(step(PolarAlignStates.failed), SetupStepState.problem);
+    });
+
     test('the status carries last_result; an older daemon has none', () {
       final s = PolarAlignStatus.fromJson({
         'state': 'idle',

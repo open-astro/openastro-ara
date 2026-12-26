@@ -1202,6 +1202,23 @@ const features = <Feature>[
     full: Way(['Checklist', 'Polar align'], shows: '#polar-align-start-mode'),
   ),
   Feature(
+    'Be told that the mount shifted during polar align, and measure again',
+    simple: ByItself(
+      'the photos show that more than the bolts moved',
+      provenBy: 'test/both_looks/polar_live_test.dart',
+      test:
+          r'${look.title}: a mount that shifted under the bolts is said once, '
+          'and one tap measures again',
+    ),
+    full: ByItself(
+      'the photos show that more than the bolts moved',
+      provenBy: 'test/both_looks/polar_live_test.dart',
+      test:
+          r'${look.title}: a mount that shifted under the bolts is said once, '
+          'and one tap measures again',
+    ),
+  ),
+  Feature(
     'Get guiding ready for the night',
     simple: Way([
       'section:guide',

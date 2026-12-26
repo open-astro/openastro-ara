@@ -6,12 +6,27 @@ import '../models/server.dart';
 import '../state/saved_server_state.dart';
 import '../state/ws/ws_providers.dart';
 
+/// Where a device stands to the disk the server runs from (#1769).
+enum SystemDiskLevel {
+  /// On another disk.
+  none,
+
+  /// Holds the running system, or lies under it: never offered.
+  osPartition,
+
+  /// Another partition of the system's disk: Ara saves to it, never erases it.
+  osDiskData,
+}
+
+/// What a disk is made of, as far as the server can tell.
+enum StorageMedia { emmc, nvme, sd, unknown }
+
 /// §29.1.1 — a block device on the server that could hold ARA data.
 class StorageDevice {
   const StorageDevice({
     required this.path,
     required this.removable,
-    required this.isSystemDisk,
+    required bool isSystemDisk,
     required this.isAraStore,
     this.uuid,
     this.label,
@@ -20,7 +35,12 @@ class StorageDevice {
     this.sizeBytes,
     this.mountPoint,
     this.transport,
-  });
+    SystemDiskLevel? systemDiskLevel,
+    this.media = StorageMedia.unknown,
+    // An older server says only that it is the system's disk: hands off.
+  }) : systemDiskLevel =
+           systemDiskLevel ??
+           (isSystemDisk ? SystemDiskLevel.osPartition : SystemDiskLevel.none);
 
   final String path;
   final String? uuid;
@@ -31,8 +51,21 @@ class StorageDevice {
   final String? mountPoint;
   final bool removable;
   final String? transport;
-  final bool isSystemDisk;
   final bool isAraStore;
+  final SystemDiskLevel systemDiskLevel;
+  final StorageMedia media;
+
+  /// A partition Ara may save to on the disk the server runs from.
+  bool get isInternal => systemDiskLevel == SystemDiskLevel.osDiskData;
+
+  /// The one rule for every erase and format in the app: never on the disk the
+  /// server runs from. The server and its helper refuse it too.
+  bool get canErase => systemDiskLevel == SystemDiskLevel.none;
+
+  /// Saving frames to it wears out the card the server runs from. A disk of
+  /// unknown kind counts as one.
+  bool get wearsOut =>
+      isInternal && (media == StorageMedia.sd || media == StorageMedia.unknown);
 
   /// exFAT (take-the-drive-home) and ext4 (rig-resident) both mount as the
   /// store; anything else needs the §29.1.3 reformat path.
@@ -41,12 +74,21 @@ class StorageDevice {
   /// A drive with no filesystem at all can be formatted without a label echo.
   bool get isBlank => (fileSystem ?? '').isEmpty;
 
-  bool get selectable => !isSystemDisk && (uuid != null || isBlank);
+  bool get selectable => switch (systemDiskLevel) {
+        SystemDiskLevel.none => uuid != null || isBlank,
+        SystemDiskLevel.osPartition => false,
+        // Mounted elsewhere, it is a part of the system (a separate /home).
+        SystemDiskLevel.osDiskData => uuid != null &&
+            isMountable &&
+            (mountPoint == null || isAraStore),
+      };
 
-  /// What the user calls this disk: its label, else the hardware model, else
-  /// the device node as a last resort. Never a path when a name exists.
-  String get friendlyName {
+  /// What the user calls this disk: its label, else "Internal storage" for the
+  /// server's own disk or the hardware model for any other, else the device
+  /// node as a last resort. Never a path when a name exists.
+  String friendlyName(AppLocalizations l) {
     if ((label ?? '').isNotEmpty) return label!;
+    if (isInternal) return l.shellStorageInternal;
     if ((model ?? '').isNotEmpty) return model!;
     return path;
   }
@@ -56,8 +98,13 @@ class StorageDevice {
   String detailLine(AppLocalizations l) {
     final bits = <String>[
       if (sizeText.isNotEmpty) sizeText,
-      if ((model ?? '').isNotEmpty && (label ?? '').isNotEmpty) model!,
-      if (isBlank)
+      if (isInternal && (label ?? '').isNotEmpty) l.storageInternalBit,
+      if ((model ?? '').isNotEmpty && ((label ?? '').isNotEmpty || isInternal))
+        model!,
+      if (isInternal && !isMountable)
+        l.storageInternalUnusable(
+            isBlank ? l.storageDiskNotFormatted : fileSystem!)
+      else if (isBlank)
         l.storageDiskNotFormatted
       else if (!isMountable)
         l.storageDiskNeedsErasing('$fileSystem'),
@@ -89,6 +136,13 @@ class StorageDevice {
         transport: json['transport'] as String?,
         isSystemDisk: json['is_system_disk'] as bool? ?? false,
         isAraStore: json['is_ara_store'] as bool? ?? false,
+        systemDiskLevel: switch (json['system_disk_level']) {
+          'os_partition' => SystemDiskLevel.osPartition,
+          'os_disk_data' => SystemDiskLevel.osDiskData,
+          _ => null,
+        },
+        media: StorageMedia.values.asNameMap()[json['media_kind']] ??
+            StorageMedia.unknown,
       );
 }
 

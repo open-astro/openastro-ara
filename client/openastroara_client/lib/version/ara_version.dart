@@ -15,13 +15,13 @@ const String kAraAppVersion = '0.0.1';
 
 /// How finished a release is, read from its version.
 enum ReleaseStage {
-  /// Before 1.0.0 (major 0) and not a beta.
+  /// 0.0.x: before the first release line, 0.9.
   alpha,
 
   /// A `-beta.N` prerelease.
   beta,
 
-  /// 1.0.0 or later, not a beta.
+  /// A release, not a beta.
   stable,
 }
 
@@ -62,7 +62,7 @@ class AraVersion {
 
   ReleaseStage get stage => beta != null
       ? ReleaseStage.beta
-      : major == 0
+      : major == 0 && minor == 0
       ? ReleaseStage.alpha
       : ReleaseStage.stable;
 

@@ -92,6 +92,23 @@ void main() {
     );
   });
 
+  test('Measure again asks the rig to measure afresh, and a refusal of its turn is the Refusal with its risks', () async {
+    final d = _Daemon();
+    await PolarAlignApi(const AraServer(hostname: 'x', port: 80), dio: Dio()..httpClientAdapter = d).measureAgain();
+    expect(d.seen, [('POST /api/v1/equipment/polaralign/remeasure', null)]);
+
+    final refusing = _StartDaemon(
+      refusal: '{"type":"about:blank","title":"Polar Align cannot turn the mount safely from here","status":409,'
+          '"detail":"…","reason":"polar-align-not-safe-here","risks":"horizon"}',
+    );
+    await expectLater(
+      PolarAlignApi(const AraServer(hostname: 'x', port: 80), dio: Dio()..httpClientAdapter = refusing).measureAgain(),
+      throwsA(isA<Refusal>()
+          .having((r) => r.cause, 'cause', RefusalCause.polarAlignNotSafeHere)
+          .having((r) => r.parameters['risks'], 'risks', 'horizon')),
+    );
+  });
+
   test('Stop waits past the 5 s default for the confirmed stop (#2048); Done answers at once on the default', () async {
     final d = _Daemon();
     final api = PolarAlignApi(const AraServer(hostname: 'x', port: 80), dio: Dio()..httpClientAdapter = d);

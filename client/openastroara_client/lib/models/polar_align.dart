@@ -7,13 +7,14 @@ library;
 abstract final class PolarAlignStates {
   static const idle = 'idle';
 
-  /// The mount is going Home: after Done, before and after the verify solves.
+  /// The mount is going Home: after Done, before and after the verify solves,
+  /// and for Measure again.
   static const homing = 'homing';
   static const seeding = 'seeding';
   static const adjusting = 'adjusting';
   static const paused = 'paused';
 
-  /// The verify stage's three solves are running.
+  /// The verify stage's solves are running.
   static const checking = 'checking';
 
   /// Terminal: the run is verified (`check_result`) and the mount is back Home.
@@ -37,6 +38,11 @@ abstract final class PolarAlignReadoutCautions {
   /// reads the altitude bolt poorly, so the verdict after Done is the number
   /// to trust.
   static const altitudeWeak = 'altitude_weak';
+
+  /// The camera's roll says that more than the knobs moved: the mount slipped,
+  /// the tripod leans or the camera turned in its holder. The readout counts
+  /// no more until the axis is measured again.
+  static const mountShifted = 'mount_shifted';
 }
 
 /// #2082 the camera a measurement uses (`polar_align.camera`, the status's
@@ -61,8 +67,8 @@ abstract final class PolarAlignStartModes {
 
 /// The two halves of a run (`PolarAlignStateDto.stage`): align (the
 /// three-point measurement from Home, then the live adjust loop) and verify
-/// (from Done: Home, three solves around two RA turns, Home again). Both use
-/// the profile's `polar_align.camera`.
+/// (from Done: Home, four or three solves over the same turn, Home again). Both
+/// use the profile's `polar_align.camera`.
 abstract final class PolarAlignStages {
   static const align = 'align';
   static const verify = 'verify';
@@ -88,6 +94,10 @@ class PolarAlignCheckResult {
   final double? altSigmaArcmin;
   final double? azSigmaArcmin;
 
+  /// The check's points do not lie on one clean circle: something gave way
+  /// while the mount turned, and the σ holds it.
+  final bool turnNotClean;
+
   const PolarAlignCheckResult({
     required this.altErrorArcmin,
     required this.azErrorArcmin,
@@ -97,6 +107,7 @@ class PolarAlignCheckResult {
     this.totalSigmaArcmin,
     this.altSigmaArcmin,
     this.azSigmaArcmin,
+    this.turnNotClean = false,
   });
 
   factory PolarAlignCheckResult.fromJson(Map<String, dynamic> json) =>
@@ -109,6 +120,7 @@ class PolarAlignCheckResult {
         totalSigmaArcmin: (json['total_sigma_arcmin'] as num?)?.toDouble(),
         altSigmaArcmin: (json['altitude_sigma_arcmin'] as num?)?.toDouble(),
         azSigmaArcmin: (json['azimuth_sigma_arcmin'] as num?)?.toDouble(),
+        turnNotClean: json['turn_not_clean'] == true,
       );
 }
 
@@ -369,11 +381,13 @@ abstract final class PolarAlignerCauses {
   static const stopConfirmed = 'stop_confirmed';
   static const travelLimit = 'travel_limit';
   static const moveLimit = 'move_limit';
+  // The readout the motors followed counts no more: they start again with Measure again.
+  static const mountShifted = 'mount_shifted';
 
   static const all = [
     wrongDirection, wrongScale, deviceFault, notCalibrated, deviceRefused, diverging,
     timeout, linkLost, mountTracking, mountSlewing, stoppedByUser,
-    stopNotConfirmed, stopConfirmed, travelLimit, moveLimit,
+    stopNotConfirmed, stopConfirmed, travelLimit, moveLimit, mountShifted,
   ];
 }
 
@@ -528,8 +542,12 @@ class PolarAlignStatus {
   /// [PolarAlignStages]; null when idle before any run.
   final String? stage;
 
-  /// Verify stage: solves done so far (0–3).
+  /// Verify stage: solves done so far.
   final int checkSolvesDone;
+
+  /// Verify stage: solves the rig takes: 4, or 3 where a fourth has no room
+  /// and from an older daemon.
+  final int checkSolvesTotal;
 
   /// Non-null as soon as the verify verdict exists: already while the mount
   /// returns Home, before `checked`.
@@ -598,6 +616,7 @@ class PolarAlignStatus {
     this.lastFrame,
     this.stage,
     this.checkSolvesDone = 0,
+    this.checkSolvesTotal = 3,
     this.checkResult,
     this.lastResult,
     this.correction,
@@ -631,6 +650,7 @@ class PolarAlignStatus {
             : null,
         stage: json['stage'] is String ? json['stage'] as String : null,
         checkSolvesDone: (json['check_solves_done'] as num?)?.toInt() ?? 0,
+        checkSolvesTotal: (json['check_solves_total'] as num?)?.toInt() ?? 3,
         checkResult: json['check_result'] is Map<String, dynamic>
             ? PolarAlignCheckResult.fromJson(json['check_result'] as Map<String, dynamic>)
             : null,
@@ -667,9 +687,9 @@ class PolarAlignSettings {
   final int binning;
   final double targetToleranceArcmin;
 
-  /// The total RA turn across a measurement's three points (degrees, 20–90;
-  /// the daemon's default is 60): two turns of half of it each. A wider spread
-  /// measures the axis more accurately.
+  /// The total RA turn across a measurement's points (degrees, 20–90; the
+  /// daemon's default is 60): two turns of half of it each, or three of a third
+  /// for a check of four points. A wider spread measures the axis more accurately.
   final double turnSpreadDeg;
   final int loopCadenceMs;
   final double settleSeconds;
@@ -687,7 +707,7 @@ class PolarAlignSettings {
   /// solves ([PolarAlignCameras]).
   final String camera;
 
-  /// #2082 frames averaged at each of a measurement's three points (1–5).
+  /// #2082 frames averaged at each point of a measurement (1–5).
   final int framesPerPoint;
 
   /// #2081 the way a run turns the RA axis (NINA's EastDirection): true

@@ -90,7 +90,7 @@ Future<ProviderContainer> _open(
 }
 
 /// A run up to its first live readings: the bolts are being turned.
-Future<void> _turn(WidgetTester tester, RigLink link) async {
+Future<void> _turn(WidgetTester tester, RigLink link, {String? caution}) async {
   link.send('polar_align.started', {
     'state': 'seeding',
     'stage': 'align',
@@ -109,6 +109,7 @@ Future<void> _turn(WidgetTester tester, RigLink link) async {
         'altitude_sigma_arcmin': 0.2,
         'azimuth_sigma_arcmin': 0.2,
         'live_samples': i,
+        'readout_caution': ?caution,
       });
     await settle(tester);
   }
@@ -239,6 +240,30 @@ void main() {
     expect(_key('simple-polar-turn-alt').hitTestable(), findsOneWidget);
     await closeLook(tester, shell);
   });
+
+  for (final (size, text) in const [
+    (Size(667, 375), 1.0),
+    (Size(844, 390), 1.0),
+    (Size(844, 390), 1.6),
+    (Size(1180, 820), 1.0),
+  ]) {
+    testWidgets('sideways a shifted Polar align shows what happened and Measure again without a scroll at ${size.width.round()}x${size.height.round()}, text $text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = text;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final link = RigLink();
+      final rig = _rig();
+      final shell = await _open(tester, rig, 'polarAlign', link: link, size: size);
+      await _turn(tester, link, caution: 'mount_shifted');
+      expect(tester.takeException(), isNull);
+      expect(find.text('The mount or the camera shifted while the bolts were turned').hitTestable(), findsOneWidget);
+      expect(_key('polar-align-measure-again').hitTestable(), findsOneWidget);
+      _atTheFoot(tester, 'simple-polar-done');
+      await tester.tap(_key('polar-align-measure-again'));
+      await settle(tester);
+      expect(rig.told, ['/api/v1/equipment/polaralign/remeasure']);
+      await closeLook(tester, shell);
+    });
+  }
 
   testWidgets('sideways Start over ends the polar align run', (tester) async {
     final link = RigLink();

@@ -8,6 +8,7 @@ import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/bug_report_preparation.dart';
 import 'package:openastroara/services/bug_report_api.dart';
 import 'package:openastroara/services/client_error_log.dart';
+import 'package:openastroara/services/log_redaction.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/support/bug_report_state.dart';
@@ -15,21 +16,25 @@ import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/support/bug_report_card.dart';
 import 'package:openastroara/widgets/support/support_card_row.dart';
 
-/// In-memory client log: exportTo records the path instead of touching disk
-/// (real file IO never completes inside a widget test's fake-async zone).
+/// In-memory client log: exportTo records the path and the text it would write
+/// instead of touching disk (real file IO never completes inside a widget
+/// test's fake-async zone).
 class _MemLog extends ClientErrorLog {
   _MemLog()
       : super(
           supportDir: () async => throw const FileSystemException('no disk'),
           appVersion: () async => 'v',
         );
+  static const line = 'GET http://192.168.0.10:5555/ from /home/sam/ara';
   final exports = <String>[];
+  final texts = <String>[];
   bool fail = false;
 
   @override
-  Future<int> exportTo(String path) async {
+  Future<int> exportTo(String path, {bool redactEverything = false}) async {
     if (fail) throw const FileSystemException('disk full');
     exports.add(path);
+    texts.add(LogRedaction.redactText(line, everything: redactEverything));
     return 1;
   }
 }
@@ -292,6 +297,39 @@ void main() {
       findsOneWidget,
     );
   });
+
+  for (final simple in [false, true]) {
+    final look = simple ? 'Simple' : 'Standard';
+    testWidgets("a redacted report writes a client log without the rig's address, $look",
+        (tester) async {
+      final log = _MemLog();
+      await tester.pumpWidget(_host(_FakeBugReportClient(), log: log, simple: simple));
+
+      Future<void> report(String? sharing) async {
+        if (sharing != null) {
+          await tester.tap(find.byType(DropdownButton<String>));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(sharing).last);
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.text('Prepare & download'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.ensureVisible(find.text('Download anyway'));
+        await tester.pump();
+        await tester.tap(find.text('Download anyway'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+
+      await report(null);
+      await report('Coarse GPS only');
+      expect(log.texts, [_MemLog.line, _MemLog.line], reason: 'the other modes keep it');
+
+      await report('Redact all sensitive items');
+      expect(log.texts.last, 'GET http://[REDACTED-IP]:5555/ from /home/[REDACTED-USER]/ara');
+    });
+  }
 
   testWidgets('a client-log export failure does not fail the bug report',
       (tester) async {
