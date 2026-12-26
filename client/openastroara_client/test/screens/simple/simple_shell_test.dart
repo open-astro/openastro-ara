@@ -5931,7 +5931,7 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('^Show controls')), findsOneWidget);
   });
 
-  testWidgets('a tap on the image hides everything (Stop too); the status stays and drops into the corner',
+  testWidgets('a tap on the image hides everything but Stop; the status stays and drops into the corner',
       (tester) async {
     final container = await _pump(tester, const Size(820, 1180));
     await _frame(tester, container);
@@ -5940,11 +5940,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     final status = _lineOf(tester, find.textContaining('Taking a frame'));
     expect(status.top, greaterThanOrEqualTo(_panelOf(tester, find.byKey(const Key('simple-ara-mark'))).bottom), reason: 'under the strip');
+    final stop = tester.getRect(find.byType(CompanionStop));
 
     await tester.tapAt(const Offset(400, 400));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byType(CompanionStop).hitTestable(), findsNothing);
+    expect(tester.getRect(find.byType(CompanionStop).hitTestable()), stop, reason: 'Stop stays where the deck has it');
     expect(find.byKey(const Key('simple-shutter')).hitTestable(), findsNothing);
     expect(_lineOf(tester, find.textContaining('Taking a frame')).top, kSimpleInset);
 
