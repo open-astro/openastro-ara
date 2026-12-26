@@ -3731,6 +3731,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get guideDecAggressiveness => 'Dec aggressiveness';
 
   @override
+  String get guidingStripGuide => 'Guide';
+
+  @override
+  String guidingStripGuideFailed(String reason) {
+    return 'Guide failed: $reason';
+  }
+
+  @override
+  String guidingStripStopFailed(String reason) {
+    return 'Stop guiding failed: $reason';
+  }
+
+  @override
   String get guideTabGuide => 'Guide';
 
   @override

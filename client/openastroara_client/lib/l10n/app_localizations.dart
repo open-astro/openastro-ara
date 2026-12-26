@@ -6336,6 +6336,24 @@ abstract class AppLocalizations {
   /// **'Dec aggressiveness'**
   String get guideDecAggressiveness;
 
+  /// Button on the guiding strip of Standard's Live tab that starts guiding
+  ///
+  /// In en, this message translates to:
+  /// **'Guide'**
+  String get guidingStripGuide;
+
+  /// The rig did not take the start of guiding from the guiding strip
+  ///
+  /// In en, this message translates to:
+  /// **'Guide failed: {reason}'**
+  String guidingStripGuideFailed(String reason);
+
+  /// The rig did not take the stop of guiding from the guiding strip
+  ///
+  /// In en, this message translates to:
+  /// **'Stop guiding failed: {reason}'**
+  String guidingStripStopFailed(String reason);
+
   /// No description provided for @guideTabGuide.
   ///
   /// In en, this message translates to:

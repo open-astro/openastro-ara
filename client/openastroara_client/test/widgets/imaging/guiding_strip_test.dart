@@ -38,6 +38,8 @@ import 'package:openastroara/widgets/imaging/guiding_strip.dart';
 import 'package:openastroara/widgets/imaging/guiding_tune_dialog.dart';
 import 'package:openastroara/state/imaging/main_camera_state.dart';
 import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
+import 'package:openastroara/util/friendly_error.dart';
 import '../../support/settings_values.dart';
 
 /// Records the painter's rectangles; every other canvas call is a no-op.
@@ -81,6 +83,9 @@ class _FakeGuiderApi implements GuiderClient {
   final calls = <String>[];
   /// Thrown by [startGuiding] when set.
   Object? startError;
+
+  /// Thrown by [stopGuiding] when set.
+  Object? stopError;
   @override
   Future<String?> startGuiding() async {
     calls.add('startGuiding');
@@ -88,7 +93,10 @@ class _FakeGuiderApi implements GuiderClient {
     return null;
   }
   @override
-  Future<void> stopGuiding() async => calls.add('stopGuiding');
+  Future<void> stopGuiding() async {
+    calls.add('stopGuiding');
+    if (stopError != null) throw stopError!;
+  }
 }
 
 class _Run extends SequenceRunStateNotifier {
@@ -224,6 +232,7 @@ Future<ProviderContainer> _pump(WidgetTester tester,
     GuiderAdvancedView advanced = GuiderAdvancedView.disconnected,
     SequenceRunStateInfo? run,
     SequenceClient? sequences,
+    Locale? locale,
     double graphHeight = GuidingStrip.defaultGraphHeight}) async {
   final api = (guider ?? _FakeGuiderApi())..status = status;
   final equipmentClient = equipment ?? _RecordingEquipmentClient();
@@ -259,6 +268,9 @@ Future<ProviderContainer> _pump(WidgetTester tester,
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
     child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(body: GuidingStrip(graphHeight: graphHeight)),
     ),
   ));
@@ -316,6 +328,34 @@ void main() {
       await _teardownPanel(tester, container);
     });
   }
+
+  testWidgets("the strip's Guide and Stop guiding, and their failures, are in the app's language", (tester) async {
+    const locale = Locale('pt', 'BR');
+    final l = lookupAppLocalizations(locale);
+    for (final (state, label, failed) in [
+      (GuiderRuntimeState.stopped, 'Guiar', l.guidingStripGuideFailed),
+      (GuiderRuntimeState.guiding, 'Parar guiagem', l.guidingStripStopFailed),
+    ]) {
+      final refused = StateError('no');
+      final container = await _pump(
+        tester,
+        guider: _FakeGuiderApi()
+          ..startError = refused
+          ..stopError = refused,
+        status: GuiderStatus(
+          name: 'OpenAstro Guider',
+          connectionState: GuiderConnectionState.connected,
+          runtimeState: state,
+        ),
+        locale: locale,
+      );
+      await tester.tap(find.widgetWithText(TextButton, label));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(failed(failureReason(l, refused))), findsOneWidget);
+      await _teardownPanel(tester, container);
+    }
+  });
 
   testWidgets('the strip header says how far the calibration leg has to go, and drops the "of" with no target '
       '(#1895)', (tester) async {
