@@ -469,7 +469,9 @@ public sealed record SwitchDto(
     bool WaitingForDevice = false);
 
 /// <param name="Step">The device's <c>SwitchStep</c>; 0 = unknown (#1680).</param>
-public sealed record SwitchPortDto(int Id, string Name, double Value, double Min, double Max, bool CanWrite, double Step = 0);
+/// <param name="WritableIndex">The place of the port among the writable ports, as a Set Switch Value step counts them
+/// (its <c>SwitchIndex</c>); null = a read-only port, or a place that is not sure (#1545).</param>
+public sealed record SwitchPortDto(int Id, string Name, double Value, double Min, double Max, bool CanWrite, double Step = 0, int? WritableIndex = null);
 
 public sealed record SwitchValueRequestDto(int PortId, double Value);
 

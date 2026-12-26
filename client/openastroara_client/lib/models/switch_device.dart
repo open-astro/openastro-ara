@@ -40,6 +40,11 @@ class SwitchPort {
   /// daemon older than #1680.
   final double step;
 
+  /// The place of the port among the writable ones, as the daemon counts them
+  /// for a Set Switch Value step. Null for a read-only port, for a place that
+  /// the daemon is not sure of, and from an older daemon.
+  final int? writableIndex;
+
   const SwitchPort({
     required this.id,
     required this.name,
@@ -48,6 +53,7 @@ class SwitchPort {
     required this.max,
     required this.canWrite,
     this.step = 0,
+    this.writableIndex,
   });
 
   /// Display name, falling back to the port selector when the driver reports
@@ -78,6 +84,7 @@ class SwitchPort {
       max: dbl('max'),
       canWrite: json['can_write'] as bool? ?? false,
       step: dbl('step'),
+      writableIndex: (json['writable_index'] as num?)?.toInt(),
     );
   }
 
@@ -91,10 +98,11 @@ class SwitchPort {
           other.min == min &&
           other.max == max &&
           other.canWrite == canWrite &&
-          other.step == step);
+          other.step == step &&
+          other.writableIndex == writableIndex);
 
   @override
-  int get hashCode => Object.hash(id, name, value, min, max, canWrite, step);
+  int get hashCode => Object.hash(id, name, value, min, max, canWrite, step, writableIndex);
 }
 
 /// A connected (or known-but-disconnected) Switch device and its ports.
