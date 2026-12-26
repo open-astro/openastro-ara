@@ -13,8 +13,8 @@ import '../services/server_api.dart';
 import '../state/equipment/camera_state.dart';
 import '../state/alarm/local_emergency_stop_state.dart';
 import '../theme/ara_colors.dart';
-import '../state/rig_setup_state.dart' show rigSetupRigKey;
 import '../state/saved_server_state.dart';
+import '../state/server_state.dart' show sameRig;
 import '../util/friendly_error.dart';
 import '../state/simple_messages_state.dart';
 import '../state/ws/client_session_state.dart';
@@ -357,7 +357,7 @@ Future<void> _send(
   if (container.read(emergencyStopInFlightProvider)) return;
   final active = container.read(activeServerProvider);
   // Its newest address, but never another rig that is connected by now.
-  final server = again == null || rigSetupRigKey(again) == rigSetupRigKey(active)
+  final server = again == null || (active != null && sameRig(again, active))
       ? active
       : again;
   if (server == null) {

@@ -278,9 +278,12 @@ UserNotify userNotifier(BuildContext context, {SimpleStatusOrigin? origin}) {
       );
       return () => messages.dismiss(id);
     }
-    // Only the one on screen can be closed: another may wait before it.
+    // Only the one on screen can be closed: another may wait before it, and
+    // then it closes as soon as it comes.
     var showing = false;
-    final bar = messenger?.showSnackBar(
+    var gone = false;
+    late final ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? bar;
+    bar = messenger?.showSnackBar(
       SnackBar(
         content: Text(detail == null ? title : '$title: $detail'),
         backgroundColor: (snackBarRed ?? error) ? AraColors.accentError : null,
@@ -296,11 +299,15 @@ UserNotify userNotifier(BuildContext context, {SimpleStatusOrigin? origin}) {
               ),
         // With a button it would stay until pressed.
         persist: false,
-        onVisible: () => showing = true,
+        onVisible: () {
+          showing = true;
+          if (gone) bar?.close();
+        },
       ),
     );
     unawaited(bar?.closed.whenComplete(() => showing = false));
     return () {
+      gone = true;
       if (showing) bar?.close();
     };
   };

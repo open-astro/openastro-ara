@@ -497,6 +497,31 @@ void main() {
       expect(find.text('Send again'), findsNothing);
     });
 
+    testWidgets('Standard: a new stop also takes away an old failure that still waits behind another snack bar', (
+      tester,
+    ) async {
+      await pumpButton(tester);
+      ScaffoldMessenger.of(tester.element(find.byType(EmergencyStopButton))).showSnackBar(
+        const SnackBar(content: Text('Frame saved'), duration: Duration(seconds: 30)),
+      );
+      await tester.pumpAndSettle();
+      fake.error = Exception('connection refused');
+      await stop(tester, simple: false);
+      expect(find.text('Frame saved'), findsOneWidget);
+      expect(find.textContaining('EMERGENCY STOP FAILED'), findsNothing, reason: 'it waits its turn');
+      fake
+        ..error = null
+        ..result = worked;
+      await stop(tester, simple: false);
+      expect(fake.calls, 2);
+      // The first one's time is up: the failure's turn, which is over.
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('EMERGENCY STOP FAILED'), findsNothing);
+      expect(find.text('Send again'), findsNothing);
+      expect(find.textContaining('Emergency stop executed'), findsOneWidget);
+    });
+
     for (final (what, answer) in const [
       ('went through', worked),
       (
@@ -537,28 +562,53 @@ void main() {
       expect(find.textContaining('EMERGENCY STOP FAILED'), findsOneWidget, reason: 'one failure, the newest');
     });
 
-    for (final (what, now, to) in const [
+    // Android and iOS give an address and a name, and no uuid.
+    const byName = AraServer(hostname: '192.0.2.5', port: 5555, mdnsName: 'OpenAstro Ara on pi.local');
+    for (final (what, first, now, to) in const [
       (
         'the same rig at its new address',
+        AraServer(hostname: 'pi-test', port: 5555, uuid: 'rig-a'),
         AraServer(hostname: 'pi-hotspot', port: 5555, uuid: 'rig-a'),
         'pi-hotspot',
       ),
       (
         'the rig it failed on, not another one that is connected by now',
+        AraServer(hostname: 'pi-test', port: 5555, uuid: 'rig-a'),
         AraServer(hostname: 'other-pi', port: 5555, uuid: 'rig-b'),
         'pi-test',
+      ),
+      (
+        'the same rig at its new address, known by its name alone',
+        byName,
+        AraServer(hostname: '192.0.2.9', port: 5555, mdnsName: 'OpenAstro Ara on pi-local'),
+        '192.0.2.9',
+      ),
+      (
+        'the rig it failed on, not one with another name',
+        byName,
+        AraServer(hostname: '192.0.2.9', port: 5555, mdnsName: 'OpenAstro Ara on dome.local'),
+        '192.0.2.5',
+      ),
+      (
+        'the address it failed on, not a rig typed in by hand',
+        AraServer(hostname: '192.0.2.5', port: 5555),
+        AraServer(hostname: '192.0.2.9', port: 5555),
+        '192.0.2.5',
       ),
     ]) {
       testWidgets('it goes to $what', (tester) async {
         await pumpButton(tester, button: const EmergencyStopButton(compact: true), simpleMode: true, pills: true);
+        final container = ProviderScope.containerOf(tester.element(find.byType(EmergencyStopButton)));
+        final servers = container.read(savedServersProvider.notifier) as _FixedServers;
+        servers.connect(first);
+        await tester.pumpAndSettle();
         fake.error = Exception('connection refused');
         await stop(tester, simple: true);
-        final container = ProviderScope.containerOf(tester.element(find.byType(EmergencyStopButton)));
-        (container.read(savedServersProvider.notifier) as _FixedServers).connect(now);
+        servers.connect(now);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Send again'));
         await tester.pumpAndSettle();
-        expect([for (final s in sentTo) s.hostname], ['pi-test', to]);
+        expect([for (final s in sentTo) s.hostname], [first.hostname, to]);
       });
     }
   });
