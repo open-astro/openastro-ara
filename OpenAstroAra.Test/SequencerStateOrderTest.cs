@@ -20,7 +20,6 @@ using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
-using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Serialization;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
@@ -43,18 +42,32 @@ namespace OpenAstroAra.Test {
         private static readonly TimeSpan Soon = TimeSpan.FromSeconds(15);
         private static readonly SequenceStartRequestDto StartReq = new(DryRun: false, StartFromInstructionIndex: null, ContinueOnRecoverableErrors: false);
 
-        /// <summary>A step that runs until the test ends it.</summary>
+        /// <summary>Every step of the plan. The first runs until the test ends it; the next one holds the run until the abort,
+        /// so a test looks at a run that stands still and needs no end of it.</summary>
         private sealed class HeldStep : SequenceItem {
             internal static TaskCompletionSource Reached = null!;
             internal static TaskCompletionSource Release = null!;
+            internal static TaskCompletionSource NextReached = null!;
+            private static int _entered;
+
+            internal static void Reset() {
+                Reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                NextReached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                Volatile.Write(ref _entered, 0);
+            }
 
             public HeldStep() { }
 
             private HeldStep(HeldStep cloneMe) : base(cloneMe) { }
 
             public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-                Reached.TrySetResult();
-                return Release.Task.WaitAsync(token);
+                if (Interlocked.Increment(ref _entered) == 1) {
+                    Reached.TrySetResult();
+                    return Release.Task.WaitAsync(token);
+                }
+                NextReached.TrySetResult();
+                return Task.Delay(Timeout.InfiniteTimeSpan, token);
             }
 
             public override object Clone() => new HeldStep(this);
@@ -110,18 +123,18 @@ namespace OpenAstroAra.Test {
 
             public int Centred => Volatile.Read(ref _centred);
 
-            /// <summary>One target (or a block without one) with a held step and a step after it, so that a pause lands
-            /// between the two.</summary>
+            /// <summary>One target (or a block without one) with two steps, so that a pause lands between them, and a step after
+            /// the target.</summary>
             public Bench(bool withTarget = true) {
-                HeldStep.Reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                HeldStep.Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                HeldStep.Reset();
                 var factory = HeadlessSequencerFactory.WithDefaults(profileService: new HeadlessProfileService());
                 factory.Items.Add(new HeldStep());
                 SequentialContainer block = withTarget ? new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M31" } : new SequentialContainer { Name = "Setup" };
                 block.Items.Add(new HeldStep());
-                block.Items.Add(new Annotation { Name = "after" });
+                block.Items.Add(new HeldStep());
                 var root = new SequentialContainer { Name = "Night" };
                 root.Items.Add(block);
+                root.Items.Add(new HeldStep());
                 using var doc = JsonDocument.Parse(new SequenceJsonConverter(factory).Serialize(root));
                 var plan = new OnePlan(Id, doc.RootElement.Clone());
                 var centering = new Mock<ICenteringService>();
@@ -151,7 +164,10 @@ namespace OpenAstroAra.Test {
                 }
             }
 
-            public void Dispose() => Shutdown.Dispose();
+            public void Dispose() {
+                Svc.AbortAsync(Id, null, CancellationToken.None).GetAwaiter().GetResult(); // no step of this plan runs after it
+                Shutdown.Dispose();
+            }
         }
 
         [Test]
@@ -164,7 +180,7 @@ namespace OpenAstroAra.Test {
             HeldStep.Release.SetResult();
 
             await resumed.WaitAsync(Soon);
-            await bench.UntilAsync(SequenceRunState.Completed);
+            await HeldStep.NextReached.Task.WaitAsync(Soon);
             Assert.That(bench.Centred, Is.EqualTo(1), "the target of the pause was known, so the mount was put back on it before the next step");
         }
 
@@ -181,7 +197,6 @@ namespace OpenAstroAra.Test {
             await bench.UntilAsync(SequenceRunState.Paused);
 
             Assert.That(whenCounted, Is.EqualTo(SequenceRunState.Running));
-            await bench.Svc.AbortAsync(bench.Id, null, CancellationToken.None);
         }
 
         [TestCase("at a step")]
@@ -219,7 +234,7 @@ namespace OpenAstroAra.Test {
             }
 
             await resumed.WaitAsync(Soon);
-            await bench.UntilAsync(SequenceRunState.Completed);
+            await HeldStep.NextReached.Task.WaitAsync(Soon);
             Assert.That(bench.Shutdown.IsCountingDown, Is.False, "the user is there: the clock of a rig nobody looks after must not run");
         }
 
@@ -236,7 +251,6 @@ namespace OpenAstroAra.Test {
             Assert.That(skipped, Is.Zero, "no step ran, so nothing was skipped");
             told.SetResult();
             await HeldStep.Reached.Task.WaitAsync(Soon); // the target runs all the same
-            await bench.Svc.AbortAsync(bench.Id, null, CancellationToken.None);
         }
 
         [TestCase(true)]
@@ -247,7 +261,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(await bench.Svc.SkipActiveRunsAsync(CancellationToken.None), Is.EqualTo(1));
 
-            await bench.UntilAsync(SequenceRunState.Completed); // the held step was never released
+            await HeldStep.NextReached.Task.WaitAsync(Soon); // the first step was never released
         }
     }
 }
