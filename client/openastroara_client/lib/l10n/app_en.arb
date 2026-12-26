@@ -3288,6 +3288,20 @@
   "@focusCardFailedSeeLogs": {
     "description": "Focus panel, main telescope card (Simple Mode Focus and full UI): failure banner when the daemon gave no reason"
   },
+  "focuserAutofocusing": "Autofocusing…",
+  "@focuserAutofocusing": {"description": "Standard, Focuser page: the Run autofocus button while a run goes on"},
+  "focuserAutofocusingAt": "Autofocusing… ({done}/{total})",
+  "@focuserAutofocusingAt": {"description": "Standard, Focuser page: the Run autofocus button while a run goes on; frames taken of all frames", "placeholders": {"done": {"type": "int"}, "total": {"type": "int"}}},
+  "focuserAutofocusLostContact": "Lost contact with the server while autofocusing — autofocus may still be running. Check the Focuser panel.",
+  "@focuserAutofocusLostContact": {"description": "Standard, Focuser page: under Run autofocus"},
+  "focuserAutofocusLostTrack": "Lost track of the sweep — the server may have restarted mid-autofocus. Check the focuser position before imaging.",
+  "@focuserAutofocusLostTrack": {"description": "Standard, Focuser page: under Run autofocus"},
+  "focuserAutofocusComplete": "Autofocus complete — focuser is at the fitted best position.",
+  "@focuserAutofocusComplete": {"description": "Standard, Focuser page: under Run autofocus"},
+  "focuserAutofocusFinished": "Autofocus finished.",
+  "@focuserAutofocusFinished": {"description": "Standard, Focuser page: under Run autofocus, for an end the app does not know"},
+  "focuserAutofocusConnect": "Connect a focuser to run autofocus.",
+  "@focuserAutofocusConnect": {"description": "Standard, Focuser page: under the greyed Run autofocus"},
   "focusCardBackAt": "The focuser is back at {position}.",
   "@focusCardBackAt": {
     "description": "Focus panel, main telescope card (Simple Mode Focus and full UI): failure banner tail; position is the focuser step",

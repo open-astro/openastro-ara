@@ -2738,6 +2738,32 @@ class AppLocalizationsPt extends AppLocalizations {
   String get focusCardFailedSeeLogs => 'Autofocus failed — see Support → Logs';
 
   @override
+  String get focuserAutofocusing => 'Autofocusing…';
+
+  @override
+  String focuserAutofocusingAt(int done, int total) {
+    return 'Autofocusing… ($done/$total)';
+  }
+
+  @override
+  String get focuserAutofocusLostContact =>
+      'Lost contact with the server while autofocusing — autofocus may still be running. Check the Focuser panel.';
+
+  @override
+  String get focuserAutofocusLostTrack =>
+      'Lost track of the sweep — the server may have restarted mid-autofocus. Check the focuser position before imaging.';
+
+  @override
+  String get focuserAutofocusComplete =>
+      'Autofocus complete — focuser is at the fitted best position.';
+
+  @override
+  String get focuserAutofocusFinished => 'Autofocus finished.';
+
+  @override
+  String get focuserAutofocusConnect => 'Connect a focuser to run autofocus.';
+
+  @override
   String focusCardBackAt(String position) {
     return 'The focuser is back at $position.';
   }
@@ -15771,6 +15797,33 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get focusCardFailedSeeLogs =>
       'O foco automático falhou — veja Suporte → Logs';
+
+  @override
+  String get focuserAutofocusing => 'Foco automático em andamento…';
+
+  @override
+  String focuserAutofocusingAt(int done, int total) {
+    return 'Foco automático em andamento… ($done/$total)';
+  }
+
+  @override
+  String get focuserAutofocusLostContact =>
+      'Contato com o servidor perdido durante o foco automático — ele pode ainda estar em andamento. Verifique o painel do Focalizador.';
+
+  @override
+  String get focuserAutofocusLostTrack =>
+      'O Ara perdeu a varredura de vista — o servidor pode ter reiniciado durante o foco automático. Verifique a posição do focalizador antes de fotografar.';
+
+  @override
+  String get focuserAutofocusComplete =>
+      'Foco automático concluído — o focalizador está na melhor posição calculada.';
+
+  @override
+  String get focuserAutofocusFinished => 'O foco automático terminou.';
+
+  @override
+  String get focuserAutofocusConnect =>
+      'Conecte um focalizador para executar o foco automático.';
 
   @override
   String focusCardBackAt(String position) {

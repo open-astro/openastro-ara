@@ -4656,6 +4656,48 @@ abstract class AppLocalizations {
   /// **'Autofocus failed — see Support → Logs'**
   String get focusCardFailedSeeLogs;
 
+  /// Standard, Focuser page: the Run autofocus button while a run goes on
+  ///
+  /// In en, this message translates to:
+  /// **'Autofocusing…'**
+  String get focuserAutofocusing;
+
+  /// Standard, Focuser page: the Run autofocus button while a run goes on; frames taken of all frames
+  ///
+  /// In en, this message translates to:
+  /// **'Autofocusing… ({done}/{total})'**
+  String focuserAutofocusingAt(int done, int total);
+
+  /// Standard, Focuser page: under Run autofocus
+  ///
+  /// In en, this message translates to:
+  /// **'Lost contact with the server while autofocusing — autofocus may still be running. Check the Focuser panel.'**
+  String get focuserAutofocusLostContact;
+
+  /// Standard, Focuser page: under Run autofocus
+  ///
+  /// In en, this message translates to:
+  /// **'Lost track of the sweep — the server may have restarted mid-autofocus. Check the focuser position before imaging.'**
+  String get focuserAutofocusLostTrack;
+
+  /// Standard, Focuser page: under Run autofocus
+  ///
+  /// In en, this message translates to:
+  /// **'Autofocus complete — focuser is at the fitted best position.'**
+  String get focuserAutofocusComplete;
+
+  /// Standard, Focuser page: under Run autofocus, for an end the app does not know
+  ///
+  /// In en, this message translates to:
+  /// **'Autofocus finished.'**
+  String get focuserAutofocusFinished;
+
+  /// Standard, Focuser page: under the greyed Run autofocus
+  ///
+  /// In en, this message translates to:
+  /// **'Connect a focuser to run autofocus.'**
+  String get focuserAutofocusConnect;
+
   /// Focus panel, main telescope card (Simple Mode Focus and full UI): failure banner tail; position is the focuser step
   ///
   /// In en, this message translates to:

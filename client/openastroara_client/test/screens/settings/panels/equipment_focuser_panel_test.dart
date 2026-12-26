@@ -45,11 +45,13 @@ class _FakeAutofocusApi implements AutofocusApi {
     this.terminalState = 'complete',
     this.errorMessage,
     this.failFirstPolls = 0,
+    this.runningPolls = 0,
     this.startError,
   });
   final String terminalState;
   final String? errorMessage;
   final int failFirstPolls; // simulate transient poll blips before answering
+  final int runningPolls; // answers with 3 of 9 frames done before the end
   final Object? startError; // what the rig answers instead of taking the run
   bool vanish = false; // simulate the daemon losing the job (restart mid-sweep)
   int startCalls = 0;
@@ -66,6 +68,9 @@ class _FakeAutofocusApi implements AutofocusApi {
     polls++;
     if (polls <= failFirstPolls) throw Exception('transient blip');
     if (vanish) return null;
+    if (polls <= runningPolls) {
+      return AutofocusJob(jobId: jobId, state: 'running', done: 3, total: 9);
+    }
     return AutofocusJob(
       jobId: jobId,
       state: terminalState,
@@ -367,6 +372,36 @@ void main() {
     expect(find.textContaining('curve fit unusable'), findsOneWidget);
   });
 
+  for (final (how, words) in [
+    ('complete', 'Foco automático concluído — o focalizador está na melhor posição calculada.'),
+    ('failed', 'O foco automático falhou — veja Suporte → Logs'),
+    ('cancelled', 'O foco automático foi cancelado.'),
+    ('lost', 'O Ara perdeu a varredura de vista — o servidor pode ter reiniciado durante o foco automático. Verifique a posição do focalizador antes de fotografar.'),
+    ('unreachable', 'Contato com o servidor perdido durante o foco automático — ele pode ainda estar em andamento. Verifique o painel do Focalizador.'),
+  ]) {
+    testWidgets('Run autofocus says how it goes and ends in Brazilian Portuguese: $how (#1751)', (tester) async {
+      final af = _FakeAutofocusApi(
+        terminalState: how,
+        failFirstPolls: how == 'unreachable' ? 15 : 0,
+        runningPolls: how == 'unreachable' ? 0 : 1,
+      )..vanish = how == 'lost';
+      await _pump(tester, _status(), autofocus: af, locale: const Locale('pt', 'BR'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Executar foco automático'));
+      await tester.pump();
+      expect(find.text('Foco automático em andamento…'), findsOneWidget);
+      if (how == 'complete') {
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump();
+        expect(find.text('Foco automático em andamento… (3/9)'), findsOneWidget);
+      }
+      for (var i = 0; i < 16; i++) {
+        await tester.pump(const Duration(seconds: 2));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text(words), findsOneWidget);
+    });
+  }
+
   testWidgets("Run autofocus refused for a reason the app knows says so in the app's language", (
     tester,
   ) async {
@@ -447,5 +482,14 @@ void main() {
     );
     expect(button.onPressed, isNull);
     expect(find.text('Connect a focuser to run autofocus.'), findsOneWidget);
+    await _pump(
+      tester,
+      _status(state: EquipmentConnectionState.disconnected),
+      locale: const Locale('pt', 'BR'),
+    );
+    expect(
+      find.text('Conecte um focalizador para executar o foco automático.'),
+      findsOneWidget,
+    );
   });
 }

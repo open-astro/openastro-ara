@@ -2738,6 +2738,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String get focusCardFailedSeeLogs => 'Autofocus failed — see Support → Logs';
 
   @override
+  String get focuserAutofocusing => 'Autofocusing…';
+
+  @override
+  String focuserAutofocusingAt(int done, int total) {
+    return 'Autofocusing… ($done/$total)';
+  }
+
+  @override
+  String get focuserAutofocusLostContact =>
+      'Lost contact with the server while autofocusing — autofocus may still be running. Check the Focuser panel.';
+
+  @override
+  String get focuserAutofocusLostTrack =>
+      'Lost track of the sweep — the server may have restarted mid-autofocus. Check the focuser position before imaging.';
+
+  @override
+  String get focuserAutofocusComplete =>
+      'Autofocus complete — focuser is at the fitted best position.';
+
+  @override
+  String get focuserAutofocusFinished => 'Autofocus finished.';
+
+  @override
+  String get focuserAutofocusConnect => 'Connect a focuser to run autofocus.';
+
+  @override
   String focusCardBackAt(String position) {
     return 'The focuser is back at $position.';
   }
