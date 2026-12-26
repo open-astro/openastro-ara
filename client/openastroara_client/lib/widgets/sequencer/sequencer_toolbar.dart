@@ -8,6 +8,7 @@ import '../../models/sequence/draft_sequence.dart';
 import '../../models/sequence/nina_dom.dart';
 import '../../models/sequence/node_display.dart' show nodeLabel;
 import '../../models/sequence/sequence_summary.dart';
+import '../../services/refusal.dart';
 import '../../services/sequence_api.dart';
 import '../../state/sequencer/draft_sequences_state.dart';
 import '../../state/sequencer/sequence_editor_state.dart';
@@ -862,10 +863,12 @@ Future<void> runSequenceLifecycle(
         // fades while they walk back to the rig (2026-10-16).
         await _showNoStorageDisk(context, read, detail);
       } else {
-        // The daemon's own words when it sent them (the Bahtinov mask is on…);
-        // a bare 409 is the run having already moved past this action.
+        // The app's words for a reason it knows, else the daemon's own when it
+        // sent them; a bare 409 is the run having already moved past this action.
         messenger.showSnackBar(SnackBar(
-          content: Text(detail.isNotEmpty
+          content: Text(Refusal.of(e)?.cause != null
+              ? friendlyError(l, e)
+              : detail.isNotEmpty
               ? detail
               : code == 409
                   ? "Command not valid in the sequence's current state."

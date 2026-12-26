@@ -2188,14 +2188,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   // [action] is picked from the app's locale, so the whole line reads in it.
   String _why(Object e, String Function(AppLocalizations l) action) {
     final l = l10nFor(ref.read(appLocaleProvider));
-    // ADR 0022 — a refusal the app knows (Start for a plan that moves a mount
-    // whose position is unverified) is worded by the app, in its language.
-    final refusal = e is DioException ? Refusal.fromDio(e) : null;
-    return friendlyError(
-      l,
-      refusal?.cause != null ? refusal! : e,
-      action: action(l),
-    );
+    return friendlyError(l, e, action: action(l));
   }
 }
 

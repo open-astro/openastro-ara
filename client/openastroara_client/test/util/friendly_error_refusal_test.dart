@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/l10n.dart';
@@ -34,6 +35,16 @@ Refusal _known(RefusalCause cause) => Refusal(
         }
       : const {},
 );
+
+/// The same refusal as most API files pass it on: the raw answer of the rig.
+DioException _raw(Map<String, Object?> body, {int status = 409}) {
+  final request = RequestOptions(path: '/refused');
+  return DioException(
+    requestOptions: request,
+    type: DioExceptionType.badResponse,
+    response: Response(requestOptions: request, statusCode: status, data: body),
+  );
+}
 
 void main() {
   for (final cause in RefusalCause.values) {
@@ -233,5 +244,35 @@ void main() {
       detail: 'Plate-solver executable not found.',
     );
     expect(failureReason(_en, r), 'Plate-solver executable not found.');
+  });
+
+  test('a raw answer with a declared reason is worded by the app, not with the daemon detail', () {
+    for (final cause in RefusalCause.values) {
+      final known = _known(cause);
+      final raw = _raw({
+        'title': 'A title',
+        'detail': _detail,
+        'reason': cause.token,
+        ...known.parameters,
+      });
+      for (final l in [_en, _pt]) {
+        final words = failureReason(l, known);
+        expect(failureReason(l, raw), words, reason: cause.token);
+        expect(friendlyError(l, raw, action: 'go to M 42'), words, reason: cause.token);
+      }
+    }
+  });
+
+  test('a raw answer with a reason the app does not know, or none, still shows the daemon detail', () {
+    for (final l in [_en, _pt]) {
+      expect(
+        failureReason(l, _raw({'reason': 'dome-closed', 'detail': 'The dome is closed.'})),
+        'The dome is closed.',
+      );
+      expect(
+        friendlyError(l, _raw({'title': 'run_in_progress', 'detail': 'A sequence is running.'})),
+        'A sequence is running.',
+      );
+    }
   });
 }

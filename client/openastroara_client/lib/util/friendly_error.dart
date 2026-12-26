@@ -15,9 +15,10 @@ import 'gps_site_fill.dart' show clientPlatform, thisDeviceLabel;
 /// Raw exception text ("DioException [connection timeout]: The request
 /// connection took longer than 0:00:03.000000") tells an astrophotographer
 /// standing in the dark exactly nothing. Every screen that catches an error
-/// should render this instead — the daemon's own sentence on a 400, 404, 409
-/// or 422 ([daemonDetail]), otherwise a plain description of what failed and
-/// what to check, in [l]'s language and never a status code (#1699).
+/// should render this instead — the app's words for a refusal it knows, else the
+/// daemon's own sentence on a 400, 404, 409 or 422 ([daemonDetail]), otherwise a
+/// plain description of what failed and what to check, in [l]'s language and
+/// never a status code (#1699).
 ///
 /// [action] names what was being attempted, lower-case and without a period:
 /// "save your settings", "load the library". It appears as `Couldn't <action>`
@@ -66,7 +67,9 @@ String? daemonDetail(Object error) {
 
 /// Words already written for people: the daemon's, the guider's, ours.
 String? _ownWords(AppLocalizations l, Object error) {
-  if (error is Refusal) return _refusalWords(l, error);
+  // ADR 0022 — also a raw answer, so that every call's refusal is in [l]'s language.
+  final refusal = Refusal.of(error);
+  if (refusal != null) return _refusalWords(l, refusal);
   final detail = daemonDetail(error);
   if (detail != null) return detail;
   // #1664 — the guider's own reason, not "Couldn't start guiding."

@@ -112,14 +112,18 @@ class Refusal implements Exception {
     );
   }
 
+  /// [error] as a Refusal, whichever call it came from: decoded by its API
+  /// file, or still the raw 409 or 422; null for anything else.
+  static Refusal? of(Object? error) => switch (error) {
+    final Refusal r => r,
+    final DioException e => fromDio(e),
+    _ => null,
+  };
+
   /// Item L — [error] as the mount-position-unverified refusal (decoded from
   /// a raw 409 too); null for anything else.
   static Refusal? mountPoseOf(Object? error) {
-    final r = switch (error) {
-      final Refusal r => r,
-      final DioException e => fromDio(e),
-      _ => null,
-    };
+    final r = of(error);
     return r?.cause == RefusalCause.mountPositionUnverified ? r : null;
   }
 

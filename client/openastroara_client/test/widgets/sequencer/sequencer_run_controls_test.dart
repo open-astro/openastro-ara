@@ -590,7 +590,8 @@ void main() {
     });
 
     Future<ProviderContainer> pumpRefusing(
-        WidgetTester tester, Map<String, dynamic> refusal) async {
+        WidgetTester tester, Map<String, dynamic> refusal,
+        {Locale? locale}) async {
       final container = ProviderContainer(overrides: [
         sequenceApiProvider.overrideWithValue(_FakeClient(startRefusal: refusal)),
         sequenceRunStateProvider.overrideWith(() => _FakeRunNotifier(null)),
@@ -599,7 +600,12 @@ void main() {
       addTearDown(container.dispose);
       await tester.pumpWidget(UncontrolledProviderScope(
         container: container,
-        child: const MaterialApp(home: Scaffold(body: SequencerToolbar())),
+        child: MaterialApp(
+          locale: locale,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: SequencerToolbar()),
+        ),
       ));
       container.read(selectedSequenceIdProvider.notifier).select('seq-1');
       await tester.pumpAndSettle();
@@ -639,6 +645,27 @@ void main() {
       expect(find.textContaining('remove the mask'), findsOneWidget);
       expect(find.text("Command not valid in the sequence's current state."),
           findsNothing);
+    });
+
+    testWidgets("Run refused for a reason the app knows says so in the app's language", (tester) async {
+      await wideSurface(tester);
+      const locale = Locale('pt', 'BR');
+      final pt = lookupAppLocalizations(locale);
+      await pumpRefusing(tester, const {
+        'title': "The mount's position is unverified",
+        'reason': 'mount-position-unverified',
+        'position_unverified_reason': 'at_home_on_connect',
+        'home_is_sensor_search': false,
+        'detail': 'Mount position unverified: press Home.',
+      }, locale: locale);
+      btn(tester, 'Run').onPressed!();
+      await tester.pumpAndSettle();
+      // The person does not answer "Is the mount at Home?": the refusal stands.
+      await tester.tap(find.text(pt.homeAskCancel));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400)); // SnackBar entrance
+      expect(find.text(pt.refusalMountPositionUnverified), findsOneWidget);
+      expect(find.textContaining('press Home'), findsNothing);
     });
 
     testWidgets('Abort asks for confirmation; Keep running cancels', (tester) async {
