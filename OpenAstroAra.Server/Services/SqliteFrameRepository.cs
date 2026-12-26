@@ -483,16 +483,16 @@ public sealed partial class SqliteFrameRepository : IFrameRepository {
     }
 
     // §59.5 frame.analyzed — the post-capture star analysis landed; live listeners (library
-    // strips showing the HFR badge) refresh the row without polling. Same raw-JSON posture
-    // as frame.complete: numbers + a Guid are literal-safe.
+    // strips showing the HFR badge) refresh the row without polling.
     private async Task PublishFrameAnalyzedAsync(Guid frameId, double hfr, int starCount, CancellationToken ct) {
         if (_ws is null) return;
         try {
-            var json = $$"""
-                {"frame_id":"{{frameId:D}}","hfr":{{hfr.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)}},"star_count":{{starCount}}}
-                """;
-            using var doc = JsonDocument.Parse(json);
-            await _ws.PublishAsync(WsEventCatalog.FrameAnalyzed, doc.RootElement.Clone(), ct).ConfigureAwait(false);
+            // Rounded through its text: Math.Round gives another last digit on some ties, and the wire keeps the old one.
+            var invariant = System.Globalization.CultureInfo.InvariantCulture;
+            var rounded = double.Parse(hfr.ToString("0.####", invariant), invariant);
+            var payload = new FrameAnalyzedPayload(frameId.ToString(), rounded, starCount);
+            await _ws.PublishAsync(WsEventCatalog.FrameAnalyzed,
+                JsonSerializer.SerializeToElement(payload, AraJsonSerializerContext.Default.FrameAnalyzedPayload), ct).ConfigureAwait(false);
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             LogFrameEventFailed(ex);
         }
@@ -506,17 +506,9 @@ public sealed partial class SqliteFrameRepository : IFrameRepository {
     private async Task PublishFrameCompleteAsync(FrameDto frame, CancellationToken ct) {
         if (_ws is null) return;
         try {
-            // Raw JSON like EmitVariantEvictedAsync below — anonymous types
-            // aren't in the source-gen context (AOT). Guids/enum are literal-safe;
-            // the filter name is user-influenced and gets escaped.
-            var filter = frame.FilterName is null
-                ? "null"
-                : JsonSerializer.Serialize(frame.FilterName, AraJsonSerializerContext.Default.String);
-            var json = $$"""
-                {"frame_id":"{{frame.Id:D}}","session_id":"{{frame.SessionId:D}}","frame_type":"{{frame.FrameType.ToString().ToLowerInvariant()}}","filter_name":{{filter}}}
-                """;
-            using var doc = JsonDocument.Parse(json);
-            await _ws.PublishAsync(WsEventCatalog.FrameComplete, doc.RootElement.Clone(), ct).ConfigureAwait(false);
+            var payload = new FrameCompletePayload(frame.Id.ToString(), frame.SessionId.ToString(), frame.FrameType.ToString().ToLowerInvariant(), frame.FilterName);
+            await _ws.PublishAsync(WsEventCatalog.FrameComplete,
+                JsonSerializer.SerializeToElement(payload, AraJsonSerializerContext.Default.FrameCompletePayload), ct).ConfigureAwait(false);
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             // Broadcasting is best-effort — a WS hiccup must not fail the catalog insert.
             LogFrameEventFailed(ex);
@@ -1826,11 +1818,9 @@ public sealed partial class SqliteFrameRepository : IFrameRepository {
         // Fire-and-forget; WS publish failure mustn't abort cache management.
         _ = Task.Run(async () => {
             try {
-                var json = $$"""
-                    {"frame_path":"{{fitsPath.Replace("\\", "\\\\").Replace("\"", "\\\"")}}","stretch_id":"{{stretchId}}","reason":"{{reason}}"}
-                    """;
-                using var doc = System.Text.Json.JsonDocument.Parse(json);
-                await _ws.PublishAsync(WsEventCatalog.FramePreviewVariantEvicted, doc.RootElement.Clone(), CancellationToken.None);
+                var payload = new FramePreviewVariantEvictedPayload(fitsPath, stretchId, reason);
+                await _ws.PublishAsync(WsEventCatalog.FramePreviewVariantEvicted,
+                    JsonSerializer.SerializeToElement(payload, AraJsonSerializerContext.Default.FramePreviewVariantEvictedPayload), CancellationToken.None);
             } catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or InvalidOperationException or ObjectDisposedException) { /* swallow */ }
         });
     }

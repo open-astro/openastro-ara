@@ -213,6 +213,69 @@ final class TelescopeLimitReachedPayload {
   final String detail;
 }
 
+/// Payload of `frame.complete`; a missing or mistyped field throws a [TypeError].
+final class FrameCompletePayload {
+  const FrameCompletePayload({
+    required this.frameId,
+    required this.sessionId,
+    required this.frameType,
+    this.filterName,
+  });
+
+  factory FrameCompletePayload.fromJson(Map<String, dynamic> json) =>
+      FrameCompletePayload(
+        frameId: json['frame_id'] as String,
+        sessionId: json['session_id'] as String,
+        frameType: json['frame_type'] as String,
+        filterName: json['filter_name'] as String?,
+      );
+
+  final String frameId;
+  final String sessionId;
+  final String frameType;
+  final String? filterName;
+}
+
+/// Payload of `frame.analyzed`; a missing or mistyped field throws a [TypeError].
+final class FrameAnalyzedPayload {
+  const FrameAnalyzedPayload({
+    required this.frameId,
+    required this.hfr,
+    required this.starCount,
+  });
+
+  factory FrameAnalyzedPayload.fromJson(Map<String, dynamic> json) =>
+      FrameAnalyzedPayload(
+        frameId: json['frame_id'] as String,
+        hfr: (json['hfr'] as num).toDouble(),
+        starCount: json['star_count'] as int,
+      );
+
+  final String frameId;
+  final double hfr;
+  final int starCount;
+}
+
+/// Payload of `frame.preview.variant.evicted`; a missing or mistyped field throws a [TypeError].
+final class FramePreviewVariantEvictedPayload {
+  const FramePreviewVariantEvictedPayload({
+    required this.framePath,
+    required this.stretchId,
+    required this.reason,
+  });
+
+  factory FramePreviewVariantEvictedPayload.fromJson(Map<String, dynamic> json) =>
+      FramePreviewVariantEvictedPayload(
+        framePath: json['frame_path'] as String,
+        stretchId: json['stretch_id'] as String,
+        reason: json['reason'] as String,
+      );
+
+  final String framePath;
+  final String stretchId;
+  final String reason;
+}
+
 /// Payload of `notification.posted`; a missing or mistyped field throws a [TypeError].
 final class NotificationPostedPayload {
   const NotificationPostedPayload({

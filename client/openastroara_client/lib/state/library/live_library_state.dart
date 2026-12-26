@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/library/live_library.dart';
 import '../../models/pa_residual.dart';
 import '../../models/server.dart';
+import '../../models/ws_event_types.dart';
 import '../../services/library_api.dart';
 import '../saved_server_state.dart';
 import '../ws/ws_providers.dart';
@@ -53,7 +54,8 @@ class LiveLibrarySessionsNotifier extends AsyncNotifier<List<LibrarySession>?> {
     ref.listen(wsEventsProvider, (prev, next) {
       final event = next.asData?.value;
       if (event == null ||
-          (event.type != 'frame.complete' && event.type != 'frame.analyzed')) {
+          (event.type != WsEventTypes.frameComplete &&
+              event.type != WsEventTypes.frameAnalyzed)) {
         return;
       }
       _wsDebounce?.cancel();
