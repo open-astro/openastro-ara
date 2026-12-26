@@ -4,10 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import '../screens/simple/simple_rig_card.dart';
 import '../services/ws_event_stream.dart' show WsConnectionState;
 import '../state/app_shell_state.dart' show selectedTabIndexProvider;
+import '../state/box_state.dart' show boxSetupsProvider;
 import '../state/launch_gate_state.dart';
 import '../state/saved_server_state.dart';
 import '../state/settings/settings_nav.dart';
-import '../state/software_state.dart' show RigAway, rigAwayProvider;
+import '../state/software_state.dart';
 import '../state/ws/ws_providers.dart';
 import '../theme/ara_colors.dart';
 import '../theme/ara_metrics.dart';
@@ -29,6 +30,19 @@ class RigLinkCover extends ConsumerStatefulWidget {
 class _RigLinkCoverState extends ConsumerState<RigLinkCover> {
   bool _armed = false;
   bool _folded = false;
+
+  bool _pageWorks(RigAway? away) {
+    final host = ref.watch(activeServerProvider)?.hostname;
+    return away == RigAway.updates ||
+        ref.watch(
+          boxSetupsProvider.select((all) => all[host]?.update ?? false),
+        ) ||
+        ref.watch(
+          softwareProvider.select(
+            (s) => s.putBack != null || s.read && s.trouble == null,
+          ),
+        );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -52,10 +66,11 @@ class _RigLinkCoverState extends ConsumerState<RigLinkCover> {
       leaving: away != null && away != RigAway.updates,
       takenOver: state == WsConnectionState.takenOver,
     );
-    // The page that updates the SBC works without Ara Server, and says itself
-    // how the SBC is.
+    // The page that updates the SBC works without Ara Server, for as long as
+    // AlpacaBridge answers there or an update has something to say.
     if (ref.watch(selectedTabIndexProvider) == kOptionsTabIndex &&
-        ref.watch(selectedSettingsPanelProvider) == 'app.updates') {
+        ref.watch(selectedSettingsPanelProvider) == 'app.updates' &&
+        _pageWorks(away)) {
       return const SizedBox.shrink();
     }
     // Folding is for offline planning only, and starts over each time.

@@ -7,6 +7,7 @@ import 'package:openastroara/state/app_locale_state.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/launch_gate_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
+import 'package:openastroara/theme/ara_colors.dart';
 
 import '../helpers/fake_box.dart';
 import 'fake_rig.dart';
@@ -103,6 +104,7 @@ void main() {
       await _wait(tester, 6);
       expect(_key('software-steps'), findsOneWidget, reason: why);
       expect(find.text('Connect to your rig'), findsNothing, reason: why);
+      expect(_key('update-dot'), findsNothing, reason: '$why: it waits no more');
 
       box.finish();
       link.comeBack();
@@ -131,6 +133,12 @@ void main() {
       expect(_key('simple-rig-card'), findsNothing, reason: why);
       expect(_key('simple-rig-bar'), findsNothing, reason: why);
       expect(find.text('Rig not connected'), findsNothing, reason: why);
+      if (look != Look.full) {
+        final strip = tester.widget<RichText>(
+          find.descendant(of: find.text('Updating'), matching: find.byType(RichText)),
+        );
+        expect(strip.text.style!.color, isNot(AraColors.accentWarning), reason: '$why: no fault');
+      }
 
       // AlpacaBridge restarts, and later the SBC stays away for good.
       box.off = true;
@@ -148,6 +156,7 @@ void main() {
         findsOneWidget,
         reason: why,
       );
+      expect(_key('new-box-rig.test'), findsNothing, reason: '$why: it is no new SBC');
 
       // The old versions came back, and the way to the page is on the card.
       box
@@ -180,6 +189,34 @@ void main() {
       expect(tester.widget<FilledButton>(_key('software-update')).onPressed, isNull, reason: why);
       await closeLook(tester, app);
     }
+  });
+
+  testWidgets('Standard covers the page with the Connect card once the SBC is silent, not while AlpacaBridge answers', (tester) async {
+    final box = FakeBox.rig();
+    final link = RigLink();
+    final app = await _app(tester, Look.full, box, link);
+    await _openPage(tester, Look.full);
+    box.rigUp = false;
+    link.drop();
+    await _wait(tester, 60);
+    expect(_key('simple-rig-card'), findsNothing, reason: 'an update may repair Ara Server');
+    expect(find.text('An update is ready'), findsOneWidget);
+
+    box.off = true;
+    await _wait(tester, 10);
+    expect(_key('simple-rig-card'), findsOneWidget);
+    expect(find.text('An update is ready'), findsNothing);
+
+    // How an update ended stays in view.
+    box
+      ..off = false
+      ..breakOff('start_failed', back: 'failed');
+    await _wait(tester, 10);
+    box.off = true;
+    await _wait(tester, 10);
+    expect(_key('simple-rig-card'), findsNothing);
+    expect(find.text('The update did not work'), findsOneWidget);
+    await closeLook(tester, app);
   });
 
   testWidgets('the page has a Portuguese name too, in every look', (tester) async {

@@ -11429,6 +11429,13 @@ class AppLocalizationsPt extends AppLocalizations {
       'AlpacaBridge on this SBC is too old to update Ara, and there is no newer one to download.';
 
   @override
+  String get softwareBridgeDone => 'AlpacaBridge is updated';
+
+  @override
+  String get softwareBridgeOnly =>
+      'It can’t update Ara from the app yet. Check again later.';
+
+  @override
   String get softwareCannot =>
       'This SBC can’t be updated from the app, because AlpacaBridge was not installed as a package.';
 
@@ -23025,6 +23032,13 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get softwareTooOld =>
       'O AlpacaBridge deste SBC é antigo demais para atualizar o Ara, e não há um mais novo para baixar.';
+
+  @override
+  String get softwareBridgeDone => 'O AlpacaBridge está atualizado';
+
+  @override
+  String get softwareBridgeOnly =>
+      'Ele ainda não consegue atualizar o Ara pelo app. Verifique de novo mais tarde.';
 
   @override
   String get softwareCannot =>

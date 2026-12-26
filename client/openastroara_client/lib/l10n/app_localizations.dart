@@ -18660,6 +18660,18 @@ abstract class AppLocalizations {
   /// **'AlpacaBridge on this SBC is too old to update Ara, and there is no newer one to download.'**
   String get softwareTooOld;
 
+  /// Software & updates page, the headline when only AlpacaBridge itself could be updated
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge is updated'**
+  String get softwareBridgeDone;
+
+  /// Software & updates page, under the headline that AlpacaBridge is updated
+  ///
+  /// In en, this message translates to:
+  /// **'It can’t update Ara from the app yet. Check again later.'**
+  String get softwareBridgeOnly;
+
   /// Software & updates page
   ///
   /// In en, this message translates to:

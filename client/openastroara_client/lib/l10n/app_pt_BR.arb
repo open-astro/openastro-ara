@@ -3091,6 +3091,8 @@
   "softwareNoAnswer": "O app não consegue procurar atualizações, porque o AlpacaBridge não responde neste SBC.",
   "softwareNoRig": "Conecte-se ao setup para ver o que está instalado nele.",
   "softwareTooOld": "O AlpacaBridge deste SBC é antigo demais para atualizar o Ara, e não há um mais novo para baixar.",
+  "softwareBridgeDone": "O AlpacaBridge está atualizado",
+  "softwareBridgeOnly": "Ele ainda não consegue atualizar o Ara pelo app. Verifique de novo mais tarde.",
   "softwareCannot": "Este SBC não pode ser atualizado pelo app, porque o AlpacaBridge não foi instalado como pacote.",
   "softwareAsking": "Verificando se o setup está livre…",
   "softwareUpdating": "O SBC está sendo atualizado",

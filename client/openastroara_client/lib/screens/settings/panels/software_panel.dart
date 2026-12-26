@@ -13,6 +13,7 @@ import '../../../state/saved_server_state.dart';
 import '../../../state/settings/settings_nav.dart' show kOptionsTabIndex;
 import '../../../state/simple_mode_state.dart';
 import '../../../state/software_state.dart';
+import '../../../state/ws/ws_providers.dart' show serverLinkUpProvider;
 import '../../../theme/ara_metrics.dart';
 import '../../../version/ara_version.dart';
 import '../../../widgets/box_parts.dart';
@@ -73,7 +74,13 @@ class _SoftwarePanelState extends ConsumerState<SoftwarePanel> {
           )
         : run != null && run.update && run.running
         ? _running(l10n, look, run)
-        : _resting(l10n, look, software, run?.update ?? false ? run : null);
+        : _resting(
+            l10n,
+            look,
+            software,
+            run?.update ?? false ? run : null,
+            linkUp: ref.watch(serverLinkUpProvider),
+          );
     return BoxHalves(
       alignment: Alignment.topLeft,
       left: left,
@@ -121,34 +128,52 @@ class _SoftwarePanelState extends ConsumerState<SoftwarePanel> {
     AppLocalizations l10n,
     BoxLook look,
     Software software,
-    BoxSetup? run,
-  ) {
+    BoxSetup? run, {
+    required bool linkUp,
+  }) {
     final suite = software.suite;
+    // AlpacaBridge does not answer: what it said before is no news now, neither
+    // the good nor what could be done. Without Ara Server the whole SBC is
+    // silent.
+    final silent = software.trouble != null;
+    final dead = silent && !linkUp && !software.cannotInstall;
     // Told on every device until the next update: the old versions went back.
     // Any other failure only here, to the person who pressed.
     final putBack = software.putBack;
-    final trouble = run?.trouble ?? (putBack == null ? null : suite?.failure);
+    final onlyBridge = run?.stage == BoxStage.done && run!.trouble != null;
+    final trouble = onlyBridge
+        ? null
+        : run?.trouble ?? (putBack == null ? null : suite?.failure);
     final failed = trouble != null || putBack != null;
     final refused = trouble != null && !trouble.failed;
-    final blocked = refused ? null : software.blocked;
-    final wants = software.wantsUpdate;
+    final blocked = refused || silent ? null : software.blocked;
+    final wants = software.wantsUpdate && !silent;
+    final missing = suite?.missing.isNotEmpty ?? false;
     final reasons = <String>[
       if (software.cannotInstall)
         l10n.softwareCannot
-      else if (software.trouble != null)
+      else if (dead)
+        ...const []
+      else if (silent)
         l10n.softwareNoAnswer
       else if (software.checkTrouble case final no?)
-        no.problem == BoxProblem.clockWrong
-            ? l10n.softwareClockWrong
-            : l10n.softwareNoInternet
+        ?switch (no.problem) {
+          BoxProblem.clockWrong => l10n.softwareClockWrong,
+          _ when !missing => l10n.softwareNoInternet,
+          // Ara does not work without that part, and the way to the internet
+          // may be said beside the button already.
+          final problem when problem == (blocked ?? trouble)?.problem => null,
+          _ => boxProblemWords(l10n, no, update: true),
+        }
       else if (software.neverLooks)
         l10n.softwareChecksOff
       else if (software.oldBridge &&
           !wants &&
+          !onlyBridge &&
           software.checkedAt != null &&
           !failed)
         l10n.softwareTooOld,
-      if (suite != null) ...[
+      if (suite != null && !silent) ...[
         for (final MapEntry(:key, :value) in suite.parts.entries)
           if (value.ahead) l10n.softwareAhead(partName(l10n, key)),
         for (final key in suite.notOnServer)
@@ -169,6 +194,15 @@ class _SoftwarePanelState extends ConsumerState<SoftwarePanel> {
                 : Icons.error_outline,
             text: refused ? l10n.softwareRefused : l10n.softwareFailed,
           )
+        : silent
+        ? null
+        : onlyBridge
+        ? BoxTitle(
+            key: const Key('software-title'),
+            look: look,
+            icon: Icons.check_circle_outline,
+            text: l10n.softwareBridgeDone,
+          )
         : run?.stage == BoxStage.done &&
               run!.suite?.state == BoxInstallerState.succeeded
         ? BoxTitle(
@@ -183,7 +217,7 @@ class _SoftwarePanelState extends ConsumerState<SoftwarePanel> {
             key: const Key('software-title'),
             look: look,
             icon: Icons.system_update_alt,
-            text: suite != null && !suite.newer && suite.missing.isNotEmpty
+            text: suite != null && !suite.newer && missing
                 ? l10n.softwareMissing
                 : l10n.softwareReady,
           )
@@ -207,6 +241,8 @@ class _SoftwarePanelState extends ConsumerState<SoftwarePanel> {
     return (
       [
         ?title,
+        if (onlyBridge && !silent)
+          Text(l10n.softwareBridgeOnly, style: look.body),
         if (failed)
           Text(
             [
@@ -218,8 +254,15 @@ class _SoftwarePanelState extends ConsumerState<SoftwarePanel> {
             key: const Key('software-problem'),
             style: look.body,
           ),
+        if (dead && trouble?.problem != BoxProblem.noAnswer)
+          BoxHint(
+            key: const Key('software-silent'),
+            look: look,
+            icon: Icons.warning_amber_rounded,
+            text: l10n.boxProblemNoAnswer,
+          ),
         // Above the versions, so a phone held sideways shows it unscrolled.
-        if ((wants || failed) && !software.cannotInstall) ...[
+        if ((wants || failed) && !onlyBridge && !software.cannotInstall) ...[
           if (blocked != null)
             BoxHint(
               key: const Key('software-blocked'),

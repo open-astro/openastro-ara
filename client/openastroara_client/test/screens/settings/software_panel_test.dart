@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,7 +45,7 @@ Future<void> _settle(WidgetTester tester, [int seconds = 0]) async {
   }
 }
 
-/// The page alone, for a rig on [box].
+/// The page alone, for a rig on [box]. [link]: to Ara Server, up without it.
 Future<void> _show(
   WidgetTester tester,
   FakeBox box, {
@@ -52,6 +54,7 @@ Future<void> _show(
   bool simple = true,
   bool rig = true,
   Locale locale = const Locale('en'),
+  Stream<WsConnectionState>? link,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -66,7 +69,7 @@ Future<void> _show(
       ),
       wsEventStreamProvider.overrideWithValue(null),
       wsConnectionStateProvider.overrideWith(
-        (ref) => Stream.value(WsConnectionState.connected),
+        (ref) => link ?? Stream.value(WsConnectionState.connected),
       ),
       daemonVersionsProvider.overrideWith(
         (ref) async => DaemonVersions.fromJson({
@@ -213,6 +216,86 @@ void main() {
     }
   });
 
+  testWidgets('an SBC that is silent gets no good news and no button, only what to check', (tester) async {
+    const bridge = 'The app can’t look for updates, because AlpacaBridge does not answer on this SBC.';
+    const sbc = 'The SBC does not answer. Check its power and its network, then try again.';
+    for (final (newer, news) in [(false, 'Everything is up to date'), (true, 'An update is ready')]) {
+      final box = FakeBox.rig();
+      if (!newer) box.onServer.addAll(box.versions);
+      final link = StreamController<WsConnectionState>()..add(WsConnectionState.connected);
+      await _show(tester, box, link: link.stream);
+      expect(find.text(news), findsOneWidget);
+
+      box.off = true;
+      await _settle(tester, 6);
+      expect(find.text(news), findsOneWidget, reason: 'one lost answer');
+      await _settle(tester, 5);
+      expect(_key('software-title'), findsNothing);
+      expect(_key('software-update'), findsNothing);
+      expect(find.text('0.9.0'), findsOneWidget, reason: 'what was installed');
+      expect((find.text(bridge).evaluate().length, find.text(sbc).evaluate().length), (1, 0));
+
+      link.add(WsConnectionState.reconnecting);
+      await _settle(tester, 1);
+      expect((find.text(bridge).evaluate().length, find.text(sbc).evaluate().length), (0, 1));
+
+      box.off = false;
+      link.add(WsConnectionState.connected);
+      await _settle(tester, 6);
+      expect(find.text(news), findsOneWidget);
+      expect(find.text(sbc), findsNothing);
+
+      if (newer) {
+        // A press that finds nobody has said it already.
+        box.off = true;
+        await _press(tester);
+        link.add(WsConnectionState.reconnecting);
+        await _settle(tester, 6);
+        expect(find.text('The update did not start'), findsOneWidget);
+        expect(find.text(sbc), findsOneWidget);
+        expect(find.text(bridge), findsNothing);
+      }
+      await _next(tester);
+      unawaited(link.close());
+    }
+  });
+
+  testWidgets('the button waits with the rig, and says for what', (tester) async {
+    for (final (code, use, words) in [
+      ('busy', RigUse.busy, 'The SBC is working with your equipment. Wait until it has finished, then try again.'),
+      ('tracking', RigUse.tracking, 'The mount is tracking. Stop its tracking or park it, then try again.'),
+      ('other_update_running', RigUse.free, 'The SBC is installing another update. Wait a few minutes, then try again.'),
+      ('busy', RigUse.unclear, 'Ara Server does not say clearly whether the rig is free. Switching the SBC off and on may help.'),
+    ]) {
+      await _show(
+        tester,
+        FakeBox.rig()
+          ..blocked = code
+          ..rigUse = use,
+      );
+      expect(find.text(words), findsOneWidget);
+      expect(tester.widget<FilledButton>(_key('software-update')).onPressed, isNull, reason: words);
+      await _next(tester);
+    }
+  });
+
+  testWidgets('when only AlpacaBridge could be updated the page says so, and has no button that can not help', (tester) async {
+    final box = FakeBox.rig(knowsSuite: false, newerBridge: true);
+    await _show(tester, box);
+    await _press(tester);
+    box
+      ..updater = 'succeeded'
+      ..versions[SuiteStatus.bridge] = '7.2.0'
+      ..newerBridge = false;
+    await _settle(tester, 3);
+    expect(find.text('AlpacaBridge is updated'), findsOneWidget);
+    expect(find.text('It can’t update Ara from the app yet. Check again later.'), findsOneWidget);
+    expect(find.text('7.2.0'), findsOneWidget);
+    expect(find.textContaining('did not work'), findsNothing);
+    expect(find.textContaining('too old'), findsNothing, reason: 'said once');
+    expect(_key('software-update'), findsNothing);
+  });
+
   testWidgets('an old AlpacaBridge makes it two steps, and no way back is promised for the first', (tester) async {
     final box = FakeBox.rig(knowsSuite: false, newerBridge: true);
     await _show(tester, box);
@@ -239,6 +322,27 @@ void main() {
     expect(find.text('not installed'), findsOneWidget);
     expect(find.text('New: 3.1.0'), findsOneWidget);
     expect(_key('software-update'), findsOneWidget);
+  });
+
+  testWidgets('with a part missing, no internet is not called harmless, and is said once', (tester) async {
+    for (final (contract, words) in [
+      (2, 'The SBC has no internet. Connect it to your router with a network cable, then try again.'),
+      (1, 'The SBC can’t reach the download server. Check its internet connection, then try again.'),
+    ]) {
+      await _show(
+        tester,
+        FakeBox.rig()
+          ..contract = contract
+          ..guiderInstalled = false
+          ..checkCode = 'no_internet',
+      );
+      for (final pressed in [false, true]) {
+        if (pressed) await _press(tester);
+        expect(find.text(words), findsOneWidget, reason: '$contract $pressed');
+        expect(find.textContaining('Ara works without it'), findsNothing);
+      }
+      await _next(tester);
+    }
   });
 
   testWidgets('without a rig the page shows the app alone', (tester) async {
