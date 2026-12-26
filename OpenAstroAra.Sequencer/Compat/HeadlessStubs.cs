@@ -43,10 +43,9 @@ namespace System.Windows.Data {
         void Refresh();
     }
 
-    // Headless stub for WPF's CollectionViewSource — sequencer's
-    // TemplateController / TargetController / SequencerFactory used it as a
-    // sorted/grouped wrapper around an ObservableCollection. In headless we
-    // just expose the underlying source; sorting/grouping is client-side.
+    // Headless stub for WPF's CollectionViewSource, behind the view properties of
+    // ISequencerFactory. In headless we just expose the underlying source;
+    // sorting/grouping is client-side.
     [SuppressMessage("Design", "CA1010:Generic interface should also be provided",
         Justification = "Headless compat shim mirroring WPF's CollectionViewSource; it implements the non-generic ICollectionView shim above by design so legacy sequencer source compiles unchanged.")]
     public class CollectionViewSource : ICollectionView {
@@ -55,7 +54,6 @@ namespace System.Windows.Data {
         public System.Collections.IList SortDescriptions { get; } = new System.Collections.Generic.List<object>();
         public Predicate<object>? Filter { get; set; }
         public object? CurrentItem { get; private set; }
-        public ICollectionView View => this;
 
         public bool MoveCurrentTo(object? item) { CurrentItem = item; return true; }
         public void Refresh() { /* no-op in headless */ }
@@ -66,21 +64,6 @@ namespace System.Windows.Data {
         public static ICollectionView GetDefaultView(object source) {
             var cvs = new CollectionViewSource { Source = source as System.Collections.IEnumerable };
             return cvs;
-        }
-    }
-
-    public class PropertyGroupDescription {
-        public string? PropertyName { get; set; }
-        public PropertyGroupDescription() { }
-        public PropertyGroupDescription(string propertyName) { PropertyName = propertyName; }
-    }
-
-    public class SortDescription {
-        public string? PropertyName { get; set; }
-        public System.ComponentModel.ListSortDirection Direction { get; set; }
-        public SortDescription() { }
-        public SortDescription(string propertyName, System.ComponentModel.ListSortDirection direction) {
-            PropertyName = propertyName; Direction = direction;
         }
     }
 }
