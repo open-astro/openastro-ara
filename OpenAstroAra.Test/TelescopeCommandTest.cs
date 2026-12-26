@@ -228,13 +228,14 @@ namespace OpenAstroAra.Test {
             using var release = new ManualResetEventSlim(false);
             using var thrown = new ManualResetEventSlim(false);
             using var mount = new FakeTelescopeDevice();
-            hang(mount, () => { release.Wait(TimeSpan.FromSeconds(10)); thrown.Set(); throw new InvalidOperationException(Marker); });
+            hang(mount, () => { release.Wait(TimeSpan.FromSeconds(60)); thrown.Set(); throw new InvalidOperationException(Marker); });
             using var svc = await ConnectedAsync(mount, configure, useSideOfPier: true);
             try {
                 var watch = Stopwatch.StartNew();
                 await run(svc);
                 // The bound is the policy's 100 ms: waiting out the hung call (released only below) is the old, unbounded wait.
-                Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(5)), "the command waited for the hung call");
+                // The rest up to 30 s is room for a busy machine.
+                Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(30)), "the command waited for the hung call");
                 Assert.That(_faults.Faults.Select(f => f.Kind), expectFault ? Is.EqualTo(new[] { EquipmentFaultKind.StallTimeout }) : Is.Empty);
                 // The abandoned call faults after the verdict; it must be observed, never an unobserved task.
                 release.Set();

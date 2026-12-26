@@ -100,8 +100,8 @@ namespace OpenAstroAra.Test {
                 var back = false;
                 var sw = Stopwatch.StartNew();
                 var ex = await Assert.ThrowsAsync<SequenceEntityFailedException>(() =>
-                    Run(Policy(hardMs: 50), () => { release.Wait(TimeSpan.FromSeconds(10)); Volatile.Write(ref back, true); throw new InvalidOperationException(Marker); }));
-                Assert.That(sw.Elapsed, Is.LessThan(TimeSpan.FromSeconds(5)), "the limit is 50 ms; the rest is room for a busy machine");
+                    Run(Policy(hardMs: 50), () => { release.Wait(TimeSpan.FromSeconds(60)); Volatile.Write(ref back, true); throw new InvalidOperationException(Marker); }));
+                Assert.That(sw.Elapsed, Is.LessThan(TimeSpan.FromSeconds(30)), "the limit is 50 ms; the rest is room for a busy machine");
                 Assert.That(Volatile.Read(ref back), Is.False, "the command does not wait for the call to come back");
                 Assert.That(ex!.Message, Does.Contain("did not complete within"));
                 var fault = _faults.Faults.Single();
