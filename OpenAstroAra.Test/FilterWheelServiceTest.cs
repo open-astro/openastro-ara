@@ -14,6 +14,7 @@
 
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
@@ -118,8 +119,9 @@ namespace OpenAstroAra.Test {
         [Test]
         public void ChangeFilterAsync_when_not_connected_throws_InvalidOperation() {
             using var svc = new FilterWheelService();
-            Assert.Throws<InvalidOperationException>(
+            var refusal = Assert.Throws<RefusalException>(
                 () => { _ = svc.ChangeFilterAsync(new FilterChangeRequestDto(0), null, CancellationToken.None); });
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.FilterWheelNotConnected));
         }
 
         [Test]

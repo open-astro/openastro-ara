@@ -71,10 +71,12 @@ class _ManualFilterWheelBodyState extends ConsumerState<ManualFilterWheelBody> {
             busy: _busy,
             onDone: () => _run(
               (n) => n.reportInstalled(pending.position),
-              "Couldn't confirm the filter",
+              context.l10n.filterSwapCouldntConfirm,
             ),
-            onCancel: () =>
-                _run((n) => n.cancelManualSwap(), "Couldn't cancel the swap"),
+            onCancel: () => _run(
+              (n) => n.cancelManualSwap(),
+              context.l10n.filterSwapCouldntCancel,
+            ),
           ),
         ],
         const Divider(height: 20, color: AraColors.border),
@@ -106,7 +108,7 @@ class _ManualFilterWheelBodyState extends ConsumerState<ManualFilterWheelBody> {
                   ? null
                   : () => _run(
                       (n) => n.reportInstalled(slot.position),
-                      "Couldn't record the filter",
+                      context.l10n.filterSwapCouldntConfirm,
                     ),
             ),
         ],
