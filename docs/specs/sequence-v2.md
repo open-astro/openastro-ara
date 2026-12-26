@@ -145,7 +145,7 @@ Units are the engine's. A unit that is not obvious is in the Fields column. Any 
 | `stop-guiding` | `StopGuiding` | `SequenceItem.Guider` | none |
 | `dither` | `Dither` | `SequenceItem.Guider` | none (settings come from the profile) |
 | `move-rotator-mechanical` | `MoveRotatorMechanical` | `SequenceItem.Rotator` | `mechanicalPosition` (float, degrees) |
-| `set-switch-value` | `SetSwitchValue` | `SequenceItem.Switch` | `value` (double), `switchIndex` (short), `alpacaDeviceNumber` (int, default `-1`) |
+| `set-switch-value` | `SetSwitchValue` | `SequenceItem.Switch` | `value` (double), `switchIndex` (short, the place among the writable ports of the switch, from `0`), `alpacaDeviceNumber` (int, default `-1` = the lowest number of all switches Ara knows); refuses when that switch or port is not there, and never writes to another one |
 | `open-dome-shutter` | `OpenDomeShutter` | `SequenceItem.Dome` | none |
 | `close-dome-shutter` | `CloseDomeShutter` | `SequenceItem.Dome` | none |
 | `park-dome` | `ParkDome` | `SequenceItem.Dome` | none |

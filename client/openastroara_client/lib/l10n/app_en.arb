@@ -3648,6 +3648,251 @@
       }
     }
   },
+  "focusMainTelescope": "Main telescope",
+  "@focusMainTelescope": {
+    "description": "Full UI Smart Focus: the first tab, and the title of its card"
+  },
+  "focusGuideCamera": "Guide camera",
+  "@focusGuideCamera": {
+    "description": "Full UI Smart Focus: the second tab, and the title of its card"
+  },
+  "focusMainThenGuide": "Main telescope first, then the guide camera.",
+  "@focusMainThenGuide": {
+    "description": "Full UI Smart Focus: under the page title, the order of work"
+  },
+  "focusMethodBahtinov": "Bahtinov mask",
+  "@focusMethodBahtinov": {
+    "description": "Full UI Smart Focus: the way to focus beside Autofocus, in the picker and in the line under the headline"
+  },
+  "focusMethodLocked": "Stop the running focus first",
+  "@focusMethodLocked": {
+    "description": "Full UI Smart Focus: tooltip of the Autofocus / Bahtinov mask picker while one of them runs"
+  },
+  "focusRunAutofocus": "Run autofocus",
+  "@focusRunAutofocus": {
+    "description": "Full UI Smart Focus: button that starts a run"
+  },
+  "focusRunAgain": "Run again",
+  "@focusRunAgain": {
+    "description": "Full UI Smart Focus: the same button after a finished run"
+  },
+  "focusStartAgain": "Start again",
+  "@focusStartAgain": {
+    "description": "Full UI Smart Focus, Bahtinov mask and guide camera: button that starts the readout once more"
+  },
+  "focusAutofocusSettings": "Autofocus settings",
+  "@focusAutofocusSettings": {
+    "description": "Full UI Smart Focus: tooltip of the button that opens the settings panel"
+  },
+  "focusAutofocusCancelled": "Autofocus was canceled.",
+  "@focusAutofocusCancelled": {
+    "description": "Full UI Smart Focus: notice after a canceled run; focusCardBackAt may follow it"
+  },
+  "focusNothingMeasured": "Nothing measured",
+  "@focusNothingMeasured": {
+    "description": "Full UI Smart Focus: title in place of the V-curve when no probe had enough stars"
+  },
+  "focusNothingMeasuredDetail": "No probe found enough stars to plot. Check the sky and the exposure, rough-focus by hand, then run again.",
+  "@focusNothingMeasuredDetail": {
+    "description": "Full UI Smart Focus: what to do when no probe had enough stars"
+  },
+  "focusNoRunYet": "No autofocus yet",
+  "@focusNoRunYet": {
+    "description": "Full UI Smart Focus: title of the empty card before the first run"
+  },
+  "focusNoRunYetDetail": "Run autofocus to see the V-curve, the statistics and the focused field.",
+  "@focusNoRunYetDetail": {
+    "description": "Full UI Smart Focus: the empty card, a focuser connected"
+  },
+  "focusNoRunYetConnect": "Connect a focuser, then run autofocus to see the V-curve, the statistics and the focused field.",
+  "@focusNoRunYetConnect": {
+    "description": "Full UI Smart Focus: the empty card, no focuser connected"
+  },
+  "focusBadgeFocused": "FOCUSED",
+  "@focusBadgeFocused": {
+    "description": "Full UI Smart Focus: tag on the picture taken at the final focus. One or two short words, capitals."
+  },
+  "focusBadgeProbe": "PROBE",
+  "@focusBadgeProbe": {
+    "description": "Full UI Smart Focus: tag on a picture taken while autofocus still measures. One short word, capitals."
+  },
+  "focusBadgeLive": "LIVE",
+  "@focusBadgeLive": {
+    "description": "Full UI Smart Focus, Bahtinov mask and guide camera: tag on the picture while the camera works. Capitals."
+  },
+  "focusBadgeLast": "LAST",
+  "@focusBadgeLast": {
+    "description": "Full UI Smart Focus, Bahtinov mask and guide camera: tag on the last picture (quadro) after a stop. Capitals."
+  },
+  "focusFrameAt": "at {position}",
+  "@focusFrameAt": {
+    "description": "Full UI Smart Focus: on the picture, the focuser position it was taken at",
+    "placeholders": {
+      "position": {
+        "type": "String"
+      }
+    }
+  },
+  "focusFrameAtHfr": "at {position} · HFR {hfr}",
+  "@focusFrameAtHfr": {
+    "description": "Full UI Smart Focus: on the picture, the focuser position it was taken at and its star size",
+    "placeholders": {
+      "position": {
+        "type": "String"
+      },
+      "hfr": {
+        "type": "String"
+      }
+    }
+  },
+  "focusFrameNumber": "frame {number}",
+  "@focusFrameNumber": {
+    "description": "Full UI Smart Focus, Bahtinov mask and guide camera: on the picture, its number since the start",
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "focusNoFrameFromRun": "No frame from this run.",
+  "@focusNoFrameFromRun": {
+    "description": "Full UI Smart Focus: in place of the picture when a finished run left none"
+  },
+  "focusLatestHfr": "Latest HFR",
+  "@focusLatestHfr": {
+    "description": "Full UI Smart Focus tile while autofocus runs: star size in the last probe"
+  },
+  "focusProbePosition": "Probe position",
+  "@focusProbePosition": {
+    "description": "Full UI Smart Focus tile while autofocus runs: the focuser position of the last probe"
+  },
+  "focusProgress": "Progress",
+  "@focusProgress": {
+    "description": "Full UI Smart Focus tile while autofocus runs: probes done of all"
+  },
+  "focusHfrAtFocus": "HFR at focus",
+  "@focusHfrAtFocus": {
+    "description": "Full UI Smart Focus tile after a run: star size measured at the final position"
+  },
+  "focusHfrAtFocusPredicted": "HFR at focus (predicted)",
+  "@focusHfrAtFocusPredicted": {
+    "description": "Full UI Smart Focus tile after a run that did not measure it: star size read from the fitted curve"
+  },
+  "focusProbesKept": "Probes kept",
+  "@focusProbesKept": {
+    "description": "Full UI Smart Focus, Details row: how many probes the curve uses"
+  },
+  "focusProbesKeptOf": "{kept} of {total}",
+  "@focusProbesKeptOf": {
+    "description": "Full UI Smart Focus, Details row Probes kept: its value",
+    "placeholders": {
+      "kept": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "focusProbesKeptOfCoarse": "{kept} of {total} (+{coarse} coarse)",
+  "@focusProbesKeptOfCoarse": {
+    "description": "Full UI Smart Focus, Details row Probes kept: its value; coarse counts the probes of the search for rough focus before the sweep",
+    "placeholders": {
+      "kept": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "coarse": {
+        "type": "int"
+      }
+    }
+  },
+  "focusStepSizeMeasured": "auto, from the last V-curve",
+  "@focusStepSizeMeasured": {
+    "description": "Full UI Smart Focus, Details row Step size: where the number came from"
+  },
+  "focusStepSizeOptics": "auto, from the focuser step size and optics",
+  "@focusStepSizeOptics": {
+    "description": "Full UI Smart Focus, Details row Step size: where the number came from"
+  },
+  "focusStepSizeDefault": "auto, first sweep at the profile value",
+  "@focusStepSizeDefault": {
+    "description": "Full UI Smart Focus, Details row Step size: where the number came from"
+  },
+  "focusStepSizeManual": "manual",
+  "@focusStepSizeManual": {
+    "description": "Full UI Smart Focus, Details row Step size: the number is the user's own"
+  },
+  "focusFit": "Fit",
+  "@focusFit": {
+    "description": "Full UI Smart Focus, Details row: the kind of curve fitted to the probes"
+  },
+  "focusFitParabolic": "parabolic",
+  "@focusFitParabolic": {
+    "description": "Full UI Smart Focus, Details row Fit: its value"
+  },
+  "focusFitHyperbolic": "hyperbolic",
+  "@focusFitHyperbolic": {
+    "description": "Full UI Smart Focus, Details row Fit: its value"
+  },
+  "focusFitCalibration": "calibration",
+  "@focusFitCalibration": {
+    "description": "Full UI Smart Focus, Details row Fit: its value, the curve measured by an earlier run"
+  },
+  "focusFitOutside": "outside the sweep",
+  "@focusFitOutside": {
+    "description": "Full UI Smart Focus, Details row Fit, after its value: the best position lies beyond the probes"
+  },
+  "focusPredictedHfr": "Predicted HFR",
+  "@focusPredictedHfr": {
+    "description": "Full UI Smart Focus, Details row: star size at the lowest point of the fitted curve"
+  },
+  "focusStartToFinal": "Start → final",
+  "@focusStartToFinal": {
+    "description": "Full UI Smart Focus, Details row: focuser position before and after the run"
+  },
+  "focusFocuserTemperature": "Focuser temperature",
+  "@focusFocuserTemperature": {
+    "description": "Full UI Smart Focus, Details row"
+  },
+  "focusModeTrigger": "Mode · trigger",
+  "@focusModeTrigger": {
+    "description": "Full UI Smart Focus, Details row: how the run focused, and what started it"
+  },
+  "focusModeClassic": "classic",
+  "@focusModeClassic": {
+    "description": "Full UI Smart Focus, Details row Mode: a full sweep, not Smart Focus"
+  },
+  "focusTriggerSequence": "sequence",
+  "@focusTriggerSequence": {
+    "description": "Full UI Smart Focus, Details row, what started the run: a running sequence"
+  },
+  "focusTriggerOffsets": "offset calibration",
+  "@focusTriggerOffsets": {
+    "description": "Full UI Smart Focus, Details row, what started the run: measuring the focus offsets of the filters"
+  },
+  "focusDuration": "Duration",
+  "@focusDuration": {
+    "description": "Full UI Smart Focus, Details row: how long the run took"
+  },
+  "focusDurationMinutes": "{minutes}m {seconds}s",
+  "@focusDurationMinutes": {
+    "description": "Focus panel, main telescope card (Simple Mode Focus and full UI): how long a run took, from 90 seconds up; seconds has two digits",
+    "placeholders": {
+      "minutes": {
+        "type": "String"
+      },
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "focusStarted": "Started",
+  "@focusStarted": {
+    "description": "Full UI Smart Focus, Details row: the time the run began"
+  },
   "focusMeasuredStars": "Measured stars",
   "@focusMeasuredStars": {
     "description": "Simple Focus panel row: show the focus run's frame with its measured stars circled, full screen"
@@ -3892,6 +4137,102 @@
   "@bahtinovMaskRemoved": {
     "description": "Mask-off question: the mask is off"
   },
+  "bahtinovRemoveMask": "Remove the Bahtinov mask",
+  "@bahtinovRemoveMask": {
+    "description": "Full UI Smart Focus, Bahtinov mask: title of the window that asks to take the mask off"
+  },
+  "bahtinovManualFocuser": "Manual focuser",
+  "@bahtinovManualFocuser": {
+    "description": "Full UI Smart Focus, Bahtinov mask: under the headline, no focuser is connected, so it is turned by hand"
+  },
+  "bahtinovFrameLength": "{exposure} frames",
+  "@bahtinovFrameLength": {
+    "description": "Full UI Smart Focus, Bahtinov mask: under the headline, the exposure of each frame (\"2 s frames\")",
+    "placeholders": {
+      "exposure": {
+        "type": "String"
+      }
+    }
+  },
+  "bahtinovAutofocusRunning": "An autofocus run has the camera. Wait for it to finish, or cancel it on the Autofocus side.",
+  "@bahtinovAutofocusRunning": {
+    "description": "Full UI Smart Focus, Bahtinov mask: why Start is off; Autofocus is the other choice of the picker"
+  },
+  "bahtinovFinishedInFocus": "Focused with the Bahtinov mask, and the mask is off. Lock the focuser.",
+  "@bahtinovFinishedInFocus": {
+    "description": "Full UI Smart Focus, Bahtinov mask: notice after Finish, in focus"
+  },
+  "bahtinovFinishedNotInFocus": "The mask is off. The readout never reached the focus zone — start again to check focus.",
+  "@bahtinovFinishedNotInFocus": {
+    "description": "Full UI Smart Focus, Bahtinov mask: notice after Finish, not in focus"
+  },
+  "bahtinovZoneNoOptics": "Until the optics are set (Settings → Imaging → Optics), in focus means within {px} px.",
+  "@bahtinovZoneNoOptics": {
+    "description": "Full UI Smart Focus, Bahtinov mask: notice while the focal ratio is not known; one line on a laptop screen. Imaging and Optics are names in the Settings list, which are still English in every language.",
+    "placeholders": {
+      "px": {
+        "type": "String"
+      }
+    }
+  },
+  "bahtinovStartDetail": "Put the Bahtinov mask over the front of the telescope and point at a bright star. Ara uses the brightest star in the frame and shows how far the middle spike sits from the center of the X.",
+  "@bahtinovStartDetail": {
+    "description": "Full UI Smart Focus, Bahtinov mask, before starting: what to do"
+  },
+  "bahtinovPeakAdu": "peak {peak}",
+  "@bahtinovPeakAdu": {
+    "description": "Full UI Smart Focus, Bahtinov mask: on the picture, the brightest pixel of the star (\"peak 21.0k\")",
+    "placeholders": {
+      "peak": {
+        "type": "String"
+      }
+    }
+  },
+  "bahtinovSpikeOffset": "SPIKE OFFSET",
+  "@bahtinovSpikeOffset": {
+    "description": "Full UI Smart Focus, Bahtinov mask: over the big number, how far the middle spike sits from the center of the X. Capitals."
+  },
+  "bahtinovUmFromFocus": "≈ {um} µm from focus",
+  "@bahtinovUmFromFocus": {
+    "description": "Full UI Smart Focus, Bahtinov mask: under the big number, the same distance at the camera",
+    "placeholders": {
+      "um": {
+        "type": "String"
+      }
+    }
+  },
+  "bahtinovBest": "Best",
+  "@bahtinovBest": {
+    "description": "Full UI Smart Focus, Bahtinov mask, under the number: the smallest offset (desvio) so far"
+  },
+  "bahtinovZone": "Zone",
+  "@bahtinovZone": {
+    "description": "Full UI Smart Focus, Bahtinov mask, under the number: the size of the critical focus zone"
+  },
+  "bahtinovFrameWaiting": "Waiting for the first frame…",
+  "@bahtinovFrameWaiting": {
+    "description": "Full UI Smart Focus, Bahtinov mask: in place of the picture until it arrives"
+  },
+  "bahtinovXSpikes": "X spikes",
+  "@bahtinovXSpikes": {
+    "description": "Full UI Smart Focus, Bahtinov mask: legend on the picture, the two spikes that cross"
+  },
+  "bahtinovCenterSpike": "Center spike",
+  "@bahtinovCenterSpike": {
+    "description": "Full UI Smart Focus, Bahtinov mask: legend on the picture, the spike that moves with focus"
+  },
+  "bahtinovTrendEmpty": "The offset trend appears after the first measured frames.",
+  "@bahtinovTrendEmpty": {
+    "description": "Full UI Smart Focus, Bahtinov mask: in place of the chart until two frames are measured"
+  },
+  "bahtinovTrendOffset": "offset (px)",
+  "@bahtinovTrendOffset": {
+    "description": "Full UI Smart Focus, Bahtinov mask chart: left axis name"
+  },
+  "bahtinovTrendFrames": "frames · green band = critical focus zone",
+  "@bahtinovTrendFrames": {
+    "description": "Full UI Smart Focus, Bahtinov mask chart: bottom axis name and what the band means"
+  },
   "bahtinovExposure": "Exposure",
   "@bahtinovExposure": {
     "description": "Simple Focus Manual: Bahtinov frame exposure"
@@ -4114,6 +4455,60 @@
   "focusAlreadyInFocus": "Already in focus",
   "@focusAlreadyInFocus": {
     "description": "Focus panel: the main telescope was focused by hand"
+  },
+  "guideFocusStart": "Start live focus",
+  "@guideFocusStart": {
+    "description": "Full UI Smart Focus, guide camera: button that starts the readout"
+  },
+  "guideFocusScope": "Guide scope — slide the camera in its draw tube, or turn the focuser, in small moves and watch the number fall.",
+  "@guideFocusScope": {
+    "description": "Full UI Smart Focus, guide camera: under the headline, what to turn (guide scope)"
+  },
+  "guideFocusOag": "Off-axis guider — it shares the main scope's focus. Turn the OAG's helical focuser in small moves and watch the number fall.",
+  "@guideFocusOag": {
+    "description": "Full UI Smart Focus, guide camera: under the headline, what to turn (off-axis guider)"
+  },
+  "guideFocusMainFirst": "Focus the main telescope first — an off-axis guider sees the same focal plane, so its HFR only means something once the main scope is in focus.",
+  "@guideFocusMainFirst": {
+    "description": "Full UI Smart Focus, guide camera: why an off-axis guider waits"
+  },
+  "guideFocusAssistant": "Guiding Assistant…",
+  "@guideFocusAssistant": {
+    "description": "Full UI Smart Focus, guide camera: button that opens the Guiding Assistant"
+  },
+  "guideFocusNoneYet": "No live focus yet",
+  "@guideFocusNoneYet": {
+    "description": "Full UI Smart Focus, guide camera: title of the empty card before the first start"
+  },
+  "guideFocusNoneYetDetail": "Start live focus to see the guide camera, its HFR and the trend while you turn the focuser.",
+  "@guideFocusNoneYetDetail": {
+    "description": "Full UI Smart Focus, guide camera: the empty card"
+  },
+  "guideFocusFrameWaiting": "Waiting for the first guide frame…",
+  "@guideFocusFrameWaiting": {
+    "description": "Full UI Smart Focus, guide camera: in place of the picture until it arrives"
+  },
+  "guideFocusBestSoFar": "px · best so far {hfr}",
+  "@guideFocusBestSoFar": {
+    "description": "Full UI Smart Focus, guide camera: under the big HFR number, its unit and the smallest value so far",
+    "placeholders": {
+      "hfr": {
+        "type": "String"
+      }
+    }
+  },
+  "focusInFocusWithin": "in focus ≤ {limit}",
+  "@focusInFocusWithin": {
+    "description": "Full UI Smart Focus, Bahtinov mask and guide camera: under the big number, the value that counts as in focus",
+    "placeholders": {
+      "limit": {
+        "type": "String"
+      }
+    }
+  },
+  "focusPeak": "Peak",
+  "@focusPeak": {
+    "description": "Full UI Smart Focus, Bahtinov mask and guide camera, under the number: the brightest pixel"
   },
   "focusFrames": "Frames",
   "@focusFrames": {
@@ -5502,6 +5897,95 @@
         "type": "int"
       }
     }
+  },
+  "focusChartRimCore": "rim/core {asymmetry}",
+  "@focusChartRimCore": {
+    "description": "V-curve chart: in the tooltip of a probe, the light of its stars at the rim against the core; the sign says the side of focus",
+    "placeholders": {
+      "asymmetry": {
+        "type": "String"
+      }
+    }
+  },
+  "focusChartFrames": "frames",
+  "@focusChartFrames": {
+    "description": "Guide camera focus chart: bottom axis name"
+  },
+  "focusChartBest": "best {hfr}",
+  "@focusChartBest": {
+    "description": "Guide camera focus chart: marker at the smallest HFR so far",
+    "placeholders": {
+      "hfr": {
+        "type": "String"
+      }
+    }
+  },
+  "guideFocusTrendEmpty": "The HFR trend appears after the first frames.",
+  "@guideFocusTrendEmpty": {
+    "description": "Guide camera focus chart: nothing measured yet"
+  },
+  "guideFocusTrendNoStars": "No stars measured yet — point at a star field or lengthen the exposure.",
+  "@guideFocusTrendNoStars": {
+    "description": "Guide camera focus chart: frames arrived without stars"
+  },
+  "collimationGood": "Collimation looks good",
+  "@collimationGood": {
+    "description": "Collimation card after autofocus: headline"
+  },
+  "collimationSlight": "Slight miscollimation detected",
+  "@collimationSlight": {
+    "description": "Collimation card after autofocus: headline"
+  },
+  "collimationSignificant": "Significant miscollimation — collimate before continuing",
+  "@collimationSignificant": {
+    "description": "Collimation card after autofocus: headline"
+  },
+  "collimationDetail": "Obstruction-shadow centroid offset {offset} % of the donut diameter toward {hour} o'clock in the image (before any mirror flip), from {count, plural, =1{1 donut star} other{{count} donut stars}}.",
+  "@collimationDetail": {
+    "description": "Collimation card after autofocus: the measurement. A donut is an out-of-focus star with the dark shadow of the secondary mirror in it; hour is a clock position",
+    "placeholders": {
+      "offset": {
+        "type": "String"
+      },
+      "hour": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "collimationSemantics": "Donut with the shadow offset {offset} percent toward {hour} o'clock",
+  "@collimationSemantics": {
+    "description": "Collimation card after autofocus: spoken name of the drawing; hour is a clock position",
+    "placeholders": {
+      "offset": {
+        "type": "String"
+      },
+      "hour": {
+        "type": "int"
+      }
+    }
+  },
+  "collimationHintGood": "Nothing to do.",
+  "@collimationHintGood": {
+    "description": "Collimation card after autofocus: advice"
+  },
+  "collimationHintFolded": "On a Schmidt-Cassegrain, Maksutov or Ritchey-Chrétien this usually means the secondary mirror is tilted. Consult your scope's collimation procedure.",
+  "@collimationHintFolded": {
+    "description": "Collimation card after autofocus: advice for these telescopes"
+  },
+  "collimationHintNewtonian": "On a Newtonian this usually means primary and/or secondary tilt. Consult your scope's collimation procedure.",
+  "@collimationHintNewtonian": {
+    "description": "Collimation card after autofocus: advice for a Newtonian"
+  },
+  "collimationHintRefractor": "A refractor rarely shows a decentered donut; check for a tilted camera or a loose focuser before anything else.",
+  "@collimationHintRefractor": {
+    "description": "Collimation card after autofocus: advice for a refractor"
+  },
+  "collimationHintOther": "Consult your scope's collimation procedure.",
+  "@collimationHintOther": {
+    "description": "Collimation card after autofocus: advice for any other telescope"
   },
   "simpleGuiderCalibrationFailed": "The guider could not calibrate, so it is guiding on its earlier calibration. Guiding may be less accurate tonight.",
   "@simpleGuiderCalibrationFailed": {

@@ -165,11 +165,13 @@ class VCurveChart extends StatelessWidget {
           ),
           titlesData: FlTitlesData(
             leftTitles: AxisTitles(
-              axisNameWidget: const Text('HFR (px)', style: TextStyle(fontSize: 11)),
+              axisNameWidget: const Text('HFR (px)', style: TextStyle(fontSize: 11)), // l10n-ok
               sideTitles: SideTitles(
                 showTitles: true,
                 reservedSize: 36,
-                getTitlesWidget: empty ? (_, _) => const SizedBox.shrink() : defaultGetTitle,
+                getTitlesWidget: (_, meta) => empty
+                    ? const SizedBox.shrink()
+                    : SideTitleWidget(meta: meta, child: Text(l10n.decimalSign(meta.formattedValue))),
               ),
             ),
             bottomTitles: AxisTitles(
@@ -198,7 +200,7 @@ class VCurveChart extends StatelessWidget {
             touchTooltipData: LineTouchTooltipData(
               getTooltipItems: (touched) => touched
                   .map((t) => LineTooltipItem(
-                        tooltipText(t.x, t.y, sweep),
+                        tooltipText(l10n, t.x, t.y, sweep),
                         const TextStyle(fontSize: 11, color: AraColors.textPrimary),
                       ))
                   .toList(),
@@ -233,14 +235,14 @@ class VCurveChart extends StatelessWidget {
   /// asymmetry when the point is a probe that carries one (#1139) — which side
   /// of focus its stars look like they are on. Fit-curve points have none.
   @visibleForTesting
-  static String tooltipText(double x, double y, List<AutofocusProbe> probes) {
-    final base = '${x.round()} · HFR ${y.toStringAsFixed(2)}';
+  static String tooltipText(AppLocalizations l, double x, double y, List<AutofocusProbe> probes) {
+    final base = '${x.round()} · HFR ${l.decimal(y, 2)}';
     for (final p in probes) {
       // Within half a step and a hair of HFR, not exact equality: the spot is built from the probe, but a
       // future rounding of the spots must not silently lose the match.
       if ((p.position - x).abs() < 0.5 && (p.hfr - y).abs() < 1e-6 && p.asymmetry != null) {
         final a = p.asymmetry!;
-        return '$base · rim/core ${a >= 0 ? '+' : ''}${a.toStringAsFixed(2)}';
+        return '$base · ${l.focusChartRimCore('${a >= 0 ? '+' : ''}${l.decimal(a, 2)}')}';
       }
     }
     return base;
