@@ -90,19 +90,28 @@ class FocusFrameView extends StatelessWidget {
             if (caption != null && jpeg != null)
               Positioned(
                 bottom: 6,
+                left: 8,
                 right: 8,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AraColors.bgPrimary.withValues(alpha: 0.7),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    caption!,
-                    style: Theme.of(context)
-                        .textTheme
-                        .labelSmall
-                        ?.copyWith(color: AraColors.textPrimary),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  heightFactor: 1,
+                  // Large text on a small picture gets smaller, not cut.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AraColors.bgPrimary.withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        caption!,
+                        style: Theme.of(context)
+                            .textTheme
+                            .labelSmall
+                            ?.copyWith(color: AraColors.textPrimary),
+                      ),
+                    ),
                   ),
                 ),
               ),

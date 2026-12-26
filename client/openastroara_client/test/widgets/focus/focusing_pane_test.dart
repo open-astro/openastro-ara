@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -31,6 +32,7 @@ import 'package:openastroara/widgets/focus/focus_section.dart';
 import 'package:openastroara/widgets/status_indicator.dart';
 import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/l10n_delegates.dart';
+import '../../support/real_fonts.dart';
 import '../../support/screen_words.dart';
 import '../../support/settings_values.dart';
 
@@ -900,5 +902,50 @@ void main() {
         expect(t.takeException(), isNull);
       });
     }
+
+    // Sizes on the page need the letters the app draws. This group stays the last of the file: the font it loads stays.
+    group('with real letters', () {
+      setUpAll(loadRealFonts);
+
+      Future<void> finished(WidgetTester t, {required Size window, required double textScale, String stepSizeSource = 'default'}) async {
+        final pane = await _window(t, window);
+        t.platformDispatcher.textScaleFactorTestValue = textScale;
+        addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+        final run = AutofocusRun(
+          state: AutofocusRunStates.complete, mode: 'classic', trigger: 'offset calibration', startPosition: 10000, finalPosition: 10150,
+          finalHfr: 1.42, finalStars: 41, filter: 'L', focuserTemperatureC: 12.5, totalSteps: 9, completedSteps: 9, durationSeconds: 95,
+          stepSize: 100, stepSizeSource: stepSizeSource, framePosition: 10150, frameHfr: 1.42, probes: _completed.probes, fit: _completed.fit,
+        );
+        await t.pumpWidget(const SizedBox());
+        await t.pumpWidget(_harness(locale: _ptBr, autofocus: AutofocusLive(run: run, frame: picture, focusedThisSession: true), pane: pane));
+        await settle(t);
+      }
+
+      for (final source in ['default', 'cfz']) {
+        testWidgets('the details of a run have room on a narrow card in Brazilian Portuguese, step size from $source', (t) async {
+          for (final textScale in const [1.0, 2.0]) {
+            await finished(t, window: const Size(744, 1133), textScale: textScale, stepSizeSource: source);
+            await t.ensureVisible(find.text('Detalhes'));
+            await t.tap(find.text('Detalhes'));
+            await settle(t);
+            expect(t.takeException(), isNull, reason: 'at $textScale x text');
+            final details = find.descendant(of: find.byType(DetailsDisclosure), matching: find.byType(Text));
+            expect(details, findsNWidgets(1 + 2 * 9));
+            for (final text in details.evaluate()) {
+              final words = text.findRenderObject()! as RenderParagraph;
+              expect(words.size.width, greaterThanOrEqualTo(words.getMinIntrinsicWidth(double.infinity)),
+                  reason: 'no word of "${(text.widget as Text).data}" is broken at $textScale x text');
+            }
+          }
+        });
+      }
+
+      testWidgets('the caption stays inside the autofocus picture at large text in Brazilian Portuguese', (t) async {
+        await finished(t, window: const Size(1280, 640), textScale: 2);
+        final view = t.getRect(find.byType(FocusFrameView));
+        expect(view.expandToInclude(t.getRect(find.text('em 10150 · HFR 1,42'))), view);
+        expect(t.takeException(), isNull);
+      });
+    });
   });
 }

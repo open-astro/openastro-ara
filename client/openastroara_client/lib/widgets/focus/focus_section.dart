@@ -375,16 +375,19 @@ class DetailsDisclosure extends StatelessWidget {
           ),
           children: [
             for (final (label, value) in rows)
-              Padding(
+              Container(
+                width: double.infinity,
                 padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
+                // A value with no room beside its label goes under it.
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
                   children: [
-                    Expanded(
-                      child: Text(
-                        label,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: AraColors.textSecondary,
-                        ),
+                    Text(
+                      label,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: AraColors.textSecondary,
                       ),
                     ),
                     Text(
