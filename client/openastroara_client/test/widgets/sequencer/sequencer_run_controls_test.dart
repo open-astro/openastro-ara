@@ -61,15 +61,20 @@ class _FakeClient implements SequenceClient {
   @override
   Future<SequenceValidationResult> validate(Map<String, dynamic> body) async =>
       const SequenceValidationResult(valid: true);
-  _FakeClient({this.runState, this.throwOnStart = false, this.startRefusal});
+  _FakeClient({this.runState, this.throwOnStart = false, this.startRefusal, this.startError});
   final SequenceRunStateInfo? runState;
   final bool throwOnStart;
   /// The daemon's Problem body for a refused start (409), when set.
   final Map<String, dynamic>? startRefusal;
+  /// Any other failure of a start, when set.
+  final DioException? startError;
   final List<String> calls = [];
 
   /// A daemon from before the skip-target route.
   bool oldRig = false;
+
+  /// The daemon's Problem body for a refused skip (409), when set.
+  Map<String, dynamic>? skipRefusal;
 
   @override
   Future<SequenceRunStateInfo?> getRunState(String id) async => runState;
@@ -104,6 +109,7 @@ class _FakeClient implements SequenceClient {
     if (throwOnStart) {
       throw const FormatException('start accepted but no operation_id');
     }
+    if (startError case final error?) throw error;
     if (startRefusal case final body?) {
       final req = RequestOptions(path: '/api/v1/sequences/$id/start');
       throw DioException(
@@ -129,6 +135,13 @@ class _FakeClient implements SequenceClient {
   @override
   Future<String> skipTarget(String id) async {
     if (oldRig) throw const SkipTargetUnsupported();
+    if (skipRefusal case final body?) {
+      final req = RequestOptions(path: '/api/v1/sequences/$id/skip-target');
+      throw DioException(
+          requestOptions: req,
+          type: DioExceptionType.badResponse,
+          response: Response(requestOptions: req, statusCode: 409, data: body));
+    }
     calls.add('skip-target');
     return 'op';
   }
@@ -418,6 +431,28 @@ void main() {
       expect(find.text('This rig cannot skip a whole target yet. Update the rig.'), findsOneWidget);
     });
 
+    testWidgets('Skip this target after the plan left it says there is none to skip', (tester) async {
+      await wideSurface(tester);
+      final container = await pump(
+        tester,
+        run: const SequenceRunStateInfo(
+          sequenceId: 'seq-1',
+          state: SequenceRunState.running,
+          currentBlockName: 'M 31',
+        ),
+      );
+      (container.read(sequenceApiProvider) as _FakeClient).skipRefusal = const {
+        'title': 'The plan is not on a target',
+        'reason': 'no-target-in-hand',
+        'detail': 'THE DAEMON SENTENCE',
+      };
+      btn(tester, 'Skip this target').onPressed!();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('skip-target-confirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('The plan is not on a target right now, so there is none to skip.'), findsOneWidget);
+    });
+
     testWidgets('one click on Skip this target asks and sends nothing', (tester) async {
       // It ends every frame left of the target, between Skip and Abort, on a
       // narrow window as a bare icon.
@@ -585,30 +620,61 @@ void main() {
       await tester.tap(find.text('Run anyway'));
       await tester.pump(); // flush the async handler's microtasks
       await tester.pump(const Duration(milliseconds: 400)); // SnackBar entrance
-      expect(find.text('Sequence command failed.'), findsOneWidget);
+      expect(find.textContaining("Couldn't do that sequence action — your rig sent something"), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
     Future<ProviderContainer> pumpRefusing(
-        WidgetTester tester, Map<String, dynamic> refusal) async {
+        WidgetTester tester, Map<String, dynamic>? refusal,
+        {Locale? locale, DioException? error}) async {
       final container = ProviderContainer(overrides: [
-        sequenceApiProvider.overrideWithValue(_FakeClient(startRefusal: refusal)),
+        sequenceApiProvider.overrideWithValue(_FakeClient(startRefusal: refusal, startError: error)),
         sequenceRunStateProvider.overrideWith(() => _FakeRunNotifier(null)),
         polarAlignLiveProvider.overrideWith(() => _AlignedLiveNotifier()),
       ]);
       addTearDown(container.dispose);
       await tester.pumpWidget(UncontrolledProviderScope(
         container: container,
-        child: const MaterialApp(home: Scaffold(body: SequencerToolbar())),
+        child: MaterialApp(
+          locale: locale,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: SequencerToolbar()),
+        ),
       ));
       container.read(selectedSequenceIdProvider.notifier).select('seq-1');
       await tester.pumpAndSettle();
       return container;
     }
 
+    // What a rig of today answers: the reason, and a title that nothing reads.
+    for (final (reason, said, body) in [
+      ('storage-unavailable', lookupAppLocalizations(const Locale('en')).refusalStorageUnavailable, const <String, dynamic>{}),
+      ('storage-full', lookupAppLocalizations(const Locale('en')).refusalStorageFull('0.4'), const <String, dynamic>{'free_gb': 0.4}),
+    ]) {
+      testWidgets('$reason: a dialog with the words of the app opens Storage', (tester) async {
+        await wideSurface(tester);
+        final container = await pumpRefusing(tester, {
+          'title': 'A human title',
+          'reason': reason,
+          'detail': 'THE DAEMON SENTENCE',
+          ...body,
+        });
+        btn(tester, 'Run').onPressed!();
+        await tester.pumpAndSettle();
+        expect(find.text("Can't save frames"), findsOneWidget, reason: 'true for a missing and for a full disk');
+        expect(find.text(said), findsOneWidget);
+        await tester.tap(find.text('Open Storage'));
+        await tester.pumpAndSettle();
+        expect(container.read(selectedTabIndexProvider), kOptionsTabIndex);
+        expect(container.read(selectedSettingsPanelProvider), 'session.storage');
+      });
+    }
+
     testWidgets('no storage disk: a dialog says so and opens Storage',
         (tester) async {
       // 2026-10-16: a run started without its drive and failed every frame.
+      // A rig from before the reasons: the title alone, and its own words.
       await wideSurface(tester);
       final container = await pumpRefusing(tester, const {
         'title': 'store_unavailable',
@@ -617,13 +683,40 @@ void main() {
       });
       btn(tester, 'Run').onPressed!();
       await tester.pumpAndSettle();
-      expect(find.text('No storage disk'), findsOneWidget);
+      expect(find.text("Can't save frames"), findsOneWidget);
       expect(find.textContaining('nothing is mounted at /media/openastroara'),
           findsOneWidget);
       await tester.tap(find.text('Open Storage'));
       await tester.pumpAndSettle();
       expect(container.read(selectedTabIndexProvider), kOptionsTabIndex);
       expect(container.read(selectedSettingsPanelProvider), 'session.storage');
+    });
+
+    testWidgets('Run while the Bahtinov mask is on says so with the words of the app', (tester) async {
+      await wideSurface(tester);
+      const locale = Locale('pt', 'BR');
+      await pumpRefusing(tester, const {
+        'title': 'The Bahtinov focus readout is running',
+        'reason': 'bahtinov-focus-active',
+        'detail': 'THE DAEMON SENTENCE',
+      }, locale: locale);
+      btn(tester, 'Run').onPressed!();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400)); // SnackBar entrance
+      expect(find.text(lookupAppLocalizations(locale).refusalBahtinovFocusActive), findsOneWidget);
+    });
+
+    testWidgets('a fault in the app is not worded as a refused command, and the buttons come back', (tester) async {
+      await wideSurface(tester);
+      final container = await pumpRefusing(tester, null);
+      final context = tester.element(find.byType(SequencerToolbar));
+      await expectLater(
+        runSequenceLifecycle(context, container.read, (api, id) async => throw StateError('a fault')),
+        throwsStateError,
+      );
+      await tester.pump();
+      expect(find.byType(SnackBar), findsNothing);
+      expect(container.read(sequenceCommandBusyProvider), isFalse);
     });
 
     testWidgets("any other refusal shows the daemon's words", (tester) async {
@@ -637,8 +730,46 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400)); // SnackBar entrance
       expect(find.textContaining('remove the mask'), findsOneWidget);
-      expect(find.text("Command not valid in the sequence's current state."),
-          findsNothing);
+    });
+
+    testWidgets("a failure the rig sent no words for is said in the app's language", (tester) async {
+      await wideSurface(tester);
+      const locale = Locale('pt', 'BR');
+      final pt = lookupAppLocalizations(locale);
+      final request = RequestOptions();
+      await pumpRefusing(tester, null, locale: locale, error: DioException(
+        requestOptions: request,
+        type: DioExceptionType.badResponse,
+        response: Response(requestOptions: request, statusCode: 500),
+      ));
+      btn(tester, 'Run').onPressed!();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400)); // SnackBar entrance
+      expect(
+        find.text('${pt.errorCouldnt(pt.actionSequenceAction)} — ${pt.errorServer}'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets("Run refused for a reason the app knows says so in the app's language", (tester) async {
+      await wideSurface(tester);
+      const locale = Locale('pt', 'BR');
+      final pt = lookupAppLocalizations(locale);
+      await pumpRefusing(tester, const {
+        'title': "The mount's position is unverified",
+        'reason': 'mount-position-unverified',
+        'position_unverified_reason': 'at_home_on_connect',
+        'home_is_sensor_search': false,
+        'detail': 'Mount position unverified: press Home.',
+      }, locale: locale);
+      btn(tester, 'Run').onPressed!();
+      await tester.pumpAndSettle();
+      // The person does not answer "Is the mount at Home?": the refusal stands.
+      await tester.tap(find.text(pt.homeAskCancel));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400)); // SnackBar entrance
+      expect(find.text(pt.refusalMountPositionUnverified), findsOneWidget);
+      expect(find.textContaining('press Home'), findsNothing);
     });
 
     testWidgets('Abort asks for confirmation; Keep running cancels', (tester) async {

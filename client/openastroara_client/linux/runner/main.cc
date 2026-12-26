@@ -5,7 +5,7 @@
 
 int main(int argc, char** argv) {
   // The Linux client is Wayland-only (#1201, #1204): the planetarium overlay
-  // relies on GtkOverlay draw order on a Wayland surface, and the X11 window
+  // is a Wayland subsurface of the app window, and the X11 window
   // chrome, native-subwindow and icon paths are gone. Refuse X11 and XWayland
   // up front with a plain message instead of letting GTK fail with "cannot
   // open display". (A stale WAYLAND_DISPLAY in an X11 login still reaches

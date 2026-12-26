@@ -332,17 +332,18 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             [typeof(MoveFocuserAbsolute)] = () => new MoveFocuserAbsolute(focuserMediator),
             [typeof(MoveFocuserRelative)] = () => new MoveFocuserRelative(focuserMediator),
             [typeof(MoveFocuserByTemperature)] = () => new MoveFocuserByTemperature(focuserMediator),
-            // §38k-13 — camera-control instructions. All five take only
+            // §38k-13 — camera-control instructions. They take only
             // ICameraMediator (no IImagingMediator / image pipeline), so
             // they register against the headless camera stub: Cool/Warm
             // report "didn't succeed" off the not-connected sentinel, and
-            // SetUSBLimit / SetReadoutMode / DewHeater no-op.
+            // SetReadoutMode / DewHeater are refused. SetUSBLimit takes no
+            // camera: Alpaca has no such setting (ADR 0003).
             // §14e PRb — the capture instruction itself; NINA-imported bodies + the §38.7
             // starter templates resolve to it via the §38k-6 namespace remap.
             [typeof(OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure)] = () => new OpenAstroAra.Sequencer.SequenceItem.Imaging.TakeExposure(cameraMediator, imagingMediator),
             [typeof(CoolCamera)] = () => new CoolCamera(cameraMediator),
             [typeof(WarmCamera)] = () => new WarmCamera(cameraMediator),
-            [typeof(SetUSBLimit)] = () => new SetUSBLimit(cameraMediator),
+            [typeof(SetUSBLimit)] = () => new SetUSBLimit(),
             [typeof(SetReadoutMode)] = () => new SetReadoutMode(cameraMediator),
             [typeof(DewHeater)] = () => new DewHeater(cameraMediator),
             // §38k-14 — guider instructions on the existing guider stub.

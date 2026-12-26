@@ -93,15 +93,16 @@ void main() {
     expect(find.textContaining('9.9.9'), findsNothing);
   });
 
-  testWidgets('a server from another release line shows the update-both warning',
+  testWidgets('a server from another release line shows the warning',
       (tester) async {
     final server = '${app.major}.${app.minor + 1}.0';
     await pumpPanel(tester, serverVersion: server);
     expect(find.textContaining('Server: $server'), findsOneWidget);
+    expect(find.byKey(const Key('version-mismatch-warning')), findsOneWidget);
     expect(
-      find.text('Server $server and app ${app.display} differ; '
-          'update both from the same release.'),
+      find.textContaining('(${app.display})'),
       findsOneWidget,
+      reason: 'the app is named by its own number',
     );
   });
 

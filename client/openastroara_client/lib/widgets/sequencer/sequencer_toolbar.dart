@@ -8,6 +8,7 @@ import '../../models/sequence/draft_sequence.dart';
 import '../../models/sequence/nina_dom.dart';
 import '../../models/sequence/node_display.dart' show nodeLabel;
 import '../../models/sequence/sequence_summary.dart';
+import '../../services/refusal.dart';
 import '../../services/sequence_api.dart';
 import '../../state/sequencer/draft_sequences_state.dart';
 import '../../state/sequencer/sequence_editor_state.dart';
@@ -796,30 +797,31 @@ Future<bool> _saveBeforeRun(BuildContext context, ProviderReader read, String id
 
 enum _PreflightChoice { cancel, goToSetup, runAnyway }
 
-/// The daemon refused to start: there is no storage disk for the frames.
+/// The daemon refused to start: there is nowhere to save the frames, and [why]
+/// says if the disk is missing or full (the title fits both).
 /// "Open Storage" jumps to Options → Storage, where the drive is set up.
-Future<void> _showNoStorageDisk(
-    BuildContext context, ProviderReader read, String detail) async {
+Future<void> _showNowhereToSave(
+    BuildContext context, ProviderReader read, String why) async {
   final openStorage = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
-      backgroundColor: AraColors.bgPanel,
-      title: const Text('No storage disk'),
-      content: Text(detail.isNotEmpty
-          ? detail
-          : 'There is no disk to save frames to. Plug in the storage drive '
-              'before imaging.'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: const Text('Open Storage'),
-        ),
-      ],
-    ),
+    builder: (dialogContext) {
+      final l = dialogContext.l10n;
+      return AlertDialog(
+        backgroundColor: AraColors.bgPanel,
+        title: Text(l.runNowhereToSaveTitle),
+        content: Text(why),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l.planCancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l.planOpenStorage),
+          ),
+        ],
+      );
+    },
   );
   if (openStorage != true) return;
   read(selectedSettingsPanelProvider.notifier).select('session.storage');
@@ -850,41 +852,21 @@ Future<void> runSequenceLifecycle(
   try {
     try {
       await op(api, id);
-    } on DioException catch (e) {
-      final code = e.response?.statusCode;
-      final data = e.response?.data;
-      final title = data is Map ? data['title'] : null;
-      final detail = data is Map && data['detail'] is String
-          ? (data['detail'] as String).trim()
-          : '';
-      if (title == 'store_unavailable' && context.mounted) {
+    } on Exception catch (e) {
+      // One helper words every failure: a refusal, a rig too old for the
+      // command, no answer, or an answer without an operation_id. An Error is
+      // a fault in the app and stays one.
+      final why = friendlyError(l, e, action: l.actionSequenceAction);
+      if ((Refusal.of(e)?.nowhereToSave ?? false) && context.mounted) {
         // No disk, no run: a dialog the user must answer, not a toast that
         // fades while they walk back to the rig (2026-10-16).
-        await _showNoStorageDisk(context, read, detail);
+        await _showNowhereToSave(context, read, why);
       } else {
-        // The daemon's own words when it sent them (the Bahtinov mask is on…);
-        // a bare 409 is the run having already moved past this action.
         messenger.showSnackBar(SnackBar(
-          content: Text(detail.isNotEmpty
-              ? detail
-              : code == 409
-                  ? "Command not valid in the sequence's current state."
-                  : 'Sequence command failed (${code ?? e.message ?? 'network error'}).'),
+          content: Text(why),
           backgroundColor: AraColors.accentError,
         ));
       }
-    } on SkipTargetUnsupported catch (e) {
-      messenger.showSnackBar(SnackBar(
-        content: Text(friendlyError(l, e)),
-        backgroundColor: AraColors.accentError,
-      ));
-    } catch (e) {
-      // e.g. a FormatException if the 202 lacked an operation_id — still surface
-      // it rather than let it propagate as an unhandled exception.
-      messenger.showSnackBar(const SnackBar(
-        content: Text('Sequence command failed.'),
-        backgroundColor: AraColors.accentError,
-      ));
     }
     // Re-read run state BEFORE re-enabling the controls (the busy flag drops in
     // the finally below), so a fast re-click can't act on the stale pre-command

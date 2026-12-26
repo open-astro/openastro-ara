@@ -47,7 +47,7 @@ class NewBoxRows extends ConsumerWidget {
     final l10n = context.l10n;
     final running = {
       for (final s in ref.watch(boxSetupsProvider).values)
-        if (s.running) s.box.host: s.box,
+        if (s.running && !s.update) s.box.host: s.box,
     };
     final boxes = [
       ...running.values,

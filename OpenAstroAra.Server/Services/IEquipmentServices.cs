@@ -13,6 +13,7 @@
 #endregion "copyright"
 
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 
 namespace OpenAstroAra.Server.Services;
 
@@ -56,11 +57,11 @@ public interface ICameraService {
     /// calls this before it ends, so its last frames land in its session.</summary>
     Task<int> FinishPendingSavesAsync() => Task.FromResult(0);
     /// <summary>Why a run must not start for want of somewhere to save its frames — the store drive is
-    /// not mounted, or the save volume is critically low under an abort/pause policy — in words for the
-    /// user; null when frames can be saved (and on a host that cannot tell). The same checks every
-    /// frame passes before the shutter opens, asked once before the run instead of failing each
-    /// frame of it.</summary>
-    string? StoreRefusal() => null;
+    /// not mounted (<c>storage-unavailable</c>), or the save volume is critically low under an abort/pause policy
+    /// (<c>storage-full</c>) — for the caller to throw; null when frames can be saved (and on a host that cannot
+    /// tell). The same checks every frame passes before the shutter opens, asked once before the run instead of
+    /// failing each frame of it.</summary>
+    RefusalException? StoreRefusal() => null;
     Task<OperationAcceptedDto> ConnectAsync(ConnectRequestDto request, string? idempotencyKey, CancellationToken ct);
     Task<OperationAcceptedDto> DisconnectAsync(string? idempotencyKey, CancellationToken ct);
 

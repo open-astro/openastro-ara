@@ -4386,7 +4386,7 @@ After successful restart, server boots on the new version, deletes `.needs-resta
 |---|---|---|
 | `/api/v1/server/state` | GET | Existing — now includes `pending_restart` field |
 | `/api/v1/server/restart` | POST | Immediate restart (with optional `reason` for telemetry). Returns 200 immediately; server schedules restart 5 s out |
-| `/api/v1/server/restart-on-idle` | POST | Sets in-memory `auto_restart_on_idle=true`. Returns 202 with `status`: `queued` while a run that is not terminal holds the restart, `restarting` when no run is on. Idempotent. |
+| `/api/v1/server/restart-on-idle` | POST | Sets in-memory `auto_restart_on_idle=true`. Returns 202 with `status`: `queued` while something on the rig holds the restart (all that `GET /server/busy` counts but a mount that only tracks), `restarting` when nothing does. Idempotent. |
 | `/api/v1/server/restart-on-idle` | DELETE | Cancels a queued restart-on-idle; `pending_restart` goes back to null. Returns 204; a no-op when nothing is queued or the restart notice has started. |
 | `/api/v1/server/release-notes` | GET | Query: `?version=<v>`. Returns bundled `CHANGELOG.md` section for that version (per the in-app changelog viewer gap — Tier 2). |
 
@@ -4396,7 +4396,7 @@ After successful restart, server boots on the new version, deletes `.needs-resta
 |---|---|---|
 | `server.pending_restart` | `{current_version, pending_version, reason}` | Emitted once on WS connect if flag is set; emitted again when postinst sets the flag on an already-connected WILMA |
 | `server.restart_imminent` | `{in_seconds, reason}` | 5 s before a planned graceful restart |
-| `server.restart_pending` | `{reason, requested_utc}` | A "Restart when idle" request arrived while a run is on; not the update flag of `server.pending_restart` |
+| `server.restart_pending` | `{reason, requested_utc}` | A "Restart when idle" request waits for work on the rig; sent again when new work starts inside the restart notice; not the update flag of `server.pending_restart` |
 | `server.restart_cancelled` | `{reason, cancelled_utc}` | A queued "Restart when idle" request was cancelled (`DELETE /api/v1/server/restart-on-idle`) |
 
 **§61 search registry entries** (added in 12h Settings sub-PR):

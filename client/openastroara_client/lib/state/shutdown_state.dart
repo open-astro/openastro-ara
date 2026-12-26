@@ -434,9 +434,3 @@ class ShutdownNotifier extends Notifier<ShutdownState> {
 final shutdownProvider = NotifierProvider<ShutdownNotifier, ShutdownState>(
   ShutdownNotifier.new,
 );
-
-/// True while the rig goes away, or is away, because someone shut it down or
-/// restarted it ([ShutdownState.rigLeaves]).
-final rigLeavesProvider = Provider<bool>(
-  (ref) => ref.watch(shutdownProvider.select((s) => s.rigLeaves)),
-);

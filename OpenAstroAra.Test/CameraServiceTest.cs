@@ -15,6 +15,7 @@
 using ASCOM.Common.DeviceInterfaces;
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Threading;
@@ -76,10 +77,11 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task StartExposureAsync_when_not_connected_throws_InvalidOperation() {
+        public void StartExposureAsync_when_not_connected_is_refused_as_no_camera() {
             using var svc = new CameraService();
-            Assert.Throws<InvalidOperationException>(
+            var refusal = Assert.Throws<RefusalException>(
                 () => { _ = svc.StartExposureAsync(new ExposureRequestDto(1.0, Gain: null), null, CancellationToken.None); });
+            Assert.That(refusal!.Cause, Is.EqualTo(RefusalCatalog.NoCamera));
         }
 
         [Test]

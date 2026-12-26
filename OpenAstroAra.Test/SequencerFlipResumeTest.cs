@@ -86,6 +86,9 @@ namespace OpenAstroAra.Test {
         }
 
         private sealed class RecordingWs(List<string> events) : IWsBroadcaster {
+            /// <summary>Runs inside the next <c>sequence.paused</c>, on another thread as a request does; the daemon's thread waits for it.</summary>
+            public Func<Task>? OnNextPaused;
+
             public long CurrentSequence {
                 get {
                     lock (events) {
@@ -98,8 +101,13 @@ namespace OpenAstroAra.Test {
                 lock (events) {
                     events.Add(eventType);
                 }
+                if (eventType == "sequence.paused" && Interlocked.Exchange(ref OnNextPaused, null) is { } act) {
+                    WaitForTheAnswer(act);
+                }
                 return Task.CompletedTask;
             }
+
+            private static void WaitForTheAnswer(Func<Task> act) => Task.Run(act).Wait(TimeSpan.FromSeconds(15));
         }
 
         /// <summary>The flip routine: the first flip fails and leaves the mount as the bench says; a later one works.</summary>
@@ -155,6 +163,7 @@ namespace OpenAstroAra.Test {
         private sealed class Bench : IDisposable {
             private readonly List<string> _sent = new();
             private readonly List<string> _events = new();
+            private readonly RecordingWs _ws;
             private readonly RunEventLog _told;
             private readonly List<NotificationDto> _alerts = new();
             private readonly List<string> _stops = new();
@@ -402,7 +411,8 @@ namespace OpenAstroAra.Test {
                     Id: Id, Name: "night", Description: null,
                     CreatedUtc: DateTimeOffset.UnixEpoch, ModifiedUtc: DateTimeOffset.UnixEpoch, Body: body, TemplateOrigin: null));
 
-                _told = new RunEventLog(new RecordingWs(_events));
+                _ws = new RecordingWs(_events);
+                _told = new RunEventLog(_ws);
                 Svc = new SequencerService(new SequenceBodyDeserializer(factory), ws: _told,
                     sequencesResolver: () => sequences.Object, checkpoint: null, unattendedShutdown: Shutdown, profileStore: Store,
                     notifications: notifications.Object, centeringResolver: () => centering.Object, autofocusResolver: () => Focus,
@@ -445,6 +455,9 @@ namespace OpenAstroAra.Test {
 
             public async Task ResumeAsync(bool? recenter = null, bool refocus = false) =>
                 await Svc.ResumeAsync(Id, recenter is null && !refocus ? null : new SequenceResumeRequestDto(Recenter: recenter ?? true, Refocus: refocus), null, CancellationToken.None);
+
+            /// <summary>Runs <paramref name="act"/> at the moment the run says that it is paused.</summary>
+            public void OnNextPaused(Func<Task> act) => _ws.OnNextPaused = act;
 
             private int Told => Alerts.Count(a => a.Title == SequencerService.FlipHoldTitle);
 
@@ -947,6 +960,24 @@ namespace OpenAstroAra.Test {
                 Assert.That(bench.Sent, Is.EqualTo(new[] { "unpark", GoToTheTarget, "centre" }));
             }
             return line[start.Length..^end.Length];
+        }
+
+        // The try that failed is still ending while it tells of the pause: a tap that answers the event is a tap for a new try.
+        [Test]
+        public async Task A_Resume_at_the_moment_a_failed_recovery_pauses_the_run_again_tries_again() {
+            using var bench = new Bench();
+            await bench.RunUntilTheFlipFailedAsync();
+            bench.GoTo = _ => Task.FromResult(false);
+            bench.OnNextPaused(() => {
+                bench.GoTo = null;
+                return bench.ResumeAsync();
+            });
+
+            await bench.ResumeAsync();
+            await bench.WaitForAsync(s => s.State == SequenceRunState.Completed, "the second try to bring the mount back");
+
+            Assert.That(bench.Sent, Is.EqualTo(new[] { "unpark", GoToTheTarget, "park", "unpark", GoToTheTarget, "centre" }));
+            Assert.That(bench.Shutdown.IsCountingDown, Is.False, "the user is there");
         }
 
         [Test]

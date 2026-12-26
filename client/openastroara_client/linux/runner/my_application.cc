@@ -107,8 +107,8 @@ static void my_application_activate(GApplication* application) {
   GdkRGBA background_color;
   // Fully transparent: the embedder's paint_background() cairo_paints the
   // whole view in software before every GL frame unless the colour is
-  // (0,0,0,0), and with the Wayland planetarium overlay every WebKit frame
-  // redraws the view. perf on a 4090 at 6144x3348 put 50 % of the UI thread
+  // (0,0,0,0), and when the planetarium was drawn into the toplevel every
+  // WebKit frame redrew the view. perf on a 4090 at 6144x3348 put 50 % of the UI thread
   // in that paint. Flutter's frame covers the view and the window is only
   // shown after the first frame, so nothing is visible through it.
   gdk_rgba_parse(&background_color, "#00000000");
@@ -127,8 +127,8 @@ static void my_application_activate(GApplication* application) {
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(overlay));
   set_content_min_size(window, 760, 560);
   // FlView paints every pixel of the window through GL, so GTK's own
-  // background fill of the toplevel is wasted work. On Wayland with the
-  // client-side planetarium overlay every WebKit frame repaints the window,
+  // background fill of the toplevel is wasted work. When the
+  // planetarium was drawn into the toplevel, every WebKit frame repainted it,
   // and a perf profile (Kubuntu, RTX 4090, 6144x3348, 2026-10-05) put 37 % of
   // the UI thread in pixman_fill under gtk_main_do_event: GTK filling the
   // full toplevel in software before the GL blit. app-paintable skips it.

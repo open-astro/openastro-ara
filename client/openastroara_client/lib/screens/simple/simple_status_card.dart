@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../state/alarm/local_emergency_stop_state.dart'
+    show emergencyStopInFlightProvider;
 import '../../state/simple_messages_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
@@ -37,10 +39,12 @@ class SimpleStatusCard extends ConsumerStatefulWidget {
   /// On a phone held sideways, where guiding's graph is in its line.
   final SimpleSideStatus? side;
 
-  /// Sideways, in a panel's header: the messages alone, on one line.
+  /// Sideways, in a panel's header: the messages alone, on one line. A stop on
+  /// its way has their place for as long as it takes.
   final bool header;
 
-  /// The messages alone: a panel has the row, or the full picture shows.
+  /// The messages alone, under a stop on its way: a panel has the row, or the
+  /// full picture shows.
   final bool statusHidden;
 
   /// One line high: a panel starts right under it ([SimpleMessageFold]).
@@ -75,6 +79,8 @@ class _SimpleStatusCardState extends ConsumerState<SimpleStatusCard> {
   @override
   Widget build(BuildContext context) {
     final messages = ref.watch(simpleMessagesProvider);
+    // It leads the status lines, and shows where they are hidden (#1911).
+    final stopping = ref.watch(emergencyStopInFlightProvider);
     final asking = messages.any(
       (m) => m.kind == SimpleMessageKind.question && m.actions.isNotEmpty,
     );
@@ -99,20 +105,28 @@ class _SimpleStatusCardState extends ConsumerState<SimpleStatusCard> {
       onFirstHeight: widget.onFirstHeight,
       onOpen: widget.onOpen,
       hairlineBelow: messages.isNotEmpty,
-      firstOnly: folded,
+      firstOnly: folded || (widget.statusHidden && stopping),
       side: widget.side,
     );
     if (widget.header) {
       return Stack(
         children: [
           // Kept, for what its lines remember.
-          Offstage(child: status),
-          SimpleMessagePills(
-            key: _pillsKey,
-            maxHeight: double.infinity,
-            header: true,
-            onOpen: widget.onOpen,
-            onFold: widget.onFold,
+          Offstage(
+            offstage: !stopping,
+            child: simpleFrost(
+              _CardSurface(child: IntrinsicWidth(child: status)),
+            ),
+          ),
+          Offstage(
+            offstage: stopping,
+            child: SimpleMessagePills(
+              key: _pillsKey,
+              maxHeight: double.infinity,
+              header: true,
+              onOpen: widget.onOpen,
+              onFold: widget.onFold,
+            ),
           ),
         ],
       );
@@ -160,7 +174,14 @@ class _SimpleStatusCardState extends ConsumerState<SimpleStatusCard> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Offstage(offstage: widget.statusHidden, child: status),
+                      Offstage(
+                        offstage: widget.statusHidden && !stopping,
+                        child: status,
+                      ),
+                      if (widget.statusHidden &&
+                          stopping &&
+                          messages.isNotEmpty)
+                        const SimpleCardHairline(),
                       pills,
                     ],
                   ),

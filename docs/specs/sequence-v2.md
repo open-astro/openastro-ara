@@ -139,8 +139,8 @@ Units are the engine's. A unit that is not obvious is in the Fields column. Any 
 | `cool-camera` | `CoolCamera` | `SequenceItem.Camera` | `temperature` (double, degrees C), `duration` (double, minutes, default `0`), `waitForTemperature` (bool) |
 | `warm-camera` | `WarmCamera` | `SequenceItem.Camera` | `duration` (double, minutes) |
 | `set-usb-limit` | `SetUSBLimit` | `SequenceItem.Camera` | `usbLimit` (int); refuses at run time on Alpaca ([ADR 0023](../adr/0023-the-sequencer-owns-its-equipment-seam.md) rule 7) |
-| `set-readout-mode` | `SetReadoutMode` | `SequenceItem.Camera` | `mode` (short) |
-| `dew-heater` | `DewHeater` | `SequenceItem.Camera` | `onOff` (bool) |
+| `set-readout-mode` | `SetReadoutMode` | `SequenceItem.Camera` | `mode` (short), index in the camera driver's list; one mode for every frame |
+| `dew-heater` | `DewHeater` | `SequenceItem.Camera` | `onOff` (bool); drives the camera's own heater port on its paired switch, fully on or off |
 | `start-guiding` | `StartGuiding` | `SequenceItem.Guider` | `forceCalibration` (bool), `calibrateEachNight` (bool) |
 | `stop-guiding` | `StopGuiding` | `SequenceItem.Guider` | none |
 | `dither` | `Dither` | `SequenceItem.Guider` | none (settings come from the profile) |

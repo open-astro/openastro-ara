@@ -65,15 +65,27 @@ final lastRigProvider = FutureProvider<LastRig?>(
 // same-named rigs ever share a site with those clients.
 AraServer? autoPickRig(Iterable<AraServer> found, LastRig? last) {
   if (last == null) return null;
-  String key(String n) => n.replaceAll('.', '-').toLowerCase();
   for (final s in found) {
     if (last.uuid != null && s.uuid != null) {
       if (s.uuid == last.uuid) return s;
     } else if (last.name.isNotEmpty &&
         s.mdnsName != null &&
-        key(s.mdnsName!) == key(last.name)) {
+        _nameKey(s.mdnsName!) == _nameKey(last.name)) {
       return s;
     }
   }
   return null;
+}
+
+String _nameKey(String name) => name.replaceAll('.', '-').toLowerCase();
+
+/// Whether [a] and [b] are one rig, whose address can have changed: by uuid,
+/// else by name, as [autoPickRig] finds the last rig again, else by address.
+bool sameRig(AraServer a, AraServer b) {
+  if (a.uuid != null && b.uuid != null) return a.uuid == b.uuid;
+  final (name, other) = (a.mdnsName ?? '', b.mdnsName ?? '');
+  if (name.isNotEmpty && other.isNotEmpty) {
+    return _nameKey(name) == _nameKey(other);
+  }
+  return a == b;
 }

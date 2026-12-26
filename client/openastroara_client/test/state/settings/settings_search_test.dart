@@ -1,4 +1,7 @@
+import 'dart:ui' show Locale;
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
 import 'package:openastroara/state/settings/settings_search.dart';
 
@@ -142,6 +145,19 @@ void main() {
       expect(searchSettings(index, 'wizard').any((e) => e.actionId == 'action.wizard'), isTrue);
       expect(searchSettings(index, 'unread').any((e) => e.actionId == 'action.notifications'), isTrue);
     });
+  });
+
+  test('Software & updates is found by its name and by its use, in both languages', () {
+    final pt = buildSearchIndex(l10n: lookupAppLocalizations(const Locale('pt', 'BR')));
+    for (final (index, words) in [
+      (buildSearchIndex(), ['software & updates', 'update', 'version']),
+      (pt, ['software e atualizações', 'atualizar']),
+    ]) {
+      for (final word in words) {
+        expect(searchSettings(index, word).any((e) => e.panelId == 'app.updates'), isTrue, reason: word);
+      }
+    }
+    expect(pt.singleWhere((e) => e.panelId == 'app.updates' && e.settingId == null).label, 'Software e atualizações');
   });
 
   test('#1154 the Run shortcuts and the planner are palette actions', () {

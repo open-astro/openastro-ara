@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/plan_edit_lost_state.dart';
 import '../../state/simple_live_stack_state.dart';
+import '../../state/simple_plan_frame_state.dart';
 import '../../state/simple_preflight_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../l10n/l10n.dart';
@@ -103,7 +104,7 @@ class SimpleQueueScreen extends SimpleScreen {
 
   /// "43 of 90", over two lines past what the button holds in one.
   String _progress(BuildContext context, WidgetRef ref) {
-    final at = simpleRunAt(ref);
+    final at = ref.watch(simpleRunAtProvider);
     final target = at.target;
     if (target == null) return context.l10n.planFrameCount(at.done);
     final words = context.l10n.planCountOf(

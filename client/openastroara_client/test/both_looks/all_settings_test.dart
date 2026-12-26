@@ -256,7 +256,7 @@ void main() {
       expect(await follow(tester, look, _all), isNull);
       for (final page in simpleSettingsGroups.first.panels) {
         final row = find.ancestor(
-          of: find.text(page.label).last,
+          of: find.text(page.label!).last,
           matching: find.byType(InkWell),
         );
         expect(tester.getSize(row.first).height, greaterThanOrEqualTo(44));

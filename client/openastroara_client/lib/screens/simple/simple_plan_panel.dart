@@ -78,6 +78,7 @@ import '../../widgets/sequencer/sub_length_notes.dart';
 import '../../widgets/emergency_stop_button.dart' show EmergencyStopHold;
 import '../../widgets/sequencer/run_completion_sheet.dart'
     show runFramesPerFilter;
+import '../../state/simple_plan_frame_state.dart';
 import '../../state/simple_preflight_state.dart';
 import 'simple_calibration.dart' show SimpleNightCalibration;
 import 'simple_device_windows.dart' show SimpleGainSlider;
@@ -3042,7 +3043,10 @@ class _QueueList extends ConsumerWidget {
             SimpleMessageKind.result,
             l10n.planTargetRemoved(t.name),
             actions: [
-              SimpleMessageAction(l10n.planUndo, () => notifier.restore(t, i)),
+              // The Flats and the Calibration block can't be put back
+              // ([SimpleRunNotifier.restore]).
+              if (!t.calibration)
+                SimpleMessageAction(l10n.planUndo, () => notifier.restore(t, i)),
             ],
           );
     }
@@ -3257,12 +3261,7 @@ class _RunError extends ConsumerWidget {
       // A pre-flight refusal; a rig failure went out as a pill, and only the
       // storage hint stays here.
       if (run.error case final error?)
-        Text(
-          error,
-          style: kSimpleText.copyWith(color: AraColors.errorText),
-          maxLines: 4,
-          overflow: TextOverflow.ellipsis,
-        ),
+        Text(error, style: kSimpleText.copyWith(color: AraColors.errorText)),
       if (run.noStorage)
         TextButton(
           onPressed: () {
@@ -3865,7 +3864,7 @@ class _SideRunState extends ConsumerState<_SideRun> {
     final paused = simpleRunPaused(info?.state);
     final mountStopped = ref.watch(simpleMountStoppedProvider);
     final limitReason = ref.watch(simpleMountLimitProvider);
-    final at = simpleRunAt(ref);
+    final at = ref.watch(simpleRunAtProvider);
     final steps = at.target?.steps ?? const <FilterPlanStep>[];
     final total = simplePlanTotal(steps);
     final step = steps.isEmpty ? null : steps[_current(steps, at.rows)];
@@ -4124,31 +4123,6 @@ class _SideRunState extends ConsumerState<_SideRun> {
   }
 }
 
-/// The target the running plan is on: its place in the queue, its frames done
-/// per row and in all. A run this app has no plan of: its frames alone.
-({SimpleTarget? target, int index, List<int> rows, int done}) simpleRunAt(
-  WidgetRef ref,
-) {
-  final run = ref.watch(simpleRunProvider);
-  final info = ref.watch(sequenceRunStateProvider).value;
-  final captured = info?.framesCaptured ?? 0;
-  if (info?.sequenceId != run.sequenceId || run.targets.isEmpty) {
-    return (target: null, index: 0, rows: const [], done: captured);
-  }
-  final (:rows, :current) = simpleProgress(
-    run.targets,
-    captured,
-    block: info?.currentBlockName,
-    done: ref.watch(simplePlanFramesProvider).value,
-  );
-  return (
-    target: run.targets[current],
-    index: current,
-    rows: rows[current],
-    done: rows[current].fold(0, (a, b) => a + b),
-  );
-}
-
 /// Plan's state beside its name, on a phone held sideways: "Running · guiding
 /// 0.62″" while it images, that the night's polar alignment is not done before.
 class SimplePlanAbout extends ConsumerWidget {
@@ -4382,7 +4356,7 @@ class _VerifyPositionState extends ConsumerState<_VerifyPosition> {
       if (api == null) {
         error = l10n.stopMountNoServer;
       } else {
-        lines = (await api.verifyPosition()).lines;
+        lines = (await api.verifyPosition()).lines(l10n);
       }
     } catch (e) {
       error = friendlyError(l10n, e, action: l10n.actionTakeVerification);

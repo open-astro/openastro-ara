@@ -1,0 +1,2 @@
+### Changed (guiding)
+- **A listed guiding residual keeps the daemon's verdict against Polar Align** (guiding, #2103): the daemon decides if the polar alignment figure from guiding disagrees with Polar Align (`above_align`), but it did not keep that answer in its log, so the app worked it out again for a session's list. The answer is now stored with each result and returned by `GET …/guider/pa-residuals`. A result stored before this update has no stored answer, and the app still works it out.

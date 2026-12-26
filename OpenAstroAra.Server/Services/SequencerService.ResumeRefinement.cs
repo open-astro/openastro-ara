@@ -246,18 +246,13 @@ public sealed partial class SequencerService {
     /// prompt start the §58.12 unattended clock, as OnPauseEntered does.</summary>
     private void EndResumeRefinement(Guid id, RunState run, ISequenceContainer? target) {
         run.SkippedFlip = null; // the mount is in use: a target skipped meanwhile left nothing to undo
-        if (run.EndResumeRefinement() is { } heldAs) {
+        if (run.EndResumeRefinement(target) is { } heldAs) {
             LogResumeRefinementEndedPaused(id);
-            run.PausedTarget = target;
             // The words of the step that needs the user stay ("… press Resume to try again").
             if (heldAs == OpenAstroAra.Sequencer.Utility.PauseKind.User || run.CurrentInstructionDescription == ResumedDescription) {
                 run.SetDescription(PausedDescription);
             }
-            _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
-            WriteCheckpointIfOwner(run, id);
-            if (heldAs == OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser) {
-                _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
-            }
+            AnnouncePause(id, run, needsUser: heldAs == OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser);
         }
     }
 
