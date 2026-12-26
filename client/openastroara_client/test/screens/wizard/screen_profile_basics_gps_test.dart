@@ -224,7 +224,7 @@ void main() {
       // "this Mac". The expected label comes from the same helper the screen
       // uses, so a new platform arm cannot drift from this test.
       expect(
-        find.textContaining(thisDeviceLabel(clientPlatform)),
+        find.textContaining(thisDeviceLabel(lookupAppLocalizations(const Locale('en')), clientPlatform)),
         findsOneWidget,
       );
     },

@@ -2936,6 +2936,21 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get thisDeviceMac => 'this Mac';
+
+  @override
+  String get thisDevicePc => 'this PC';
+
+  @override
+  String get thisDeviceComputer => 'this computer';
+
+  @override
+  String get thisDeviceAndroid => 'this Android device';
+
+  @override
+  String get thisDeviceApple => 'this iPhone or iPad';
+
+  @override
   String get errorTooSlow =>
       'your rig took too long to answer. It may be busy; try again in a moment.';
 

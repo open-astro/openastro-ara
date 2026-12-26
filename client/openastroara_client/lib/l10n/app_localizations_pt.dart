@@ -2936,6 +2936,21 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get thisDeviceMac => 'this Mac';
+
+  @override
+  String get thisDevicePc => 'this PC';
+
+  @override
+  String get thisDeviceComputer => 'this computer';
+
+  @override
+  String get thisDeviceAndroid => 'this Android device';
+
+  @override
+  String get thisDeviceApple => 'this iPhone or iPad';
+
+  @override
   String get errorTooSlow =>
       'your rig took too long to answer. It may be busy; try again in a moment.';
 
@@ -15197,7 +15212,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String shellUseLocation(String device) {
-    return 'Usar local e hora de $device';
+    return 'Obter local e hora com $device';
   }
 
   @override
@@ -16410,6 +16425,21 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String errorNoAnswer(String device) {
     return 'seu setup não respondeu. Verifique se ele está ligado e na mesma rede que $device.';
   }
+
+  @override
+  String get thisDeviceMac => 'este Mac';
+
+  @override
+  String get thisDevicePc => 'este PC';
+
+  @override
+  String get thisDeviceComputer => 'este computador';
+
+  @override
+  String get thisDeviceAndroid => 'este dispositivo Android';
+
+  @override
+  String get thisDeviceApple => 'este iPhone ou iPad';
 
   @override
   String get errorTooSlow =>

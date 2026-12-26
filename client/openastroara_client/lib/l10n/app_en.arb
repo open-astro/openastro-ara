@@ -3570,6 +3570,16 @@
       }
     }
   },
+  "thisDeviceMac": "this Mac",
+  "@thisDeviceMac": {"description": "The machine the app runs on, inside a sentence (errorNoAnswer, shellUseLocation)"},
+  "thisDevicePc": "this PC",
+  "@thisDevicePc": {"description": "The Windows machine the app runs on, inside a sentence (errorNoAnswer, shellUseLocation)"},
+  "thisDeviceComputer": "this computer",
+  "@thisDeviceComputer": {"description": "The Linux machine the app runs on, inside a sentence (errorNoAnswer, shellUseLocation)"},
+  "thisDeviceAndroid": "this Android device",
+  "@thisDeviceAndroid": {"description": "The phone or tablet the app runs on, inside a sentence (errorNoAnswer, shellUseLocation)"},
+  "thisDeviceApple": "this iPhone or iPad",
+  "@thisDeviceApple": {"description": "The phone or tablet the app runs on, inside a sentence (errorNoAnswer, shellUseLocation)"},
   "errorTooSlow": "your rig took too long to answer. It may be busy; try again in a moment.",
   "@errorTooSlow": {
     "description": "Error message (every screen), after \"Couldn't <action> — \"; lower-case start"

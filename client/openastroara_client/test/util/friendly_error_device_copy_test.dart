@@ -13,7 +13,7 @@ void main() {
   // #1129, seen on a Pixel Tablet: the unreachable-rig copy said "this computer".
   test('an unreachable rig names the device the client runs on', () {
     final msg = friendlyError(_en, const SocketException('No route to host'));
-    expect(msg, contains('same network as ${thisDeviceLabel(clientPlatform)}.'));
+    expect(msg, contains('same network as ${thisDeviceLabel(_en, clientPlatform)}.'));
   });
 
   // #1129: the rig list showed the whole service name.

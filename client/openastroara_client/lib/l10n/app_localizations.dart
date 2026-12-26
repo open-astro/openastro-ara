@@ -4980,6 +4980,36 @@ abstract class AppLocalizations {
   /// **'your rig didn\'t answer. Check it\'s powered on and on the same network as {device}.'**
   String errorNoAnswer(String device);
 
+  /// The machine the app runs on, inside a sentence (errorNoAnswer, shellUseLocation)
+  ///
+  /// In en, this message translates to:
+  /// **'this Mac'**
+  String get thisDeviceMac;
+
+  /// The Windows machine the app runs on, inside a sentence (errorNoAnswer, shellUseLocation)
+  ///
+  /// In en, this message translates to:
+  /// **'this PC'**
+  String get thisDevicePc;
+
+  /// The Linux machine the app runs on, inside a sentence (errorNoAnswer, shellUseLocation)
+  ///
+  /// In en, this message translates to:
+  /// **'this computer'**
+  String get thisDeviceComputer;
+
+  /// The phone or tablet the app runs on, inside a sentence (errorNoAnswer, shellUseLocation)
+  ///
+  /// In en, this message translates to:
+  /// **'this Android device'**
+  String get thisDeviceAndroid;
+
+  /// The phone or tablet the app runs on, inside a sentence (errorNoAnswer, shellUseLocation)
+  ///
+  /// In en, this message translates to:
+  /// **'this iPhone or iPad'**
+  String get thisDeviceApple;
+
   /// Error message (every screen), after "Couldn't <action> — "; lower-case start
   ///
   /// In en, this message translates to:
