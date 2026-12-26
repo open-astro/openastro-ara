@@ -1,6 +1,7 @@
 ### Changed (every string in pt-BR)
 
-- **The help behind the info buttons speaks Brazilian Portuguese** (#1751), in Standard and in Simple: connecting, the profile, the site, optics and filters, focus, polar align, guiding and planning (98 of 226 texts). The name of a button in a help text is always the word on that button. The other help texts stay English for now.
+- **The help behind the info buttons speaks Brazilian Portuguese** (#1751), in Standard and in Simple: connecting, the profile, the site, optics and filters, focus, polar align, guiding and planning (98 of 226 texts). The name of a button in a help text is the word on that button; a button that is still in English keeps its English name, with the meaning beside it. The other help texts stay English for now.
+- **The two buttons above the sky in Standard's Planning tab, "Tonight's Sky" and "Rotate camera", speak Brazilian Portuguese** (#1751), because help texts name them.
 - **The search finds help by its Portuguese and by its English name** (#1751).
 
 ### Fixed (help)

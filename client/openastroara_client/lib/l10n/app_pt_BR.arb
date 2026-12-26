@@ -569,6 +569,7 @@
   "planFraming": "Enquadramento {angle}°",
   "planFramingOffCenter": "Enquadramento {angle}° · fora do centro",
   "planFramingClear": "Remover enquadramento",
+  "tonightSkyTitle": "Céu desta noite",
   "planRotateCamera": "Girar câmera",
   "rotateTitle": "Girar a câmera à mão",
   "rotateClose": "Fechar",

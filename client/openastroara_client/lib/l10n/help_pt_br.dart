@@ -24,7 +24,8 @@ class HelpWords {
 /// A button or a page that a text names is written as `${w.its_message}`, so it
 /// is always the word on the screen. A name that the app still shows in English
 /// (most rows of Settings) stays in English here too, with its meaning beside it.
-/// The test fails when such a name gets its own message.
+/// The test lists those names with the file that shows each one, and fails when
+/// that file no longer has the English word.
 final Map<String, HelpWords> helpPtBr = _helpPtBr(
   lookupAppLocalizations(const Locale('pt', 'BR')),
 );
@@ -233,13 +234,13 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'É usada para estimar a qualidade dos quadros e para sugerir as exposições. Não sabe a sua classe? Procure '
         'em lightpollutionmap.info ou darkskies.org.',
   ),
-  'safety.site.sqm_mag_per_arcsec2': const HelpWords(
+  'safety.site.sqm_mag_per_arcsec2': HelpWords(
     title: 'Brilho do céu (SQM)',
     body:
         'O brilho do céu MEDIDO no zênite, em mag/arcsec² — com um medidor SQM, com um sensor de céu inteiro ou em '
         'lightpollutionmap.info para o seu local.\n\n'
         'Escolha o SQM em vez da classe Bortle quando tiver uma leitura: o planejamento da exposição (a sugestão de '
-        'exposição ideal, o Céu desta noite e a escolha de filtros) passa a usá-la diretamente. Uma classe Bortle '
+        'exposição ideal, o ${w.tonightSkyTitle} e a escolha de filtros) passa a usá-la diretamente. Uma classe Bortle '
         'cobre cerca de meia magnitude, e o fluxo do céu é exponencial na magnitude, então uma leitura real afina '
         'as exposições sugeridas em até ±30%.\n\n'
         'A classe Bortle mostrada é derivada da leitura pela mesma escala do ajuste Bortle '
@@ -274,12 +275,12 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         '* **Astronomical (−18°)** (astronômico): Sol 18° abaixo — céu totalmente escuro, a janela para fotografar '
         'céu profundo. É o padrão recomendado.',
   ),
-  'safety.site.soft_warning_altitude_deg': const HelpWords(
+  'safety.site.soft_warning_altitude_deg': HelpWords(
     title: 'Altura do aviso',
     body:
         'Uma marca de aviso, diferente do limite mínimo do horizonte. Alvos abaixo do limite mínimo nunca são '
-        'agendados; alvos que esta noite não SOBEM acima desta marca continuam na lista do Céu desta noite, mas com '
-        'uma etiqueta: perto do horizonte você olha através de mais atmosfera, e o seeing e a extinção apagam '
+        'agendados; alvos que esta noite não SOBEM acima desta marca continuam na lista do ${w.tonightSkyTitle}, mas '
+        'com uma etiqueta: perto do horizonte você olha através de mais atmosfera, e o seeing e a extinção apagam '
         'detalhe e cor.\n\n'
         '**O padrão é 30°; 0 desliga o aviso.** Ele nunca esconde um alvo nem o rebaixa na lista: só avisa, quem '
         'decide é você.',
@@ -510,8 +511,8 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'junto com o focalizador, então o conselho diz também o tamanho do próximo movimento comparado com o '
         'último.\n'
         '* **${w.bahtinovInFocus}** quer dizer que o desvio está dentro da zona de foco crítico. A zona vem da sua '
-        'razão focal e do tamanho do pixel (${w.appShellTabSettings} → Imaging → Optics). Sem eles, em foco quer '
-        'dizer a até meio pixel.\n'
+        'razão focal e do tamanho do pixel, que ficam nos ajustes do app, em Imaging → Optics (óptica). Sem eles, '
+        'em foco quer dizer a até meio pixel.\n'
         '* **${w.bahtinovFinish}** pede para você tirar a máscara e marca o telescópio como focado quando o número '
         'grande (a mediana dos últimos quadros medidos) estava na zona: um quadro de sorte, ou estragado pelo '
         'seeing, não decide. O foco automático e as sequências não começam enquanto a leitura está em andamento, '
@@ -854,8 +855,8 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'câmera principal. A lista traz os drivers que o próprio guia detectou e todas as câmeras encontradas em um '
         'servidor Alpaca: o de "Alpaca host" e "Alpaca port" abaixo e os que "Discover Alpaca" encontrar, lidos '
         'pelo setup. Uma entrada Alpaca aparece como "Nome (host:porta/N)"; ao escolhê-la, o host e a porta Alpaca '
-        'também são preenchidos, para o guia apontar para esse servidor. Um "Alpaca Camera" simples, sem host e '
-        'porta, não pode ser usado.',
+        'também são preenchidos, para o guia apontar para esse servidor quando você tocar em "Apply to guider" '
+        '(aplicar ao guia). Um "Alpaca Camera" simples, sem host e porta, não pode ser aplicado.',
   ),
   'eq.guider.guide_camera_id': const HelpWords(
     title: 'ID da câmera de guiagem',
@@ -1032,7 +1033,7 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
   'plan.optimal_sub_calculator': HelpWords(
     title: w.subCalculatorTitle,
     body:
-        'As mesmas contas do Céu desta noite, da janela do plano e do conselheiro do editor de sequências, para '
+        'As mesmas contas do ${w.tonightSkyTitle}, da janela do plano e do conselheiro do editor de sequências, para '
         'você experimentar: mude qualquer valor e veja a exposição e as horas mudarem. O mínimo de Glover é a '
         'exposição a partir da qual o ruído de leitura da câmera soma menos que a sua tolerância ε ao ruído do '
         'empilhamento (t = C(ε) · R² / P com C = 1 / ((1 + ε)² − 1), cerca de 10 · R² / P com 5 %, sendo P o fluxo '
@@ -1043,7 +1044,7 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'primeiro filtro; se você escolher outro tipo, entram a banda que o seu perfil tem para ele (ou a padrão) e '
         'o k dele. Nada aqui é gravado no perfil.',
   ),
-  'img.defaults.sky_model_calibration': const HelpWords(
+  'img.defaults.sky_model_calibration': HelpWords(
     title: 'Calibração do modelo do céu',
     body:
         'As horas do planejador partem de um fluxo do céu calculado com números de ficha técnica: abertura, escala '
@@ -1055,11 +1056,11 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'pelo céu calculado; um tipo passa quando o k fica entre 0,4 e 1,5 e o espalhamento fica abaixo de 30 % em '
         'pelo menos três quadros. Um tipo que não passa mostra os números e o motivo, e não é aplicado.\n\n'
         '"Recalibrate from recent frames" refaz o ajuste com os últimos 90 dias quando você quiser. Um tipo que '
-        'passa é aplicado: as horas do Céu desta noite (multiplicadas por 1/k, porque uma perda escurece o alvo e o '
-        'céu por igual) e a exposição da janela do plano e do conselheiro usam esse valor, e o detalhe das horas em '
+        'passa é aplicado: as horas do ${w.tonightSkyTitle} (multiplicadas por 1/k, porque uma perda escurece o alvo e '
+        'o céu por igual) e a exposição da janela do plano e do conselheiro usam esse valor, e o detalhe das horas em '
         'cada linha mostra o k usado.',
   ),
-  'img.defaults.noise_tolerance_pct': const HelpWords(
+  'img.defaults.noise_tolerance_pct': HelpWords(
     title: 'Tolerância de ruído da exposição ideal',
     body:
         'O critério de Glover pergunta: quanto tempo uma exposição precisa ter para o ruído do próprio céu encobrir '
@@ -1068,7 +1069,7 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'tornou popular. Baixe (2–3 %) para exposições mais longas e menos arquivos, perdendo mais a cada quadro '
         'estragado; suba (8–10 %) quando a guiagem ou o vento limitam as suas exposições e você aceita um pouco '
         'mais de ruído de leitura no empilhamento.\n\n'
-        'É uma preferência de planejamento deste aparelho, não um ajuste do perfil: o Céu desta noite, a janela do '
+        'É uma preferência de planejamento deste aparelho, não um ajuste do perfil: o ${w.tonightSkyTitle}, a janela do '
         'plano e o conselheiro do editor de sequências a usam. As horas de integração não dependem dela: vêm só do '
         'fluxo do céu e do alvo.',
   ),

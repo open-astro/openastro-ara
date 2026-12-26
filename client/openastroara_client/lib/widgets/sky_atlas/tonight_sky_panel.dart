@@ -127,7 +127,7 @@ class _TonightSkyPanelState extends ConsumerState<TonightSkyPanel> {
               padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
               child: Row(
                 children: [
-                  Expanded(child: Text("Tonight's Sky", style: AraText.title)),
+                  Expanded(child: Text(context.l10n.tonightSkyTitle, style: AraText.title)),
                   // "Up now": hide the rows whose window hasn't opened yet
                   // (they rise later tonight and are ranked on the whole
                   // night, which read as "it's listing things below the

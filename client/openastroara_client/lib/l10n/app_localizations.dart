@@ -3468,7 +3468,13 @@ abstract class AppLocalizations {
   /// **'Clear framing'**
   String get planFramingClear;
 
-  /// Plan sheet button: opens the live readout for turning the camera to the planned angle by hand
+  /// Standard's Planning tab: the button that opens the list of the best targets for tonight, and the title of that list. Help texts name it
+  ///
+  /// In en, this message translates to:
+  /// **'Tonight\'s Sky'**
+  String get tonightSkyTitle;
+
+  /// Plan sheet button, and a button above the sky in Standard's Planning tab: opens the live readout for turning the camera to the planned angle by hand
   ///
   /// In en, this message translates to:
   /// **'Rotate camera'**

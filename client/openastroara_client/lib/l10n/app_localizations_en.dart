@@ -1983,6 +1983,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planFramingClear => 'Clear framing';
 
   @override
+  String get tonightSkyTitle => 'Tonight\'s Sky';
+
+  @override
   String get planRotateCamera => 'Rotate camera';
 
   @override

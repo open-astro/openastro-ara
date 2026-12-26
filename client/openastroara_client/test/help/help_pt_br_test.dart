@@ -51,6 +51,18 @@ String _bare(String s) => s
     .replaceFirst(RegExp(r'[….:]+$'), '')
     .trim();
 
+/// [name], a word of three letters or more, is in [text] by itself.
+bool _hasName(String text, String name) {
+  final letter = RegExp(r'\p{L}', unicode: true);
+  if (letter.allMatches(name).length < 3) return false;
+  for (final m in name.allMatches(text)) {
+    final before = m.start > 0 && letter.hasMatch(text[m.start - 1]);
+    final after = m.end < text.length && letter.hasMatch(text[m.end]);
+    if (!before && !after) return true;
+  }
+  return false;
+}
+
 /// What a text marks as a name: **bold**, *slanted* or in quotes.
 Set<String> _quotes(String body) => {
   for (final mark in [
@@ -168,7 +180,8 @@ void main() {
     _named.forEach((key, names) {
       for (final name in names) {
         checked++;
-        final shown = _bare(ptWords[name]!);
+        // A note under the readout: the help quotes its first sentence.
+        final shown = _bare(ptWords[name]!.split('. ').first);
         expect(en, contains(name));
         if (!helpPtBr[key]!.body.contains(shown)) {
           wrong.add('$key: ${en[name]} is $shown on the screen');
@@ -179,23 +192,71 @@ void main() {
     expect(checked, greaterThan(80), reason: 'the quotes are found at all');
   });
 
+  test('a name that a Portuguese help text keeps in English is the word on its page', () {
+    final wrong = <String>[];
+    _englishOnItsPage.forEach((path, names) {
+      final page = File(path)
+          .readAsLinesSync()
+          .where((line) => !line.trimLeft().startsWith('//'))
+          .join('\n');
+      for (final name in names) {
+        if (!page.contains("'$name'")) {
+          wrong.add('"$name" is not a word of $path any more');
+        }
+        if (!helpPtBr.values.any((help) => help.body.contains(name))) {
+          wrong.add('no help text says "$name" any more');
+        }
+      }
+    });
+
+    // No other English name: one that is marked in a Portuguese text and that
+    // the English help or a page has too.
+    final listed = {
+      for (final names in _englishOnItsPage.values) ...names,
+      ..._englishElsewhere,
+    };
+    final english = [
+      for (final help in helpRegistry.values) '${help.title}\n${help.body}',
+      for (final dir in ['lib/screens', 'lib/widgets'])
+        for (final f in Directory(
+          dir,
+        ).listSync(recursive: true).whereType<File>())
+          if (f.path.endsWith('.dart')) f.readAsStringSync(),
+    ].join('\n');
+    final shownInPortuguese = ptWords.values.map(_bare).toSet();
+    wrong.addAll([
+      for (final MapEntry(:key, value: help) in helpPtBr.entries)
+        for (final mark in _quotes(help.body))
+          if (!shownInPortuguese.contains(mark) &&
+              !listed.any((name) => _bare(name) == mark) &&
+              _hasName(english, mark))
+            '$key: add "$mark" to _englishOnItsPage',
+    ]);
+    expect(wrong, isEmpty, reason: wrong.join('\n'));
+  });
+
   test('a way through Settings that a help text gives is on the screen', () {
     final pages = [
       for (final group in settingsTree)
         for (final panel in group.panels)
           _bare('${group.label} → ${panel.name(_pt)}'),
     ];
+    const arrow = ' → ';
     final wrong = <String>[];
     helpPtBr.forEach((key, words) {
-      for (final m in RegExp(
-        r'(\p{L}+) → ([^,.;)\n]+)',
-        unicode: true,
-      ).allMatches(words.body)) {
-        final way = m[2]!;
-        if (m[1] == 'achatada' || !way.contains('→')) continue;
-        if (m[1] != _pt.appShellTabSettings || !pages.any(way.startsWith)) {
-          wrong.add('$key: ${m[0]}');
-        }
+      final body = words.body;
+      for (final at in arrow.allMatches(body).map((m) => m.start)) {
+        final before = body.substring(0, at);
+        if (_noWay.any(before.endsWith)) continue;
+        // The way starts at the group: the button that opens Settings has
+        // another name in Simple than in Standard.
+        final right = pages.any((page) {
+          final start = at - page.indexOf(arrow);
+          return start >= 0 &&
+              body.startsWith(page, start) &&
+              !body.substring(0, start).endsWith(arrow);
+        });
+        if (!right) wrong.add('$key: ${before.split('\n').last}');
       }
     });
     expect(wrong, isEmpty);
@@ -210,7 +271,7 @@ void main() {
               caseSensitive: false,
             ).allMatches(
               '${e.value.title} ${e.value.body}'.replaceAll(
-                'OpenAstro Guider',
+                RegExp('OpenAstro Guider|"Apply to guider"'),
                 '',
               ),
             ))
@@ -275,6 +336,48 @@ const _notAName = {
   'Polar align turn direction',
 };
 
+/// What stands before an arrow that is not a way through Settings: a filter's
+/// band, a focal ratio, the shape of a curve.
+const _noWay = ['"Ha 7 nm"', 'f/4', 'f/8', 'Curva achatada', 'estreito e agudo'];
+
+/// The names that a Portuguese text keeps in English because their page does,
+/// by the file that shows them. When a page gets its Portuguese word, write that
+/// word in the help (`${w.its_message}`) and drop the name here.
+const _englishOnItsPage = <String, List<String>>{
+  'lib/screens/settings/panels/equipment_guider_panel.dart': [
+    'Discover Alpaca', 'Alpaca host', 'Alpaca port', 'Apply to guider', //
+    'Automatic', 'Auto', 'North', 'South', 'Off',
+  ],
+  'lib/screens/settings/panels/equipment_filter_wheel_panel.dart': [
+    'Park on slot 0 on first connect',
+  ],
+  'lib/screens/settings/panels/safety_site_panel.dart': [
+    'Add vertex', 'Civil (−6°)', 'Nautical (−12°)', 'Astronomical (−18°)', //
+  ],
+  'lib/screens/settings/panels/imaging_autofocus_panel.dart': [
+    'Automatic step size',
+    'HFR (V-curve)',
+    'Brightest-star HFR',
+    'FWHM (Gaussian fit)',
+    'Refractor',
+    'Newtonian',
+    'Other / unknown',
+  ],
+  'lib/screens/settings/panels/imaging_defaults_panel.dart': [
+    'Recalibrate from recent frames',
+  ],
+  'lib/screens/tabs/setup_tab.dart': ['Smart Focus'],
+  'lib/widgets/settings/time_sync_section.dart': ['no fix yet'],
+  'lib/models/sequence/instruction_catalog.dart': ['Center and Rotate'],
+};
+
+/// English in both texts, but no page of this app writes it: what the guider or
+/// the rig names, the data sheet of a camera, and words of the trade.
+const _englishElsewhere = {
+  'On-camera', 'Alpaca Camera', 'None', 'Filter N', 'North / South', //
+  'SCT / Maksutov / RC', 'gain', 'localhost', 'binning',
+};
+
 /// Names that the English text does not mark, by catalogue message.
 const _named = <String, List<String>>{
   'setup.polar_align.flow': [
@@ -311,6 +414,7 @@ const _named = <String, List<String>>{
   'setup.focusing.bahtinov': [
     'gsStart', 'bahtinovWholeFrame', 'bahtinovKeepGoing', 'bahtinovGoBack', //
     'bahtinovInFocus', 'bahtinovFinish', 'bahtinovExposure',
+    'bahtinovPassedDetail',
   ],
   'setup.focusing.guide': [
     'guideFocusStart',
@@ -337,5 +441,10 @@ const _named = <String, List<String>>{
   'safety.site.permanent_pier': ['shellModePreflight', 'shellSimpleMode'],
   'safety.site.max_sequence_runtime_min': ['deviceStop'],
   'eq.filterwheel.manual_filters': ['filterSwapCancel'],
+  'safety.site.sqm_mag_per_arcsec2': ['tonightSkyTitle'],
+  'safety.site.soft_warning_altitude_deg': ['tonightSkyTitle'],
+  'plan.optimal_sub_calculator': ['tonightSkyTitle'],
+  'img.defaults.sky_model_calibration': ['tonightSkyTitle'],
+  'img.defaults.noise_tolerance_pct': ['tonightSkyTitle'],
   'img.autofocus.step_size_auto': ['settingsAdvancedToggle', 'stepDetails'],
 };

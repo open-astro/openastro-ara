@@ -1983,6 +1983,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get planFramingClear => 'Clear framing';
 
   @override
+  String get tonightSkyTitle => 'Tonight\'s Sky';
+
+  @override
   String get planRotateCamera => 'Rotate camera';
 
   @override
@@ -15079,6 +15082,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get planFramingClear => 'Remover enquadramento';
+
+  @override
+  String get tonightSkyTitle => 'Céu desta noite';
 
   @override
   String get planRotateCamera => 'Girar câmera';
