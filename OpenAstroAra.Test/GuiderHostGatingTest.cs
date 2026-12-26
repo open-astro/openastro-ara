@@ -18,10 +18,10 @@ using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.TestHarness.Guider;
+using OpenAstroAra.TestHarness.Net;
 using System;
 using System.Diagnostics;
 using System.Net;
-using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -100,15 +100,6 @@ namespace OpenAstroAra.Test {
         private static async Task<EquipmentConnectionState?> StateAsync(GuiderService svc) =>
             (await svc.GetAsync(CancellationToken.None).ConfigureAwait(false))?.State;
 
-        // A loopback port nothing listens on: bind an ephemeral one, read it back, release it.
-        private static int ClosedLoopbackPort() {
-            using var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            listener.Stop();
-            return port;
-        }
-
         // ── (1) recovery reconnects only to the connection that dropped ──
 
         [Test]
@@ -181,10 +172,11 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_guider_that_is_not_up_at_boot_is_waited_for() {
             await using var fake = StartFake();
+            using var closed = new HeldPort(); // nothing listens on it
             var supervisor = new Mock<IGuiderProcessSupervisor>();
             var profile = new HeadlessProfileService();
             profile.ActiveProfile.GuiderSettings.PHD2ServerHost = "127.0.0.1";
-            profile.ActiveProfile.GuiderSettings.PHD2ServerPort = ClosedLoopbackPort();
+            profile.ActiveProfile.GuiderSettings.PHD2ServerPort = closed.Port;
             using var svc = NewService(profile, GatedRecovery(Task.CompletedTask, supervisor), supervisor);
             svc.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false); // no unit here to start and wait for
             var record = new DiscoveredDeviceDto("", "", DeviceType.Guider, "", "", 0, 0, false);
@@ -203,10 +195,11 @@ namespace OpenAstroAra.Test {
         [TestCase(true)]
         [TestCase(false)]
         public async Task The_wait_for_the_guider_ends_when_the_person_decides(bool connects) {
+            using var closed = new HeldPort(); // nothing listens on it
             var supervisor = new Mock<IGuiderProcessSupervisor>();
             var profile = new HeadlessProfileService();
             profile.ActiveProfile.GuiderSettings.PHD2ServerHost = "127.0.0.1";
-            profile.ActiveProfile.GuiderSettings.PHD2ServerPort = ClosedLoopbackPort();
+            profile.ActiveProfile.GuiderSettings.PHD2ServerPort = closed.Port;
             using var svc = NewService(profile, GatedRecovery(Task.CompletedTask, supervisor), supervisor);
             svc.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false);
             var record = new DiscoveredDeviceDto("", "", DeviceType.Guider, "", "", 0, 0, false);
@@ -226,12 +219,11 @@ namespace OpenAstroAra.Test {
         private static readonly DiscoveredDeviceDto BootRecord = new("", "", DeviceType.Guider, "", "", 0, 0, false);
 
         // A guider service whose tries stand still between "nothing listens there" and the dial, until the test lets one go on.
-        private static (GuiderService Service, int Port, SemaphoreSlim TryGoesOn, Func<int> Tries) HeldTries() {
+        private static (GuiderService Service, SemaphoreSlim TryGoesOn, Func<int> Tries) HeldTries(HeldPort closed) {
             var supervisor = new Mock<IGuiderProcessSupervisor>();
             var profile = new HeadlessProfileService();
-            var port = ClosedLoopbackPort();
             profile.ActiveProfile.GuiderSettings.PHD2ServerHost = "127.0.0.1";
-            profile.ActiveProfile.GuiderSettings.PHD2ServerPort = port;
+            profile.ActiveProfile.GuiderSettings.PHD2ServerPort = closed.Port;
             var svc = NewService(profile, GatedRecovery(Task.CompletedTask, supervisor), supervisor);
             var goesOn = new SemaphoreSlim(0);
             var tries = 0;
@@ -240,12 +232,13 @@ namespace OpenAstroAra.Test {
                 await goesOn.WaitAsync(CancellationToken.None);
                 return false;
             };
-            return (svc, port, goesOn, () => Volatile.Read(ref tries));
+            return (svc, goesOn, () => Volatile.Read(ref tries));
         }
 
         [Test]
         public async Task A_connect_pressed_during_a_try_for_the_guider_goes_out_when_that_try_fails() {
-            var (svc, _, goesOn, tries) = HeldTries();
+            using var port = new HeldPort();
+            var (svc, goesOn, tries) = HeldTries(port);
             using var disposed = svc;
             svc.TryBootConnect(BootRecord);
             Assert.That(await WaitUntilAsync(() => tries() == 1), Is.True);
@@ -263,7 +256,8 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task The_toggle_ends_a_try_for_the_guider_that_is_under_way_and_the_app_sees_no_failure() {
-            var (svc, port, goesOn, tries) = HeldTries();
+            using var port = new HeldPort();
+            var (svc, goesOn, tries) = HeldTries(port);
             using var disposed = svc;
             svc.TryBootConnect(BootRecord);
             goesOn.Release();
@@ -285,7 +279,8 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_boot_try_that_found_no_guider_listening_dials_none() {
             // A dial there logs its whole stack trace, at every try.
-            var (svc, port, goesOn, tries) = HeldTries();
+            using var port = new HeldPort();
+            var (svc, goesOn, tries) = HeldTries(port);
             using var disposed = svc;
             svc.TryBootConnect(BootRecord);
             Assert.That(await WaitUntilAsync(() => tries() == 1), Is.True);
@@ -394,12 +389,13 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task Connect_to_a_remote_host_never_asks_systemd_to_start_the_local_unit() {
+            using var closed = new HeldPort(); // nothing listens on it
             var supervisor = new Mock<IGuiderProcessSupervisor>();
             var profile = new HeadlessProfileService();
             using var svc = NewService(profile, GatedRecovery(Task.CompletedTask, supervisor), supervisor);
             svc.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false); // the profile names another machine
 
-            await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", ClosedLoopbackPort()), null, CancellationToken.None).ConfigureAwait(false);
+            await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", closed.Port), null, CancellationToken.None).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected == false && StateAsync(svc).Result == EquipmentConnectionState.Error), Is.True,
                 "an unreachable remote guider must settle into Error");
             supervisor.Verify(s => s.RequestStartAsync(It.IsAny<CancellationToken>()), Times.Never, "a remote guider host must not start the LOCAL systemd unit");
@@ -407,12 +403,13 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task Connect_to_a_local_host_still_asks_systemd_to_start_the_unit() {
+            using var closed = new HeldPort(); // nothing listens on it
             var supervisor = new Mock<IGuiderProcessSupervisor>();
             var profile = new HeadlessProfileService();
             using var svc = NewService(profile, GatedRecovery(Task.CompletedTask, supervisor), supervisor);
 
             // 127.0.0.1 is loopback → local by the real decision; the closed port makes the probe fail.
-            await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", ClosedLoopbackPort()), null, CancellationToken.None).ConfigureAwait(false);
+            await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", closed.Port), null, CancellationToken.None).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => supervisor.Invocations.Count > 0 && supervisor.Invocations[0].Method.Name == nameof(IGuiderProcessSupervisor.RequestStartAsync)), Is.True,
                 "a local unreachable guider is started through systemd before connecting");
         }
@@ -471,7 +468,7 @@ namespace OpenAstroAra.Test {
             Task<IPAddress[]> Resolve(string name, CancellationToken _) => name switch {
                 "raspberrypi.site1" => Task.FromResult(new[] { IPAddress.Parse("192.168.4.1") }),
                 "raspberrypi.site2" => Task.FromResult(new[] { IPAddress.Parse("192.168.4.2") }),
-                _ => Task.FromException<IPAddress[]>(new SocketException()),
+                _ => Task.FromException<IPAddress[]>(new System.Net.Sockets.SocketException()),
             };
             Assert.That(await GuiderService.IsLocalGuiderHostAsync("raspberrypi.site1", "raspberrypi", ours, Resolve, CancellationToken.None), Is.True,
                 "our label in a domain that resolves to our own address is us");

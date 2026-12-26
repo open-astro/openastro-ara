@@ -14,6 +14,7 @@
 
 using NUnit.Framework;
 using OpenAstroAra.TestHarness.Guider;
+using OpenAstroAra.TestHarness.Net;
 using System;
 using System.Collections.Generic;
 using System.Net;
@@ -47,6 +48,18 @@ namespace OpenAstroAra.Test {
             Assert.That((string?)first["Event"], Is.EqualTo("Version"));
             Assert.That((string?)second["Event"], Is.EqualTo("AppState"));
             Assert.That((string?)second["State"], Is.EqualTo("Stopped"));
+        }
+
+        [Test]
+        public async Task A_FakeGuider_that_comes_up_later_listens_on_the_port_that_was_held_for_it() {
+            using var port = new HeldPort();
+            await Assert.ThrowsAsync<SocketException>(() => ConnectAsync(port.Port), "nothing listens yet");
+
+            await using var guider = FakeGuider.Start(port);
+
+            Assert.That(guider.Port, Is.EqualTo(port.Port));
+            using var client = await ConnectAsync(port.Port).ConfigureAwait(false);
+            Assert.That((string?)(await client.ReadEventAsync().ConfigureAwait(false))["Event"], Is.EqualTo("Version"));
         }
 
         [Test]

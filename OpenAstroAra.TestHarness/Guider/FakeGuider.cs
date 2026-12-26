@@ -12,8 +12,8 @@
 
 #endregion "copyright"
 
+using OpenAstroAra.TestHarness.Net;
 using System.Collections.Concurrent;
-using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -41,7 +41,7 @@ public sealed class FakeGuider : IAsyncDisposable {
         public SemaphoreSlim WriteLock { get; } = new(1, 1);
     }
 
-    private readonly TcpListener _listener;
+    private readonly HeldPort _port;
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _acceptLoop;
     private readonly ConcurrentDictionary<Connection, byte> _connections = new();
@@ -51,10 +51,9 @@ public sealed class FakeGuider : IAsyncDisposable {
     private readonly Dictionary<string, Func<JsonObject, JsonNode?>> _rpcResults = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _receivedMethods = [];
 
-    private FakeGuider(int port) {
-        _listener = new TcpListener(IPAddress.Loopback, port);
-        _listener.Start();
-        Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+    private FakeGuider(HeldPort port) {
+        _port = port;
+        _port.Socket.Listen();
         // PHD2 greets every new connection with Version then an initial AppState.
         _onConnectEvents.Add(PhdEvents.Version());
         _onConnectEvents.Add(PhdEvents.AppState("Stopped"));
@@ -62,16 +61,20 @@ public sealed class FakeGuider : IAsyncDisposable {
     }
 
     /// <summary>The loopback TCP port the fake guider is listening on.</summary>
-    public int Port { get; }
+    public int Port => _port.Port;
 
     /// <summary>The number of currently-open client connections — lets a test wait deterministically for an accept/close.</summary>
     public int ConnectionCount => _connections.Count;
 
-    /// <summary>
-    /// Starts a fake guider on an ephemeral loopback port (pass 4400 to mimic the real
-    /// daemon's well-known port in a non-parallel rig).
-    /// </summary>
-    public static FakeGuider Start(int port = 0) => new(port);
+    /// <summary>Starts a fake guider on an ephemeral loopback port.</summary>
+    public static FakeGuider Start() => new(new HeldPort());
+
+    /// <summary>Starts a fake guider on a port the test held so far (a guider that comes up later). The guider owns
+    /// the port from here on and lets it go when it is disposed.</summary>
+    public static FakeGuider Start(HeldPort port) {
+        ArgumentNullException.ThrowIfNull(port);
+        return new(port);
+    }
 
     /// <summary>
     /// The RPC method names received so far, in order. Returns a fresh array snapshot on
@@ -182,13 +185,15 @@ public sealed class FakeGuider : IAsyncDisposable {
 
     private async Task AcceptLoopAsync() {
         while (!_cts.IsCancellationRequested) {
-            TcpClient client;
+            Socket client;
             try {
-                client = await _listener.AcceptTcpClientAsync(_cts.Token).ConfigureAwait(false);
+                client = await _port.Socket.AcceptAsync(_cts.Token).ConfigureAwait(false);
             } catch (OperationCanceledException) {
                 return;
             } catch (SocketException) {
                 return; // listener stopped during disposal
+            } catch (ObjectDisposedException) {
+                return; // likewise
             }
             // Gate the handler on `started` so the body (and thus its completion +
             // the removing continuation) can't run before _inFlight[task] is set —
@@ -206,10 +211,9 @@ public sealed class FakeGuider : IAsyncDisposable {
         }
     }
 
-    private async Task HandleConnectionAsync(TcpClient client) {
+    private async Task HandleConnectionAsync(Socket client) {
         client.NoDelay = true;
-        using var owned = client;
-        var stream = client.GetStream();
+        using var stream = new NetworkStream(client, ownsSocket: true);
         var conn = new Connection { Stream = stream };
         _connections[conn] = 0;
         try {
@@ -355,7 +359,7 @@ public sealed class FakeGuider : IAsyncDisposable {
     /// <inheritdoc />
     public async ValueTask DisposeAsync() {
         await _cts.CancelAsync().ConfigureAwait(false);
-        _listener.Stop();
+        _port.Dispose();
         try {
             await _acceptLoop.ConfigureAwait(false);
         } catch (OperationCanceledException) {
@@ -370,7 +374,6 @@ public sealed class FakeGuider : IAsyncDisposable {
         } catch (TimeoutException) {
             System.Diagnostics.Trace.TraceWarning("FakeGuider dispose: in-flight handler drain timed out after 10s.");
         }
-        _listener.Dispose();
         _cts.Dispose();
     }
 }

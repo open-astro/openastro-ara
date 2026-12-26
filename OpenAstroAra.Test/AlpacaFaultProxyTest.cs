@@ -383,7 +383,7 @@ namespace OpenAstroAra.Test {
                 } catch (OperationCanceledException) {
                     // expected on shutdown
                 }
-                _listener.Close();
+                LoopbackListener.Close(_listener); // the port may be another fixture's by now
                 _cts.Dispose();
             }
         }
