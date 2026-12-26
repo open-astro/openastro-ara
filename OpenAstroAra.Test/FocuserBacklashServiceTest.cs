@@ -257,7 +257,9 @@ namespace OpenAstroAra.Test {
 
             Assert.That(stub.Moves, Is.EqualTo(MovesAfterReversal), "the reversal went 30 steps further in");
             Assert.That(settled, Is.EqualTo(1000), "the returned position is the user's scale (Logical subtraction)");
-            Assert.That(svc.GetInfo().Position, Is.EqualTo(1000), "and so is the cached runtime");
+            // A refresh that was already reading when the focuser moved commits the old position; the next one corrects it.
+            Assert.That((await PollAsync(svc, d => d.Runtime.Position == 1000))?.Runtime.Position, Is.EqualTo(1000), "and so is the cached runtime");
+            Assert.That(svc.GetInfo().Position, Is.EqualTo(1000), "the Sequencer reads the same cache");
         }
 
         [Test]

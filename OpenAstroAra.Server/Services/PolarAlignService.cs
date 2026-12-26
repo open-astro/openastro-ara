@@ -38,7 +38,7 @@ namespace OpenAstroAra.Server.Services {
     /// turns the mount's RA motor (<see cref="IMountMotionControl"/>), and does the <see cref="PolarAlignGeometry"/> math.
     ///
     /// <para><b>One run</b>: Home → Start → the three-point measurement → the live adjust loop → Done → the mount goes
-    /// Home → the verify measurement (the three-point measurement again, with a verdict) → the mount goes Home →
+    /// Home → the verify measurement (the axis afresh from four points or three, with a verdict) → the mount goes Home →
     /// <c>checked</c>. Every run starts from the mount's Home position (tube at the pole, counterweights down), where two
     /// 10° RA turns are safe on any equatorial mount: a mount that can find Home by itself and is not there is refused
     /// (<c>polar-align-not-home</c>); one that cannot is set to its home position by its user, makes no Home trip, and is
@@ -226,14 +226,18 @@ namespace OpenAstroAra.Server.Services {
             var assistant = ReadAssistantRecord();
             lock (_gate) {
                 var sigma = ReadoutSigmaLocked();
-                var total = _altErrorArcmin is double alt && _azErrorArcmin is double az
+                var live = _state is "adjusting" or "paused";
+                // A run that ended on a readout something besides the knobs has spoiled has no number to give; the caution
+                // stays and says why.
+                var (altError, azError) = _mountShifted && !live ? (null, null) : (_altErrorArcmin, _azErrorArcmin);
+                var total = altError is double alt && azError is double az
                     ? (double?)Math.Sqrt(alt * alt + az * az)
                     : null;
                 return Task.FromResult(new PolarAlignStateDto(
                     State: _state,
                     CurrentErrorArcmin: total,
-                    AzimuthAdjustmentArcmin: _azErrorArcmin,
-                    AltitudeAdjustmentArcmin: _altErrorArcmin,
+                    AzimuthAdjustmentArcmin: azError,
+                    AltitudeAdjustmentArcmin: altError,
                     FramesCaptured: _framesCaptured,
                     LastFrameId: _lastFrameId,
                     WaitingForCapture: _waitingForCapture,
@@ -243,8 +247,9 @@ namespace OpenAstroAra.Server.Services {
                     CheckResult: _checkResult,
                     LastResult: _lastResult,
                     Correction: _aligner,
-                    // #2072 — the caution describes a live readout: shown only while one runs.
-                    ReadoutCaution: _state is "adjusting" or "paused" ? _readoutCaution : null,
+                    // #2072 — the caution describes a live readout: shown only while one runs, or when it is why the run
+                    // ended without a number.
+                    ReadoutCaution: live || _mountShifted ? _readoutCaution : null,
                     Camera: _camera,
                     MeasurementNoisy: _measurementNoisy,
                     // #2072 — the readout's 1σ, beside each error, at the 0.01′ polar_align.progress gives it: the fit's, with
@@ -260,14 +265,16 @@ namespace OpenAstroAra.Server.Services {
                     Precision: PrecisionDtoLocked(),
                     LastPrecision: _lastPrecision,
                     DriftCheck: DriftCheckLocked(assistant),
-                    StartMode: _startMode));
+                    StartMode: _startMode,
+                    CheckSolvesTotal: _checkSolvesTotal));
             }
         }
 
         // Caller holds _gate. Records the run's final error when it has one (a stop before the first solve has none),
         // rounded as the check's total is, so the two never read 0.99 and 0.9902 for one measurement.
+        // A readout that something besides the knobs has spoiled (_mountShifted) is no result.
         private void RecordLastResultLocked() {
-            if (_altErrorArcmin is double alt && _azErrorArcmin is double az) {
+            if (!_mountShifted && _altErrorArcmin is double alt && _azErrorArcmin is double az) {
                 _lastResult = new PolarAlignLastResultDto(Math.Round(Math.Sqrt(alt * alt + az * az), 2), DateTimeOffset.UtcNow);
             }
         }
@@ -467,6 +474,7 @@ namespace OpenAstroAra.Server.Services {
                 }
                 var site = _profileStore.GetSiteSettings();
                 var settings = PolarAlignSettingsClamp.Apply(_profileStore.GetPolarAlignSettings()) with { StartMode = startMode };
+                var asked = settings;
                 double spreadDeg;
                 string? spreadNote;
                 if (fromHere) {
@@ -544,8 +552,10 @@ namespace OpenAstroAra.Server.Services {
                         _startMode = startMode;
                         _measurementNoisy = false;
                         _checkSolvesDone = 0;
+                        _checkSolvesTotal = 3;
                         _checkResult = null;
                         _readoutCaution = null;
+                        _mountShifted = false;
                         _fitSigma = null;
                         _framesCaptured = 0;
                         _lastFrameId = null;
@@ -599,7 +609,7 @@ namespace OpenAstroAra.Server.Services {
                     ["start_mode"] = startMode,
                 }).ConfigureAwait(false);
                 RememberStartMode(mode);
-                _runTask = Task.Run(() => RunRoutineAsync(guiderClient, mainCamera, site, settings, camera, gen, startSeq, runEnd, runToken), CancellationToken.None);
+                _runTask = Task.Run(() => RunRoutineAsync(guiderClient, mainCamera, site, asked, settings, spreadNote, camera, gen, startSeq, runEnd, runToken), CancellationToken.None);
                 return Accepted(acceptedAs, idempotencyKey);
             } catch {
                 startHold?.Dispose(); // a start that failed before its run took the mount gives it back
@@ -851,10 +861,13 @@ namespace OpenAstroAra.Server.Services {
             public string? StoppedBy { get; } = stoppedBy;
         }
 
+        /// <param name="settings">What the run turns by: <paramref name="asked"/>, the profile's, with the start's planned
+        /// spread and way (<paramref name="spreadNote"/> says a cut).</param>
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "The run task is the routine's top-level boundary: any escaped exception must land in the 'failed' state + WS error event, never fault an unobserved background task.")]
         private async Task RunRoutineAsync(
-                IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, SiteSettingsDto site, PolarAlignSettingsDto settings,
+                IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, SiteSettingsDto site,
+                PolarAlignSettingsDto asked, PolarAlignSettingsDto settings, string? spreadNote,
                 string camera, int gen, int startSeq, RunEnd end, CancellationToken ct) {
             // Per-run unique dir: an abandoned (zombie) run and its successor must never share
             // files — this run's cleanup deletes only its own directory.
@@ -989,7 +1002,24 @@ namespace OpenAstroAra.Server.Services {
                     return;
                 }
                 // The align measurement from the mount's Home position, and its live loop until Done (a Stop cancels the run).
-                await RunAlignStageAsync(guiderClient, main, site, settings, workDir, renew, end, gen, ct).ConfigureAwait(false);
+                var plan = new RunPlan(asked, settings, spreadNote, site, Aligns: 1);
+                while (true) {
+                    NoteRunPlan(gen, end, plan);
+                    await RunAlignStageAsync(guiderClient, main, site, plan.Turning, workDir, renew, end, gen, ct).ConfigureAwait(false);
+                    if (await BeginMeasureAgainAsync(plan, end, gen).ConfigureAwait(false) is not { } next) {
+                        break;
+                    }
+                    // Measure again: as at Done, the mount and the Polar Aligner are stopped and confirmed before the mount
+                    // moves, back to where the run began and through the measurement once more.
+                    var alignerHeld = HoldAlignerForMeasurementAsync(alignerRun, gen);
+                    await StopMountOrFailAsync("measure again", runGoesOn: true).ConfigureAwait(false);
+                    if (!await alignerHeld.ConfigureAwait(false)) {
+                        throw new RoutineFailedException(AlignerDidNotStop, AlignerCutPowerSentence);
+                    }
+                    await ReturnToRunStartAsync(guiderClient, main, site, plan.Turning, renew, end, gen, ct).ConfigureAwait(false);
+                    plan = next;
+                }
+                settings = plan.Turning;
                 // Done: the adjust readout is recorded, then the mount and the Polar Aligner (#2069) are stopped and
                 // confirmed before the mount moves again.
                 var done = await BeginVerifyAsync(settings, gen).ConfigureAwait(false);
@@ -1088,10 +1118,12 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary>The align measurement's live loop, on the guide camera or the main one: each solve is read as a §45.8
         /// reverse-projection from the seed. Captures and solves until <paramref name="ct"/> is cancelled (Done, or a
-        /// Stop). <paramref name="toError"/> turns a good solve (and the middle of its exposure) into the alt/az error.</summary>
+        /// Stop). <paramref name="toError"/> turns a good solve (and the middle of its exposure) into the alt/az error, and
+        /// <paramref name="shifted"/> says whether that error still counts (<see cref="ReadoutShifted"/>).</summary>
         private async Task SolveLoopAsync(
                 LiveCapture capture,
                 Func<PolarAlignSolveOutcome, DateTimeOffset, (double AltErr, double AzErr)> toError,
+                Func<string, PolarAlignSolveOutcome, DateTimeOffset, (double AltErr, double AzErr), bool> shifted,
                 (double RaDeg, double DecDeg)? initialHint, Func<Task> renewLeaseIfDue,
                 int gen, CancellationToken ct) {
             // The count runs on from the run's start: frame ids stay unique within a run (failed frames
@@ -1157,8 +1189,12 @@ namespace OpenAstroAra.Server.Services {
                 // Where the scope pointed while the shutter was open: the sky turns 15″ in each second the solve takes.
                 var (altErr, azErr) = toError(s, timing.MidExposure);
                 LogLiveReadout(frameId, altErr, azErr, s.RaDegJnow, s.DecDegJnow, tracking);
+                var readoutShifted = shifted(frameId, s, timing.MidExposure, (altErr, azErr));
                 // The readout averages while the readings agree (single ones jump with seeing); the Polar Aligner acts on each.
                 var smoothed = SmoothLiveReading(gen, frameId, altErr, azErr, alone: settings.LoopMode == PolarAlignLoopModes.SingleFrame);
+                if (readoutShifted) {
+                    ClearSteady(gen);
+                }
                 SetErrors(gen, smoothed.AltArcmin, smoothed.AzArcmin, "adjusting", frameId);
                 lock (_gate) {
                     if (_generation == gen) {
@@ -1172,7 +1208,11 @@ namespace OpenAstroAra.Server.Services {
                 lock (_gate) {
                     movesBefore = _alignerMoves;
                 }
-                await CorrectAsync(gen, altErr, azErr, settings, ct).ConfigureAwait(false);
+                if (readoutShifted) {
+                    await HoldAlignerAfterShiftAsync(gen).ConfigureAwait(false);
+                } else {
+                    await CorrectAsync(gen, altErr, azErr, settings, ct).ConfigureAwait(false);
+                }
                 bool motorsMoved;
                 lock (_gate) {
                     motorsMoved = _alignerMoves != movesBefore;
@@ -1719,17 +1759,19 @@ namespace OpenAstroAra.Server.Services {
             return WriteSessionRowBestEffortAsync(record, ct);
         }
 
-        /// <summary>Caller holds <c>_gate</c>. The run's §45.13 row as it stands now, with <paramref name="outcome"/>.</summary>
+        /// <summary>Caller holds <c>_gate</c>. The run's §45.13 row as it stands now, with <paramref name="outcome"/>; no error
+        /// on a readout that something besides the knobs has spoiled.</summary>
         private PolarAlignmentRecord SessionRowLocked(string outcome) {
-            var total = _altErrorArcmin is double alt && _azErrorArcmin is double az
+            var (altError, azError) = _mountShifted ? (null, null) : (_altErrorArcmin, _azErrorArcmin);
+            var total = altError is double alt && azError is double az
                 ? (double?)Math.Sqrt(alt * alt + az * az)
                 : null;
             return new PolarAlignmentRecord(
                 StartedAt: _startedAt,
                 EndedAt: DateTimeOffset.UtcNow,
                 FinalErrorArcmin: total,
-                FinalAltErrorArcmin: _altErrorArcmin,
-                FinalAzErrorArcmin: _azErrorArcmin,
+                FinalAltErrorArcmin: altError,
+                FinalAzErrorArcmin: azError,
                 Iterations: _liveIterations,
                 Outcome: outcome,
                 AlignerMoves: _alignerMoves,
@@ -1863,7 +1905,8 @@ namespace OpenAstroAra.Server.Services {
                 ["altitude_sigma_arcmin"] = sigma is null ? null : Math.Round(sigma.AltSigmaArcmin, 2),
                 ["azimuth_sigma_arcmin"] = sigma is null ? null : Math.Round(sigma.AzSigmaArcmin, 2),
                 ["total_sigma_arcmin"] = sigma is null ? null : Math.Round(sigma.TotalSigmaArcmin, 2),
-                ["zone"] = total < 10.0 ? "green" : total < 60.0 ? "yellow" : "red",
+                // A number that something besides the knobs has spoiled is in no zone: it counts for nothing.
+                ["zone"] = caution == PolarAlignReadoutCautions.MountShifted ? null : total < 10.0 ? "green" : total < 60.0 ? "yellow" : "red",
                 ["solved"] = solved,
                 // The live readout: how many readings it rests on, their noise, and whether it is steady.
                 ["live_samples"] = liveSamples,

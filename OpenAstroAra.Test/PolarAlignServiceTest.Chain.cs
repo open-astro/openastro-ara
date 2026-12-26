@@ -98,14 +98,17 @@ namespace OpenAstroAra.Test {
                 }
             };
 
-        private static readonly string[] HomingCheckingHoming = { "homing", "checking", "checking", "checking", "checking", "homing" };
-        private static readonly string[] CheckingOnly = { "checking", "checking", "checking", "checking" };
-        private static readonly int[] SolvesCountedUp = { 0, 0, 1, 2, 3, 3 };
+        private static readonly string[] HomingCheckingHoming = { "homing", "checking", "checking", "checking", "checking", "checking", "homing" };
+        // Done, the check's own points known, then its four solves.
+        private static readonly string[] CheckingOnly = { "checking", "checking", "checking", "checking", "checking", "checking" };
+        private static readonly int[] SolvesCountedUp = { 0, 0, 1, 2, 3, 4, 4 };
         private static readonly string[] CompleteThenChecked = { "complete", "checked" };
         private static readonly string[] CompleteThenFailed = { "complete", "failed" };
-        private static readonly double[] TwoTurnsEastThenBack = { -10.0, -10.0, 10.0, 10.0 };
+        // The check covers the measurement's 20° in three turns.
+        private static readonly double[] TwoTurnsEastThenBack = { -10.0, -10.0, 20.0 / 3.0, 20.0 / 3.0, 20.0 / 3.0 };
+        private static readonly double[] TwoTurnsThenThree = { -10.0, -10.0, -20.0 / 3.0, -20.0 / 3.0, -20.0 / 3.0 };
         private static readonly MotionKind[] TurnsHomeTurnsHome = {
-            MotionKind.RaMotor, MotionKind.RaMotor, MotionKind.FindHome, MotionKind.RaMotor, MotionKind.RaMotor, MotionKind.FindHome,
+            MotionKind.RaMotor, MotionKind.RaMotor, MotionKind.FindHome, MotionKind.RaMotor, MotionKind.RaMotor, MotionKind.RaMotor, MotionKind.FindHome,
         };
 
         // ── the chain ────────────────────────────────────────────────────────────────────────
@@ -136,8 +139,8 @@ namespace OpenAstroAra.Test {
 
             Assert.That(accepted.OperationType, Is.EqualTo("polar-align.complete"));
             Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.Zero);
-            Assert.That((status.State, status.Stage, status.CheckSolvesDone), Is.EqualTo(("checked", PolarAlignStages.Verify, 3)));
-            // The events after Done, in order: homing, checking (and its three solves), homing, then the terminal checked.
+            Assert.That((status.State, status.Stage, status.CheckSolvesDone), Is.EqualTo(("checked", PolarAlignStages.Verify, 4)));
+            // The events after Done, in order: homing, checking (and its four solves), homing, then the terminal checked.
             var after = ws.Events.Skip(mark).ToArray();
             var stages = after.Where(e => e.Type == WsEventCatalog.PolarAlignStage).Select(e => e.Payload).ToArray();
             Assert.That(stages.Select(p => p.GetProperty("state").GetString()), Is.EqualTo(HomingCheckingHoming));
@@ -146,22 +149,22 @@ namespace OpenAstroAra.Test {
             Assert.That(after.Last().Type, Is.EqualTo((string)WsEventCatalog.PolarAlignChecked), "checked is the run's last event");
             Assert.That(after.Count(e => e.Type == WsEventCatalog.PolarAlignChecked), Is.EqualTo(1));
             // The verdict is on the last homing's event and on the status then, while the mount is still on its way Home.
-            Assert.That(stages.Take(5).Select(p => p.TryGetProperty("check_result", out _)), Has.All.False, "no verdict before the measurement ended");
-            var verdict = stages[5].GetProperty("check_result");
+            Assert.That(stages.Take(6).Select(p => p.TryGetProperty("check_result", out _)), Has.All.False, "no verdict before the measurement ended");
+            var verdict = stages[6].GetProperty("check_result");
             Assert.That(verdict.GetProperty("total_error_arcmin").GetDouble(), Is.EqualTo(status.CheckResult!.TotalErrorArcmin));
             Assert.That(verdict.GetProperty("verdict").GetString(), Is.EqualTo(status.CheckResult.Verdict));
             (string State, string? Stage, PolarAlignCheckResultDto? Verdict)[] statuses;
             lock (seen) {
-                statuses = seen.Skip(seen.Count - 6).ToArray();
+                statuses = seen.Skip(seen.Count - 7).ToArray();
             }
-            Assert.That(statuses.Take(5).Select(s => s.Verdict), Has.All.Null);
-            Assert.That((statuses[5].State, statuses[5].Verdict), Is.EqualTo(("homing", status.CheckResult)), "check_result during the last homing");
-            // The mount: stopped first, then Home, the two verify turns the measurement's own way, and Home again.
+            Assert.That(statuses.Take(6).Select(s => s.Verdict), Has.All.Null);
+            Assert.That((statuses[6].State, statuses[6].Verdict), Is.EqualTo(("homing", status.CheckResult)), "check_result during the last homing");
+            // The mount: stopped first, then Home, the verify turns the measurement's own way, and Home again.
             var commands = mount.Commands.Skip(commandsAtDone).Select(c => c.Text).ToArray();
             Assert.That(Array.IndexOf(commands, "move secondary 0"), Is.InRange(0, Array.IndexOf(commands, "findhome") - 1),
                 "the mount is stopped before it is sent Home: " + string.Join(", ", commands));
             Assert.That(mount.Motions.Select(m => m.Kind), Is.EqualTo(TurnsHomeTurnsHome), mount.Describe());
-            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Has.All.EqualTo(-10.0).Within(TrueTurnToleranceDeg), mount.Describe());
+            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(TwoTurnsThenThree).Within(TrueTurnToleranceDeg), mount.Describe());
             Assert.That(mount.Motions.Where(m => m.Kind == MotionKind.FindHome).Select(m => m.End), Has.All.EqualTo(MotionEnd.Arrived));
             Assert.That(mount.TruePose, Is.EqualTo(GemGeometry.Home(south: false)), "the run ends with the mount at Home");
             Assert.That(mount.GetInfo().AtHome, Is.True);
@@ -216,7 +219,7 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task A_mount_that_cannot_find_Home_verifies_with_two_turns_back_and_no_Home() {
+        public async Task A_mount_that_cannot_find_Home_verifies_by_turning_the_whole_way_back_and_no_Home() {
             var mount = PolledGemAt(-4.0); // cannot find Home
             var ws = new WsRecorder();
             using var svc = NewGemService(mount, ws);
@@ -229,7 +232,7 @@ namespace OpenAstroAra.Test {
             Assert.That(status.State, Is.EqualTo("checked"));
             Assert.That(mount.Motions.Select(m => m.Kind), Has.All.EqualTo(MotionKind.RaMotor), "no Find Home, no GoTo. " + mount.Describe());
             Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(TwoTurnsEastThenBack).Within(TrueTurnToleranceDeg),
-                "two turns east to measure, two turns back to verify. " + mount.Describe());
+                "two turns east to measure, the same way back in three to verify. " + mount.Describe());
             Assert.That(ws.Events.Skip(mark).Where(e => e.Type == WsEventCatalog.PolarAlignStage).Select(e => e.Payload.GetProperty("state").GetString()),
                 Is.EqualTo(CheckingOnly), "never homing");
             Assert.That(status.CheckResult!.TotalErrorArcmin, Is.EqualTo(0.98).Within(0.2));

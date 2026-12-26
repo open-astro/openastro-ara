@@ -6938,6 +6938,28 @@ class AppLocalizationsEn extends AppLocalizations {
       'Noisy measurement: the solves at one point scattered more than 3″, even after a retake. Check focus and seeing, or take more frames per point.';
 
   @override
+  String get polarShiftTitle =>
+      'The mount or the camera shifted while the bolts were turned';
+
+  @override
+  String get polarShiftBody =>
+      'The mount may have slipped, the tripod may lean, or the camera may have turned in its holder. These numbers no longer count. Take your hands off the mount, then measure again. The mount will move.';
+
+  @override
+  String get polarMeasureAgain => 'Measure again';
+
+  @override
+  String get polarActionMeasureAgain => 'measure again';
+
+  @override
+  String get polarTurnNotClean =>
+      'The mount did not turn cleanly during this check, so its result is less sure. Check that nothing is loose, then tap Adjust again to measure again.';
+
+  @override
+  String get polarAlignerStopMountShifted =>
+      'The mount or the camera shifted, so Ara stopped the motors. They start again after Measure again.';
+
+  @override
   String polarErrorWithSigma(String value, String sigma) {
     return '$value ± $sigma';
   }
@@ -9135,6 +9157,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shutdownStepNow => 'now';
 
   @override
+  String shutdownStepWarming(String temperature, int minutes) {
+    return 'now $temperature, about $minutes min';
+  }
+
+  @override
+  String shutdownStepWarmingNow(String temperature) {
+    return 'now $temperature';
+  }
+
+  @override
   String get shutdownStepDone => 'done';
 
   @override
@@ -9741,7 +9773,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get paKnobSpreadHint =>
-      'Wider measures the axis more accurately; each of the two turns is half';
+      'Wider measures the axis more accurately; this is all the turns together';
 
   @override
   String paAdvancedSummary(String spread, String exposure) {

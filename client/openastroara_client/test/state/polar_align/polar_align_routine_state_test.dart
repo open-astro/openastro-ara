@@ -35,6 +35,8 @@ class _Api implements PolarAlignClient {
   @override
   Future<void> requestCapture() async {}
   @override
+  Future<void> measureAgain() async {}
+  @override
   void close() {}
 }
 

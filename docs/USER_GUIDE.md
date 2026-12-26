@@ -401,8 +401,9 @@ framing/focus loop when you need to point or focus by eye.
   two 10° turns, never a GoTo, the camera solving a frame at each of the three stops; the circle
   through them is where the mount's axis really points. Then the camera follows your knob moves live,
   a frame a second on the guide camera. **Done**, when you are happy with the readout: Ara stops the
-  mount, sends it Home, and verifies the alignment by itself with the same three-point measurement
-  again, on its own solves, not read off the live readout. It then sends the mount Home once more and
+  mount, sends it Home, and verifies the alignment by itself with a new measurement over the same
+  turn, on its own solves, not read off the live readout. This one takes a fourth point where there is
+  time and room for it, so a mount that does not turn cleanly shows. It then sends the mount Home once more and
   shows the verdict: how good the alignment really is, and how far it is from your last readout. The
   mount is at Home with tracking off, ready for you to image; to adjust again, tap **Start**. **Stop**
   works at any moment, also while the mount is on its way Home, and leaves the mount where it is. A
@@ -430,8 +431,11 @@ framing/focus loop when you need to point or focus by eye.
   (**Polar align turn** in Settings → Imaging → Polar align) cuts it about four
   times; more frames per point help a little. The verdict after Done (Excellent, Very good, …) is rated
   on the error plus twice its uncertainty too, so a noisy measurement does not read Excellent. The
-  uncertainty covers only what the frames of each point show: a mount that shifts between points
-  (flexure, a slipping clutch) is not in it. With a Polar Aligner, the motors stop once the error is
+  uncertainty of the live readout covers only what the frames of each point show: a mount that shifts
+  between points (flexure, a slipping clutch) is not in it. The check after Done has a fourth point
+  and counts it: when the points do not fit one clean turn, the uncertainty grows, and when the misfit
+  is large the result says that the mount did not turn cleanly. Check that nothing is loose, then tap
+  **Adjust again**. With a Polar Aligner, the motors stop once the error is
   inside the tolerance (more moves cannot shrink the uncertainty), and the line says when the
   alignment is not confirmed.
 - **Polar Align's Stop stops the mount.** Stop, a failure and the end of a run all stop the
@@ -456,6 +460,13 @@ framing/focus loop when you need to point or focus by eye.
   started over an open run needs a slew or *Set Tracking* before it guides or images. Starting
   guiding while Polar Align is still open stops the mount the same way, then gives back the tracking
   Polar Align found, because guiding needs it.
+- **When something shifts while you turn the bolts.** A hard turn can make the mount slip, a tripod
+  can lean, or a camera can turn in its holder. The live numbers would then be wrong without a sign of
+  it. Ara sees it in the way the stars turn in the photos: the numbers go grey, the screen says that the
+  mount or the camera shifted, and there is a **Measure again** button. Nothing moves until you tap it.
+  Take your hands off the mount first: it goes back to where the run began and measures afresh. A shift
+  too small to matter is not mentioned. **Done** still works, and its check does not use the live
+  numbers. The motors of a Polar Aligner stop too, and start again after **Measure again**.
 - **Which number to trust (#2072).** The two numbers measure different things. Polar Align's figure
   is the RA axis against the refracted pole, from plate solves, live while you turn the bolts; its
   azimuth is the true arc on the sky (cos alt applied, so it can read smaller than NINA's unscaled
@@ -798,6 +809,10 @@ only opens a window: nothing happens before you press **Shut down** in it.
   its cooler is on (up to 30 minutes) and shuts its computer down. The window shows each step. You may
   close it, go to another page, change the look or put the phone away: the rig goes on by itself. The
   button is lit meanwhile, and a press shows the steps again.
+- **The camera is warmed to +10 °C, or on a colder night only as far as the outside air allows.** Once
+  the sensor gets no warmer and its cooler has nothing left to do, the rig switches the cooler off and
+  goes on. Meanwhile the window shows the camera's temperature and about how long it still takes; on a
+  cold night it is done sooner than that.
 - **Cancel the shutdown** works until the computer goes down. The rig ends the step it is at and stops
   there. **Emergency Stop** is in the window too, and it ends the shutdown as well.
 - **If the mount does not get where you sent it, or does not confirm that its tracking is off, the
