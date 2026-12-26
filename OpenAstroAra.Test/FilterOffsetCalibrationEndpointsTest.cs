@@ -60,6 +60,9 @@ namespace OpenAstroAra.Test {
             public int? BlockOnSlot;
             public int? BlockChangeToSlot;
             public readonly TaskCompletionSource ChangeBlocked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            /// <summary>Set: the move back to the reference filter at the end (the one change nothing can cancel) waits for it.</summary>
+            public TaskCompletionSource? HoldReturn;
+            public readonly TaskCompletionSource Returning = new(TaskCreationOptions.RunContinuationsAsynchronously);
             public int CurrentSlot = 3;
             public int FocuserPosition = 5000;
             public bool Manual;
@@ -101,6 +104,10 @@ namespace OpenAstroAra.Test {
                         if (BlockChangeToSlot == f.Position) {
                             ChangeBlocked.TrySetResult();
                             await Task.Delay(Timeout.Infinite, ct);
+                        }
+                        if (HoldReturn is not null && !ct.CanBeCanceled) {
+                            Returning.TrySetResult();
+                            await HoldReturn.Task;
                         }
                         CurrentSlot = f.Position;
                         return f;
@@ -359,6 +366,40 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.CurrentSlot, Is.EqualTo(0), "the reference filter is back in place");
             Assert.That(rig.FocuserPosition, Is.EqualTo(1000), "at the reference's best");
             Assert.That(await rig.PostAsync("cancel"), Is.EqualTo(409), "nothing left to cancel");
+        }
+
+        // The wheel and the focuser still move while the reference filter goes back: the run is not over until they are done.
+        [TestCase(true, "cancelled", "skipped")]
+        [TestCase(false, "complete", "measured")]
+        public async Task A_calibration_still_runs_while_the_reference_filter_goes_back(bool cancel, string state, string lastFilter) {
+            await using var rig = new Rig {
+                BlockOnSlot = cancel ? 1 : null,
+                HoldReturn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+            };
+            rig.Seed([1000, 1000], [1040], [990]);
+            await rig.StartAsync();
+            var occupancy = rig.App.Services.GetRequiredService<RigOccupancy>();
+
+            using var started = await rig.CalibrateAsync(0, 1, 2);
+            if (cancel) {
+                await rig.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.That(await rig.PostAsync("cancel"), Is.EqualTo(204));
+            }
+            await rig.Returning.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.That((await rig.GetAsync())!.Value.GetProperty("state").GetString(), Is.EqualTo("running"));
+            Assert.That(occupancy.Holder(RigHolding.Focuser), Is.EqualTo("filter-offset calibration"), "nothing else may take the focuser yet");
+            using (var second = await rig.CalibrateAsync(0, 1)) {
+                Assert.That((int)second.StatusCode, Is.EqualTo(409));
+            }
+
+            rig.HoldReturn.SetResult();
+            var result = await rig.WaitForEndAsync();
+            Assert.That(result.GetProperty("state").GetString(), Is.EqualTo(state));
+            Assert.That(Row(result, 2).GetProperty("status").GetString(), Is.EqualTo(lastFilter));
+            Assert.That(rig.CurrentSlot, Is.EqualTo(0));
+            Assert.That(rig.FocuserPosition, Is.EqualTo(1000));
+            Assert.That(occupancy.Holder(RigHolding.Focuser), Is.Null);
         }
 
         // #2143 — the calibration is a Rig Occupancy routine: Emergency Stop ends the job, not just the autofocus run in it,

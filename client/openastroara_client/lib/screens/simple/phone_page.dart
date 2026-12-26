@@ -69,6 +69,7 @@ class PhonePageFrame extends ConsumerStatefulWidget {
     this.page,
     this.icon,
     this.label,
+    this.grows = false,
     required this.child,
   });
 
@@ -77,6 +78,10 @@ class PhonePageFrame extends ConsumerStatefulWidget {
   final SimplePage? page;
   final IconData? icon;
   final String? label;
+
+  /// A page of numbers that is not in the menu: in a large window drawn larger
+  /// and kept to a column, as Stats is. It is a [PhonePageBody], for its sheet.
+  final bool grows;
   final Widget child;
 
   @override
@@ -179,16 +184,16 @@ class _PhonePageFrameState extends ConsumerState<PhonePageFrame> {
                             side: side,
                             // Not a form or the frame viewer, with sizes of
                             // their own.
-                            grows: page != null,
+                            grows: page != null || widget.grows,
                             // Not a page of pictures.
                             column: switch (page) {
                               SimplePage.monitor ||
                               SimplePage.stats ||
                               SimplePage.best => true,
-                              _ => false,
+                              _ => widget.grows,
                             },
                             // Tonight's Best has sheets, which stand by the bar.
-                            child: page == SimplePage.best
+                            child: page == SimplePage.best || widget.grows
                                 ? widget.child
                                 : _PageColumn(child: widget.child),
                           ),
