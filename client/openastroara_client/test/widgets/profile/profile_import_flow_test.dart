@@ -195,6 +195,16 @@ void main() {
         return _File(uri: file.uri, reportedLength: text.length);
       }
 
+      // The picked file is read from the disk in real time: wait for what comes of it, however slow the machine is.
+      Future<void> shows(Finder words) async {
+        for (var i = 0; i < 500 && words.evaluate().isEmpty; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+          await tester.pump();
+        }
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(words, findsOneWidget);
+      }
+
       Future<void> said(
         String words,
         Future<PlatformFile?> Function(String title) picker, {
@@ -202,13 +212,8 @@ void main() {
         ProfileApi? api,
       }) async {
         await tester.pumpWidget(const SizedBox());
-        await tester.runAsync(() async {
-          await pump(tester, picker, noRig: noRig, api: api, locale: pt);
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-        });
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 500));
-        expect(find.textContaining(words), findsOneWidget);
+        await tester.runAsync(() => pump(tester, picker, noRig: noRig, api: api, locale: pt));
+        await shows(find.textContaining(words));
       }
 
       String? title;
@@ -234,16 +239,8 @@ void main() {
       expect(find.text('Importar "Setup B"?'), findsOneWidget);
       expect(find.text('Você configura estes itens depois de importar:'), findsOneWidget);
       expect(find.text('Cancelar'), findsOneWidget);
-      await tester.runAsync(() async {
-        await tester.tap(find.text('Importar'));
-        await tester.pump();
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      });
-      await tester.pumpAndSettle();
-      expect(
-        find.text('"Setup B" importado — ative-o e depois configure seus dispositivos no assistente.'),
-        findsOneWidget,
-      );
+      await tester.tap(find.text('Importar'));
+      await shows(find.text('"Setup B" importado — ative-o e depois configure seus dispositivos no assistente.'));
     });
 
     testWidgets('an unreadable pick says so', (tester) async {
