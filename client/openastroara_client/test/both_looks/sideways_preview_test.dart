@@ -278,6 +278,11 @@ void main() {
       expect(note, findsNothing, reason: 'a panel moves nothing');
       await _tap(tester, 'simple-calibration-light-sky');
       expect(note.hitTestable(), findsOneWidget, reason: 'in view without a scroll');
+      if (size == _sideways) {
+        final (top, bottom) = (tester.getTopLeft(note).dy, tester.getBottomLeft(note).dy);
+        expect(top, greaterThanOrEqualTo(tester.getBottomLeft(_key('simple-calibration-light-sky')).dy), reason: 'under the choice');
+        expect(bottom, lessThanOrEqualTo(tester.getTopLeft(_key('simple-calibration-flat-L')).dy), reason: 'more filters would push it out of view');
+      }
       await closeLook(tester, shell);
     });
   }
