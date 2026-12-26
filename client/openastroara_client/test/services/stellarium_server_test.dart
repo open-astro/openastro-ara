@@ -1076,6 +1076,9 @@ void main() {
       expect(runner, contains('attributes.window_type = GDK_WINDOW_SUBSURFACE;'));
       expect(runner, contains('g_object_new(ara_sky_surface_get_type(), nullptr)'));
       expect(runner, isNot(contains('gtk_event_box_new(')));
+      // The sky follows the window: without this it stays where it was after
+      // a maximize.
+      expect(runner, matches(RegExp(r'g_signal_connect_after\(overlay, "size-allocate",\s*G_CALLBACK\(')));
     });
   });
 
@@ -1122,7 +1125,7 @@ void main() {
       // its own per-frame software paint (50 % of the UI thread at 4K).
       expect(app, contains('gdk_rgba_parse(&background_color, "#00000000");'));
       expect(runner, contains('void planetarium_overlay_shutdown() {'));
-      // A normal window close destroys the event box before shutdown runs;
+      // A normal window close destroys the sky surface before shutdown runs;
       // the destroy handler clears the pointers so shutdown can't touch
       // freed memory.
       expect(runner, contains('G_CALLBACK(webview_widget_destroyed_cb)'));
