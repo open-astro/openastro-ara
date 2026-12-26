@@ -59,8 +59,10 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
             }
         }
 
-        public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            return cameraMediator.WarmCamera(TimeSpan.FromMinutes(Duration), progress, token);
+        public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            if (!await cameraMediator.WarmCamera(TimeSpan.FromMinutes(Duration), progress, token)) {
+                throw new SequenceEntityFailedException("The camera was not warmed up.");
+            }
         }
 
         public bool Validate() {

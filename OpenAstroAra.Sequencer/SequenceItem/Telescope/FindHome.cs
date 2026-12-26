@@ -54,7 +54,9 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Telescope {
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             await guiderMediator.StopGuiding(token);
-            await telescopeMediator.FindHome(progress, MoveAsker.Session, token);
+            if (!await telescopeMediator.FindHome(progress, MoveAsker.Session, token)) {
+                throw new SequenceEntityFailedException("The mount did not go to its home position.");
+            }
         }
 
         public bool Validate() {

@@ -23,6 +23,7 @@ using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using DeviceType = OpenAstroAra.Server.Contracts.DeviceType;
@@ -353,8 +354,8 @@ public sealed partial class ManualFilterWheelService : IFilterWheelService, IFil
     /// <summary>Raise the hand-swap prompt for <paramref name="inputFilter"/> and wait — without a
     /// time limit — until the user reports it installed. Fails the instruction
     /// (<see cref="SequenceEntityFailedException"/>, §42.2) if the prompt is cancelled or replaced
-    /// by a different filter, or the wheel is disconnected. Not connected / out of range is a
-    /// logged no-op, as for the Alpaca wheel. Sequencer cancellation propagates.</summary>
+    /// by a different filter, or the wheel is disconnected. Not connected / out of range is refused,
+    /// as for the Alpaca wheel. Sequencer cancellation propagates.</summary>
     public async Task<FilterInfo> ChangeFilter(FilterInfo inputFilter, IProgress<ApplicationStatus>? progress = null, CancellationToken token = default) {
         ArgumentNullException.ThrowIfNull(inputFilter);
         var slots = RefreshSlots();
@@ -363,9 +364,11 @@ public sealed partial class ManualFilterWheelService : IFilterWheelService, IFil
         lock (_gate) {
             connected = !_disposed && _state == EquipmentConnectionState.Connected;
         }
-        if (!connected || target < 0 || target >= slots.Count) {
-            LogFilterChangeSkipped(inputFilter.Name, target);
-            return inputFilter;
+        if (!connected) {
+            throw FilterWheelService.NoFilterChange(inputFilter, EquipmentRefusalCause.NotConnected, "the filter wheel is not connected");
+        }
+        if (target < 0 || target >= slots.Count) {
+            throw FilterWheelService.NoSuchFilter(inputFilter, slots.Count);
         }
         var name = NameAt(slots, target);
         RequestSwap(slots, target);
@@ -622,9 +625,6 @@ public sealed partial class ManualFilterWheelService : IFilterWheelService, IFil
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Manual filter wheel: the user reports '{Name}' (slot {Position}) installed")]
     private partial void LogInstalled(string name, int position);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Filter change to '{Name}' (position {Position}) skipped on the manual filter wheel (not connected or position out of range)")]
-    private partial void LogFilterChangeSkipped(string? name, int position);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Manual filter wheel: reading the filter labels failed; no slots this read")]
     private partial void LogLabelsReadFailed(Exception ex);

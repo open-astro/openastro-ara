@@ -230,13 +230,12 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task Out_of_range_and_unconnected_requests_are_refused_or_skipped() {
+        public async Task Out_of_range_and_unconnected_requests_are_refused() {
             using var wheel = NewWheel();
             var away = await Assert.ThrowsAsync<RefusalException>(() =>
                 wheel.ChangeFilterAsync(new FilterChangeRequestDto(0), null, CancellationToken.None));
             Assert.That(away!.Cause, Is.EqualTo(RefusalCatalog.FilterWheelNotConnected));
-            var skipped = await wheel.ChangeFilter(Filter("L", 0));
-            Assert.That(skipped.Name, Is.EqualTo("L"), "not connected: a logged no-op, like the Alpaca wheel");
+            await Assert.ThrowsAsync<OpenAstroAra.Sequencer.Connections.EquipmentRefusedException>(() => wheel.ChangeFilter(Filter("L", 0)));
 
             await wheel.ConnectAsync(Manual(), null, CancellationToken.None);
             await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>

@@ -55,9 +55,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Dome {
             }
         }
 
-        public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+        public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             if (Validate()) {
-                return domeMediator.EnableFollowing(token);
+                if (!await domeMediator.EnableFollowing(token)) {
+                    throw new SequenceEntityFailedException("The dome could not start to follow the mount.");
+                }
             } else {
                 throw new SequenceItemSkippedException(string.Join(",", Issues));
             }

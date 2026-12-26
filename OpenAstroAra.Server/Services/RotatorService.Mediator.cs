@@ -23,6 +23,7 @@ using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyRotator;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Contracts;
 using System;
 using System.Collections.Generic;
@@ -96,10 +97,10 @@ public sealed partial class RotatorService : IRotatorMediator {
             : MoveBlockingAsync(NormalizeAngle(position), useMechanical: true, ct);
 
     // Relative move: current sky angle + signed offset, normalized.
-    public Task<float> MoveRelative(float position, CancellationToken ct) =>
-        LimitedRotator() is { } limited
+    public async Task<float> MoveRelative(float position, CancellationToken ct) =>
+        await (LimitedRotator() is { } limited
             ? MoveWithinLimitsAsync(limited.Client, limited.Range, position, AskedAngle.Relative, ct)
-            : MoveBlockingAsync(NormalizeAngle(CurrentSkyAngle() + position), useMechanical: false, ct);
+            : MoveBlockingAsync(NormalizeAngle(CurrentSkyAngle() + position), useMechanical: false, ct)).ConfigureAwait(false);
 
     // Pure target helpers: ARA applies no extra offset model headless, so they just normalize the
     // requested angle into [0, 360).
@@ -127,32 +128,28 @@ public sealed partial class RotatorService : IRotatorMediator {
     }
 
     // Base sky angle for a relative move — prefer a fresh DIRECT device read over the §32.4 cache so
-    // the computed absolute target doesn't drift by a polling interval. Falls back to the cache.
+    // the computed absolute target doesn't drift by a polling interval. Falls back to the cache, and is
+    // refused when there is nothing in it either: from a made-up 0 the frame would be turned wrongly.
     // NOTE: this single read runs synchronously on the caller's thread (before the move is offloaded);
     // a slow-but-not-failing HTTP call could briefly block it, bounded by the Alpaca client's socket
     // timeout. Alpaca reads are normally sub-ms and any exception falls back to the cache, so this is
     // an accepted tradeoff (parity with the focuser-mediator temperature read).
     private float CurrentSkyAngle() {
-        var client = _lifecycle.Live;
-        var live = client is not null ? ReadAngle(client, useMechanical: false) : null;
-        if (live is float a) {
+        var client = _lifecycle.Live ?? throw NotConnected();
+        if (ReadAngle(client, useMechanical: false) is float a) {
             return a;
         }
         lock (_gate) {
-            return (float)(_runtime.SkyAngleDeg ?? 0);
+            return (float)(_runtime.SkyAngleDeg ?? throw new EquipmentRefusedException(
+                EquipmentRefusalCause.NotKnown, "The rotator was not turned: it does not say at which angle it is."));
         }
     }
 
+    private static EquipmentRefusedException NotConnected() =>
+        new(EquipmentRefusalCause.NotConnected, "The rotator was not turned: it is not connected.");
+
     private async Task<float> MoveBlockingAsync(float target, bool useMechanical, CancellationToken ct) {
-        if (_lifecycle.IsDisposed) {
-            return 0;
-        }
-        var client = _lifecycle.Live;
-        if (client is null) {
-            // Not connected: the instruction's Validate has already blocked this; defensively report
-            // the cached angle without moving rather than throwing into the sequencer.
-            return CachedAngle(useMechanical);
-        }
+        var client = _lifecycle.Live ?? throw NotConnected();
         try {
             var what = $"rotator move to {target}°";
             await Command.RunAsync(new DeviceCommandRequest(what,
@@ -210,12 +207,6 @@ public sealed partial class RotatorService : IRotatorMediator {
             return useMechanical ? client.MechanicalPosition : client.Position;
         } catch (Exception) {
             return null;
-        }
-    }
-
-    private float CachedAngle(bool useMechanical) {
-        lock (_gate) {
-            return (float)((useMechanical ? _runtime.MechanicalAngleDeg : _runtime.SkyAngleDeg) ?? 0);
         }
     }
 

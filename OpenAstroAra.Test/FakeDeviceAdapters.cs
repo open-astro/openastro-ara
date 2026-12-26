@@ -308,7 +308,9 @@ namespace OpenAstroAra.Test {
             get { ThrowIfReadFails(); return PositionScript is { } script ? script() : (short)1; }
             set { OnSetPosition?.Invoke(value); }
         }
-        public string[] Names => ["L", "R"];
+        /// <summary>The list of filters cannot be read.</summary>
+        public volatile bool NamesFail;
+        public string[] Names => NamesFail ? throw new InvalidOperationException("no names") : ["L", "R"];
         public int[] FocusOffsets => [0, 0];
     }
 
@@ -325,7 +327,7 @@ namespace OpenAstroAra.Test {
         public int MaxStep => 1000;
         public double StepSize => 5;
         public bool TempCompAvailable => true;
-        public bool Absolute => true;
+        public bool Absolute { get; init; } = true;
         /// <summary>When true a move lands at once; by default it changes nothing.</summary>
         public bool MoveLands { get; set; }
         public void Move(int position) { OnMove?.Invoke(position); if (MoveLands) { Volatile.Write(ref _position, position); } }
