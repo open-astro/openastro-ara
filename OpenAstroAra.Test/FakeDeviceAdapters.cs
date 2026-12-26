@@ -220,10 +220,14 @@ namespace OpenAstroAra.Test {
         /// <summary>Where the dome stands, whatever it was told.</summary>
         public double StandsAt { get; init; } = 180;
         public double Azimuth => StandsAt;
-        public ShutterState ShutterStatus => ShutterState.Closed;
+        /// <summary>Answers (or throws) each ShutterStatus read.</summary>
+        public Func<ShutterState> ShutterScript { get; init; } = () => ShutterState.Closed;
+        public ShutterState ShutterStatus => ShutterScript();
         public bool AtHome => false;
-        public bool AtPark => true;
-        public bool CanSetShutter => true;
+        public bool AtPark { get; init; } = true;
+        /// <summary>Answers (or throws) each CanSetShutter read.</summary>
+        public Func<bool> CanSetShutterScript { get; init; } = () => true;
+        public bool CanSetShutter => CanSetShutterScript();
         public bool CanSetAzimuth => true;
         public bool CanSyncAzimuth => true;
         public bool CanPark => true;

@@ -3317,6 +3317,40 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 **Related:** #1847, #1298, #1675, the 2026-12-25 #1847 entry above, ADR 0022
 
+---
+
+## 2026-12-26 — End Night: the warm-up ends early only when the sensor stands still
+
+**Endpoint(s) or area:** when the step `warm_cooler` of End Night, and the warm-up of the unattended shutdown (§58.12), end sooner. No route and no field changes. This corrects the third point of the entry of 2026-12-25 (#1901).
+
+**Decision:** besides the conditions of that entry, the sensor must stay within 0.25 °C for the same two minutes. A sensor that still gets colder, or still creeps up, starts the two minutes again.
+
+**Reasoning:** some drivers report 0 % cooler power while the cooler still works. With the old rule a sensor that got colder counted as "no warmer", and Ara switched the cooler off too early.
+
+**Compatibility:** none needed. The warm-up can take longer, never past its limit of 30 minutes.
+
+**Spec ref:** `OpenAstroAra.Server/Services/ShutdownLadder.cs` (`AsWarmAsTheNight`); test `EndNightServiceTest`.
+
+**Related:** #1901
+
+---
+
+## 2026-12-26 — A start of guiding is refused while the Checklist's Guiding step runs
+
+**Endpoint(s) or area:** the 409 of `POST /api/v1/equipment/guider/start`. No new route and no new cause.
+
+**Decision:** while the Guiding step runs, the start answers `another-routine-running` with `routine` `guiding_step` (ADR 0022). Only this step refuses it. A plan that holds the mount does not: a paused plan can get its guiding back from the guider panel. The other 409 of the route (no guider connected) has no `reason` yet.
+
+**Reasoning:** the step moves the mount, calibrates and starts guiding itself. A start from a panel guided against its slew.
+
+**Compatibility:** the app knew the cause and the routine already. An older app shows the same sentence when a person taps Guide.
+
+**Spec ref:** `Services/GuiderService.cs` (`StartGuidingAsync`), `Services/RigOccupancy.cs` (`GuidingStep`); client `lib/screens/simple/simple_guide_panel.dart` (`SimpleGuideShutter`). Tests `GuiderPanelStartTest`, `CompositionRootSmokeTest`.
+
+**Related:** #1589, #1847, ADR 0022, ADR 0025
+
+---
+
 ## 2026-12-26 — A hand-swapped filter that is asked for again, and the guider's calibration under the Guiding step (#1185)
 
 **Endpoint(s) or area:** `POST /api/v1/equipment/filterwheel/change` and a plan's filter change on the manual filter wheel, with the event `equipment.filter_wheel.manual_swap`; `POST /api/v1/equipment/guider/live/calibration/clear`. No new routes.
