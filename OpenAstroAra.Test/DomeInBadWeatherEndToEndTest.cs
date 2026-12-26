@@ -15,6 +15,7 @@ using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.PlateSolving.Interfaces;
 using OpenAstroAra.Sequencer.Container;
@@ -293,7 +294,7 @@ namespace OpenAstroAra.Test {
             rig.AutoResume = false;
             await StartAsync(withDome: false);
             await rig.WeatherAsync(safe: false);
-            await DomeRigForSafety.UntilAsync(() => gear.Driver.Parked, "the mount to park");
+            await DomeRigForSafety.UntilAsync(() => ((ITelescopeMediator)gear.Mount.Service).GetInfo().AtPark, "the mount to read parked");
             await PausedAsync();
             await rig.WeatherAsync(safe: true);
 
@@ -333,6 +334,23 @@ namespace OpenAstroAra.Test {
             await ResumeAsync();
             await CompletedAsync();
             Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
+        }
+
+        // Safe again before the mount reached its park: it gets there first, and then it leaves it for the plan.
+        [Test]
+        public async Task A_Resume_while_the_mount_still_goes_to_its_park_unparks_it_after_that() {
+            await StartAsync();
+            gear.Driver.ParkTakesMs = 2000;
+            rig.Safety.ResumeDelayFromMinutes = _ => TimeSpan.FromHours(1);
+            await rig.WeatherAsync(safe: false);
+            await PausedAsync();
+            await rig.WeatherAsync(safe: true);
+            await DomeRigForSafety.UntilAsync(() => ((ITelescopeMediator)gear.Mount.Service).GetInfo().Slewing, "the mount to move");
+
+            await ResumeAsync();
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
+            Assert.That(gear.Driver.Parked, Is.False, "the plan does not go on with a mount in its park");
         }
 
         [Test]

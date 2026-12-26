@@ -86,6 +86,8 @@ namespace OpenAstroAra.Test {
         private int _parks, _unparks, _trackingOn;
         /// <summary>The driver takes the unpark and stays in its park.</summary>
         public volatile bool StaysParked;
+        /// <summary>How long the way to its park takes.</summary>
+        public volatile int ParkTakesMs = 300;
         public Action OnUnpark { get; set; } = () => { };
         /// <summary>The unpark it took before is done now.</summary>
         public void IsUnparked() => Volatile.Write(ref _parkedAt, long.MaxValue);
@@ -97,7 +99,7 @@ namespace OpenAstroAra.Test {
                 var parks = fake.Parks;
                 if (parks > _parks) {
                     _parks = parks;
-                    Volatile.Write(ref _parkedAt, Environment.TickCount64 + 300);
+                    Volatile.Write(ref _parkedAt, Environment.TickCount64 + ParkTakesMs);
                     return;
                 }
                 Interlocked.Increment(ref _unparks);

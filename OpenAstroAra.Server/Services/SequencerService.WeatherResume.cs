@@ -36,6 +36,9 @@ public sealed partial class SequencerService {
     /// <summary>How often a Resume looks whether the frame in hand has ended (tests shorten it).</summary>
     internal TimeSpan PauseLandsPollInterval { get; set; } = TimeSpan.FromMilliseconds(500);
 
+    /// <summary>How long a Resume waits for the park that is under way.</summary>
+    private static readonly TimeSpan ParkEndsLimit = TimeSpan.FromMinutes(5);
+
     public Task<IReadOnlyList<Guid>> MarkPausedBehindDomeAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) {
         ArgumentNullException.ThrowIfNull(ids);
         var waiting = new List<Guid>();
@@ -69,9 +72,10 @@ public sealed partial class SequencerService {
         });
     }
 
-    /// <summary>True = a background task brings the mount out of its park and owns the gate; false = it is not parked.</summary>
+    /// <summary>True = a background task brings the mount out of its park and owns the gate; false = it is not parked, nor on
+    /// its way there.</summary>
     private bool TryLeaveTheWeatherPark(Guid id, RunState run, SequenceResumeRequestDto? request) {
-        if (_telescopeResolver?.Invoke() is not { } mount || !StillParked(mount)) {
+        if (_telescopeResolver?.Invoke() is not { } mount || !(StillParked(mount) || MovesNow(mount))) {
             return false;
         }
         if (!run.TryClaimResumeThatWaitsForPause()) {
@@ -81,6 +85,16 @@ public sealed partial class SequencerService {
         RearmTrackingWatchForResume(id);
         _ = Task.Run(() => LeaveTheWeatherParkAsync(id, run, request?.Refocus == true, mount, goesOn), CancellationToken.None);
         return true;
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A mount that cannot be read is treated as one at rest: the unpark itself then says what is wrong. Log-and-recover boundary.")]
+    private static bool MovesNow(ITelescopeMediator mount) {
+        try {
+            return mount.GetInfo() is { Connected: true, Slewing: true };
+        } catch (Exception) {
+            return false;
+        }
     }
 
     private bool TakeOnFromTheWeather(Guid id, RunState run) {
@@ -112,6 +126,11 @@ public sealed partial class SequencerService {
                     run.ReleaseResumeRefinementClaim();
                     return;
                 }
+                await Task.Delay(PauseLandsPollInterval, move.Token).ConfigureAwait(false);
+            }
+            // The weather's park may still be under way: an unpark in the middle of it would be undone by its end.
+            var parking = System.Diagnostics.Stopwatch.GetTimestamp();
+            while (MovesNow(mount) && System.Diagnostics.Stopwatch.GetElapsedTime(parking) < ParkEndsLimit) {
                 await Task.Delay(PauseLandsPollInterval, move.Token).ConfigureAwait(false);
             }
             using var watchEnd = new CancellationTokenSource();
