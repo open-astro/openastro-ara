@@ -46,7 +46,6 @@ namespace OpenAstroAra.Test {
             private readonly TaskCompletionSource _finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
             private readonly ConcurrentQueue<string> _titles = new();
             private int _passes;
-            private bool _guiderGone;
 
             public Rig() {
                 Fake = FakeGuider.Start();
@@ -99,17 +98,10 @@ namespace OpenAstroAra.Test {
                 await DropAsync();
             }
 
-            public async Task LoseTheGuiderForGoodAsync() {
-                if (!_guiderGone) {
-                    _guiderGone = true;
-                    await Fake.DisposeAsync();
-                }
-            }
-
             public async ValueTask DisposeAsync() {
                 LetTheRecoveryFinish();
                 Service.Dispose();
-                await LoseTheGuiderForGoodAsync();
+                await Fake.DisposeAsync();
                 Host.Dispose();
             }
         }
@@ -155,7 +147,7 @@ namespace OpenAstroAra.Test {
             await rig.DropTwiceAsync();
             // The guider is gone, and it is on another machine: nothing to start, so the connect fails at once.
             rig.Service.IsLocalGuiderHostDecision = static (_, _) => Task.FromResult(false);
-            await rig.LoseTheGuiderForGoodAsync();
+            await rig.Fake.GoAwayAsync();
             await rig.Service.ConnectAsync(new GuiderConnectRequestDto(), null, CancellationToken.None);
             Assert.That(await WaitUntilAsync(() => rig.StateAsync().Result == EquipmentConnectionState.Error), Is.True, "the connect failed, and says so");
 

@@ -42,6 +42,7 @@ public sealed class FakeGuider : IAsyncDisposable {
     }
 
     private readonly HeldPort _port;
+    private readonly Socket _listener;
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _acceptLoop;
     private readonly ConcurrentDictionary<Connection, byte> _connections = new();
@@ -53,7 +54,8 @@ public sealed class FakeGuider : IAsyncDisposable {
 
     private FakeGuider(HeldPort port) {
         _port = port;
-        _port.Socket.Listen();
+        _listener = port.Bind();
+        _listener.Listen();
         // PHD2 greets every new connection with Version then an initial AppState.
         _onConnectEvents.Add(PhdEvents.Version());
         _onConnectEvents.Add(PhdEvents.AppState("Stopped"));
@@ -187,7 +189,7 @@ public sealed class FakeGuider : IAsyncDisposable {
         while (!_cts.IsCancellationRequested) {
             Socket client;
             try {
-                client = await _port.Socket.AcceptAsync(_cts.Token).ConfigureAwait(false);
+                client = await _listener.AcceptAsync(_cts.Token).ConfigureAwait(false);
             } catch (OperationCanceledException) {
                 return;
             } catch (SocketException) {
@@ -356,10 +358,14 @@ public sealed class FakeGuider : IAsyncDisposable {
     private static byte[] Frame(JsonObject message) =>
         Encoding.ASCII.GetBytes(message.ToJsonString() + Environment.NewLine);
 
-    /// <inheritdoc />
-    public async ValueTask DisposeAsync() {
+    /// <summary>
+    /// The guider is gone for good: its connections end and a new one is refused. The port stays this fake's until it is
+    /// disposed, so a client that goes on dialing it meets nobody. After <see cref="DisposeAsync"/> it could reach another
+    /// fixture that was given the port.
+    /// </summary>
+    public async Task GoAwayAsync() {
+        _listener.Dispose(); // first: a client that sees its connection end and dials at once is refused already
         await _cts.CancelAsync().ConfigureAwait(false);
-        _port.Dispose();
         try {
             await _acceptLoop.ConfigureAwait(false);
         } catch (OperationCanceledException) {
@@ -374,6 +380,12 @@ public sealed class FakeGuider : IAsyncDisposable {
         } catch (TimeoutException) {
             System.Diagnostics.Trace.TraceWarning("FakeGuider dispose: in-flight handler drain timed out after 10s.");
         }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync() {
+        await GoAwayAsync().ConfigureAwait(false);
+        _port.Dispose();
         _cts.Dispose();
     }
 }

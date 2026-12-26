@@ -18,6 +18,7 @@ using OpenAstroAra.TestHarness.Net;
 using System;
 using System.Collections.Generic;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -53,13 +54,30 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task A_FakeGuider_that_comes_up_later_listens_on_the_port_that_was_held_for_it() {
             using var port = new HeldPort();
-            await Assert.ThrowsAsync<SocketException>(() => ConnectAsync(port.Port), "nothing listens yet");
+            var refused = await Assert.ThrowsAsync<SocketException>(() => ConnectAsync(port.Port), "nothing listens yet");
+            Assert.That(refused!.SocketErrorCode, Is.EqualTo(SocketError.ConnectionRefused));
 
             await using var guider = FakeGuider.Start(port);
 
             Assert.That(guider.Port, Is.EqualTo(port.Port));
             using var client = await ConnectAsync(port.Port).ConfigureAwait(false);
             Assert.That((string?)(await client.ReadEventAsync().ConfigureAwait(false))["Event"], Is.EqualTo("Version"));
+        }
+
+        [Test]
+        public async Task A_FakeGuider_that_goes_away_ends_its_connections_and_keeps_its_port_until_it_is_disposed() {
+            await using var guider = FakeGuider.Start();
+            using var client = await ConnectAsync(guider.Port).ConfigureAwait(false);
+            await client.ReadEventAsync().ConfigureAwait(false);
+
+            await guider.GoAwayAsync().ConfigureAwait(false);
+
+            Assert.That(guider.ConnectionCount, Is.Zero);
+            var refused = await Assert.ThrowsAsync<SocketException>(() => ConnectAsync(guider.Port));
+            Assert.That(refused!.SocketErrorCode, Is.EqualTo(SocketError.ConnectionRefused));
+            // An open connection on this port keeps the system from giving it to anybody who asks for a free one.
+            Assert.That(IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections(),
+                Has.Some.Matches<TcpConnectionInformation>(c => c is { State: TcpState.Established } && c.LocalEndPoint.Port == guider.Port));
         }
 
         [Test]

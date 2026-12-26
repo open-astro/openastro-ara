@@ -86,8 +86,7 @@ namespace OpenAstroAra.Test {
             await svc.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), null, CancellationToken.None).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True, "never reached Connected against the fake guider");
             Assert.That(await WaitUntilAsync(() => fake.ConnectionCount >= 1), Is.True, "event stream never settled");
-            Assert.That(fake.DropConnections(), Is.GreaterThan(0), "expected a live connection to drop");
-            await fake.DisposeAsync().ConfigureAwait(false);
+            await fake.GoAwayAsync().ConfigureAwait(false); // drops the live connection
             Assert.That(await WaitUntilAsync(() => !svc.GetInfo().Connected), Is.True, "the drop never surfaced");
         }
 
@@ -318,7 +317,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_guider_that_did_not_come_back_is_not_reported_while_the_host_goes_down() {
-            var fake = StartFake();
+            await using var fake = StartFake();
             using var host = new HostGoingDown();
             var supervisor = new Mock<IGuiderProcessSupervisor>();
             var notifications = new Mock<INotificationService>();
@@ -491,7 +490,7 @@ namespace OpenAstroAra.Test {
         public async Task Remote_host_recovery_decides_locality_once_per_pass_and_posts_a_Warning() {
             // #1234: the attempts inside one pass used to re-run the decision (interfaces + DNS) each time.
             // PHD2 goes away for good, so a 1.5 s window at 200 ms makes several attempts before giving up.
-            var fake = StartFake();
+            await using var fake = StartFake();
             var supervisor = new Mock<IGuiderProcessSupervisor>();
             var notifications = new Mock<INotificationService>();
             var posted = new System.Collections.Generic.List<NotificationDto>();
@@ -511,8 +510,7 @@ namespace OpenAstroAra.Test {
             Assert.That(await WaitUntilAsync(() => svc.GetInfo().Connected), Is.True, "never reached Connected against the fake guider");
             Assert.That(await WaitUntilAsync(() => fake.ConnectionCount >= 1), Is.True, "event stream never settled");
             Volatile.Write(ref decisions, 0); // count only what the recovery pass decides, whatever the user connect asked
-            Assert.That(fake.DropConnections(), Is.GreaterThan(0), "expected a live connection to drop");
-            await fake.DisposeAsync().ConfigureAwait(false);
+            await fake.GoAwayAsync().ConfigureAwait(false); // drops the live connection
             Assert.That(await WaitUntilAsync(() => !svc.GetInfo().Connected), Is.True, "the drop never surfaced");
 
             Assert.That(await Task.WhenAny(gaveUp.Task, Task.Delay(TimeSpan.FromSeconds(15))).ConfigureAwait(false), Is.SameAs(gaveUp.Task),
@@ -526,7 +524,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_remote_guider_that_never_returns_leaves_a_guider_process_failed_diagnostic() {
-            var fake = StartFake();
+            await using var fake = StartFake();
             var supervisor = new Mock<IGuiderProcessSupervisor>();
             var diagnostics = new Mock<IDiagnosticsService>();
             DiagnosticEventDto? recorded = null;

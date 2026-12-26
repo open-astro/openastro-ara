@@ -60,8 +60,8 @@ namespace OpenAstroAra.Test {
             Environment.SetEnvironmentVariable("OPENASTROARA_PORT", port.Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
             app = Program.BuildApp([], services => {
                 TestHostSeams.Replace(services);
-                // The daemon listens on the socket that holds the port, so nobody can take it in between.
-                services.Configure<SocketTransportOptions>(o => o.CreateBoundListenSocket = _ => port.Socket);
+                // The daemon listens on the port that is held for it, so nobody can take it in between.
+                services.Configure<SocketTransportOptions>(o => o.CreateBoundListenSocket = _ => port.Bind());
             });
             await app.StartAsync();
             http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port.Port}") };
