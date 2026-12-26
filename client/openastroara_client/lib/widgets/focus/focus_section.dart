@@ -64,11 +64,13 @@ class FocusSection extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    title.toUpperCase(),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: AraColors.textSecondary,
-                      letterSpacing: 1.1,
+                  Flexible(
+                    child: Text(
+                      title.toUpperCase(),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: AraColors.textSecondary,
+                        letterSpacing: 1.1,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 2),
@@ -117,7 +119,7 @@ class FocusSection extends StatelessWidget {
                   children: [words, const SizedBox(height: 12), actions],
                 );
               }
-              // The actions take their natural width (up to 60 %) so they stay
+              // The actions take their natural width (up to 65 %) so they stay
               // on one line at the right; the words wrap in what is left.
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
@@ -125,7 +127,7 @@ class FocusSection extends StatelessWidget {
                   Expanded(child: words),
                   const SizedBox(width: 16),
                   ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: c.maxWidth * 0.6),
+                    constraints: BoxConstraints(maxWidth: c.maxWidth * 0.65),
                     child: actions,
                   ),
                 ],
@@ -320,9 +322,11 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return SizedBox(
-      height: height,
+    // At least [height]: large text makes the box grow, not run out of it.
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: height),
       child: Center(
+        heightFactor: 1,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

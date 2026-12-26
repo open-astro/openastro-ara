@@ -349,10 +349,15 @@ class MainFocusMethodSelector extends ConsumerWidget {
       child: SegmentedButton<MainFocusMethod>(
         segments: [
           // Each label stays on one line: on a narrow card it shrinks, and is not cut.
-          ButtonSegment(value: MainFocusMethod.autofocus, label: FittedBox(fit: BoxFit.scaleDown, child: Text(context.l10n.focusAutofocus))),
-          ButtonSegment(value: MainFocusMethod.bahtinov, label: FittedBox(fit: BoxFit.scaleDown, child: Text(context.l10n.focusMethodBahtinov))),
+          for (final (value, label) in [
+            (MainFocusMethod.autofocus, context.l10n.focusAutofocus),
+            (MainFocusMethod.bahtinov, context.l10n.focusMethodBahtinov),
+          ])
+            ButtonSegment(value: value, label: FittedBox(fit: BoxFit.scaleDown, child: Text(label, softWrap: false))),
         ],
         selected: {method},
+        // The check mark would take the room of the picked label.
+        showSelectedIcon: false,
         style: const ButtonStyle(visualDensity: VisualDensity.compact),
         onSelectionChanged: locked
             ? null

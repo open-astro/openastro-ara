@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +20,7 @@ import 'package:openastroara/widgets/focus/bahtinov_focus_card.dart';
 import 'package:openastroara/widgets/focus/focusing_pane.dart';
 import 'package:openastroara/widgets/focus/guide_focus_card.dart' show TurnAdvice;
 
+import '../../support/real_fonts.dart';
 import '../../support/screen_words.dart';
 
 class _StubAutofocus extends AutofocusLiveNotifier {
@@ -468,17 +470,6 @@ void main() {
       ]);
     });
 
-    testWidgets('the method picker cuts neither label on a phone-wide card in Brazilian Portuguese', (t) async {
-      await t.pumpWidget(_harness(locale: pt, width: 390, bahtinov: BahtinovFocusLive(status: _running([2.5]), frame: picture, frameSeq: 1)));
-      await t.pump();
-      final picker = find.byType(MainFocusMethodSelector);
-      final oneLine = t.getRect(find.text('1 s')).height;
-      for (final label in ['Foco automático', 'Máscara de Bahtinov']) {
-        final text = find.descendant(of: picker, matching: find.text(label));
-        expect(t.getRect(text).height, lessThanOrEqualTo(oneLine), reason: '$label on one line');
-      }
-    });
-
     testWidgets('each Bahtinov notice is in Brazilian Portuguese', (t) async {
       await t.pumpWidget(_harness(locale: pt, bahtinov: BahtinovFocusLive(status: _running([2.5], active: false), finished: true)));
       await t.pump();
@@ -506,25 +497,63 @@ void main() {
       ]);
     });
 
-    for (final (width, height) in const [(1280 - 362, 640 - 104), (390, 3200)]) {
-      testWidgets('a live readout still fits a $width px card in Brazilian Portuguese', (t) async {
+    // Sizes on the page need the letters the app draws. This group stays the last of the file: the font it loads stays.
+    group('with real letters', () {
+      setUpAll(loadRealFonts);
+
+      final live = BahtinovFocusLive(status: _running([1.2, 1.2, 1.2, -0.6, -0.6, -0.6]), frame: picture, frameSeq: 6, overlay: overlay);
+      // The pane of Standard on an upright iPad mini: 744 px less the rail and the checklist.
+      const narrow = 382.0;
+
+      Future<void> show(WidgetTester t, {required double width, required double height, double textScale = 1, FocuserStatus? focuser,
+          BahtinovFocusLive bahtinov = BahtinovFocusLive.idle}) async {
         t.view.physicalSize = Size(width + 362, height + 104);
         t.view.devicePixelRatio = 1;
         addTearDown(t.view.reset);
-        await t.pumpWidget(_harness(
-          locale: pt,
-          width: width.toDouble(),
-          height: height.toDouble(),
-          bahtinov: BahtinovFocusLive(status: _running([1.2, 1.2, 1.2, -0.6, -0.6, -0.6]), frame: picture, frameSeq: 6, overlay: overlay),
-        ));
+        t.platformDispatcher.textScaleFactorTestValue = textScale;
+        addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+        await t.pumpWidget(_harness(locale: pt, width: width, height: height, focuser: focuser, bahtinov: bahtinov));
         await t.pump();
-        expect(find.text('DESVIO DA ESPÍCULA'), findsOneWidget);
-        expect(t.takeException(), isNull);
-        final scroll = t.state<ScrollableState>(
-            find.descendant(of: find.byType(FitPane), matching: find.byType(Scrollable)).first);
-        expect(scroll.position.maxScrollExtent, 0);
+        await t.pump();
+      }
+
+      testWidgets('the method picker keeps both labels readable on one line on a narrow card in Brazilian Portuguese', (t) async {
+        for (final textScale in const [1.0, 2.0]) {
+          await show(t, width: narrow, height: 3200, textScale: textScale, bahtinov: live);
+          final picker = find.byType(MainFocusMethodSelector);
+          expect(t.getSize(picker).height, lessThanOrEqualTo(48), reason: 'no empty block at $textScale x text');
+          for (final label in ['Foco automático', 'Máscara de Bahtinov']) {
+            final text = find.descendant(of: picker, matching: find.text(label));
+            final line = t.renderObject<RenderParagraph>(text);
+            expect(line.size.width, greaterThanOrEqualTo(line.getMaxIntrinsicWidth(double.infinity)), reason: '$label is whole');
+            final drawn = 14 * textScale * t.getRect(text).height / line.size.height;
+            expect(drawn, greaterThanOrEqualTo(11), reason: '$label at $textScale x text: 11 px is the smallest label of DESIGN.md');
+          }
+          await t.pumpWidget(const SizedBox());
+        }
       });
-    }
+
+      for (final (page, focuser, bahtinov) in [('live Bahtinov', null, live), ('empty autofocus', _focuser(), BahtinovFocusLive.idle)]) {
+        testWidgets('the $page page has room for text twice as large on a narrow card in Brazilian Portuguese', (t) async {
+          await show(t, width: narrow, height: 1029, textScale: 2, focuser: focuser, bahtinov: bahtinov);
+          expect(find.text('TELESCÓPIO PRINCIPAL'), findsOneWidget);
+          expect(find.text('Nenhum foco automático ainda'), focuser == null ? findsNothing : findsOneWidget);
+          expect(t.takeException(), isNull);
+        });
+      }
+
+      for (final (width, height) in const [(1280.0 - 362, 640.0 - 104), (390.0, 3200.0)]) {
+        testWidgets('a live readout still fits a ${width.toInt()} px card in Brazilian Portuguese, focuser connected', (t) async {
+          await show(t, width: width, height: height, focuser: _focuser(), bahtinov: live);
+          expect(find.text('DESVIO DA ESPÍCULA'), findsOneWidget);
+          expect(find.textContaining('Focalizador em 12000'), findsOneWidget);
+          expect(t.takeException(), isNull);
+          final scroll = t.state<ScrollableState>(
+              find.descendant(of: find.byType(FitPane), matching: find.byType(Scrollable)).first);
+          expect(scroll.position.maxScrollExtent, 0);
+        });
+      }
+    });
   });
 }
 
