@@ -23037,7 +23037,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get refusalGuideCameraInUse =>
-      'Essa é a câmera de guia, e o guiador a está usando. Dois programas na mesma câmera quebram a guiagem. Escolha outra câmera ou desconecte o guiador primeiro. Para focar a câmera de guia, use o foco ao vivo dela.';
+      'Essa é a câmera de guiagem, e o Guia a está usando. Dois programas na mesma câmera quebram a guiagem. Escolha outra câmera ou desconecte o Guia primeiro. Para focar a câmera de guiagem, use o foco ao vivo dela.';
 
   @override
   String get refusalOffsetCalibrationNotRunning =>
