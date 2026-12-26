@@ -4,11 +4,7 @@ import 'dart:math' as math;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
-import 'package:flutter/services.dart'
-    show
-        FilteringTextInputFormatter,
-        LengthLimitingTextInputFormatter,
-        LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
@@ -43,6 +39,7 @@ import '../../models/sequence/sequence_summary.dart';
 import '../../state/stats/server_internal_state_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
+import '../../util/typed_number.dart';
 import '../../state/focus/autofocus_live_state.dart';
 import '../../state/focus/bahtinov_focus_state.dart';
 import '../../state/focus/filter_offset_calibration_state.dart';
@@ -1468,7 +1465,7 @@ class _SimpleCountFieldState extends State<SimpleCountField> {
   }
 
   void _typed(String t) {
-    final n = int.tryParse(t);
+    final n = context.l10n.readWhole(t);
     if (n != null && n >= widget.min) _set(n);
   }
 
@@ -1550,10 +1547,7 @@ class _SimpleCountFieldState extends State<SimpleCountField> {
     enabled: enabled,
     keyboardType: TextInputType.number,
     textInputAction: TextInputAction.done,
-    inputFormatters: [
-      FilteringTextInputFormatter.digitsOnly,
-      LengthLimitingTextInputFormatter('${widget.max}'.length),
-    ],
+    inputFormatters: NumberInput.count(widget.max),
     style: kSimpleText.copyWith(
       color: dim,
       fontFeatures: const [FontFeature.tabularFigures()],

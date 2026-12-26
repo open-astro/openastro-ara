@@ -30,8 +30,7 @@ namespace OpenAstroAra.Server.Services.Equipment;
 
 /// <summary>
 /// §38k-11 — headless no-op stub for <see cref="IGuiderMediator"/>.
-/// Same pattern as <see cref="HeadlessSafetyMonitorMediator"/> and
-/// <see cref="HeadlessTelescopeMediator"/>: every operation returns a
+/// Same pattern as <see cref="HeadlessTelescopeMediator"/>: every operation returns a
 /// "not connected" / "didn't succeed" sentinel; events declared but
 /// never fired.
 ///

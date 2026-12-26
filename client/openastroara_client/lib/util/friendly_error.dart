@@ -124,6 +124,14 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     RefusalCause.offsetCalibrationRelativeFocuser =>
       l.focusOffsetsNeedsAbsoluteFocuser,
     RefusalCause.offsetCalibrationNoFilter => l.focusOffsetsPickOne,
+    RefusalCause.notManualFilterWheel => l.refusalNotManualFilterWheel,
+    RefusalCause.manualWheelNoFilters => l.refusalManualWheelNoFilters,
+    RefusalCause.guideCameraInUse => l.refusalGuideCameraInUse,
+    RefusalCause.offsetCalibrationNotRunning =>
+      l.refusalOffsetCalibrationNotRunning,
+    RefusalCause.offsetCalibrationNoResults =>
+      l.refusalOffsetCalibrationNoResults,
+    RefusalCause.autofocusNotRunning => l.refusalAutofocusNotRunning,
     RefusalCause.belowHorizonLimit => l.refusalBelowHorizonLimit(
       _degrees(r.parameters['altitude_deg']),
       _degrees(r.parameters['limit_deg']),

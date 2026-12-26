@@ -72,7 +72,7 @@ import 'package:openastroara/widgets/equipment/guider_chip.dart' show guiderStat
 import 'package:openastroara/widgets/equipment_chip.dart' show EquipmentChipHideDisconnected;
 import 'package:openastroara/state/app_locale_state.dart';
 import 'package:openastroara/services/equipment_driver_api.dart';
-import 'package:openastroara/services/guider_api.dart' show GuideStartFailed, GuiderClient;
+import 'package:openastroara/services/guider_api.dart' show GuiderClient;
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/services/dso_catalog_service.dart';
 import 'package:openastroara/state/sky_atlas/dso_catalog_state.dart';
@@ -633,6 +633,25 @@ class _ChoosingMount extends _Mount {
   Future<bool> connect(DiscoveredDevice device) async {
     picked.add(device.name);
     return true;
+  }
+}
+
+/// A camera the rig refuses to connect as the main one: the guider uses it.
+class _RefusedCamera extends _Camera {
+  _RefusedCamera() : super(EquipmentConnectionState.disconnected);
+
+  @override
+  Future<bool> connect(DiscoveredDevice device) async {
+    final request = RequestOptions(path: '/camera/connect');
+    throw DioException.badResponse(
+      statusCode: 409,
+      requestOptions: request,
+      response: Response(requestOptions: request, statusCode: 409, data: {
+        'reason': 'guide-camera-in-use',
+        'title': 'The guider is using that camera',
+        'detail': "The rig's English sentence.",
+      }),
+    );
   }
 }
 
@@ -5071,6 +5090,30 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
+  // #1847 — the raw 409 as the camera's API passes it on.
+  testWidgets("a guide camera picked as the main camera is refused in the app's own words", (tester) async {
+    const device = DiscoveredDevice(
+      deviceType: EquipmentDeviceType.camera, name: 'Mini', uniqueId: 'cam-1', alpacaDeviceNumber: 1,
+      hostName: 'rig', ipAddress: 'rig', ipPort: 32323, useHttps: false,
+    );
+    final c = await _pump(tester, const Size(1024, 768), linkUp: true, server: const AraServer(hostname: 'test', port: 1), gear: [
+      cameraStatusProvider.overrideWith(_RefusedCamera.new),
+      equipmentDiscoveryApiFactoryProvider.overrideWithValue((server) => _Discovery(server, const [device])),
+    ]);
+    await _openSection(tester, 'Devices');
+    await tester.ensureVisible(find.byKey(const Key('simple-gear-camera-choose')));
+    await tester.tap(find.byKey(const Key('simple-gear-camera-choose')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Mini'));
+    await tester.tap(find.text('Mini'));
+    await tester.pumpAndSettle();
+    expect(c.read(simpleMessagesProvider).map((m) => m.detail),
+        contains(lookupAppLocalizations(const Locale('en')).refusalGuideCameraInUse));
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+    await tester.pump(const Duration(seconds: 5));
+  });
+
   testWidgets('a connected device offers no Choose', (tester) async {
     await _pump(tester, const Size(1024, 768), linkUp: true, gear: [
       mountProvider.overrideWith(() => _Mount(EquipmentConnectionState.connected)),
@@ -6706,17 +6749,6 @@ void main() {
   testWidgets('with the rig link up there is no Connect to your rig card (#1559)', (tester) async {
     await _pump(tester, const Size(1024, 768), linkUp: true);
     expect(find.byKey(const Key('simple-rig-card')), findsNothing);
-  });
-
-  testWidgets("a Guider start that fails during calibration shows the error pill with the Guider's reason, on Preview too (#1756)", (tester) async {
-    final c = await _pump(tester, const Size(1024, 768), linkUp: true);
-    expect(c.read(simpleShowingProvider), SimpleModeScreen.preview);
-    c.read(guideStartLateFailureProvider.notifier).report(const GuideStartFailed('Calibration failed: star did not move enough'));
-    await tester.pump();
-    final pill = c.read(simpleMessagesProvider).single;
-    expect(pill.kind, SimpleMessageKind.error);
-    expect(pill.title, contains('Calibration failed: star did not move enough'));
-    expect(pill.origin, SimpleStatusOrigin.guide);
   });
 
   testWidgets('a cooler that does not respond shows one amber camera pill, and responding takes it away (#2076)', (tester) async {

@@ -254,7 +254,8 @@ public sealed partial class SqliteNotificationService : INotificationService {
         Justification = "Escalation is a best-effort decoration at the notification chokepoint: a profile-store or almanac fault must degrade to the original severity, never block the notification being reported. CA1031's log-and-recover boundary applies.")]
     private NotificationDto EscalateIfUnattended(NotificationDto notification) {
         try {
-            if (_profiles is null || !UnattendedSeverity.IsEquipmentImpacting(notification.Category)) {
+            if (_profiles is null || !UnattendedSeverity.IsEquipmentImpacting(notification.Category)
+                    || notification.RelatedEntityId == NotificationConditions.SkyFlatsOtherPlan) { // #1185: nothing went wrong
                 return notification;
             }
             var safety = _profiles.GetSafetyPolicies();

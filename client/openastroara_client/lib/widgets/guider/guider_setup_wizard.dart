@@ -459,7 +459,7 @@ class _GuiderSetupWizardState extends ConsumerState<GuiderSetupWizard> {
               value: draft.guidePixelSize == 0 ? '' : '${draft.guidePixelSize}',
               hint: 'e.g. 2.9 for an ASI290MM Mini',
               onChanged: (s) {
-                final v = double.tryParse(s.trim());
+                final v = context.l10n.readNumber(s);
                 if (v != null && v >= 0) {
                   _pixelSizeFromDriver = false;
                   _edit((d) => d.copyWith(guidePixelSize: v));

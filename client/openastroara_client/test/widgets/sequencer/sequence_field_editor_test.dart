@@ -252,16 +252,94 @@ void main() {
           '12.3');
     });
 
-    testWidgets('an integer field also drops the decimal point',
+    testWidgets('an integer field joins no digits around a decimal sign',
         (tester) async {
-      // Gain is an integer: a '.' could only parse to nothing and silently
-      // drop the edit, so it never reaches the field.
-      await _pump(tester, detail: sampleDetail(), select: const [3]);
-      await tester.enterText(fieldFor('Gain'), '-1.5');
+      final c = await _pump(tester, detail: sampleDetail(), select: const [3]);
+      final gain = fieldFor('Gain');
+      String shown() => tester.widget<TextField>(gain).controller!.text;
+      await tester.enterText(gain, '120');
       await tester.pump();
-      expect(
-          tester.widget<TextField>(fieldFor('Gain')).controller!.text, '-15');
+      for (final text in ['1,5', '1.5']) {
+        await tester.enterText(gain, text);
+        await tester.pump();
+        expect(shown(), text);
+        expect(_nodeAt(c, [3])['Gain'], 120, reason: 'no 15 from "$text"');
+      }
+      // Left as it is, the field shows what the plan holds.
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pump();
+      expect(shown(), '120');
     });
+
+    testWidgets('a decimal comma is a decimal sign, and stays as typed',
+        (tester) async {
+      final c = await _pump(tester, detail: sampleDetail(), select: const [3]);
+      final exposure = fieldFor('ExposureTime');
+      for (final (text, seconds) in [
+        ('2', 2.0),
+        ('2,', 2.0),
+        ('2,5', 2.5),
+        ('0,75', 0.75),
+        ('1,000', 1000.0),
+      ]) {
+        await tester.enterText(exposure, text);
+        await tester.pump();
+        expect(_nodeAt(c, [3])['ExposureTime'], seconds, reason: text);
+        expect(tester.widget<TextField>(exposure).controller!.text, text);
+      }
+    });
+
+    testWidgets('a light level in ADU has thousands', (tester) async {
+      const skyFlat =
+          'OpenAstroAra.Sequencer.SequenceItem.FlatDevice.SkyFlats, OpenAstroAra.Sequencer';
+      final c = await _pump(tester, detail: _detailWith(skyFlat), select: const [0]);
+      for (final (field, text, value) in [
+        ('TargetAdu', '24,500', 24500.0),
+        ('StopAtMaxAdu', '48,000', 48000.0),
+        ('StopAtMinAdu', '4,500', 4500.0),
+        ('MinExposureSec', '1,125', 1.125),
+      ]) {
+        final box = find.descendant(
+          of: find.byKey(ValueKey('0/$field')),
+          matching: find.byType(TextField),
+        );
+        await tester.ensureVisible(box);
+        await tester.enterText(box, text);
+        await tester.pump();
+        expect(_nodeAt(c, [0])[field], value, reason: field);
+      }
+    });
+
+    for (final (step, field) in [
+      ('Platesolving.CenterAndRotate', 'PositionAngle'),
+      ('Rotator.MoveRotatorMechanical', 'MechanicalPosition'),
+      ('Camera.CoolCamera', 'Temperature'),
+    ]) {
+      testWidgets('$field has no thousands', (tester) async {
+        final c = await _pump(
+          tester,
+          detail: _detailWith(
+            'OpenAstroAra.Sequencer.SequenceItem.$step, OpenAstroAra.Sequencer',
+          ),
+          select: const [0],
+        );
+        for (final (text, value) in [
+          ('45,1', 45.1),
+          ('45,125', 45.125),
+          ('-45,125', -45.125),
+        ]) {
+          await tester.enterText(
+            find.descendant(
+              of: find.byKey(ValueKey('0/$field')),
+              matching: find.byType(TextField),
+            ),
+            text,
+          );
+          await tester.pump();
+          expect(_nodeAt(c, [0])[field], value, reason: text);
+        }
+      });
+    }
   });
 
   testWidgets('the Annotation note field grows to multiple lines',
@@ -406,18 +484,66 @@ void main() {
       expect(decM.enabled, isFalse);
     });
 
-    testWidgets('a second decimal point is rejected, not blanked', (tester) async {
+    testWidgets('a second decimal sign makes no number of it: the last one stays',
+        (tester) async {
       final c = await _pump(tester, detail: _detailWith(_slew), select: const [0]);
       final dec = find.byKey(const Key('Coordinates_dec_s'));
+      String shown() => tester
+          .widget<TextField>(
+              find.descendant(of: dec, matching: find.byType(TextField)))
+          .controller!
+          .text;
       await tester.enterText(dec, '30.5'); // valid
       await tester.pump();
-      expect((_nodeAt(c, [0])['Coordinates'] as Map)['DecSeconds'], 30.5);
-      // A would-be second dot is rejected: the field keeps '30.5', not blank.
-      await tester.enterText(dec, '30.5.');
+      for (final text in ['30.5.', '30.5.1', '30,5,1']) {
+        await tester.enterText(dec, text);
+        await tester.pump();
+        expect(shown(), text);
+        expect((_nodeAt(c, [0])['Coordinates'] as Map)['DecSeconds'], 30.5);
+      }
+      FocusManager.instance.primaryFocus!.unfocus();
       await tester.pump();
-      final f = tester.widget<TextField>(
-          find.descendant(of: dec, matching: find.byType(TextField)));
-      expect(f.controller!.text, '30.5');
+      expect(shown(), '30.5');
+    });
+
+    testWidgets('the seconds take a decimal comma, and typing goes on behind it',
+        (tester) async {
+      final c = await _pump(tester, detail: _detailWith(_slew), select: const [0]);
+      final dec = find.byKey(const Key('Coordinates_dec_s'));
+      for (final (text, seconds) in [
+        ('3', 3.0),
+        ('30', 30.0),
+        ('30,', 30.0),
+        ('30,2', 30.2),
+        ('30,25', 30.25),
+      ]) {
+        await tester.enterText(dec, text);
+        await tester.pump();
+        expect((_nodeAt(c, [0])['Coordinates'] as Map)['DecSeconds'], seconds);
+        final f = tester.widget<TextField>(
+            find.descendant(of: dec, matching: find.byType(TextField)));
+        expect(f.controller!.text, text, reason: 'not rewritten mid-way');
+      }
+    });
+
+    testWidgets('the seconds of a coordinate have no thousands', (tester) async {
+      final c = await _pump(tester, detail: _detailWith(_slew), select: const [0]);
+      for (final (key, field) in [('ra_s', 'RASeconds'), ('dec_s', 'DecSeconds')]) {
+        final box = find.byKey(Key('Coordinates_$key'));
+        for (var i = 1; i <= '17,312'.length; i++) {
+          await tester.enterText(box, '17,312'.substring(0, i));
+          await tester.pump();
+        }
+        expect((_nodeAt(c, [0])['Coordinates'] as Map)[field], 17.312);
+        expect(
+          tester
+              .widget<TextField>(
+                  find.descendant(of: box, matching: find.byType(TextField)))
+              .controller!
+              .text,
+          '17,312',
+        );
+      }
     });
 
     testWidgets('a trailing decimal point does not snap the field mid-edit',
@@ -426,13 +552,13 @@ void main() {
       final dec = find.byKey(const Key('Coordinates_dec_s'));
       await tester.enterText(dec, '30.5');
       await tester.pump();
-      // Backspace to '30.' (mid-edit) — must NOT commit 30.0 or rewrite to '30'.
+      // Backspace to '30.' (mid-edit) — that is 30, and stays as typed.
       await tester.enterText(dec, '30.');
       await tester.pump();
       final f = tester.widget<TextField>(
           find.descendant(of: dec, matching: find.byType(TextField)));
       expect(f.controller!.text, '30.'); // field left as-is
-      expect((_nodeAt(c, [0])['Coordinates'] as Map)['DecSeconds'], 30.5); // model unchanged
+      expect((_nodeAt(c, [0])['Coordinates'] as Map)['DecSeconds'], 30.0);
     });
 
     testWidgets('an out-of-range loaded seconds value displays clamped (not 60)',
@@ -880,6 +1006,34 @@ void main() {
   });
 
   group('container triggers editor', () {
+    for (final (name, type, field, text, value) in [
+      ('temperature', autofocusAfterTempChangeType, 'Amount', '1,500', 1.5),
+      ('HFR', autofocusAfterHfrIncreaseType, 'Amount', '7,125', 7.125),
+      ('drift', centerAfterDriftType, 'DistanceArcMinutes', '2,250', 2.25),
+      ('exposure guard', unguidedExposureGuardType, 'MaxExposure', '1,200', 1200.0),
+    ]) {
+      testWidgets('trigger $name: a comma has thousands only in seconds', (
+        tester,
+      ) async {
+        final c = await _pump(tester, detail: sampleDetail(), select: const []);
+        final trigger = triggerForType(type)!;
+        c.read(sequenceEditorProvider.notifier).addTriggerTo(const [], trigger);
+        await tester.pump();
+        final label = trigger.fields.firstWhere((f) => f.key == field).label;
+        await tester.enterText(
+          find.descendant(
+            of: find
+                .ancestor(of: find.text(label), matching: find.byType(Column))
+                .first,
+            matching: find.byType(TextField),
+          ),
+          text,
+        );
+        await tester.pump();
+        expect(triggersOf(_nodeAt(c, const [])).single[field], value);
+      });
+    }
+
     testWidgets('shows the Triggers header and empty state for a bare container',
         (tester) async {
       await _pump(tester, detail: sampleDetail(), select: const []);

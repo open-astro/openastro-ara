@@ -416,11 +416,12 @@ public sealed partial class EndNightService : IDisposable {
         },
         summary.Length == 0 ? "End Night ran; there was nothing to do." : summary.Trim());
 
-    /// <summary>The host stays on although the person chose otherwise, and may have walked away: critical, so it also goes
+    /// <summary>The rig is not at rest as the person chose, and they may have walked away: critical, so it also goes
     /// to the push channels.</summary>
     private Task<(string State, string? Detail)> NotifyStoppedAsync(Ask ask, string why) => PostAsync(
         NotificationSeverity.Critical,
-        ask.RestartHost ? "The rig's computer did not restart" : "The rig's computer stays on",
+        ask.RestartHost ? "The rig's computer did not restart"
+            : ask.ShutDownHost ? "The rig's computer stays on" : "End Night stopped before its last step",
         why);
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",

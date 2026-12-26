@@ -15,7 +15,7 @@
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -27,13 +27,13 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Sequencer.SequenceItem.SafetyMonitor {
 
     public class WaitUntilSafe : SequenceItem, IValidatable {
-        private ISafetyMonitorMediator safetyMonitorMediator;
+        private readonly ISafetyMonitorRole safetyMonitor;
 
-        public WaitUntilSafe(ISafetyMonitorMediator safetyMonitorMediator) {
-            this.safetyMonitorMediator = safetyMonitorMediator;
+        public WaitUntilSafe(ISafetyMonitorRole safetyMonitor) {
+            this.safetyMonitor = safetyMonitor;
         }
 
-        private WaitUntilSafe(WaitUntilSafe cloneMe) : this(cloneMe.safetyMonitorMediator) {
+        private WaitUntilSafe(WaitUntilSafe cloneMe) : this(cloneMe.safetyMonitor) {
             CopyMetaData(cloneMe);
         }
 
@@ -65,12 +65,12 @@ namespace OpenAstroAra.Sequencer.SequenceItem.SafetyMonitor {
 
         public bool Validate() {
             var i = new List<string>();
-            var info = safetyMonitorMediator.GetInfo();
+            var reading = safetyMonitor.GetReading();
 
-            if (!info.Connected) {
+            if (reading == SafetyReading.NotConnected) {
                 i.Add(Loc.Instance["LblSafetyMonitorNotConnected"]);
             } else {
-                IsSafe = info.IsSafe;
+                IsSafe = reading == SafetyReading.Safe;
             }
 
             Issues = i;
@@ -82,14 +82,12 @@ namespace OpenAstroAra.Sequencer.SequenceItem.SafetyMonitor {
         }
 
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            var info = safetyMonitorMediator.GetInfo();
-            IsSafe = info.Connected && info.IsSafe;
+            IsSafe = safetyMonitor.GetReading() == SafetyReading.Safe;
             while (!IsSafe) {
                 progress?.Report(new ApplicationStatus() { Status = Loc.Instance["Lbl_SequenceItem_SafetyMonitor_WaitUntilSafe_Waiting"] });
                 await CoreUtil.Wait(WaitInterval, token: token);
 
-                info = safetyMonitorMediator.GetInfo();
-                IsSafe = info.Connected && info.IsSafe;
+                IsSafe = safetyMonitor.GetReading() == SafetyReading.Safe;
             }
         }
     }

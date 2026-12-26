@@ -22,6 +22,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
@@ -142,6 +143,26 @@ namespace OpenAstroAra.Test {
             using var json = System.Text.Json.JsonDocument.Parse(body);
             Assert.That(json.RootElement.GetProperty("reason").GetString(), Is.EqualTo("no-target-in-hand"));
             Assert.That(json.RootElement.GetProperty("title").GetString(), Is.EqualTo("The plan is not on a target"));
+        }
+
+        /// <summary>#1847 — the filter wheel and the focus routines on a rig where nothing is connected and nothing runs, over
+        /// the real pipeline.</summary>
+        [TestCase("equipment/filterwheel/change", "filter-wheel-not-connected", "No filter wheel is connected")]
+        [TestCase("equipment/filterwheel/installed", "not-manual-filter-wheel", "The manual filter wheel is not in use")]
+        [TestCase("equipment/filterwheel/swap/cancel", "not-manual-filter-wheel", "The manual filter wheel is not in use")]
+        [TestCase("equipment/filterwheel/offsets/calibration/cancel", "offset-calibration-not-running", "No focus offset calibration is running")]
+        [TestCase("equipment/filterwheel/offsets/calibration/save", "offset-calibration-no-results", "No finished focus offset calibration")]
+        [TestCase("equipment/filterwheel/offsets/calibration/discard", "offset-calibration-no-results", "No finished focus offset calibration")]
+        [TestCase("autofocus/cancel", "autofocus-not-running", "No autofocus is running")]
+        public async Task A_filter_wheel_or_focus_command_with_nothing_to_act_on_answers_its_reason_and_a_human_title_over_HTTP(string path, string reason, string title) {
+            using var content = path.EndsWith("/change", StringComparison.Ordinal) || path.EndsWith("/installed", StringComparison.Ordinal)
+                ? JsonContent.Create(new { position = 0 }) : null;
+            using var response = await http.PostAsync(new Uri($"/api/v1/{path}", UriKind.Relative), content);
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.That((int)response.StatusCode, Is.EqualTo(409), body);
+            using var json = System.Text.Json.JsonDocument.Parse(body);
+            Assert.That(json.RootElement.TryGetProperty("reason", out var said) ? said.GetString() : null, Is.EqualTo(reason), body);
+            Assert.That(json.RootElement.GetProperty("title").GetString(), Is.EqualTo(title));
         }
 
         /// <summary>The rig setup over HTTP: snake_case fields, the section's ETag rule, and a 400 with a sentence.</summary>

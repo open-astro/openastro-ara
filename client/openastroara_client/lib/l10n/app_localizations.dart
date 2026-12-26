@@ -10398,11 +10398,53 @@ abstract class AppLocalizations {
   /// **'The flats wait for twilight and use the sky.'**
   String get calibrationLightSkyNote;
 
+  /// At every place that offers twilight sky flats, after a sentence that says when they start: the telescope will move, and where it will point. {direction} is a whole word from compassWord. Ara never unparks the mount for flats
+  ///
+  /// In en, this message translates to:
+  /// **'The telescope moves then: it points {altitude}° up, toward the {direction}. If the mount is parked, unpark it first.'**
+  String calibrationSkyMoves(int altitude, String direction);
+
+  /// As calibrationSkyMoves, while the place in the settings is not read from the rig yet
+  ///
+  /// In en, this message translates to:
+  /// **'The telescope moves then. If the mount is parked, unpark it first.'**
+  String get calibrationSkyMovesUnread;
+
+  /// Standard's question at the start of a run, 'Capture calibration frames tonight?'. calibrationSkyMoves follows it
+  ///
+  /// In en, this message translates to:
+  /// **'When this sequence completes, Ara can take matching flats from tonight\'s session: every filter at tonight\'s focus, gain and offset. Panel flats start by themselves at the end (light your panel when notified). When the run ends after sunrise, it is too late for sky flats and Ara does not take them. Otherwise they start by themselves at the next dawn.'**
+  String get calibrationAfterRunQuestion;
+
+  /// Settings, Calibration: what the setting 'Capture calibration after a sequence' does. calibrationSkyMoves follows it
+  ///
+  /// In en, this message translates to:
+  /// **'When a sequence completes, Ara can take matching flats from that night\'s own session: every filter at the night\'s focus, gain and offset. \"Ask\" asks once at each sequence start. Panel flats start by themselves when the run ends (light your panel when notified). When the run ends after sunrise, it is too late for sky flats and Ara does not take them. Otherwise they start by themselves at the next dawn.'**
+  String get calibrationAfterRunAbout;
+
   /// The calibration run's first step with no flat panel: the question its pill asks before the flats
   ///
   /// In en, this message translates to:
   /// **'Put the screen or light box over the scope, then press Resume to take the flats.'**
   String get calibrationLightPrompt;
+
+  /// Build dark library: label of the list of exposures. A language that writes 0,5 with a comma asks for a semicolon between the numbers
+  ///
+  /// In en, this message translates to:
+  /// **'Exposures (s, comma-separated)'**
+  String get calibrationDarkExposures;
+
+  /// Build dark library: the list of exposures cannot be read. The sign between the numbers is the one calibrationDarkExposures asks for
+  ///
+  /// In en, this message translates to:
+  /// **'Exposures: comma-separated seconds, e.g. 60, 300'**
+  String get calibrationDarkExposuresBad;
+
+  /// Build dark library: label of the list of sensor temperatures. The sign between the numbers is the one calibrationDarkExposures asks for
+  ///
+  /// In en, this message translates to:
+  /// **'Sensor temperatures (°C, comma-separated)'**
+  String get calibrationDarkTemperatures;
 
   /// Standard's flats window, Twilight sky picked: when the next twilight starts, at dusk (HH:MM, local)
   ///
@@ -11687,6 +11729,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Reset to default on Save'**
   String get wizardKitResetOnSave;
+
+  /// Under a number field whose text is no number
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a number.'**
+  String get numberUnreadable;
+
+  /// Under a field for whole numbers whose text is none, for example 1.5
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a whole number.'**
+  String get numberNotWhole;
 
   /// Wizard step 1: introduction
   ///
@@ -14561,11 +14615,47 @@ abstract class AppLocalizations {
   /// **'No focuser is connected. Connect it, then try again.'**
   String get refusalFocuserNotConnected;
 
-  /// Refusal (filter-wheel-not-connected): the focus offset calibration was started with no filter wheel connected
+  /// Refusal (filter-wheel-not-connected): the focus offset calibration was started, or a filter picked, with no filter wheel connected
   ///
   /// In en, this message translates to:
   /// **'No filter wheel is connected. Connect it, then try again.'**
   String get refusalFilterWheelNotConnected;
+
+  /// Refusal (not-manual-filter-wheel): a filter swapped by hand was confirmed or cancelled, but another filter wheel, or none, is the selected one
+  ///
+  /// In en, this message translates to:
+  /// **'The manual filter wheel is not in use, so there is no hand swap to confirm or cancel.'**
+  String get refusalNotManualFilterWheel;
+
+  /// Refusal (manual-wheel-no-filters): a filter was picked on a filter wheel turned by hand, and no filter names are saved for it
+  ///
+  /// In en, this message translates to:
+  /// **'The manual filter wheel has no filters yet. Name them in Filter wheel settings, then try again.'**
+  String get refusalManualWheelNoFilters;
+
+  /// Refusal (guide-camera-in-use): the camera picked as the main camera is the one the connected guider uses
+  ///
+  /// In en, this message translates to:
+  /// **'That is the guide camera, and the guider is using it. Two programs on one camera break guiding. Pick another camera, or disconnect the guider first. To focus the guide camera, use its live focus instead.'**
+  String get refusalGuideCameraInUse;
+
+  /// Refusal (offset-calibration-not-running): a cancel of the focus offset calibration while none runs
+  ///
+  /// In en, this message translates to:
+  /// **'No focus offset calibration is running, so there is nothing to stop.'**
+  String get refusalOffsetCalibrationNotRunning;
+
+  /// Refusal (offset-calibration-no-results): a save or discard of the focus offset calibration's results while none has finished, or they were saved or discarded already
+  ///
+  /// In en, this message translates to:
+  /// **'There are no newly measured focus offsets to save or discard.'**
+  String get refusalOffsetCalibrationNoResults;
+
+  /// Refusal (autofocus-not-running): a cancel of autofocus while none runs
+  ///
+  /// In en, this message translates to:
+  /// **'No autofocus is running, so there is nothing to cancel.'**
+  String get refusalAutofocusNotRunning;
 
   /// Title of the dialog when Run is refused because the storage disk is missing or full; the text under it says which
   ///
@@ -15996,6 +16086,42 @@ abstract class AppLocalizations {
   /// **'Alarm'**
   String get noticesCategoryAlarm;
 
+  /// Notification: the run ended after sunrise, or a paused sky-flats run was resumed then. Ara starts such flats by itself only at dawn
+  ///
+  /// In en, this message translates to:
+  /// **'Too late for twilight flats this morning'**
+  String get noticeSkyFlatsTooLate;
+
+  /// The text under noticeSkyFlatsTooLate
+  ///
+  /// In en, this message translates to:
+  /// **'The sun is up, so Ara did not take them and the telescope did not move. You can start them from Calibration in the evening.'**
+  String get noticeSkyFlatsTooLateDetail;
+
+  /// Notification: in a polar night the sun does not get high enough for twilight flats within a day, so Ara did not start them
+  ///
+  /// In en, this message translates to:
+  /// **'No dawn for sky flats today'**
+  String get noticeSkyFlatsNoDawn;
+
+  /// The text under noticeSkyFlatsNoDawn
+  ///
+  /// In en, this message translates to:
+  /// **'The sun stays too low here today, so Ara did not take them and the telescope did not move. You can take flats with a panel or screen from Calibration.'**
+  String get noticeSkyFlatsNoDawnDetail;
+
+  /// Notification: twilight flats that Ara starts by itself after a night were not started, or were ended, because another plan runs
+  ///
+  /// In en, this message translates to:
+  /// **'Twilight flats canceled: another plan is running'**
+  String get noticeSkyFlatsOtherPlan;
+
+  /// The text under noticeSkyFlatsOtherPlan
+  ///
+  /// In en, this message translates to:
+  /// **'You can start them from Calibration when the other plan is over.'**
+  String get noticeSkyFlatsOtherPlanDetail;
+
   /// Button on a message: opens the list of the rig's notifications
   ///
   /// In en, this message translates to:
@@ -16766,7 +16892,7 @@ abstract class AppLocalizations {
   /// In the shutdown window in place of everything else: Ara lost the mount, or is still connecting to it, so no shutdown can start
   ///
   /// In en, this message translates to:
-  /// **'Ara has no contact with the mount now, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount is back. If the mount has no power, disconnect it in Ara first.'**
+  /// **'Ara has no contact with the mount now, so it cannot see that its tracking is off. Nothing can start here until the mount is back. If the mount has no power, disconnect it in Ara first.'**
   String get shutdownMountLost;
 
   /// A step in the shutdown window's list: the camera's cooler is on
@@ -17183,6 +17309,96 @@ abstract class AppLocalizations {
   /// **'That did not work: {why}'**
   String shutdownFailed(String why);
 
+  /// Tooltip of the power button while the rig takes the steps of the end of the night and its computer stays on
+  ///
+  /// In en, this message translates to:
+  /// **'Ending the night: press to see how far it is'**
+  String get shutdownTipEnding;
+
+  /// Title of the shutdown window when the person chose to keep the rig's computer on, before anything starts
+  ///
+  /// In en, this message translates to:
+  /// **'End the night'**
+  String get shutdownKeepOnTitle;
+
+  /// The last step in the shutdown window's list, when the person chose to keep the computer on
+  ///
+  /// In en, this message translates to:
+  /// **'The rig\'s computer stays on.'**
+  String get shutdownWillStayOn;
+
+  /// The button that starts the steps of the end of the night; the rig's computer stays on
+  ///
+  /// In en, this message translates to:
+  /// **'End the night'**
+  String get shutdownGoKeepOn;
+
+  /// Turns the shutdown window into the one that leaves the rig's computer on; nothing is sent
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the computer on'**
+  String get shutdownKeepOnInstead;
+
+  /// Title of the shutdown window while the rig takes its steps and its computer stays on
+  ///
+  /// In en, this message translates to:
+  /// **'Ending the night'**
+  String get shutdownEnding;
+
+  /// Button while the steps run, when the rig's computer stays on
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get shutdownCancelKeepOn;
+
+  /// In the shutdown window when the link is lost while the rig still takes its steps and its computer stays on
+  ///
+  /// In en, this message translates to:
+  /// **'Ara has no contact with the rig now. The rig goes on by itself, and its computer stays on. When Ara has contact again, this window says how it ended.'**
+  String get shutdownLinkLostKeepOn;
+
+  /// Title of the shutdown window when the rig ended the steps by itself and its computer was to stay on anyway
+  ///
+  /// In en, this message translates to:
+  /// **'Not every step was done'**
+  String get shutdownUnfinishedTitle;
+
+  /// Title of the shutdown window when the rig restarted before Ara heard how the steps ended; its computer was to stay on
+  ///
+  /// In en, this message translates to:
+  /// **'The rig started again'**
+  String get shutdownAnewTitle;
+
+  /// Under shutdownAnewTitle
+  ///
+  /// In en, this message translates to:
+  /// **'Ara cannot see whether every step was done. Check the mount and the camera.'**
+  String get shutdownAnew;
+
+  /// Title of the shutdown window when every step ran and the rig's computer stays on, as chosen
+  ///
+  /// In en, this message translates to:
+  /// **'The rig is done for the night'**
+  String get shutdownDoneTitle;
+
+  /// Under shutdownDoneTitle. Ara's power button is the one in the app that opens this window, not one on the computer
+  ///
+  /// In en, this message translates to:
+  /// **'The rig\'s computer is still on. Before you cut its power, shut it down with Ara\'s power button.'**
+  String get shutdownDone;
+
+  /// Under shutdownDoneTitle, in place of shutdownDone, on a rig whose computer cannot be shut down from the app
+  ///
+  /// In en, this message translates to:
+  /// **'The rig\'s computer is still on, and Ara cannot shut it down: a part of its software is missing. Do not cut its power while it runs. Update the rig\'s software, or install it again. Then you can shut the computer down with Ara\'s power button.'**
+  String get shutdownDoneNoHelper;
+
+  /// Reminder in the shutdown window when the rig is done, or the power may go
+  ///
+  /// In en, this message translates to:
+  /// **'Put the cover on the telescope and switch the mount off.'**
+  String get shutdownCover;
+
   /// Both looks: the rig tries this device again by itself until it answers, usually after its computer started. device is the device's type
   ///
   /// In en, this message translates to:
@@ -17210,7 +17426,7 @@ abstract class AppLocalizations {
   /// In the shutdown window in place of everything else: the mount has not answered since the rig's computer started, so no shutdown can start. The quoted words are equipmentStopWaiting
   ///
   /// In en, this message translates to:
-  /// **'Ara is still waiting for the mount, so it cannot see that its tracking is off. The rig\'s computer stays on until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.'**
+  /// **'Ara is still waiting for the mount, so it cannot see that its tracking is off. Nothing can start here until the mount answers. If it will not answer, press “Stop waiting” at the mount in Settings first.'**
   String get shutdownMountWaiting;
 
   /// Simple Mode, beside the last frame's numbers (Info): plate-solves the frame on screen
