@@ -22,7 +22,8 @@ namespace OpenAstroAra.Server.Services;
 // for the "guider is wedged and I want to kick it myself" case the §63.12 table planned. Deliberately NOT
 // gated on a connected guider: a manual restart is most useful precisely when the daemon is hung or the
 // RPC connection is down. Recovery/auto-reconnect then proceeds through the existing §63.3 machinery
-// (the guider connection status reports the outcome), so this is fire-and-forget with an immediate 202.
+// (the guider connection status reports the outcome), so the 202 does not wait for systemd. A restart that
+// systemd refused changes nothing in that status, so it is told in a notification (#1185).
 public sealed partial class GuiderService {
 
     /// <summary>§63.17 — request a systemd restart of the guider unit (idempotent per §60.5: repeating the
@@ -38,8 +39,18 @@ public sealed partial class GuiderService {
         if (!await IsLocalGuiderHostDecision(host, ct).ConfigureAwait(false)) {
             LogRemoteHostNoLocalRestart(host, port);
         } else {
-            _supervisor.RequestRestart();
+            _ = RestartLocalUnitAsync();
         }
         return Accepted("guider.restart", idempotencyKey);
+    }
+
+    private async Task RestartLocalUnitAsync() {
+        var answer = await _supervisor.RequestRestartAsync(CancellationToken.None).ConfigureAwait(false);
+        if (answer.RestartRefusedText is { } refused) {
+            // No condition: this is about the restart, not the link. Under guider.link it would take the place
+            // of an open "Guider failed to recover", and over a good link nothing would ever take it back.
+            await NotifyQuietlyAsync(NotificationSeverity.Warning, "Guider not restarted",
+                refused + " Restart the rig's computer instead.").ConfigureAwait(false);
+        }
     }
 }

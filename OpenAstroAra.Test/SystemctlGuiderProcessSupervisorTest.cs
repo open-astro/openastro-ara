@@ -12,12 +12,15 @@
 
 #endregion "copyright"
 
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using OpenAstroAra.Server.Services;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -38,10 +41,28 @@ namespace OpenAstroAra.Test {
         private static readonly string[] IsActiveArgs = ["--no-ask-password", "is-active", "openastro-guider"];
 
         private static SystemctlGuiderProcessSupervisor NewSupervisor(List<string[]> launched,
-                Func<string[], CancellationToken, Task<string?>>? readStdout = null, Action<string[]>? launch = null) =>
+                Func<string[], CancellationToken, Task<string?>>? readStdout = null,
+                Func<string[], Task<(int ExitCode, string Error)>>? run = null, HostGoingDown? host = null) =>
             new(NullLogger<SystemctlGuiderProcessSupervisor>.Instance,
-                launch ?? launched.Add,
-                readStdout ?? ((_, _) => Task.FromResult<string?>(null)));
+                run ?? (args => {
+                    launched.Add(args);
+                    return Task.FromResult((0, ""));
+                }),
+                readStdout ?? ((_, _) => Task.FromResult<string?>(null)), host);
+
+        private sealed class WarningLog : ILogger<SystemctlGuiderProcessSupervisor> {
+            public readonly ConcurrentQueue<string> Warnings = new();
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) {
+                if (logLevel == LogLevel.Warning) {
+                    Warnings.Enqueue(formatter(state, exception));
+                }
+            }
+        }
+
+        private static SystemctlGuiderProcessSupervisor Answering(WarningLog log, Task<(int ExitCode, string Error)> answer, TimeSpan? answerTimeout = null) =>
+            new(log, _ => answer, (_, _) => Task.FromResult<string?>(null), answerTimeout: answerTimeout ?? TimeSpan.FromSeconds(30));
 
         [Test]
         public async Task QueryStatusAsync_returns_a_defined_status_and_never_throws() {
@@ -60,34 +81,100 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public void RequestStart_runs_systemctl_no_ask_password_start_of_the_guider_unit() {
+        public async Task RequestStart_runs_systemctl_no_ask_password_start_of_the_guider_unit() {
             var launched = new List<string[]>();
-            NewSupervisor(launched).RequestStart();
+            await NewSupervisor(launched).RequestStartAsync(CancellationToken.None);
             Assert.That(launched, Is.EqualTo(new[] { StartArgs }));
         }
 
         [Test]
-        public void RequestRestart_runs_systemctl_no_ask_password_restart_of_the_guider_unit() {
+        public async Task RequestRestart_runs_systemctl_no_ask_password_restart_of_the_guider_unit() {
             var launched = new List<string[]>();
-            NewSupervisor(launched).RequestRestart();
+            await NewSupervisor(launched).RequestRestartAsync(CancellationToken.None);
             Assert.That(launched, Is.EqualTo(new[] { RestartArgs }));
         }
 
+        // The first one is what systemd 257 on Debian 13 says to a user without the polkit rule: exit 1, not 4.
+        [TestCase(1, "Failed to restart openastro-guider.service: Interactive authentication required.\nSee system logs and 'systemctl status openastro-guider.service' for details.\n",
+            GuiderUnitRefusal.NotAllowed, "Failed to restart openastro-guider.service: Interactive authentication required.")]
+        [TestCase(1, "Failed to restart openastro-guider.service: Access denied\n",
+            GuiderUnitRefusal.NotAllowed, "Failed to restart openastro-guider.service: Access denied")]
+        [TestCase(4, "Failed to restart openastro-guider.service: no\n",
+            GuiderUnitRefusal.NotAllowed, "Failed to restart openastro-guider.service: no")]
+        [TestCase(5, "Failed to restart openastro-guider.service: Unit openastro-guider.service not found.\n",
+            GuiderUnitRefusal.Failed, "Failed to restart openastro-guider.service: Unit openastro-guider.service not found.")]
+        [TestCase(1, "", GuiderUnitRefusal.Failed, "systemctl restart ended with exit code 1")]
+        public async Task A_refused_restart_is_reported(int exitCode, string error, GuiderUnitRefusal refusal, string detail) {
+            var log = new WarningLog();
+            var answer = await Answering(log, Task.FromResult((exitCode, error))).RequestRestartAsync(CancellationToken.None);
+            Assert.Multiple(() => {
+                Assert.That(answer, Is.EqualTo(new GuiderUnitAnswer(refusal, detail)));
+                Assert.That(log.Warnings, Has.Exactly(1).EqualTo($"systemctl restart of the guider unit was refused (exit {exitCode}): {detail}"));
+            });
+        }
+
         [Test]
-        public void No_start_or_restart_is_asked_for_while_the_host_goes_down() {
+        public async Task A_restart_that_was_done_is_not_a_refusal_whatever_systemctl_warns_about() {
+            var log = new WarningLog();
+            var answer = await Answering(log, Task.FromResult((0, "Warning: The unit file changed on disk."))).RequestRestartAsync(CancellationToken.None);
+            Assert.Multiple(() => {
+                Assert.That(answer.Refusal, Is.EqualTo(GuiderUnitRefusal.None));
+                Assert.That(answer.RestartRefusedText, Is.Null);
+                Assert.That(log.Warnings, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task A_systemctl_that_hangs_holds_nobody_and_its_late_refusal_is_still_logged() {
+            var log = new WarningLog();
+            var systemctl = new TaskCompletionSource<(int, string)>();
+            var answer = await Answering(log, systemctl.Task, TimeSpan.FromMilliseconds(50)).RequestRestartAsync(CancellationToken.None)
+                .WaitAsync(TimeSpan.FromSeconds(20));
+            Assert.That(answer.Refusal, Is.EqualTo(GuiderUnitRefusal.None), "no answer is not a refusal");
+
+            systemctl.SetResult((1, "Job for openastro-guider.service failed."));
+            for (var i = 0; i < 1000 && log.Warnings.IsEmpty; i++) {
+                await Task.Delay(10);
+            }
+            Assert.That(log.Warnings, Has.Exactly(1).Contains("Job for openastro-guider.service failed."));
+        }
+
+        [Test]
+        public async Task A_caller_that_gives_up_does_not_wait_for_the_answer() {
+            using var stop = new CancellationTokenSource();
+            var request = Answering(new WarningLog(), new TaskCompletionSource<(int, string)>().Task).RequestRestartAsync(stop.Token);
+            await stop.CancelAsync();
+            await Assert.ThatAsync(() => request.WaitAsync(TimeSpan.FromSeconds(20)), Throws.InstanceOf<OperationCanceledException>());
+        }
+
+        [Test]
+        [Platform(Exclude = "Win")]
+        public async Task The_exit_code_and_the_error_text_come_from_the_process() {
+            // sh stands in for systemctl: more error text than a pipe holds, then the exit code.
+            var shell = new ProcessStartInfo("/bin/sh", ["-c", "i=0; while [ $i -lt 3000 ]; do echo 'Failed to restart: Access denied' >&2; i=$((i+1)); done; exit 4"]) {
+                UseShellExecute = false,
+            };
+            var (exitCode, error) = await SystemctlGuiderProcessSupervisor.RunForAnswerAsync(shell).WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.Multiple(() => {
+                Assert.That(exitCode, Is.EqualTo(4));
+                Assert.That(error.Split('\n'), Has.Exactly(3000).EqualTo("Failed to restart: Access denied"));
+            });
+        }
+
+        [Test]
+        public async Task No_start_or_restart_is_asked_for_while_the_host_goes_down() {
             // #1901 — systemd is stopping the unit with the host; a connect that finds no guider would start it again.
             var launched = new List<string[]>();
             using var host = new HostGoingDown();
-            var supervisor = new SystemctlGuiderProcessSupervisor(NullLogger<SystemctlGuiderProcessSupervisor>.Instance,
-                launched.Add, (_, _) => Task.FromResult<string?>(null), host);
+            var supervisor = NewSupervisor(launched, host: host);
 
             host.Commit();
-            supervisor.RequestStart();
-            supervisor.RequestRestart();
+            await supervisor.RequestStartAsync(CancellationToken.None);
+            await supervisor.RequestRestartAsync(CancellationToken.None);
             Assert.That(launched, Is.Empty);
 
             host.CallOff();
-            supervisor.RequestRestart();
+            await supervisor.RequestRestartAsync(CancellationToken.None);
             Assert.That(launched, Is.EqualTo(new[] { RestartArgs }));
         }
 
@@ -126,10 +213,10 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public void RequestStart_and_RequestRestart_do_not_throw_when_systemctl_is_unavailable() {
-            var supervisor = NewSupervisor([], launch: _ => throw new Win32Exception(2, "No such file or directory"));
+            var supervisor = NewSupervisor([], run: _ => throw new Win32Exception(2, "No such file or directory"));
             Assert.Multiple(() => {
-                Assert.DoesNotThrow(supervisor.RequestStart);
-                Assert.DoesNotThrow(supervisor.RequestRestart);
+                Assert.That(async () => await supervisor.RequestStartAsync(CancellationToken.None), Is.EqualTo(default(GuiderUnitAnswer)));
+                Assert.That(async () => await supervisor.RequestRestartAsync(CancellationToken.None), Is.EqualTo(default(GuiderUnitAnswer)));
             });
         }
     }
