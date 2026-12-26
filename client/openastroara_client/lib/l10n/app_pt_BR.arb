@@ -2491,6 +2491,8 @@
   "shutdownStepRestart": "Reiniciar o computador",
   "shutdownStepWaits": "espera",
   "shutdownStepNow": "agora",
+  "shutdownStepWarming": "agora {temperature}, cerca de {minutes} min",
+  "shutdownStepWarmingNow": "agora {temperature}",
   "shutdownStepDone": "feito",
   "shutdownStepSkipped": "não foi preciso",
   "shutdownStepNotRun": "não foi feito",
