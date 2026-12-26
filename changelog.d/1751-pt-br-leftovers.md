@@ -7,3 +7,4 @@
 - **Simple has the decimal comma in Brazilian Portuguese in the Info figures and in the temperatures of the camera and the focuser** (#1751): "HFR 1,87" and "−9,8 °C".
 - **Verify position says when there is no server connection** (#1751): in Simple it said that Stop Mount was not issued.
 - **Test connection for the guider no longer names a menu that does not exist** (#1751): it said Tools → Enable Server, but the guider has no screens of its own.
+- **The Switch page and the card of a device you have not connected yet fit a small phone** (#1751): in Portuguese or with large text the buttons ran past the edge. Without room on the line, they now go under the words.

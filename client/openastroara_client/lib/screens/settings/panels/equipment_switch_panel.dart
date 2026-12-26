@@ -123,21 +123,28 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        Row(
+        // On a small phone or with large text the buttons go under the title.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Expanded(child: SettingsSectionHeader(l10n.switchesTitle)),
-            // Reconnect every switch the daemon remembers (e.g. after a gear
-            // power-cycle) without re-discovering each one.
-            if (canReconnect)
-              TextButton.icon(
-                onPressed: () => _reconnectAll(context),
-                icon: const Icon(Icons.refresh, size: 18),
-                label: Text(l10n.shellReconnect),
-              ),
-            TextButton.icon(
-              onPressed: () => _addSwitch(context),
-              icon: const Icon(Icons.add, size: 18),
-              label: Text(l10n.wizardEquipmentAddSwitch),
+            SettingsSectionHeader(l10n.switchesTitle),
+            Wrap(
+              children: [
+                // Reconnect every switch the daemon remembers (e.g. after a gear
+                // power-cycle) without re-discovering each one.
+                if (canReconnect)
+                  TextButton.icon(
+                    onPressed: () => _reconnectAll(context),
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: Text(l10n.shellReconnect),
+                  ),
+                TextButton.icon(
+                  onPressed: () => _addSwitch(context),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: Text(l10n.wizardEquipmentAddSwitch),
+                ),
+              ],
             ),
           ],
         ),

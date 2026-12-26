@@ -121,22 +121,34 @@ class EquipmentConnectionCard<T extends EquipmentDeviceStatus>
     );
   }
 
+  // On a small phone or with large text the buttons go under the words.
   Widget _noDevice(BuildContext context) {
-    return Row(
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        const EquipmentStateChip(state: EquipmentConnectionState.disconnected),
-        const SizedBox(width: 12),
-        Expanded(child: Text(emptyLabel)),
-        if (onReconnect != null)
-          TextButton.icon(
-            onPressed: () => _reconnect(context),
-            icon: const Icon(Icons.refresh, size: 16),
-            label: Text(context.l10n.shellReconnect),
-          ),
-        TextButton.icon(
-          onPressed: () => _connect(context),
-          icon: const Icon(Icons.search, size: 16),
-          label: const Text('Connect…'),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const EquipmentStateChip(state: EquipmentConnectionState.disconnected),
+            const SizedBox(width: 12),
+            Flexible(child: Text(emptyLabel)),
+          ],
+        ),
+        Wrap(
+          children: [
+            if (onReconnect != null)
+              TextButton.icon(
+                onPressed: () => _reconnect(context),
+                icon: const Icon(Icons.refresh, size: 16),
+                label: Text(context.l10n.shellReconnect),
+              ),
+            TextButton.icon(
+              onPressed: () => _connect(context),
+              icon: const Icon(Icons.search, size: 16),
+              label: const Text('Connect…'),
+            ),
+          ],
         ),
       ],
     );
