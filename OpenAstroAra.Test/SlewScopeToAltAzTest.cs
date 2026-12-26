@@ -19,6 +19,7 @@ using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Conditions;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.FlatDevice;
@@ -237,8 +238,20 @@ namespace OpenAstroAra.Test {
                 _ = Block([goTo, .. then]);
                 return goTo;
             }
+            static SequentialContainer Twice(SequentialContainer block) {
+                block.Add(new LoopCondition { Iterations = 2 });
+                return block;
+            }
             var inABlock = Step(new Mount());
             _ = Block(new SkyFlats(), Block(inABlock), Block(new SkyFlats()));
+            var last = Step(new Mount());
+            _ = Twice(Block(new SkyFlats(), last));
+            var lastInAnInnerBlock = Step(new Mount());
+            _ = Twice(Block(new SkyFlats(), Block(lastInAnInnerBlock)));
+            var beforeThem = Step(new Mount());
+            _ = Block(Twice(Block(beforeThem, new Flat())), new SkyFlats());
+            var once = Step(new Mount());
+            _ = Block(new SkyFlats(), once);
 
             Assert.Multiple(() => {
                 Assert.That(ItemUtility.IsForSkyFlats(First(new SkyFlats())), Is.True);
@@ -248,6 +261,10 @@ namespace OpenAstroAra.Test {
                 Assert.That(ItemUtility.IsForSkyFlats(First(new FlatPanelFlats())), Is.False);
                 Assert.That(ItemUtility.IsForSkyFlats(First(Step(new Mount()), new SkyFlats())), Is.False, "the next go-to is the one for the sky");
                 Assert.That(ItemUtility.IsForSkyFlats(First(Off(new SkyFlats()))), Is.False);
+                Assert.That(ItemUtility.IsForSkyFlats(last), Is.True, "the flats of the next round");
+                Assert.That(ItemUtility.IsForSkyFlats(lastInAnInnerBlock), Is.True, "the flats of the next round of the outer block");
+                Assert.That(ItemUtility.IsForSkyFlats(beforeThem), Is.True, "the flats after the last round");
+                Assert.That(ItemUtility.IsForSkyFlats(once), Is.False, "the flats are over");
             });
         }
 

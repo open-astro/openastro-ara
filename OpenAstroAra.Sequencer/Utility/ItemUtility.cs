@@ -225,6 +225,10 @@ namespace OpenAstroAra.Sequencer.Utility {
                         return found;
                     }
                 }
+                // A block with conditions starts over after its last step. It can also end there, so only a yes counts.
+                if (block is IConditionable repeats && repeats.GetConditionsSnapshot().Count > 0 && SkyFlatsBeforeAGoTo(block) == true) {
+                    return true;
+                }
             }
             return false;
         }
