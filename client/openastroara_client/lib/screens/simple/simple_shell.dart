@@ -4657,8 +4657,10 @@ ThemeData simpleTheme(ThemeData base) {
       style: buttons
           .merge(
             OutlinedButton.styleFrom(
-              backgroundColor: AraColors.bgInput,
-              foregroundColor: AraColors.textPrimary,
+              backgroundColor: PhoneFoot.quietColors.backgroundColor!
+                  .resolve(const {}),
+              foregroundColor: PhoneFoot.quietColors.foregroundColor!
+                  .resolve(const {}),
               // As a disabled FilledButton: without these it has no fill.
               disabledBackgroundColor: base.colorScheme.onSurface.withValues(
                 alpha: 0.12,

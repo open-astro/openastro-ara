@@ -139,6 +139,8 @@ bool _takesATap(Element e) {
           ButtonStyleButton() || SimpleWindowButton() => true,
           InkResponse(:final onTap) => onTap != null,
           GestureDetector(:final onTap) => onTap != null,
+          // Held, not tapped: the mount's pad.
+          Semantics(:final properties) => properties.button ?? false,
           _ => false,
         };
     if (!found) x.visitChildren(visit);
@@ -741,7 +743,7 @@ void main() {
   }
 
   for (final (device, buttons, withTarget) in const [
-    ('mount', ['simple-mount-pad-home', 'simple-mount-check'], null),
+    ('mount', ['simple-mount-pad-home', 'simple-mount-pad-ne', 'simple-mount-check'], null),
     ('focuser', ['simple-focuser-autofocus'], null),
     ('rotator', ['simple-rotator-sync'], 'simple-rotator-sync'),
     ('dome', ['simple-dome-park', 'simple-dome-home'], 'simple-dome-hub'),

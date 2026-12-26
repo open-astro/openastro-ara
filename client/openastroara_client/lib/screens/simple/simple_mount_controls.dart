@@ -484,7 +484,7 @@ class _PadCell extends StatelessWidget {
 
   final Size size;
 
-  /// On a sideways phone's card: one letter size, and a grey that shows on it.
+  /// On a sideways phone's card: one letter size.
   final bool plain;
   final String label;
 
@@ -556,8 +556,6 @@ class _PadCell extends StatelessWidget {
             fontWeight: FontWeight.w600,
             color: held
                 ? AraColors.selectionFg
-                : small && !plain
-                ? AraColors.textSecondary
                 : AraColors.textPrimary,
           ),
         ),
