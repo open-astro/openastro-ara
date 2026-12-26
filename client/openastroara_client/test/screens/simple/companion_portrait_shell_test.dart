@@ -537,8 +537,9 @@ void main() {
     'on a phone upright an open panel hides the shutter hint rather than cut through it',
     (tester) async {
       await _pump(tester, _portrait);
-      final hint = find.text('Tap the shutter to take a frame');
+      final hint = find.byKey(const Key('simple-shutter-hint'));
       expect(hint, findsOneWidget, reason: 'nothing open: the hint shows');
+      expect(find.text('Tap the shutter to take a frame'), findsOneWidget);
       // P.A.'s short panel opens across the middle of the screen.
       await tapSection(tester, 'polarAlign');
       await tester.pump(const Duration(milliseconds: 500));
@@ -549,6 +550,11 @@ void main() {
         hint,
         findsOneWidget,
         reason: 'the panel closed: the hint is back',
+      );
+      expect(
+        find.text('Tap the shutter to start Polar align'),
+        findsOneWidget,
+        reason: 'the shutter takes no frame here',
       );
     },
   );
@@ -669,7 +675,7 @@ void main() {
         final deck = find.byKey(const Key('companion-deck'));
         await openMenu(tester);
         for (final p in [
-          for (final part in [deck, menu])
+          for (final part in [deck, stop, menu])
             ...tester.renderObjectList<RenderParagraph>(
               find.descendant(of: part, matching: find.byType(RichText)),
             ),

@@ -7,6 +7,7 @@ import '../../models/sequence/sequence_summary.dart';
 import '../../state/calibration/calibration_state.dart';
 import '../../state/equipment/camera_state.dart';
 import '../../state/equipment/flat_panel_state.dart';
+import '../../state/guider/guider_build_activity_state.dart';
 import '../../state/guider/guider_calibration_state.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
@@ -206,11 +207,13 @@ bool _planRunning(WidgetRef ref) {
 }
 
 /// What the Calibration mode does on its current tab: the chip's words, the
-/// shutter's caption, the action (null: nothing to do, with [whyOff] saying
-/// why) and, while the Plan runs, the Queue as the alternative.
+/// shutter's caption, the [hint] in the middle before the first picture, the
+/// action (null: nothing to do, with [whyOff] saying why) and, while the Plan
+/// runs, the Queue as the alternative.
 typedef SimpleCalibrationJob = ({
   String chip,
   String caption,
+  String? hint,
   VoidCallback? run,
   String? whyOff,
   VoidCallback? queue,
@@ -230,11 +233,12 @@ SimpleCalibrationJob simpleCalibrationJob(BuildContext context, WidgetRef ref) {
   final l = context.l10n;
   final calibration = ref.read(simpleCalibrationProvider.notifier);
   SimpleCalibrationJob idle(String chip, String why) =>
-      (chip: chip, caption: why, run: null, whyOff: why, queue: null);
+      (chip: chip, caption: why, hint: null, run: null, whyOff: why, queue: null);
   if (simpleCalibrationProgress(ref) case final p?) {
     return (
       chip: '${p.done} / ${p.total}',
       caption: l.calibrationShutterStop,
+      hint: null,
       run: calibration.stop,
       whyOff: null,
       queue: null,
@@ -257,6 +261,7 @@ SimpleCalibrationJob simpleCalibrationJob(BuildContext context, WidgetRef ref) {
       return (
         chip: l.calibrationChipMissing(missing),
         caption: l.calibrationCapShootFlats,
+        hint: l.calibrationTapShutterFlats,
         run: () => calibration.shoot(session, (
           flats: true,
           darks: false,
@@ -293,6 +298,7 @@ SimpleCalibrationJob simpleCalibrationJob(BuildContext context, WidgetRef ref) {
         caption: refresh
             ? l.calibrationCapRefresh(what)
             : l.calibrationCapBuild(what),
+        hint: l.calibrationTapShutterDarks,
         run: () => calibration.buildLibrary(
           need,
           exposures,
@@ -328,6 +334,16 @@ SimpleCalibrationJob simpleCalibrationJob(BuildContext context, WidgetRef ref) {
         caption: darks
             ? l.calibrationGuideBuildDefects
             : l.calibrationGuideBuildDarks,
+        // A build goes on long after its tap.
+        hint:
+            ref
+                .watch(guiderBuildActivityProvider)
+                .values
+                .any((b) => b.phase == CalibrationBuildPhase.building)
+            ? null
+            : darks
+            ? l.calibrationTapShutterGuideDefects
+            : l.calibrationTapShutterGuideDarks,
         run: () => _askGuideCover(
           context,
           ref,

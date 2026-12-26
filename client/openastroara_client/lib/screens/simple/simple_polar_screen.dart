@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../models/polar_align.dart';
+import '../../state/polar_align/polar_align_flow_state.dart';
+import '../../state/polar_align/polar_align_routine_state.dart';
 import '../../state/polar_align/polar_align_state.dart';
 import '../../state/settings/polar_align_settings_state.dart';
 import '../../state/simple_messages_state.dart';
@@ -39,6 +41,15 @@ class SimplePolarScreen extends SimpleScreen {
 
   @override
   Widget get shutter => const SimplePolarShutter();
+
+  /// None either while the mount goes to Home for it, or a start is asked.
+  /// While it runs [frame] stands in the middle instead.
+  @override
+  String? hint(BuildContext context, WidgetRef ref) =>
+      ref.watch(polarAlignActionProvider.select((a) => a.busy)) ||
+          ref.watch(polarReadyGateProvider).value == PolarReadyGate.goingHome
+      ? null
+      : context.l10n.polarTapShutter;
 
   @override
   String caption(BuildContext context, WidgetRef ref) => simplePolarSummary(
