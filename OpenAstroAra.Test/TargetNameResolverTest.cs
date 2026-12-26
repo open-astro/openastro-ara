@@ -13,6 +13,7 @@
 #endregion "copyright"
 
 using NUnit.Framework;
+using OpenAstroAra.Server;
 using OpenAstroAra.Server.Endpoints;
 using OpenAstroAra.Server.Services;
 using System;
@@ -196,8 +197,10 @@ namespace OpenAstroAra.Test {
             public string Body = "";
             public Exception? Throw;
             public Uri? LastUri;
+            public string? LastUserAgent;
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) {
                 LastUri = request.RequestUri;
+                LastUserAgent = request.Headers.UserAgent.ToString();
                 if (Throw is not null) {
                     throw Throw;
                 }
@@ -290,6 +293,14 @@ namespace OpenAstroAra.Test {
             Assert.That(h.LastUri!.AbsoluteUri, Does.EndWith("SNV?AB%20Cas"));
             h.Body = "<Sesame><Target><Resolver><INFO>*** Nothing found ***</INFO></Resolver></Target></Sesame>";
             Assert.That(await client.ResolveAsync("nonsense", CancellationToken.None), Is.Null);
+        }
+
+        [Test]
+        public async Task The_request_names_the_version_of_this_server() {
+            using var h = new Handler { Body = AbCas };
+            using var client = new SesameClient(handler: h);
+            await client.ResolveAsync("AB Cas", CancellationToken.None);
+            Assert.That(h.LastUserAgent, Does.StartWith($"OpenAstroAra/{ServerIdentity.Version} ("));
         }
 
         [Test]

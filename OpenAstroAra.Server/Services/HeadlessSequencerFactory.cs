@@ -321,7 +321,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             [typeof(FindHome)] = () => new FindHome(telescopeMediator, guiderMediator),
             // #1446 — with "Center target after slew" on, the slew centres through the §28
             // CenteringService (the same executor as Center and Rotate below).
-            [typeof(SlewScopeToRaDec)] = () => new SlewScopeToRaDec(telescopeMediator, guiderMediator, profileService, centeringExecutor),
+            [typeof(SlewScopeToRaDec)] = () => new SlewScopeToRaDec(telescopeMediator, guiderMediator, profileService, centeringExecutor, autofocusExecutor),
             // §48.4 — the §39.5 sky-flat generator emits SlewScopeToAltAz (point the mount at
             // the twilight sky patch) wrapped by a WaitForSunAltitude gate; both must resolve
             // through the factory or those generated bodies fail to load.
@@ -380,7 +380,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // CenteringService (Program.cs wires both); a null executor keeps the prototype
             // JSON-resolvable and its Execute fails loudly rather than skipping focus/centering.
             [typeof(RunAutofocus)] = () => new RunAutofocus(autofocusExecutor, telescopeMediator),
-            [typeof(CenterAndRotate)] = () => new CenterAndRotate(centeringExecutor, rotatorMediator),
+            [typeof(CenterAndRotate)] = () => new CenterAndRotate(centeringExecutor, rotatorMediator, autofocusExecutor),
             // #1264 — the unguided tracking probe (run builder emits it only without a guider).
             // Executes through ITrackingProbeExecutor (TrackingProbeService in Program.cs DI); a
             // null executor keeps the prototype JSON-resolvable and its Execute fails loudly.
@@ -444,7 +444,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // §28 centering seam when the field has drifted past the threshold. Removed in #242, re-ported
             // so imported plans no longer load it as UnknownSequenceTrigger.
             [typeof(OpenAstroAra.Sequencer.Trigger.Platesolving.CenterAfterDriftTrigger)] = () => new OpenAstroAra.Sequencer.Trigger.Platesolving.CenterAfterDriftTrigger(
-                frameSolveFeed, centeringExecutor, telescopeMediator, cameraMediator),
+                frameSolveFeed, centeringExecutor, telescopeMediator, cameraMediator, autofocusExecutor),
             // §59.5 — the remaining autofocus trigger family: time interval, focuser-temp
             // delta, HFR drift, first-use-of-a-filter. Each reads the daemon's session
             // image history (plus the equipment it observes) and consults the §59.9

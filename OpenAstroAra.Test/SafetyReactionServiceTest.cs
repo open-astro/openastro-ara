@@ -691,6 +691,7 @@ namespace OpenAstroAra.Test {
             var centering = new Mock<OpenAstroAra.Server.Services.ICenteringService>();
             centering.Setup(c => c.CenterOnTarget(
                     It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                    It.IsAny<CenterOptions>(),
                     It.IsAny<IProgress<OpenAstroAra.PlateSolving.PlateSolveProgress>?>(),
                     It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(),
                     It.IsAny<CancellationToken>()))
@@ -762,6 +763,7 @@ namespace OpenAstroAra.Test {
             var centering = new Mock<OpenAstroAra.Server.Services.ICenteringService>();
             centering.Setup(c => c.CenterOnTarget(
                     It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                    It.IsAny<CenterOptions>(),
                     It.IsAny<IProgress<OpenAstroAra.PlateSolving.PlateSolveProgress>?>(),
                     It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(),
                     It.IsAny<CancellationToken>()))
@@ -776,6 +778,7 @@ namespace OpenAstroAra.Test {
             await WaitUntilAsync(() => resumed);
             centering.Verify(c => c.CenterOnTarget(
                 It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                It.IsAny<CenterOptions>(),
                 It.IsAny<IProgress<OpenAstroAra.PlateSolving.PlateSolveProgress>?>(),
                 It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(),
                 It.IsAny<CancellationToken>()), Times.Never, "a target below the horizon limit is never slewed to");
@@ -803,6 +806,7 @@ namespace OpenAstroAra.Test {
             var centering = new Mock<OpenAstroAra.Server.Services.ICenteringService>();
             centering.Setup(c => c.CenterOnTarget(
                     It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                    It.IsAny<CenterOptions>(),
                     It.IsAny<IProgress<OpenAstroAra.PlateSolving.PlateSolveProgress>?>(),
                     It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(),
                     It.IsAny<CancellationToken>()))
@@ -863,6 +867,7 @@ namespace OpenAstroAra.Test {
             sequencer.Verify(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
             centering.Verify(c => c.CenterOnTarget(
                     It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                    It.IsAny<CenterOptions>(),
                     It.IsAny<IProgress<OpenAstroAra.PlateSolving.PlateSolveProgress>?>(),
                     It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(),
                     It.IsAny<CancellationToken>()),
@@ -898,6 +903,7 @@ namespace OpenAstroAra.Test {
             await WaitUntilAsync(() => resumed);
             centering.Verify(c => c.CenterOnTarget(
                     It.IsAny<OpenAstroAra.Astrometry.Coordinates>(),
+                    It.IsAny<CenterOptions>(),
                     It.IsAny<IProgress<OpenAstroAra.PlateSolving.PlateSolveProgress>?>(),
                     It.IsAny<IProgress<OpenAstroAra.Core.Model.ApplicationStatus>?>(),
                     It.IsAny<CancellationToken>()),

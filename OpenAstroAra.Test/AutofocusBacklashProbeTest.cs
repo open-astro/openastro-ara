@@ -142,7 +142,7 @@ namespace OpenAstroAra.Test {
             var completed = events.Single(e => e.Type == "autofocus.completed").Payload;
             Assert.That(completed.GetProperty("backlash_up_steps").GetDouble(), Is.EqualTo(30).Within(2));
             Assert.That(completed.GetProperty("backlash_verified").GetBoolean(), Is.True);
-            Assert.That(moves[^2], Is.EqualTo(best + 100), "re-entered from above");
+            Assert.That(moves[^2], Is.EqualTo(best + 400), "re-entered from above, by the half-width: nothing was measured before this run");
             Assert.That(moves.Skip(moves.Count - 6).Take(4), Is.EqualTo(new[] { best - 400, best, best - 400, best + 30 }).Within(2),
                 "control, straight return, control again, compensated return");
         }
@@ -193,7 +193,7 @@ namespace OpenAstroAra.Test {
             var cal = store.GetFocusCalibration()!;
             Assert.That(cal.BacklashUpSteps, Is.Null);
             Assert.That(cal.BacklashVerified, Is.Null);
-            Assert.That(moves[^2], Is.EqualTo(moves[^1] + 100), "still landed on best from above");
+            Assert.That(moves[^2], Is.EqualTo(moves[^1] + 400), "still landed on best from above");
             Assert.That(tracker.Snapshot().FramePosition, Is.EqualTo(moves[^1]), "the picture is the confirmation frame, not the control shot");
             var completed = events.Single(e => e.Type == "autofocus.completed").Payload;
             Assert.That(completed.TryGetProperty("backlash_up_steps", out var _steps), Is.False, "nothing measured, nothing announced");
@@ -212,7 +212,7 @@ namespace OpenAstroAra.Test {
             var cal = store.GetFocusCalibration();
             Assert.That(cal, Is.Not.Null, "the calibration is recorded without backlash");
             Assert.That(cal!.BacklashUpSteps, Is.Null);
-            Assert.That(moves[^2], Is.EqualTo(moves[^1] + 100), "landed on best from above, not restored to the start");
+            Assert.That(moves[^2], Is.EqualTo(moves[^1] + 400), "landed on best from above, not restored to the start");
             Assert.That(moves[^1], Is.Not.EqualTo(Start));
             Assert.That(tracker.Snapshot().State, Is.EqualTo("complete"));
         }

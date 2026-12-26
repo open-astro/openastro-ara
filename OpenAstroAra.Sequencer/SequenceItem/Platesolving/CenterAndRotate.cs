@@ -17,6 +17,7 @@ using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Utility;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
 using OpenAstroAra.Sequencer.Utility;
 using System;
 using System.Threading;
@@ -42,14 +43,16 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
     [JsonObject(MemberSerialization.OptIn)]
     public class CenterAndRotate : SequenceItem, IGoToTargetStep {
 
-        public CenterAndRotate(ICenteringExecutor? centeringExecutor = null, IRotatorMediator? rotatorMediator = null) {
+        public CenterAndRotate(ICenteringExecutor? centeringExecutor = null, IRotatorMediator? rotatorMediator = null, IAutofocusExecutor? autofocusExecutor = null) {
             this.centeringExecutor = centeringExecutor;
             this.rotatorMediator = rotatorMediator;
+            this.autofocusExecutor = autofocusExecutor;
             Coordinates = new InputCoordinates();
         }
 
         private readonly ICenteringExecutor? centeringExecutor;
         private readonly IRotatorMediator? rotatorMediator;
+        private readonly IAutofocusExecutor? autofocusExecutor;
 
         private bool inherited;
 
@@ -92,44 +95,37 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
             }
             var target = Coordinates?.Coordinates
                 ?? throw new SequenceEntityFailedException("Center-and-rotate has no target coordinates.");
-            await GoToOrPause.RunAsync(this, () => GoToTarget(centeringExecutor, target, progress, token), progress, token);
+            await GoToOrPause.RunAsync(this, atTarget => GoToTarget(centeringExecutor, target, atTarget, progress, token), progress, token, autofocusExecutor);
         }
 
-        private async Task GoToTarget(ICenteringExecutor centeringExecutor, Coordinates target, IProgress<ApplicationStatus> progress, CancellationToken token) {
+        private async Task GoToTarget(ICenteringExecutor centeringExecutor, Coordinates target, bool atTarget, IProgress<ApplicationStatus> progress, CancellationToken token) {
             if (rotatorMediator?.GetInfo()?.Connected == true) {
                 // §38 rotation fidelity — the executor rotates to the plan's position angle
                 // (solve → sync → folded relative move, rotate-first like NINA) then centres.
                 Logger.Info($"Center-and-rotate: rotating to position angle {PositionAngle}° then centering on {target}");
-                var result = await centeringExecutor.CenterAndRotateAsync(target, PositionAngle, progress, token);
+                var result = atTarget
+                    ? await centeringExecutor.CenterAgainAsync(target, PositionAngle, progress, token)
+                    : await centeringExecutor.CenterAndRotateAsync(target, PositionAngle, progress, token);
                 if (!result.Success) {
                     // A mis-rotated or un-centred target would quietly ruin every subsequent frame.
-                    throw new SequenceEntityFailedException(FailureText(result.FailedStep));
+                    throw CenteringFailedException.For(result);
                 }
                 return;
             }
             // No rotator — the common case, and the only case NINA itself skips rotation in:
             // the position angle stays in the plan but is deliberately not applied.
             Logger.Info($"Center-and-rotate: centering on {target} (position angle {PositionAngle}° preserved; no rotator connected, rotation skipped — matches NINA without a rotator)");
-            var centred = await centeringExecutor.CenterAsync(target, progress, token);
+            var centred = atTarget
+                ? await centeringExecutor.CenterAgainAsync(target, null, progress, token)
+                : await centeringExecutor.CenterAsync(target, progress, token);
             if (!centred.Success) {
                 // An un-centred target would quietly ruin every subsequent frame.
-                throw new SequenceEntityFailedException(FailureText(centred.FailedStep));
+                throw CenteringFailedException.For(centred);
             }
         }
 
-        private const string SlewCheck = "Check the mount (connected, unparked, not at a limit) and the target altitude (above the horizon).";
-        private const string CentreCheck = "Check the plate solve (solver set up, focus, exposure) and the centring threshold and attempts.";
-
-        // The text is the run's failure text: name the step that failed and what to check.
-        private static string FailureText(CenteringStep step) => step switch {
-            CenteringStep.Slew => "Center-and-rotate failed at the slew to the target: the mount refused it. " + SlewCheck,
-            CenteringStep.Rotate => "Center-and-rotate failed at the rotation step: the plate solve failed or the rotator did not reach the position angle within the rotation tolerance. "
-                + "Check the rotator (connected, moving, rotation tolerance) and the plate solve (solver set up, focus, exposure).",
-            _ => "Center-and-rotate failed at the centring step: the target did not centre. " + CentreCheck,
-        };
-
         public override object Clone() {
-            return new CenterAndRotate(centeringExecutor, rotatorMediator) {
+            return new CenterAndRotate(centeringExecutor, rotatorMediator, autofocusExecutor) {
                 Icon = Icon,
                 Name = Name,
                 Category = Category,

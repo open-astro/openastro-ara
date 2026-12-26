@@ -9139,6 +9139,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shutdownStepNow => 'now';
 
   @override
+  String shutdownStepWarming(String temperature, int minutes) {
+    return 'now $temperature, about $minutes min';
+  }
+
+  @override
+  String shutdownStepWarmingNow(String temperature) {
+    return 'now $temperature';
+  }
+
+  @override
   String get shutdownStepDone => 'done';
 
   @override
@@ -11074,4 +11084,229 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get skyHeightNow => 'now';
+
+  @override
+  String boxFound(String name) {
+    return 'New SBC found. $name';
+  }
+
+  @override
+  String get boxSetUp => 'Set up';
+
+  @override
+  String boxSettingUp(String name) {
+    return 'Setting up $name…';
+  }
+
+  @override
+  String get boxShow => 'Show';
+
+  @override
+  String get boxSetUpNew => 'Set up a new SBC';
+
+  @override
+  String get boxLooking => 'Looking for a new SBC on this network…';
+
+  @override
+  String get boxLookingCable =>
+      'Connect the SBC to your router with a network cable, and switch it on. It shows up here about a minute later.';
+
+  @override
+  String get boxLookingWifi =>
+      'No cable? Connect this device to the SBC’s own Wi-Fi. Its name starts with OpenAstro.';
+
+  @override
+  String boxAsking(String name) {
+    return 'Asking $name…';
+  }
+
+  @override
+  String get boxInstalls => 'Ara installs on this SBC:';
+
+  @override
+  String get boxServerPart => 'Ara Server with Ara Solver';
+
+  @override
+  String get boxServerHint =>
+      'Runs your night on the SBC, and finds where the telescope points.';
+
+  @override
+  String get boxGuiderPart => 'Ara Guider';
+
+  @override
+  String get boxGuiderHint => 'Keeps the mount on its star.';
+
+  @override
+  String get boxBridgeFirst =>
+      'AlpacaBridge on this SBC is updated first. It restarts, so equipment connected to it is disconnected. Don’t start this during an exposure or a slew.';
+
+  @override
+  String get boxCable =>
+      'The SBC needs the internet for this. Connect it to your router with a network cable.';
+
+  @override
+  String get boxUseWifi => 'Use Wi-Fi instead';
+
+  @override
+  String get boxStart => 'Start';
+
+  @override
+  String get boxPartOne => 'Step 1 of 2: updating AlpacaBridge';
+
+  @override
+  String boxPartTwo(String parts) {
+    String _temp0 = intl.Intl.selectLogic(parts, {
+      'server': 'Step 2 of 2: installing Ara Server with Ara Solver',
+      'guider': 'Step 2 of 2: installing Ara Guider',
+      'none': 'Step 2 of 2: waiting for Ara to answer',
+      'other':
+          'Step 2 of 2: installing Ara Server with Ara Solver, and Ara Guider',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String boxInstalling(String parts) {
+    String _temp0 = intl.Intl.selectLogic(parts, {
+      'server': 'Installing Ara Server with Ara Solver',
+      'guider': 'Installing Ara Guider',
+      'none': 'Ara is installed. Waiting for it to answer',
+      'other': 'Installing Ara Server with Ara Solver, and Ara Guider',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get boxStepBridge => 'Update AlpacaBridge';
+
+  @override
+  String get boxStepCheck => 'Check the SBC';
+
+  @override
+  String get boxStepDownload => 'Download';
+
+  @override
+  String get boxStepPrepare => 'Get ready';
+
+  @override
+  String get boxStepInstall => 'Install';
+
+  @override
+  String get boxStepStart => 'Start Ara';
+
+  @override
+  String get boxStepVerify => 'Test that Ara answers';
+
+  @override
+  String get boxStepDone => 'done';
+
+  @override
+  String get boxStepNow => 'running';
+
+  @override
+  String get boxLeaveOn =>
+      'Leave the SBC switched on. You can leave this page and come back.';
+
+  @override
+  String get boxSilent =>
+      'The SBC does not answer right now. It may be starting again.';
+
+  @override
+  String get boxDoneConnecting => 'Done. Connecting…';
+
+  @override
+  String boxDone(String name) {
+    return 'Done. $name is ready.';
+  }
+
+  @override
+  String get boxNotInstalled => 'Ara is not installed yet';
+
+  @override
+  String get boxNotFinished => 'The set-up did not finish';
+
+  @override
+  String get boxTryAgain => 'Try again';
+
+  @override
+  String boxPageFailed(String address) {
+    return 'Could not open the browser. Open $address yourself.';
+  }
+
+  @override
+  String get boxProblemBusy =>
+      'The SBC is working with your equipment. Wait until it has finished, then try again.';
+
+  @override
+  String get boxProblemTracking =>
+      'The mount is tracking. Stop its tracking or park it, then try again.';
+
+  @override
+  String get boxProblemOtherUpdate =>
+      'The SBC is installing another update. Wait a few minutes, then try again.';
+
+  @override
+  String get boxProblemNotOnServer =>
+      'The download server does not have Ara for this SBC yet. Try again later.';
+
+  @override
+  String get boxProblemNoInternet =>
+      'The SBC has no internet. Connect it to your router with a network cable, then try again.';
+
+  @override
+  String get boxProblemUnreachable =>
+      'The SBC can’t reach the download server. Check its internet connection, then try again.';
+
+  @override
+  String get boxProblemClock =>
+      'The SBC’s clock is wrong, and Ara could not set it. Connect the SBC to the internet, wait a minute, then try again.';
+
+  @override
+  String get boxProblemSpace =>
+      'The SBC has too little free space. Free some space or use a larger card, then try again.';
+
+  @override
+  String get boxProblemApt =>
+      'The SBC refused to install the packages. Restart the SBC, then try again.';
+
+  @override
+  String get boxProblemStart =>
+      'Ara is installed, but it did not start. Restart the SBC, then try again.';
+
+  @override
+  String get boxProblemInterrupted =>
+      'The installation was interrupted, perhaps by a power cut. Try again.';
+
+  @override
+  String get boxProblemInternal =>
+      'Something went wrong on the SBC. Restart it, then try again.';
+
+  @override
+  String get boxProblemNoAnswer =>
+      'The SBC does not answer. Check its power and its network, then try again.';
+
+  @override
+  String get boxProblemBridgeOld =>
+      'AlpacaBridge on this SBC can’t install Ara yet, and there is no newer one to download. Try again later.';
+
+  @override
+  String get boxProblemBridgeUpdate =>
+      'AlpacaBridge could not be updated. Restart the SBC, then try again.';
+
+  @override
+  String get boxProblemBridgeRefused =>
+      'AlpacaBridge can’t be updated right now. The SBC is working with your equipment, or with another update. Wait until it has finished, stop the mount’s tracking, then try again.';
+
+  @override
+  String get boxProblemCannot =>
+      'This SBC can’t install Ara from the app. Set it up with an OpenAstro image.';
+
+  @override
+  String get boxProblemSilent =>
+      'Ara is installed, but it does not answer yet. Restart the SBC, then try again.';
+
+  @override
+  String boxProblemUnknown(String words) {
+    return 'The SBC says: $words';
+  }
 }

@@ -74,6 +74,10 @@ _Avoid_: event catalog entry, message type
 
 ### Rig
 
+**SBC**:
+The small computer on the telescope that runs AlpacaBridge, Ara Server and Ara Guider. A **new SBC** runs AlpacaBridge but no Ara Server yet; once Ara Server is on it, the app shows a rig.
+_Avoid_: box (in person-facing text; the code says `box`), Pi, server (for the computer)
+
 **Profile Section**:
 One named part of a profile, such as Storage or Site, read and saved as a whole.
 _Avoid_: settings group, settings page

@@ -32,6 +32,7 @@ import 'package:openastroara/state/sky_atlas/sky_atlas_state.dart';
 import 'package:openastroara/state/sky_atlas/sky_page_state.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/util/sky_tonight.dart' show localSiderealTimeDeg;
+import 'package:openastroara/widgets/adaptive_controls.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 import 'package:openastroara/widgets/sky_atlas/sky_slot.dart';
 import 'package:webview_all/webview_all.dart'
@@ -77,24 +78,90 @@ Future<void> _says(
 ]) async {
   _server.said({'type': type, ...more});
   await settle(tester);
-  if (type == 'lost') await _serverAnswers(tester);
+  if (type != 'lost') return;
+  await _answersUntil(tester, () => !_loading(tester));
+  expect(_loading(tester), isFalse, reason: 'the page is there again, or given up');
+  // And time for a load that must not be: of a page given up, or put away.
+  await _serverAnswers(tester);
 }
+
+/// Somebody asked for the sky and it is on its way.
+bool _loading(WidgetTester tester) =>
+    tester
+        .widgetList<SkySlot>(find.byType(SkySlot, skipOffstage: false))
+        .any((slot) => slot.wanted) &&
+    tester.any(
+      find.descendant(
+        of: find.byType(TheSky, skipOffstage: false),
+        matching: find.byType(AdaptiveProgressIndicator),
+        skipOffstage: false,
+      ),
+    );
 
 /// Before a page loads again the app asks its local server for a sign of life,
-/// over a real socket: real time for that.
+/// over a real socket: real time until it has its answer to all it asked.
 Future<void> _serverAnswers(WidgetTester tester) async {
-  await tester.runAsync(() async {
-    await _server.answers(); // as long as it takes here, and the app asked first
-    await Future<void>.delayed(const Duration(milliseconds: 30));
-  });
-  await settle(tester);
+  await _answersUntil(tester, () => !_questions.open);
+  expect(_questions.open, isFalse, reason: 'the app has its answer');
 }
 
-/// The same until [done]: Windows does not refuse a dead port for 2 s.
-Future<void> _answersUntil(WidgetTester tester, bool Function() done) async {
-  for (var i = 0; i < 400 && !done(); i++) {
-    await _serverAnswers(tester);
+final _questions = _Questions();
+
+/// The app's own questions to its local server: each is a socket, which the app
+/// closes when it has the answer, or no more hope of one.
+final class _Questions extends IOOverrides {
+  int asked = 0;
+  int _connecting = 0;
+  final _sockets = <Socket>[];
+
+  bool get open => _connecting > 0 || _sockets.any(_isOpen);
+
+  static bool _isOpen(Socket socket) {
+    try {
+      return socket.port > 0;
+    } on SocketException {
+      return false; // closed
+    }
   }
+
+  @override
+  Future<Socket> socketConnect(
+    dynamic host,
+    int port, {
+    dynamic sourceAddress,
+    int sourcePort = 0,
+    Duration? timeout,
+  }) async {
+    asked++;
+    _connecting++;
+    try {
+      final socket = await super.socketConnect(
+        host,
+        port,
+        sourceAddress: sourceAddress,
+        sourcePort: sourcePort,
+        timeout: timeout,
+      );
+      _sockets.add(socket);
+      return socket;
+    } finally {
+      _connecting--;
+    }
+  }
+}
+
+/// Real time until [done], at most 30 s (Windows does not refuse a dead port for
+/// 2 s). None passes for the app meanwhile: the 2 s it gives its server would run
+/// out on a busy machine.
+Future<void> _answersUntil(WidgetTester tester, bool Function() done) async {
+  final waited = Stopwatch()..start();
+  while (!done() && waited.elapsed < const Duration(seconds: 30)) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+    await tester.pump(Duration.zero);
+  }
+  await settle(tester);
 }
 
 Map<String, Object?> _sel(String name) => {
@@ -146,6 +213,7 @@ Future<ProviderContainer> _start(
     tester, look, rig ?? FakeRig(),
     launch: true, tab: tab, frame: false, clock: clock?.call,
   );
+  addTearDown(c.dispose); // of a case that failed: its app would go on in the next ones
   await settle(tester);
   return c;
 }
@@ -153,8 +221,10 @@ Future<ProviderContainer> _start(
 void main() {
   setUpAll(() async {
     await prepareLooks();
+    IOOverrides.global = _questions;
     _server = await StellariumServer.start();
   });
+  tearDownAll(() => IOOverrides.global = null);
   setUp(() => SkyPageNotifier.ownWindow = false);
   tearDown(() => SkyPageNotifier.ownWindow = Platform.isLinux);
 
@@ -1119,7 +1189,10 @@ void main() {
     final c = await _start(tester, Look.full, tab: kPlanningTabIndex);
     await _told(tester);
     final before = _web.loaded.single;
+    final asked = _questions.asked;
     await _awayAndBack(tester);
+    expect(_questions.asked, asked + 1, reason: 'is the local server still there?');
+    await _serverAnswers(tester);
     expect(_web.loaded, hasLength(1), reason: 'it answers: nothing to do');
     c.read(planetariumCommandProvider.notifier).send({'type': 'search', 'q': 'M 31'});
     await settle(tester);

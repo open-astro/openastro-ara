@@ -105,3 +105,4 @@ referred to by its slug until it is written, and numbered then.
 - [Rig Occupancy is one register in the daemon](0025-rig-occupancy-is-one-register.md)
 - [Move Admission is one module in the Telescope service](0026-move-admission-is-one-module.md)
 - [Ara is one app with two looks, and a feature works in both](0027-one-app-two-looks.md)
+- [The app talks to AlpacaBridge only to find, set up and update an SBC](0028-the-app-talks-to-alpacabridge-only-to-set-up-an-sbc.md)

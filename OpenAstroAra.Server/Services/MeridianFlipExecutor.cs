@@ -763,7 +763,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 // before the morning's subs turn out framed on nothing.
                 Logger.Warning("Meridian Flip - Re-center after the flip failed. Continuing without it.");
                 await Notify(NotificationSeverity.Error, "Post-flip re-center failed",
-                    "The plate-solve re-center after the meridian flip failed; imaging continues on an "
+                    "The plate-solve re-center after the meridian flip failed" + StarsCause(result) + "; imaging continues on an "
                     + "unverified pointing. Enable the §58.9 flip-safety layers to make this a hard gate.");
             }
             return;
@@ -791,10 +791,18 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         if (verified is not { Success: true, Coordinates: not null }) { // no coordinates = nothing verified
             Logger.Error($"Meridian Flip - Layer-3 verification: the re-center did not succeed after {RecenterSolveTriesWithSafety} solve tries.");
             throw new InvalidOperationException(
-                $"Post-flip check failed: the plate solve did not succeed after {RecenterSolveTriesWithSafety} tries. Imaging will not resume on an unverified pointing.");
+                $"Post-flip check failed: the plate solve did not succeed after {RecenterSolveTriesWithSafety} tries{StarsCause(verified)}. Imaging will not resume on an unverified pointing.");
         }
         Logger.Info($"Meridian Flip - Layer-3 verification passed: centred within the profile tolerance (bound {RecenterSanityBoundDeg}°).");
     }
+
+    /// <summary>Text only: why the picture did not match the sky, when its stars say so. The tries and what a failed check
+    /// does stay as they are.</summary>
+    private static string StarsCause(OpenAstroAra.PlateSolving.PlateSolveResult? result) => result?.Stars switch {
+        OpenAstroAra.PlateSolving.FrameStars.Blurred => " (the stars are blurred)",
+        OpenAstroAra.PlateSolving.FrameStars.HardlyAny => " (hardly any stars in the picture)",
+        _ => "",
+    };
 
     /// <summary>The guide star for the new side. A pick that fails is not a failed flip: the guiding start
     /// that follows picks a star itself when none is chosen.</summary>
