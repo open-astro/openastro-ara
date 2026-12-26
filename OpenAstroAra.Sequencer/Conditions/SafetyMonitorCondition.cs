@@ -15,7 +15,7 @@
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Utility;
-using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Utility;
@@ -30,14 +30,14 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Sequencer.Conditions {
 
     public class SafetyMonitorCondition : SequenceCondition, IValidatable {
-        private protected readonly ISafetyMonitorMediator safetyMonitorMediator;
+        private protected readonly ISafetyMonitorRole safetyMonitor;
 
-        public SafetyMonitorCondition(ISafetyMonitorMediator safetyMonitorMediator) {
-            this.safetyMonitorMediator = safetyMonitorMediator;
+        public SafetyMonitorCondition(ISafetyMonitorRole safetyMonitor) {
+            this.safetyMonitor = safetyMonitor;
             ConditionWatchdog = new ConditionWatchdog(InterruptWhenUnsafe, TimeSpan.FromSeconds(5));
         }
 
-        protected SafetyMonitorCondition(SafetyMonitorCondition cloneMe) : this(cloneMe.safetyMonitorMediator) {
+        protected SafetyMonitorCondition(SafetyMonitorCondition cloneMe) : this(cloneMe.safetyMonitor) {
             CopyMetaData(cloneMe);
         }
 
@@ -67,13 +67,13 @@ namespace OpenAstroAra.Sequencer.Conditions {
 
         public bool Validate() {
             var i = new List<string>();
-            var info = safetyMonitorMediator.GetInfo();
+            var reading = safetyMonitor.GetReading();
 
-            if (!info.Connected) {
+            if (reading == SafetyReading.NotConnected) {
                 i.Add(Loc.Instance["LblSafetyMonitorNotConnected"]);
                 IsSafe = false;
             } else {
-                IsSafe = info.IsSafe;
+                IsSafe = reading == SafetyReading.Safe;
             }
 
             Issues = i;
@@ -83,8 +83,7 @@ namespace OpenAstroAra.Sequencer.Conditions {
         }
 
         public override bool Check(ISequenceItem? previousItem, ISequenceItem? nextItem) {
-            var info = safetyMonitorMediator.GetInfo();
-            IsSafe = info.Connected && info.IsSafe;
+            IsSafe = safetyMonitor.GetReading() == SafetyReading.Safe;
             if (!IsSafe && IsActive()) {
                 Logger.Info($"{nameof(SafetyMonitorCondition)} finished. Status=Unsafe");
             }
@@ -127,12 +126,11 @@ namespace OpenAstroAra.Sequencer.Conditions {
 
     public class LoopWhileUnsafe : SafetyMonitorCondition {
 
-        public LoopWhileUnsafe(ISafetyMonitorMediator safetyMonitorMediator) : base(safetyMonitorMediator) {
+        public LoopWhileUnsafe(ISafetyMonitorRole safetyMonitor) : base(safetyMonitor) {
         }
 
         public override bool Check(ISequenceItem? previousItem, ISequenceItem? nextItem) {
-            var info = safetyMonitorMediator.GetInfo();
-            IsSafe = info.Connected && info.IsSafe;
+            IsSafe = safetyMonitor.GetReading() == SafetyReading.Safe;
             if (IsSafe && IsActive()) {
                 Logger.Info($"{nameof(LoopWhileUnsafe)} finished. Status=Safe");
             }

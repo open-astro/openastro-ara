@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/ws_event_types.dart';
 import '../ws/ws_providers.dart';
 import 'sequence_list_state.dart';
 
@@ -12,8 +13,7 @@ class RunLatestFrame {
       {required this.frameId, this.filterName, required this.at});
 }
 
-/// Fed directly from the `frame.complete` WS payload (`frame_id` /
-/// `filter_name`) — lower latency and simpler than deriving from the
+/// Fed directly from the `frame.complete` WS payload — lower latency and simpler than deriving from the
 /// library's 2s-debounced list refresh. Frames landing while no run is
 /// active are ignored (the Run tab's thumbnail is run-scoped); reset when
 /// the run id changes so a new run never opens showing last night's frame.
@@ -31,15 +31,14 @@ class RunLatestFrameNotifier extends Notifier<RunLatestFrame?> {
     });
     ref.listen(wsEventsProvider, (prev, next) {
       final event = next.asData?.value;
-      if (event == null || event.type != 'frame.complete') return;
+      if (event == null || event.type != WsEventTypes.frameComplete) return;
       final run = ref.read(sequenceRunStateProvider).value;
       if (run?.state?.isActive != true) return;
-      final payload = event.payload;
-      final frameId = payload['frame_id'];
-      if (frameId is! String || frameId.isEmpty) return;
+      final frame = event.payloadAs(FrameCompletePayload.fromJson);
+      if (frame == null || frame.frameId.isEmpty) return;
       state = RunLatestFrame(
-        frameId: frameId,
-        filterName: payload['filter_name'] as String?,
+        frameId: frame.frameId,
+        filterName: frame.filterName,
         at: DateTime.now().toUtc(),
       );
     });

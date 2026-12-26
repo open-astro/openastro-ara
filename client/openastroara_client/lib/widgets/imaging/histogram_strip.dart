@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/frame_histogram.dart';
+import '../../models/ws_event_types.dart';
 import '../../services/frames_api.dart';
 import '../../state/imaging/last_frame_state.dart';
 import '../../state/saved_server_state.dart';
@@ -26,8 +27,8 @@ final frameHistogramProvider =
   // showing "—" for the rest of the session.
   ref.listen(wsEventsProvider, (prev, next) {
     final event = next.asData?.value;
-    if (event == null || event.type != 'frame.analyzed') return;
-    if (event.payload['frame_id'] == id) {
+    if (event == null || event.type != WsEventTypes.frameAnalyzed) return;
+    if (event.payloadAs(FrameAnalyzedPayload.fromJson)?.frameId == id) {
       ref.invalidateSelf();
     }
   });

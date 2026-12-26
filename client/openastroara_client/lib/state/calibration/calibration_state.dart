@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/calibration/calibration_models.dart';
 import '../../models/server.dart';
+import '../../models/ws_event_types.dart';
 import '../../services/calibration_api.dart';
 import '../saved_server_state.dart';
 import '../ws/ws_providers.dart';
@@ -41,7 +42,7 @@ class CalibrationSessionsNotifier
   void _bindFrameCompleteRefresh() {
     ref.listen(wsEventsProvider, (prev, next) {
       final event = next.asData?.value;
-      if (event == null || event.type != 'frame.complete') return;
+      if (event == null || event.type != WsEventTypes.frameComplete) return;
       _wsDebounce?.cancel();
       _wsDebounce = Timer(const Duration(seconds: 2), refresh);
     });
@@ -159,7 +160,7 @@ class DarkLibraryStatusNotifier extends AsyncNotifier<DarkLibraryState?> {
   void _bindFrameCompleteRefresh() {
     ref.listen(wsEventsProvider, (prev, next) {
       final event = next.asData?.value;
-      if (event == null || event.type != 'frame.complete') return;
+      if (event == null || event.type != WsEventTypes.frameComplete) return;
       _wsDebounce?.cancel();
       _wsDebounce = Timer(const Duration(seconds: 2), refresh);
     });

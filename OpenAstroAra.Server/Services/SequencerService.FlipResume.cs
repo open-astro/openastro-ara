@@ -19,6 +19,7 @@ using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.Trigger;
@@ -49,14 +50,14 @@ namespace OpenAstroAra.Server.Services;
 public sealed partial class SequencerService {
 
     private readonly Func<ITelescopeMediator?>? _telescopeResolver;
-    private readonly Func<ISafetyMonitorMediator?>? _safetyMonitorResolver;
+    private readonly Func<ISafetyMonitorRole?>? _safetyMonitorResolver;
     private readonly Func<SafetyReactionService?>? _safetyReactionResolver;
 
     /// <summary>The mount Resume reads after a failed flip, as the daemon wired it (tests).</summary>
     internal ITelescopeMediator? MountForResume => _telescopeResolver?.Invoke();
 
     /// <summary>The safety monitor Resume asks before it moves the mount, as the daemon wired it (tests).</summary>
-    internal ISafetyMonitorMediator? SafetyMonitorForResume => _safetyMonitorResolver?.Invoke();
+    internal ISafetyMonitorRole? SafetyMonitorForResume => _safetyMonitorResolver?.Invoke();
 
     /// <summary>The safety reaction (monitor and weather limits together) Resume asks before it moves the
     /// mount, as the daemon wired it (tests).</summary>
@@ -441,7 +442,7 @@ public sealed partial class SequencerService {
             // fall through to the monitor
         }
         try {
-            return _safetyMonitorResolver?.Invoke()?.GetInfo() is { Connected: true, IsSafe: false };
+            return _safetyMonitorResolver?.Invoke()?.GetReading() == SafetyReading.Unsafe;
         } catch (Exception) {
             return false;
         }

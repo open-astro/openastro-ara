@@ -31,9 +31,8 @@ namespace OpenAstroAra.Server.Services;
 /// and read health) is the shared <see cref="DeviceLifecycle{TDevice}"/> (ADR 0011); the timer reads every
 /// sensor every refresh while Connected so <see cref="GetAsync"/> serves the cached readings synchronously.
 ///
-/// REST-only: unlike SafetyMonitor, no sequence instruction consumes the weather mediator's live
-/// data (no instruction takes <c>IWeatherDataMediator</c> at all), so this does not
-/// unify with that mediator — it stays the headless stub.
+/// REST-only: unlike SafetyMonitor, no sequence instruction reads weather data, so this service has
+/// no Sequencer role (#1545).
 /// </summary>
 public sealed partial class ObservingConditionsService : IObservingConditionsService, IRetainedDeviceSource, IRecoverableDevice, IBootConnectSource, IDisposable {
 
