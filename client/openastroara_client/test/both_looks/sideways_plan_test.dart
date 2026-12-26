@@ -62,8 +62,8 @@ const _filters = {
   },
 };
 
-/// With a telescope and a camera a sub length can be worked out from.
-final _optics = {
+/// With a telescope: a sub length can be worked out, for a typical camera.
+final _telescope = {
   ..._filters,
   '/api/v1/profile/optics': {
     ...rigDefaults['optics']!,
@@ -72,6 +72,15 @@ final _optics = {
     'aperture_mm': 91,
     'sensor_width_px': 6248,
     'sensor_height_px': 4176,
+  },
+};
+
+/// And with the camera's own read noise.
+final _optics = {
+  ..._telescope,
+  '/api/v1/profile/camera-electronics': {
+    ...rigDefaults['camera-electronics']!,
+    'read_noise_e': 3.5,
   },
 };
 
@@ -305,6 +314,87 @@ void main() {
     expect(subs(), suggested);
     await _tap(tester, 'side-over-done');
     expect(_key('simple-run-sub-outside'), findsNothing);
+    await closeLook(tester, shell);
+  });
+
+  for (final size in const [Size(844, 390), Size(1280, 800)]) {
+    testWidgets('sideways (${_at(size)}) Plan says in the foot why its lengths are what they are (#1532)', (tester) async {
+      for (final (rig, foot, whole) in [
+        (
+          _filters,
+          'Default exposure: optics not set',
+          'L, R, G: 5 s is your default exposure. Set your telescope and '
+              'camera in Settings to get a recommended length.',
+        ),
+        (
+          _telescope,
+          'Typical camera: read noise not set · Sub length limited',
+          "Suggested lengths are for a typical camera. Set your camera's read "
+              'noise in Settings for better ones.',
+        ),
+        (
+          _optics,
+          "L: 30 s is Ara's shortest sub, and your sky needs less.",
+          "L: 30 s is Ara's shortest sub, and your sky needs less.",
+        ),
+      ]) {
+        final shell = await _open(tester, size: size, clock: _evening, rig: rig);
+        final said = find.descendant(
+          of: _key('simple-run-sub-said'),
+          matching: find.byType(Text),
+        );
+        expect(said.hitTestable(), findsOneWidget, reason: foot);
+        expect(tester.widget<Text>(said).data, foot);
+        _expectWholeWords(tester);
+        final rows = find.descendant(
+          of: find.byType(SideLayout),
+          matching: find.byType(Scrollable),
+        );
+        expect(
+          tester.state<ScrollableState>(rows.first).position.maxScrollExtent,
+          0,
+          reason: foot,
+        );
+        // The way to it in full.
+        await _tap(tester, 'simple-run-filters');
+        expect(find.text(whole), findsWidgets);
+        expect(tester.takeException(), isNull);
+        await closeLook(tester, shell);
+      }
+    });
+  }
+
+  testWidgets('on a phone sideways a sub is not called too short for a typical camera (#1532)', (tester) async {
+    final shell = await _open(tester, clock: _evening, rig: _telescope);
+    shell.read(simpleRunPlanProvider.notifier).setExposure(1, 1);
+    await settle(tester);
+    expect(_key('simple-run-sub-outside'), findsNothing);
+    expect(find.textContaining('Typical camera:').hitTestable(), findsOneWidget);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('sideways the reason is under the frames at larger text, and short beside three buttons (#1532)', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    var shell = await _open(tester);
+    expect(_key('simple-run-sub-said'), findsNothing);
+    expect(
+      tester.widget<Text>(_key('simple-run-sub-line-0')).data,
+      startsWith('L, R, G: 5 s is your default exposure.'),
+    );
+    await closeLook(tester, shell);
+
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+    tester.platformDispatcher.localesTestValue = [const Locale('pt', 'BR')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    shell = await _open(
+      tester,
+      size: const Size(667, 375),
+      section: 'preflight',
+      rig: _telescope,
+    );
+    expect(find.text('Câmera típica').hitTestable(), findsOneWidget);
+    _expectWholeWords(tester);
     await closeLook(tester, shell);
   });
 

@@ -27,10 +27,23 @@ import '../../support/sub_length_rig.dart';
 /// The Run tab's line about subs outside the useful range (#1532).
 
 class _Filters extends FilterSetNotifier {
+  _Filters(this.set);
+  final FilterSetSettings set;
   @override
   LoadedSection<FilterSetSettings> build() =>
-      const LoadedSection(value: subFilters, source: SectionSource.rig);
+      LoadedSection(value: set, source: SectionSource.rig);
 }
+
+/// A one-shot-colour camera with a dual-band filter: no plan to choose.
+const _dualBand = FilterSetSettings(
+  filters: [PlanningFilter(name: 'Duo', kind: FilterKind.duo, bandwidthNm: 7)],
+);
+
+/// The camera as it reports itself: no read noise.
+const _noReadNoise = TestCameraElectronics(
+  fullWellE: 50000,
+  electronsPerAdu: 0.8,
+);
 
 class _RunState extends SequenceRunStateNotifier {
   _RunState(this.run);
@@ -163,6 +176,21 @@ void main() {
     expect(check(subFilters), isEmpty);
   });
 
+  test('no length is short by the read noise of a typical camera', () {
+    // 130 s is what Ara takes once this camera's 1.5 e- are entered.
+    final body = _body(l: 5, ha: 130);
+    expect(subsToCheck(body, subInputs(electronics: _noReadNoise)), isEmpty);
+    expect(subsToCheck(body, subInputs()), hasLength(1), reason: 'the L');
+    // With mono filters the plan chooser said it.
+    expect(
+      subsForTypicalCamera(
+        _body(l: 30, ha: 600),
+        subInputs(electronics: _noReadNoise),
+      ),
+      isEmpty,
+    );
+  });
+
   test('without the optics only the default exposure is a length to look at', () {
     List<(String, double)> check(OpticsSettings? optics) => [
       for (final (path: _, :row) in subsToCheck(
@@ -179,12 +207,14 @@ void main() {
     WidgetTester tester,
     Map<String, dynamic> body, {
     SequenceRunState? run,
+    CameraElectronics electronics = subElectronics,
+    FilterSetSettings filters = subFilters,
   }) async {
     final c = ProviderContainer(
       overrides: [
-        ...subLengthRig(),
+        ...subLengthRig(electronics: electronics),
         imagingDefaultsFromRig(const TestImagingDefaults()),
-        filterSetProvider.overrideWith(_Filters.new),
+        filterSetProvider.overrideWith(() => _Filters(filters)),
         sequenceRunStateProvider.overrideWith(() => _RunState(run)),
       ],
     );
@@ -211,6 +241,49 @@ void main() {
     expect(step[r'$type'], takeExposureType);
     expect(filterNameForExposure(editor.body, editor.selectedPath!), 'Ha');
     expect(editor.isDirty, isFalse);
+  });
+
+  testWidgets('a rig with no filters to choose from says here that its lengths are for a typical camera', (tester) async {
+    Map<String, dynamic> body(double seconds) => buildImagingRunBody(
+      raDeg: 10.68,
+      decDeg: 41.27,
+      exposureSeconds: seconds,
+      frameCount: 10,
+    );
+    final strip = find.byKey(const Key('sub-length-strip'));
+    final c = await show(
+      tester,
+      body(600),
+      electronics: _noReadNoise,
+      filters: _dualBand,
+    );
+    expect(
+      find.text(
+        "Suggested lengths are for a typical camera. Set your camera's read "
+        'noise in Settings for better ones.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('sub-length-show')));
+    await tester.pumpAndSettle();
+    final editor = c.read(sequenceEditorProvider)!;
+    expect(
+      nodeAt(editor.body, editor.selectedPath!)![r'$type'],
+      takeExposureType,
+    );
+
+    // The user's own length, and a camera with its read noise.
+    await tester.pumpWidget(const SizedBox());
+    await show(
+      tester,
+      body(130),
+      electronics: _noReadNoise,
+      filters: _dualBand,
+    );
+    expect(strip, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await show(tester, body(130), filters: _dualBand);
+    expect(strip, findsNothing);
   });
 
   testWidgets('no line is false while the settings come in, and it is there without another page having read them', (tester) async {

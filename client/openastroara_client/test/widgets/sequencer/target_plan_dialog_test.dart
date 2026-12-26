@@ -291,6 +291,25 @@ void main() {
       ]);
     });
 
+    testWidgets('#1532 no read noise: the plan chooser says once that its lengths are for a typical camera', (tester) async {
+      const why = "Suggested lengths are for a typical camera. Set your camera's "
+          'read noise in Settings for better ones.';
+      Future<void> look(CameraElectronics camera, Matcher said) async {
+        await open(tester, filters: shoSet, overrides: [
+          ...subLengthRig(electronics: camera),
+          imagingDefaultsFromRig(),
+        ], interact: (t) async {
+          expect(find.text('Ha only'), findsOneWidget, reason: 'more than one card');
+          expect(find.text(why), said);
+          await t.tap(find.text('Cancel'));
+        });
+        await tester.pumpWidget(const SizedBox());
+      }
+
+      await look(const TestCameraElectronics(fullWellE: 50000), findsOneWidget);
+      await look(subElectronics, findsNothing);
+    });
+
     testWidgets('#1532 a clamped length is marked', (tester) async {
       Future<(Map<String, double>, List<String>)> at(String label, int bortle) =>
           card(tester, label, [

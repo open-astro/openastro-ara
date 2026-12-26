@@ -47,7 +47,7 @@ class SuggestedSub {
   /// The figures behind the recommendation; null without one.
   final OptimalSubResult? result;
 
-  /// False: the figures are those of a generic camera, for want of the rig's.
+  /// False: the rig's camera figures are not loaded.
   final bool _cameraLoaded;
 
   /// False: the default exposure is not known either, and [seconds] only stands
@@ -61,15 +61,28 @@ class SuggestedSub {
   bool isFallback(double used) =>
       missing != null && _defaultLoaded && used == seconds;
 
+  /// Whether the recommendation is for a typical camera, because the user has
+  /// not entered the read noise of theirs (no camera reports it). False while
+  /// the rig's copy is not loaded: it may be there.
+  bool get typicalCamera => _cameraLoaded && _assumes('read_noise_e');
+
+  bool _assumes(String field) =>
+      result?.assumedDefaults?.contains(field) ?? false;
+
   /// How [used] stands to the useful range, from the read-noise floor to the
   /// saturation ceiling. A length Ara's own limits gave is never outside it;
-  /// null inside the range, without a recommendation, and while the camera is
-  /// not loaded: another one has another range.
+  /// null inside the range and without a recommendation. A read noise or a full
+  /// well that is only assumed calls no length too short or too long: with the
+  /// camera's own figure it may be right.
   SubLengthFit? fitOf(double used) {
     final r = result;
-    if (r == null || !_cameraLoaded) return null;
-    if (used < math.min(r.floorSec, seconds)) return SubLengthFit.tooShort;
-    if (used > math.max(r.ceilingSec, seconds)) return SubLengthFit.tooLong;
+    if (r == null) return null;
+    if (used < math.min(r.floorSec, seconds)) {
+      return _assumes('read_noise_e') ? null : SubLengthFit.tooShort;
+    }
+    if (used > math.max(r.ceilingSec, seconds)) {
+      return _assumes('full_well_e') ? null : SubLengthFit.tooLong;
+    }
     return null;
   }
 }

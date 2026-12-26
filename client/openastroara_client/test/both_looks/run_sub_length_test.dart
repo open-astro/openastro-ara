@@ -18,6 +18,11 @@ Map<String, Object?> _rig(double seconds) => {
     'sensor_width_px': 6248,
     'sensor_height_px': 4176,
   },
+  // Its own read noise: a typical camera's would call no sub too short.
+  '/api/v1/profile/camera-electronics': {
+    ...rigDefaults['camera-electronics']!,
+    'read_noise_e': 3.5,
+  },
   '/api/v1/profile/filter-set': {
     'filters': [
       {'name': 'L', 'kind': 'l', 'bandwidth_nm': 100},

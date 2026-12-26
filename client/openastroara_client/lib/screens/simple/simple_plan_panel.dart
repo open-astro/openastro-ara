@@ -1242,7 +1242,12 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
       for (final s in subs)
         s.suggested.recommended ? s.suggested.seconds : null,
     ];
-    final subNotes = subLengthNotes(context.l10n, subs);
+    final subNotes = [
+      ?typicalCameraNote(context.l10n, subs),
+      ...subLengthNotes(context.l10n, subs),
+    ];
+    Color noteColor(SubLengthNote note) =>
+        note.fit == null ? AraColors.textSecondary : AraColors.accentBusy;
     final hint = simpleRunSuggestion(steps, suggested);
     Duration dur(double s) => Duration(milliseconds: (s * 1000).round());
     // Below the horizon it can be queued, not started; while imaging the
@@ -1581,9 +1586,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
           Text(
             note.text,
             key: Key('simple-run-sub-note-$i'),
-            style: note.fit == null
-                ? _dim
-                : kSimpleText.copyWith(color: AraColors.accentBusy),
+            style: kSimpleText.copyWith(color: noteColor(note)),
           ),
     ];
     final totals = <Widget>[
@@ -1842,7 +1845,6 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
       // Said in the foot, where it takes no row's room. Larger text has none
       // there, and the rows scroll anyway: then it is under the frames.
       final fitInFoot = MediaQuery.textScalerOf(context).scale(1) <= 1.15;
-      final outside = subNotes.where((n) => n.fit != null).firstOrNull;
       Widget unlike(String label, Iterable<String> values) => PhoneRow(
         label: label,
         value: values.join(' · '),
@@ -1904,18 +1906,19 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                   style: kSimpleUnit.copyWith(color: AraColors.accentBusy),
                 ),
               ),
-            if (outside != null && !fitInFoot)
-              PhoneCell(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 6,
+            if (!fitInFoot)
+              for (final (i, note) in subNotes.indexed)
+                PhoneCell(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  child: Text(
+                    note.text,
+                    key: Key('simple-run-sub-line-$i'),
+                    style: kSimpleUnit.copyWith(color: noteColor(note)),
+                  ),
                 ),
-                child: Text(
-                  outside.text,
-                  key: const Key('simple-run-sub-outside'),
-                  style: kSimpleUnit.copyWith(color: AraColors.accentBusy),
-                ),
-              ),
           ],
           SideGain(
             id: 'simple-run-gain',
@@ -2077,23 +2080,27 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
         fontWeight: FontWeight.w600,
         color: AraColors.linkText,
       );
-      // Whole, and where the buttons leave little room.
-      final warnings = [
-        if (fitInFoot && fit < total)
-          (l10n.planFootFit(fit, total), l10n.planFootFitShort(fit, total)),
-        if (fitInFoot && outside != null)
+      // Whole, and where the buttons leave little room: the warnings first, as
+      // the rest is left out before the words get small.
+      final outside = subNotes.where((n) => n.fit != null);
+      final warnings = <({String text, String short})>[
+        if (fit < total)
           (
-            outside.text,
-            outside.fit == SubLengthFit.tooShort
-                ? l10n.subFootShort
-                : l10n.subFootLong,
+            text: l10n.planFootFit(fit, total),
+            short: l10n.planFootFitShort(fit, total),
           ),
+        for (final n in outside) (text: n.text, short: n.short),
       ];
-      final warns = warnings.isNotEmpty;
-      // The foot's [words], and under them how many frames fit and whether the
-      // subs are outside the useful range: two lines are about as high as the
-      // buttons.
-      Widget withFit(Widget words) => !warns
+      final said = [
+        ...warnings,
+        for (final n in subNotes)
+          if (n.fit == null) (text: n.text, short: n.short),
+      ];
+      final says = fitInFoot && said.isNotEmpty;
+      final shorts = {for (final n in said) n.short}.toList();
+      // The foot's [words], and under them how many frames fit and what there is
+      // to know about the subs: two lines are about as high as the buttons.
+      Widget withNotes(Widget words) => !says
           ? words
           : Column(
               mainAxisSize: MainAxisSize.min,
@@ -2104,23 +2111,37 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                   key: Key(
                     fit < total
                         ? 'simple-run-frames-fit'
-                        : 'simple-run-sub-outside',
+                        : outside.isNotEmpty
+                        ? 'simple-run-sub-outside'
+                        : 'simple-run-sub-said',
                   ),
-                  text: [for (final (whole, _) in warnings) whole].join(' · '),
-                  short: [for (final (_, short) in warnings) short].join(' · '),
-                  style: kSimpleUnit.copyWith(color: AraColors.accentBusy),
+                  texts: [
+                    [for (final n in said) n.text].join(' · '),
+                    for (var n = shorts.length; n > 1; n--)
+                      shorts.take(n).join(' · '),
+                    // The words of one note, where they do not stand for more.
+                    if (shorts.length > 1) said.first.text,
+                    shorts.first,
+                    // Three buttons: what it is, without the reason.
+                    shorts.first.split(':').first,
+                  ],
+                  style: kSimpleUnit.copyWith(
+                    color: warnings.isEmpty
+                        ? AraColors.textSecondary
+                        : AraColors.accentBusy,
+                  ),
                 ),
               ],
             );
       final note = editing != null
-          ? withFit(
+          ? withNotes(
               Text(
                 l10n.planEditTarget(editing.name),
                 style: kPhoneText.copyWith(fontWeight: FontWeight.w600),
               ),
             )
           : _added != null
-          ? withFit(
+          ? withNotes(
               Text(
                 _added!,
                 style: kPhoneText.copyWith(color: AraColors.accentConnected),
@@ -2134,12 +2155,11 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                 constraints: const BoxConstraints(minHeight: 44),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: withFit(
-                    warns
+                  child: withNotes(
+                    says
                         ? SideFootLine(
                             key: const Key('simple-run-starts'),
-                            text: '$starts ›',
-                            short: '$length ›',
+                            texts: ['$starts ›', '$length ›'],
                             style: startsStyle,
                           )
                         : Text(

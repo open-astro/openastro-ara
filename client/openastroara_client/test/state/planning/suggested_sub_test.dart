@@ -84,12 +84,33 @@ void main() {
   });
 
   test('no length is too short or too long while the camera is not loaded', () {
-    final unset = subInputs(electronics: const TestCameraElectronics());
-    expect(unset.of(filterName: 'Ha').fitOf(5), SubLengthFit.tooShort);
     final sub = subInputs(electronics: null).of(filterName: 'Ha');
     expect(sub.recommended, isTrue);
     expect(sub.fitOf(5), isNull);
     expect(sub.fitOf(36000), isNull);
+    expect(sub.typicalCamera, isFalse, reason: 'its read noise may be set');
+  });
+
+  test('no length is too short by an assumed read noise, or too long by an assumed full well', () {
+    SuggestedSub ha({double readNoise = 0, double fullWell = 0}) => subInputs(
+      electronics: TestCameraElectronics(
+        readNoiseE: readNoise,
+        fullWellE: fullWell,
+        electronsPerAdu: 0.8,
+        quantumEfficiencyPeak: 0.8,
+      ),
+    ).of(filterName: 'Ha');
+    // As a camera leaves it: it reports its full well, and no read noise.
+    final typical = ha(fullWell: 50000);
+    expect(typical.typicalCamera, isTrue);
+    expect(typical.seconds, 600, reason: '130 s with the 1.5 e- it may have');
+    expect(typical.fitOf(130), isNull);
+    expect(typical.fitOf(1e6), SubLengthFit.tooLong);
+    final noFullWell = ha(readNoise: 1.5);
+    expect(noFullWell.typicalCamera, isFalse);
+    expect(noFullWell.seconds, 130);
+    expect(noFullWell.fitOf(60), SubLengthFit.tooShort);
+    expect(noFullWell.fitOf(1e6), isNull);
   });
 
   test('the filter of a step that names none is only known on a rig with one', () {

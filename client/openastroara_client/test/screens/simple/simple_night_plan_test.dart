@@ -110,23 +110,24 @@ final _sky = [
   _object('far', 'Far Galaxy', 40, TonightFilterAdvice.broadband),
 ];
 
-List<Object> _overrides(_Queue queue) => [
+List<Object> _overrides(_Queue queue, List<Object>? rig) => [
   targetPreviewProvider.overrideWith((ref, key) async => null),
   statsTargetsProvider.overrideWith(_NoStats.new),
   tonightSkyAtProvider.overrideWith((ref, at) async => _sky),
   filterSetProvider.overrideWith(_Filters.new),
   filterWheelProvider.overrideWith(_Wheel.new),
   simpleRunProvider.overrideWith(() => queue),
-  ...subLengthRig(),
+  ...rig ?? subLengthRig(),
   ...imagingSectionsFromRig(),
 ];
 
 Future<ProviderContainer> _show(
   WidgetTester tester,
   Widget child,
-  _Queue q,
-) async {
-  final container = ProviderContainer(overrides: _overrides(q).cast());
+  _Queue q, {
+  List<Object>? rig,
+}) async {
+  final container = ProviderContainer(overrides: _overrides(q, rig).cast());
   addTearDown(container.dispose);
   tester.view.physicalSize = const Size(1024, 1400);
   tester.view.devicePixelRatio = 1;
@@ -203,6 +204,49 @@ void main() {
       expect(added, [for (final t in mine) t.object.name]);
     },
   );
+
+  testWidgets('Plan my night says why its lengths are what they are', (tester) async {
+    Future<List<String>> notes(List<Object> rig) async {
+      await _show(
+        tester,
+        SingleChildScrollView(
+          child: SimpleNightPlanForm(onClose: () {}, onAdded: (_, _) {}),
+        ),
+        _Queue(),
+        rig: rig,
+      );
+      // Planned again, now that the wheel is read.
+      await tester.tap(find.byKey(const Key('simple-night-plan-count-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('simple-night-plan-count-1')));
+      await tester.pumpAndSettle();
+      final said = <String>[];
+      for (var i = 0; ; i++) {
+        final note = find.byKey(Key('simple-night-plan-note-$i'));
+        if (note.evaluate().isEmpty) break;
+        said.add(tester.widget<Text>(note).data!);
+      }
+      await tester.pumpWidget(const SizedBox());
+      return said;
+    }
+
+    expect(await notes(subLengthRig()), isEmpty);
+    expect(await notes(subLengthRig(optics: const TestOpticsSettings())), [
+      'Ha, OIII, SII: 5 s is your default exposure. Set your telescope and '
+          'camera in Settings to get a recommended length.',
+    ]);
+    expect(
+      await notes(
+        subLengthRig(electronics: const TestCameraElectronics(fullWellE: 50000)),
+      ),
+      [
+        "Suggested lengths are for a typical camera. Set your camera's read "
+            'noise in Settings for better ones.',
+        "Ha, OIII, SII: 10 min is Ara's longest sub, and a longer one would "
+            'have less noise.',
+      ],
+    );
+  });
 
   testWidgets('one nebula under two catalog rows takes one slot of the night', (tester) async {
     final simple = await _show(

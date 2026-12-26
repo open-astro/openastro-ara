@@ -18,9 +18,9 @@ String subLengthText(double seconds) {
       : '$seconds s';
 }
 
-/// A line about the subs of a plan; [fit] when it says that they are outside
-/// the useful range.
-typedef SubLengthNote = ({String text, SubLengthFit? fit});
+/// A line about the subs of a plan, in a few words ([short]) where it has no
+/// room; [fit] when it says that they are outside the useful range.
+typedef SubLengthNote = ({String text, String short, SubLengthFit? fit});
 
 /// What there is to say about the subs of a plan (#1532), a line for each
 /// thing with its filters in front: a limit that changed the suggested length,
@@ -52,10 +52,27 @@ List<SubLengthNote> subLengthNotes(
             _text(l10n, row, filters.length),
           ),
         },
+        short: switch (_about(row)) {
+          SubLengthFit.tooShort => l10n.subFootShort,
+          SubLengthFit.tooLong => l10n.subFootLong,
+          PlannedSubLimit() => l10n.subFootLimit,
+          OptimalSubGap.notLoaded => l10n.subFootDefaultNotLoaded,
+          OptimalSubGap.filter => l10n.subFootDefaultFilter,
+          _ => l10n.subFootDefaultOptics,
+        },
         fit: row.suggested.fitOf(row.seconds),
       ),
   ];
 }
+
+/// The line that the lengths suggested for [rows] are for a typical camera, and
+/// what gives better ones; null when they are for the rig's own.
+SubLengthNote? typicalCameraNote(
+  AppLocalizations l10n,
+  Iterable<SubLengthRow> rows,
+) => rows.any((r) => r.suggested.typicalCamera)
+    ? (text: l10n.subNoteTypicalCamera, short: l10n.subFootTypical, fit: null)
+    : null;
 
 /// What [row]'s length calls for a line about: its fit, else the limit or the
 /// gap behind it when it is still the suggested one.

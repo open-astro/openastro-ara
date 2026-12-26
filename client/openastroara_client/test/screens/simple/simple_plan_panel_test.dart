@@ -327,6 +327,15 @@ class _Electronics extends CameraElectronicsNotifier {
       );
 }
 
+// The same camera before the user entered its read noise.
+class _NoReadNoise extends CameraElectronicsNotifier {
+  @override
+  LoadedSection<CameraElectronics> build() => const LoadedSection(
+        value: TestCameraElectronics(fullWellE: 50000, electronsPerAdu: 0.8, quantumEfficiencyPeak: 0.8),
+        source: SectionSource.rig,
+      );
+}
+
 class _Site extends SiteSettingsNotifier {
   @override
   LoadedSection<SiteSettings> build() =>
@@ -2364,6 +2373,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(subs(), start);
       expect(find.byKey(const Key('simple-run-use-suggested')), findsNothing);
+    });
+
+    testWidgets('#1532 no read noise: the plan says that it is for a typical camera, and calls no sub too short', (tester) async {
+      final c = await _pump(tester, _Seq(),
+          SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
+          overrides: [
+            cameraElectronicsProvider.overrideWith(_NoReadNoise.new),
+            for (final (i, o) in _rig.indexed) if (i != 1) o,
+          ]);
+      expect(
+          find.text("Suggested lengths are for a typical camera. Set your camera's "
+              'read noise in Settings for better ones.'),
+          findsOneWidget);
+      c.read(simpleRunPlanProvider.notifier).setExposure(0, 1);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('simple-run-use-suggested')), findsOneWidget);
+      expect(find.textContaining('is short for this sky'), findsNothing);
     });
 
     testWidgets('#1532 optics missing: rows at the default with the reason', (tester) async {

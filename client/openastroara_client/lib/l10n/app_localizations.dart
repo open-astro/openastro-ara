@@ -3726,6 +3726,42 @@ abstract class AppLocalizations {
   /// **'Subs too long'**
   String get subFootLong;
 
+  /// Plan held sideways, in the foot where there is no room for subNoteDefaultOptics: the default exposure is used, because the telescope's numbers or the pixel size are not set
+  ///
+  /// In en, this message translates to:
+  /// **'Default exposure: optics not set'**
+  String get subFootDefaultOptics;
+
+  /// Plan held sideways, in the foot where there is no room for subNoteDefaultNotLoaded
+  ///
+  /// In en, this message translates to:
+  /// **'Default exposure: settings not loaded'**
+  String get subFootDefaultNotLoaded;
+
+  /// Plan held sideways, in the foot where there is no room for subNoteDefaultFilter
+  ///
+  /// In en, this message translates to:
+  /// **'Default exposure: unknown filter'**
+  String get subFootDefaultFilter;
+
+  /// Plan held sideways, in the foot where there is no room for subNoteShortest, subNoteLongest or subNoteBrightSky: a limit changed the recommended exposure of one frame
+  ///
+  /// In en, this message translates to:
+  /// **'Sub length limited'**
+  String get subFootLimit;
+
+  /// On a plan: the exposure lengths Ara suggests are worked out with the read noise of a typical camera, because the user has not entered that of their own
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested lengths are for a typical camera. Set your camera\'s read noise in Settings for better ones.'**
+  String get subNoteTypicalCamera;
+
+  /// Plan held sideways, in the foot where there is no room for subNoteTypicalCamera
+  ///
+  /// In en, this message translates to:
+  /// **'Typical camera: read noise not set'**
+  String get subFootTypical;
+
   /// Full UI, Run tab: button beside a line about a sub outside the useful range; selects that step in the sequence
   ///
   /// In en, this message translates to:

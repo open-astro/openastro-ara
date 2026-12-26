@@ -291,6 +291,16 @@ class _TargetPlanDialogState extends ConsumerState<_TargetPlanDialog> {
                       TextStyle(color: AraColors.accentInfo, fontSize: 12),
                 ),
               ],
+              if (typicalCameraNote(
+                    context.l10n,
+                    [for (final o in _options) ...o.subs],
+                  )
+                  case final note?) ...[
+                const SizedBox(height: 8),
+                Text(note.text,
+                    style: const TextStyle(
+                        color: AraColors.accentInfo, fontSize: 12)),
+              ],
               const SizedBox(height: 12),
               for (var i = 0; i < _options.length; i++)
                 _PlanCard(

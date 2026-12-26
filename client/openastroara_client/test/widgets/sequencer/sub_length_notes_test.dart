@@ -102,6 +102,60 @@ void main() {
     ]);
   });
 
+  test('a typical camera is said in one line, with what gives better lengths', () {
+    String? camera(SuggestedSubInputs inputs, {AppLocalizations? l10n}) =>
+        typicalCameraNote(l10n ?? en, [
+          for (final name in ['L', 'R', 'Ha'])
+            (
+              filterName: name,
+              seconds: 5,
+              suggested: inputs.of(filterName: name),
+            ),
+        ])?.text;
+    final unset = subInputs(
+      filterSet: lrgbHa,
+      electronics: const TestCameraElectronics(fullWellE: 50000),
+    );
+    expect(
+      camera(unset),
+      "Suggested lengths are for a typical camera. Set your camera's read "
+      'noise in Settings for better ones.',
+    );
+    expect(
+      camera(unset, l10n: lookupAppLocalizations(const Locale('pt', 'BR'))),
+      startsWith('As durações sugeridas são para uma câmera típica.'),
+    );
+    expect(camera(subInputs(filterSet: lrgbHa)), isNull);
+    expect(
+      camera(subInputs(optics: const TestOpticsSettings())),
+      isNull,
+      reason: 'no length is suggested',
+    );
+  });
+
+  test('each line has a few words for where there is no room, with the reason', () {
+    String? short(SuggestedSubInputs inputs, String name, [double? seconds]) {
+      final sub = inputs.of(filterName: name);
+      return subLengthNotes(en, [
+        (filterName: name, seconds: seconds ?? sub.seconds, suggested: sub),
+      ]).firstOrNull?.short;
+    }
+
+    expect(short(subInputs(), 'Ha', 5), 'Subs too short');
+    expect(short(subInputs(), 'L', 36000), 'Subs too long');
+    expect(short(subInputs(), 'L'), 'Sub length limited');
+    expect(short(subInputs(), 'Ha'), isNull);
+    expect(
+      short(subInputs(optics: const TestOpticsSettings()), 'L'),
+      'Default exposure: optics not set',
+    );
+    expect(
+      short(subInputs(site: null), 'L'),
+      'Default exposure: settings not loaded',
+    );
+    expect(short(subInputs(), 'Clear'), 'Default exposure: unknown filter');
+  });
+
   test('the lines are in Brazilian Portuguese too', () {
     final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
     expect(notes(subInputs(), {'Clear': null}, l10n: pt), [

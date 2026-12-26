@@ -16,6 +16,7 @@ import 'package:openastroara/state/settings/imaging_defaults_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
+import 'package:openastroara/state/settings/camera_electronics_state.dart';
 import 'package:openastroara/state/settings/filter_set_state.dart';
 import 'package:openastroara/state/settings/phd2_settings_state.dart';
 
@@ -243,20 +244,38 @@ void main() {
     });
 
     testWidgets('the log has the length used beside the recommended one, and the sky', (tester) async {
-      final log = <String>[];
-      final print = debugPrint;
-      debugPrint = (line, {wrapWidth}) => log.add('$line');
-      try {
-        await loop(tester, subLengthRig(), exposureSeconds: 45);
-      } finally {
-        debugPrint = print;
+      Future<String> logged(CameraElectronics camera) async {
+        final log = <String>[];
+        final print = debugPrint;
+        debugPrint = (line, {wrapWidth}) => log.add('$line');
+        try {
+          await loop(
+            tester,
+            subLengthRig(electronics: camera),
+            exposureSeconds: 45,
+          );
+        } finally {
+          debugPrint = print;
+        }
+        return log.singleWhere((l) => l.contains('suggested'));
       }
+
       expect(
-        log.singleWhere((l) => l.contains('suggested')),
+        await logged(subElectronics),
         allOf(
           contains('sub 45.0 s, suggested 130.0 s (recommended 12'),
           contains('Bortle 6, sky 0.'),
+          isNot(contains('assumed')),
         ),
+      );
+      expect(
+        await logged(
+          const TestCameraElectronics(
+            fullWellE: 50000,
+            quantumEfficiencyPeak: 0.8,
+          ),
+        ),
+        contains(', assumed read_noise_e)'),
       );
     });
   });

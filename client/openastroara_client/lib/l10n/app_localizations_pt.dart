@@ -2140,6 +2140,25 @@ class AppLocalizationsPt extends AppLocalizations {
   String get subFootLong => 'Subs too long';
 
   @override
+  String get subFootDefaultOptics => 'Default exposure: optics not set';
+
+  @override
+  String get subFootDefaultNotLoaded => 'Default exposure: settings not loaded';
+
+  @override
+  String get subFootDefaultFilter => 'Default exposure: unknown filter';
+
+  @override
+  String get subFootLimit => 'Sub length limited';
+
+  @override
+  String get subNoteTypicalCamera =>
+      'Suggested lengths are for a typical camera. Set your camera\'s read noise in Settings for better ones.';
+
+  @override
+  String get subFootTypical => 'Typical camera: read noise not set';
+
+  @override
   String get subNoteShow => 'Show';
 
   @override
@@ -13291,6 +13310,26 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get subFootLong => 'Exposições longas demais';
+
+  @override
+  String get subFootDefaultOptics => 'Exposição padrão: óptica não definida';
+
+  @override
+  String get subFootDefaultNotLoaded =>
+      'Exposição padrão: configurações não carregadas';
+
+  @override
+  String get subFootDefaultFilter => 'Exposição padrão: filtro desconhecido';
+
+  @override
+  String get subFootLimit => 'Duração limitada';
+
+  @override
+  String get subNoteTypicalCamera =>
+      'As durações sugeridas são para uma câmera típica. Defina o ruído de leitura da sua câmera em Configurações para ter durações melhores.';
+
+  @override
+  String get subFootTypical => 'Câmera típica: ruído de leitura não definido';
 
   @override
   String get subNoteShow => 'Mostrar';

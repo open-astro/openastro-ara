@@ -18,6 +18,7 @@ import '../../theme/ara_metrics.dart';
 import '../../util/imaging_regions.dart' show regionAwareName;
 import '../../util/session_planner.dart';
 import '../../widgets/adaptive_controls.dart';
+import '../../widgets/sequencer/sub_length_notes.dart';
 import 'phone_sheet.dart';
 import 'simple_plan_panel.dart' show simpleSelectionOf;
 import 'simple_plan_sideways.dart' show SideFoot, SideLayout;
@@ -95,14 +96,18 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
     });
   }
 
+  /// The sub of a filter on the slot's target.
+  SuggestedSub _subFor(SessionPlanTarget t, String filterName) =>
+      ref.read(suggestedSubInputsProvider).of(
+        filterName: filterName,
+        raDeg: t.object.raDeg,
+        decDeg: t.object.decDeg,
+      );
+
   /// The slot's rows in Simple's plan.
   List<FilterPlanStep> _steps(SessionPlanTarget t, SessionOverheads o) {
     final inputs = ref.read(suggestedSubInputsProvider);
-    SuggestedSub subFor(String filterName) => inputs.of(
-      filterName: filterName,
-      raDeg: t.object.raDeg,
-      decDeg: t.object.decDeg,
-    );
+    SuggestedSub subFor(String filterName) => _subFor(t, filterName);
     // No recommended sub and no profile default: nothing to plan with
     // (ADR 0015).
     if (!subFor('').recommended && inputs.defaultSeconds == null) {
@@ -148,6 +153,21 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
     if (added.isNotEmpty && mounted) {
       widget.onAdded(added, plan.targets.first.startUtc);
     }
+  }
+
+  /// What there is to know about the lengths of [plan]'s slots.
+  List<SubLengthNote> _notes(SessionPlan plan, SessionOverheads o) {
+    final l10n = context.l10n;
+    final subs = <SubLengthRow>[
+      for (final t in plan.targets)
+        for (final s in _steps(t, o))
+          (
+            filterName: s.filterName,
+            seconds: s.exposureSeconds,
+            suggested: _subFor(t, s.filterName),
+          ),
+    ];
+    return [?typicalCameraNote(l10n, subs), ...subLengthNotes(l10n, subs)];
   }
 
   Widget _window(bool from, SessionPlanState s) {
@@ -259,6 +279,12 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
                 t.object.name,
               ),
               steps: _steps(t, s.overheads),
+            ),
+          for (final (i, note) in _notes(plan, s.overheads).indexed)
+            Text(
+              note.text,
+              key: Key('simple-night-plan-note-$i'),
+              style: AraText.caption,
             ),
         ],
     ];

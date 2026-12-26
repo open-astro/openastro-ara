@@ -702,7 +702,8 @@ void _logSubLengths(
             '${r.ceilingSec.toStringAsFixed(0)} s, bound by ${r.limitingBound}, '
             '${inputs.sky?.label}, '
             'sky ${r.skyFluxEPerSecPerPx.toStringAsFixed(3)} e-/s/px'
-            '${sub.limit == null ? '' : ', limit ${sub.limit!.name}'}',
+            '${sub.limit == null ? '' : ', limit ${sub.limit!.name}'}'
+            '${r.assumedDefaults == null ? '' : ', assumed ${r.assumedDefaults!.join(', ')}'}',
     };
     debugPrint(
       '[planning] $targetName${filter.isEmpty ? '' : ' $filter'}: sub $used s, '
