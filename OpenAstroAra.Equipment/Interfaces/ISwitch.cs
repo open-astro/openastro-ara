@@ -23,12 +23,4 @@ namespace OpenAstroAra.Equipment.Interfaces {
         double Value { get; }
         bool Poll();
     }
-
-    public interface IWritableSwitch : ISwitch {
-        double Maximum { get; }
-        double Minimum { get; }
-        double StepSize { get; }
-        double TargetValue { get; set; }
-        void SetValue();
-    }
 }

@@ -44,9 +44,7 @@ namespace OpenAstroAra.Server.Services;
 /// §42.4 read-back and the fan catch-up stay here, on top of the module. A write refreshes the cache so
 /// the new value is reflected promptly.
 ///
-/// The Sequencer's <c>ISwitchMediator</c> (one singleton per §8.1) targets the lowest-numbered connected
-/// switch as its "primary" — see <c>SwitchService.Mediator.cs</c>. Per-device sequencer targeting is a
-/// follow-up.
+/// The Sequencer's <c>ISwitchRole</c> is served by the same singleton: see <c>SwitchService.Sequencer.cs</c>.
 /// </summary>
 public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator, IRecoverableDevice, IBootConnectSource, IDriverActionsCarriers, IDisposable {
 
@@ -96,6 +94,7 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
     private sealed class SwitchConnection {
         private readonly DiscoveredDeviceDto _initial;
         private volatile IReadOnlyList<SwitchPortSnapshot> _cachedSnapshots = Array.Empty<SwitchPortSnapshot>();
+        private volatile IReadOnlyList<SwitchPortSlot>? _slots;
 
         public SwitchConnection(DiscoveredDeviceDto initial, TimeSpan? readbackSettleWindow) {
             _initial = initial;
@@ -107,9 +106,12 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
         public DiscoveredDeviceDto Device => Lifecycle.Device ?? _initial;
         public ISwitchDevice? Client => Lifecycle.Live;
         public EquipmentConnectionState State => Lifecycle.State;
-        // Full per-port snapshot (superset of SwitchPortDto: + Description, for the ISwitchMediator
-        // surface). ProjectPorts projects the DTO view.
+        // Full per-port snapshot (superset of SwitchPortDto: + Description). ProjectPorts projects the DTO view.
         public IReadOnlyList<SwitchPortSnapshot> CachedSnapshots { get => _cachedSnapshots; set => _cachedSnapshots = value; }
+        // #1545 — every port of the switch at its own place, for as long as the session lasts; null until the first read.
+        // A plan counts the writable ports, so a port that cannot be read now has to keep its place, or the next port
+        // would get its write.
+        public IReadOnlyList<SwitchPortSlot>? Slots { get => _slots; set => _slots = value; }
         public int DeviceNumber => Device.AlpacaDeviceNumber;
         public string Key => _initial.UniqueId;
         // §42.3 — the weaker "advertises ports, delivers none" signal, on its own longer
@@ -129,6 +131,7 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
         // Caller holds Lifecycle.Gate: a fresh, ended or tripped session starts clean.
         public void ResetSessionLocked() {
             CachedSnapshots = Array.Empty<SwitchPortSnapshot>(); // don't serve a prior device's ports
+            Slots = null;
             PortsProbe.Reset();
             UnreadableTicksSinceConnect = 0; // and a fresh ports-unreadable grace window
             Readback.Reset();                // §42.4 — commanded values don't survive a session
@@ -243,12 +246,14 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
         }
     }
 
-    // Caller holds _gate.
+    // Caller holds _gate (then the lifecycle's, the documented order: the ports and their places are from one refresh).
     private static SwitchDto ProjectDto(SwitchConnection conn) {
-        IReadOnlyList<SwitchPortDto> ports = conn.State == EquipmentConnectionState.Connected
-            ? ProjectPorts(conn.CachedSnapshots)
-            : Array.Empty<SwitchPortDto>();
-        return new SwitchDto(conn.Device.UniqueId, conn.DeviceNumber, conn.Device.Name, conn.State, ports, WaitingForDevice: conn.Lifecycle.IsWaitingForDevice);
+        lock (conn.Lifecycle.Gate) {
+            IReadOnlyList<SwitchPortDto> ports = conn.State == EquipmentConnectionState.Connected
+                ? ProjectPorts(conn.CachedSnapshots, conn.Slots)
+                : Array.Empty<SwitchPortDto>();
+            return new SwitchDto(conn.Device.UniqueId, conn.DeviceNumber, conn.Device.Name, conn.State, ports, WaitingForDevice: conn.Lifecycle.IsWaitingForDevice);
+        }
     }
 
     public Task<OperationAcceptedDto> ConnectAsync(ConnectRequestDto request, string? idempotencyKey, CancellationToken ct) {
@@ -583,7 +588,7 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
             throw new InvalidOperationException($"switch '{deviceId}' is not connected");
         }
         // Write off the request thread (blocking ASCOM HTTP PUT). The port id is a short in ASCOM.
-        await Task.Run(() => client.SetSwitchValue((short)request.PortId, request.Value), ct).ConfigureAwait(false);
+        await Task.Run(() => WritePort(client, (short)request.PortId, request.Value), ct).ConfigureAwait(false);
         // §42.4 — the write succeeded: remember what was commanded so the refresh loop can check
         // the read-back. Only recorded against the still-live connection+client (a concurrent
         // disconnect/replace supersedes the write we just did — same staleness rule as the cache).
@@ -592,7 +597,7 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
         RefreshCacheOnce();
     }
 
-    // Refreshes every connected switch once (a write, or the mediator's Poll, wants the new value promptly;
+    // Refreshes every connected switch once (a write wants the new value promptly;
     // each lifecycle's own timer keeps the cache fresh otherwise). Single-flighted per connection.
     private void RefreshCacheOnce() {
         List<DeviceLifecycle<ISwitchDevice>>? lifecycles = null;
@@ -623,7 +628,8 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
     private DeviceRead ReadPortsRuntime(SwitchConnection conn, ISwitchDevice client) {
         // §42.4 — one best-effort policy read per pass (profile IO stays off the gate).
         var tolerancePct = ReadTolerancePct();
-        var (advertised, ports) = ReadPorts(client);
+        var (advertised, slots) = ReadPorts(client);
+        var ports = slots.Where(s => s.Port is not null).Select(s => s.Port!.Value).ToList();
         // A device is failing when it won't say how many ports it has, or claims some and delivers none.
         var unreadable = PortsUnreadable(advertised, ports.Count);
         var lost = false;
@@ -653,6 +659,7 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
                 }
                 conn.PortsProbe.Reset();
                 conn.CachedSnapshots = ports;
+                conn.Slots = KeepUnread(slots, conn.Slots);
                 // §42.4 — read-back check for ports the daemon wrote, under the same commit lock as the
                 // liveness check (the #789 one-critical-section lesson). Verdicts are collected here, acted
                 // on off-lock in AfterCommit.
@@ -692,11 +699,11 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
             });
     }
 
-    // Reads MaxSwitch then each port independently: a port that fails to read is skipped rather
-    // than failing the whole snapshot.
+    // Reads MaxSwitch then each port independently: a port that fails to read is left out rather
+    // than failing the whole snapshot. One slot per port, also for a port that failed.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Per-port read boundary: a switch port read can throw driver/HTTP exceptions; that port is skipped, never propagated. CA1031's log-and-recover boundary applies.")]
-    private (short? Advertised, IReadOnlyList<SwitchPortSnapshot> Ports) ReadPorts(ISwitchDevice c) {
+        Justification = "Per-port read boundary: a switch port read can throw driver/HTTP exceptions; that port is left out, never propagated. CA1031's log-and-recover boundary applies.")]
+    private (short? Advertised, IReadOnlyList<SwitchPortSlot> Slots) ReadPorts(ISwitchDevice c) {
         short max;
         try {
             max = c.MaxSwitch;
@@ -707,12 +714,17 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
             // a device whose metadata read fails fall through to a SUCCESSFUL
             // probe, resetting the streak every tick so it could never trip —
             // exactly the state this detection exists to catch.
-            return (null, Array.Empty<SwitchPortSnapshot>());
+            return (null, Array.Empty<SwitchPortSlot>());
         }
-        var ports = new List<SwitchPortSnapshot>(max);
+        var slots = new List<SwitchPortSlot>(max);
         for (short i = 0; i < max; i++) {
+            bool? canWrite = null;
+            SwitchPortSnapshot? port = null;
             try {
-                ports.Add(new SwitchPortSnapshot(
+                // First: a sensor without a value (a probe that is not plugged in) is then still known as no writable port.
+                var writable = c.CanWrite(i);
+                canWrite = writable;
+                port = new SwitchPortSnapshot(
                     Id: i,
                     Name: c.GetSwitchName(i),
                     Description: ReadDescription(c, i),
@@ -720,12 +732,13 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
                     Min: c.MinSwitchValue(i),
                     Max: c.MaxSwitchValue(i),
                     StepSize: c.SwitchStep(i),
-                    CanWrite: c.CanWrite(i)));
+                    CanWrite: writable);
             } catch (Exception ex) {
                 LogPortUnavailable(i, ex);
             }
+            slots.Add(new SwitchPortSlot(canWrite, port));
         }
-        return (max, ports);
+        return (max, slots);
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
@@ -738,18 +751,31 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
         }
     }
 
-    internal static List<SwitchPortDto> ProjectPorts(IReadOnlyList<SwitchPortSnapshot> snapshots) {
+    internal static List<SwitchPortDto> ProjectPorts(IReadOnlyList<SwitchPortSnapshot> snapshots, IReadOnlyList<SwitchPortSlot>? slots) {
         var ports = new List<SwitchPortDto>(snapshots.Count);
+        var writable = slots is null ? [] : WritablePorts(slots).Ports;
         foreach (var s in snapshots) {
-            ports.Add(new SwitchPortDto(s.Id, s.Name, s.Value, s.Min, s.Max, s.CanWrite, s.StepSize));
+            var place = writable.FindIndex(p => p.Id == s.Id);
+            ports.Add(new SwitchPortDto(s.Id, s.Name, s.Value, s.Min, s.Max, s.CanWrite, s.StepSize, place < 0 ? null : place));
         }
         return ports;
     }
 
-    // §42.4 — remember a successful write's commanded value against the still-live connection
-    // + client (a concurrent disconnect/replace supersedes the write — same staleness rule as
-    // the snapshot commit); shared by the REST SetValueAsync and the mediator write path.
-    private void RecordCommandedValue(ISwitchDevice client, short portId, double value) {
+    // Every write of a new value to a port. The value from before is forgotten first: a write that fails may have worked
+    // (its answer got lost), and the read-back watch would then see the new value as a mismatch and write the old one again.
+    private void WritePort(ISwitchDevice client, short portId, double value) {
+        WithReadback(client, watch => watch.Forget(portId));
+        client.SetSwitchValue(portId, value);
+    }
+
+    // §42.4 — remember a successful write's commanded value; shared by the REST SetValueAsync and the
+    // Sequencer's write path.
+    private void RecordCommandedValue(ISwitchDevice client, short portId, double value) =>
+        WithReadback(client, watch => watch.Command(portId, value, DateTimeOffset.UtcNow));
+
+    // The read-back watch of the still-live connection + client (a concurrent disconnect/replace supersedes the
+    // write — same staleness rule as the snapshot commit).
+    private void WithReadback(ISwitchDevice client, Action<SwitchReadbackWatch> act) {
         List<SwitchConnection> live;
         lock (_gate) {
             live = _connections.Values.ToList();
@@ -757,7 +783,7 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
         foreach (var conn in live) {
             lock (conn.Lifecycle.Gate) {
                 if (conn.Lifecycle.IsLive(client)) {
-                    conn.Readback.Command(portId, value, DateTimeOffset.UtcNow);
+                    act(conn.Readback);
                     return;
                 }
             }

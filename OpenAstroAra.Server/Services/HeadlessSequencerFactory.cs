@@ -176,7 +176,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             IFocuserMediator? focuserMediator = null,
             ICameraMediator? cameraMediator = null,
             IRotatorMediator? rotatorMediator = null,
-            ISwitchMediator? switchMediator = null,
+            ISwitchRole? switches = null,
             IDomeMediator? domeMediator = null,
             IDomeFollower? domeFollower = null,
             IFilterWheelMediator? filterWheelMediator = null,
@@ -196,7 +196,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             OpenAstroAra.Sequencer.Interfaces.IGuidingRestartRecenter? guidingRestartRecenter = null,
             IEquipmentConnections? equipmentConnections = null) =>
         Build(safetyMonitorMediator, telescopeMediator, guiderMediator, focuserMediator, cameraMediator, rotatorMediator,
-            switchMediator, domeMediator, domeFollower, filterWheelMediator, flatDeviceMediator, weatherDataMediator,
+            switches, domeMediator, domeFollower, filterWheelMediator, flatDeviceMediator, weatherDataMediator,
             profileService, imagingMediator, meridianFlipExecutor, centeringExecutor, autofocusExecutor, imageHistory,
             autofocusConditionGate, flatCaptureExecutor, trackingProbeExecutor, frameQualityFeed, frameSolveFeed,
             guidingRestartRecenter, equipmentConnections, constructorOverrides: null);
@@ -214,7 +214,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             IFocuserMediator? focuserMediator = null,
             ICameraMediator? cameraMediator = null,
             IRotatorMediator? rotatorMediator = null,
-            ISwitchMediator? switchMediator = null,
+            ISwitchRole? switches = null,
             IDomeMediator? domeMediator = null,
             IDomeFollower? domeFollower = null,
             IFilterWheelMediator? filterWheelMediator = null,
@@ -256,7 +256,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         // construction (clone/validate — never executed headless without real wiring).
         imagingMediator ??= new HeadlessImagingMediator();
         rotatorMediator ??= new HeadlessRotatorMediator();
-        switchMediator ??= new HeadlessSwitchMediator();
+        switches ??= new UnwiredSwitches();
         domeMediator ??= new HeadlessDomeMediator();
         // §38k-21 — the one non-mediator dependency a dome instruction needs.
         domeFollower ??= new HeadlessDomeFollower();
@@ -358,8 +358,8 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             // only on IRotatorMediator.
             [typeof(MoveRotatorMechanical)] = () => new MoveRotatorMechanical(rotatorMediator),
             // §38k-17 — switch instruction. SetSwitchValue depends only on
-            // ISwitchMediator.
-            [typeof(SetSwitchValue)] = () => new SetSwitchValue(switchMediator),
+            // ISwitchRole.
+            [typeof(SetSwitchValue)] = () => new SetSwitchValue(switches),
             // §38k-18 — dome instructions. Five depend only on IDomeMediator;
             // Enable/DisableDomeSynchronization also take the telescope stub.
             // (SynchronizeDome follows below: it also needs an IDomeFollower.)
@@ -472,6 +472,14 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             triggers: Instantiate(SequenceKinds.All.Where(e => e.Role == SequenceNodeRole.Trigger), constructors).Cast<ISequenceTrigger>().ToList(),
             // A body naming a provider (the full UI's editor does) resolves through this list.
             dateTimeProviders: timeSources);
+    }
+
+    // The default when no switches are handed in: the prototype constructs, and a run refuses.
+    private sealed class UnwiredSwitches : ISwitchRole {
+        public SwitchPortRange GetPortRange(int deviceNumber, short writableIndex) => throw Unwired();
+        public Task SetPortAsync(int deviceNumber, short writableIndex, double value, CancellationToken ct) => throw Unwired();
+        private static EquipmentRefusedException Unwired() =>
+            new(EquipmentRefusalCause.NotSupported, "This sequencer was built without switches");
     }
 
     // The default when no connections are handed in: the prototypes construct, and a run refuses.

@@ -4501,9 +4501,6 @@ In case a longer duration is needed, a duration can be specified and the applica
   <data name="Lbl_SequenceItem_Switch_SetSwitchValue_Description" xml:space="preserve">
     <value>Sets a value for a given switch from the switch hub</value>
   </data>
-  <data name="LblSwitchNotConnected" xml:space="preserve">
-    <value>Switch is not connected!</value>
-  </data>
   <data name="Lbl_SequenceItem_Validation_InvalidSwitchValue" xml:space="preserve">
     <value>Invalid value for selected switch! Minimum {0} / Maximum {1} / StepSize {2}</value>
   </data>
@@ -4678,9 +4675,6 @@ Add Deep Sky Object Sequences here or add Targets via Sky Atlas or Framing Assis
   </data>
   <data name="LblForceGuidingCalibration" xml:space="preserve">
     <value>Force calibration</value>
-  </data>
-  <data name="Lbl_SequenceItem_Validation_NoSwitchSelected" xml:space="preserve">
-    <value>No switch selected!</value>
   </data>
   <data name="Lbl_SequenceItem_Imaging_SmartExposure_DitherTooltip" xml:space="preserve">
     <value>Command a dither after the specified amount of exposures. A value of 0 will disable dither for this item.</value>
@@ -5186,9 +5180,6 @@ There the sequence can be planned from scratch using fine granular instructions,
     <value>The maximum sample size of image HFR readings that should be used to determine the HFR trend. 
 Large sample sizes can help prevent short term issues like wind gusts or guiding issues to trigger an autofocus.
 For quickly changing conditions a smaller sample size will help to respond more quickly to shifting focus, for example for temperature sensitive optics on a quickly changing ambient temperature.</value>
-  </data>
-  <data name="Lbl_SequenceItem_Validation_NoWritableSwitch" xml:space="preserve">
-    <value>No writable switch available</value>
   </data>
   <data name="LblPHD2ROIPct" xml:space="preserve">
     <value>ROI percentage to find guide star</value>

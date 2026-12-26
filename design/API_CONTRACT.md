@@ -917,14 +917,14 @@ This replaces the "A frame in progress (an exposure item) ... still finish first
 **Endpoint(s) or area:** `POST /api/v1/equipment/camera/cooler`, `POST /api/v1/equipment/switch/{id}/value`, the sequencer's `SetSwitchValue`, `CameraStateDto` (new optional `cooler_state_known`, default true).
 
 **Decision:**
-- The sequencer's `SetSwitchValue` goes through the same fan-off interlock as the REST write; a refusal fails the instruction (`SequenceEntityFailedException` with the refusal sentence) so Attempts / `instruction_failed` engage.
+- The sequencer's `SetSwitchValue` goes through the same fan-off interlock as the REST write; a refusal fails the instruction (`EquipmentRefusedException` with the refusal sentence) so Attempts / `instruction_failed` engage.
 - `CameraStateDto.cooler_state_known` is false when the `CoolerOn` property read threw this pass (`cooler_on` then reads false by fallback). The interlock treats that, or a camera in `Error`, as UNKNOWN (fan-off refused); a camera that is not connected (`Disconnected`, or no camera device configured at all) reads as cooler off — no TEC this daemon started can be running — and so does a camera whose capabilities report `has_cooler: false` (its `CoolerOn` read throws on every pass, which is definitively "no TEC", not unknown).
 - Cooler ON: the fan is written FIRST (always — a stale cached port value never skips it). If the rig has a fan port and that write fails while the cooler is not KNOWN to be on (currently off, or its `CoolerOn` read threw this pass — unknown fails closed), the call is refused with 409 ("the cooling fan could not be started … check the fan") and an `op_error` fault is published; nothing was committed. With the cooler KNOWN to be on (a set-point change; the §58 unattended warm ramp's once-a-minute steps) a failed fan write is the same fault + log but never fails the call. The warm ramp is itself robust to a refused or rejected step (`UnattendedShutdownService.WarmCoolerAsync` logs it, stops stepping, and still issues its final cooler-off and the disconnect), so an unreadable cooler state mid-ramp can never leave the TEC on. Cooler OFF: cooler write first, then the fan (skipped when the cached port already holds the floor); a fan-off failure never fails the call (fault + log, as before).
 - A Thermal Switch that connects while the camera is (known to be) cooling has its fan started as part of the connect (best-effort, fault on failure).
 
 **Reasoning:** the #1070 reviews listed these as the interlock's remaining holes: the raw sequencer write, the fail-open `CoolerOn`-read-fails / camera-dropped states, the "TEC on, fan off" window on cooler-on, the cache short-circuit skipping a needed fan-on, and a switch connecting after the cooler.
 
-**Spec ref:** `Services/CoolingFanInterlock.cs` (`CoolerStateFor`, `FanSyncRequest`), `Services/SwitchService.cs` (`ProbeCoolerStateAsync`, `SyncFanToCoolingCameraAsync`), `Services/SwitchService.Mediator.cs`, `Services/CameraService.cs` (`SetCoolerAsync`, `SyncCoolingFanAsync`), `OpenAstroAra.Test/CoolingFanInterlockBenchTest.cs`.
+**Spec ref:** `Services/CoolingFanInterlock.cs` (`CoolerStateFor`, `FanSyncRequest`), `Services/SwitchService.cs` (`ProbeCoolerStateAsync`, `SyncFanToCoolingCameraAsync`), `Services/SwitchService.Sequencer.cs`, `Services/CameraService.cs` (`SetCoolerAsync`, `SyncCoolingFanAsync`), `OpenAstroAra.Test/CoolingFanInterlockBenchTest.cs`.
 
 **Related:** #1076 (from the #1070 reviews), CHANGELOG [Unreleased]
 
@@ -1838,7 +1838,7 @@ its start and the client has nothing to do with it.
 
 **Spec ref:** `OpenAstroAra.Server/Contracts/EquipmentDtos.cs` (`SwitchPortDto`), `SwitchService.ProjectPorts`; client `SwitchPort.step`, `snapToSwitchStep` / `switchSliderDivisions`.
 
-**Related:** #1680, #1651 (PR #1678); tests `SwitchMediatorTest.ProjectPorts_carries_each_ports_step_to_the_rest_dto`, `switch_port_layout_test`, `simple_switches_window_test`.
+**Related:** #1680, #1651 (PR #1678); tests `SwitchServiceTest.ProjectPorts_carries_each_ports_step_to_the_rest_dto`, `switch_port_layout_test`, `simple_switches_window_test`.
 
 ## 2026-11-07 — A switch device's versions: `GET /api/v1/equipment/driver/switch/{id}` (#1651)
 
@@ -3259,3 +3259,17 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/SequenceEndpoints.cs`, `Endpoints/EquipmentEndpoints.cs` (`StartExposureAsync`, `RunAutofocus`, `ThrowIfCalibratingOffsets`, `StartOffsetCalibrationAsync`), `Endpoints/BahtinovFocusEndpoints.cs` (`ThrowIfMaskOn`, `StartAsync`), `Services/CameraService.cs` (`StoreRefusal`), `Services/FilterOffsetCalibrationService.cs` (`StartAsync`), `Services/BahtinovFocusService.cs` (`StartAsync`), `Services/RigOccupancy.cs` (`RunningRoutine`); client `lib/services/refusal.dart` (`nowhereToSave`). Tests `MovedRefusalAnswersTest`, `NoStorageDiskTest`, `BahtinovRunGuardTest`, `BahtinovFocusServiceTest`, `FilterOffsetCalibrationEndpointsTest`, `CompositionRootSmokeTest`, `PreferenceSyncWiringTest`.
 
 **Related:** #1847, #1374, #1450, #1299, #1675, ADR 0022
+
+---
+
+## 2026-12-26 — Switch ports carry their place among the writable ones: `writable_index` on `SwitchPortDto` (#1545)
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/switch` (and every response that carries `SwitchDto.ports`): each port gains `writable_index` (integer or null, additive).
+
+**Decision:** `writable_index` is the place of the port among the writable ports of its switch, from `0`. It is the number that a Set Switch Value step stores as `SwitchIndex`, and the daemon takes both from the same count. A port that cannot be read now is not in `ports`, but it keeps its place, so the places can have a gap. `null` means a read-only port, or a place that is not sure because a port in front of it was never read and may be writable. A client that offers ports for a step uses this number and does not count the list. When no port has one (an older daemon, or no place that is sure), it counts only if no port id is missing in the list.
+
+**Reasoning:** the client counted the ports that the list holds. While one port could not be read, a port that the user picked by name got the number of the port in front of it, and the step then switched another power port.
+
+**Spec ref:** `OpenAstroAra.Server/Contracts/EquipmentDtos.cs` (`SwitchPortDto`), `SwitchService.WritablePorts`; client `SwitchPort.writableIndex`, `_SwitchPicker` in `sequence_field_editor.dart`.
+
+**Related:** #1545; tests `SetSwitchValueStepTest`, `sequence_field_editor_test`.
