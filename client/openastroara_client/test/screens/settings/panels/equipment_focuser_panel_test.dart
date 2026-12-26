@@ -1,6 +1,9 @@
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/models/discovered_device.dart';
 import 'package:openastroara/models/equipment_device_status.dart';
@@ -42,16 +45,19 @@ class _FakeAutofocusApi implements AutofocusApi {
     this.terminalState = 'complete',
     this.errorMessage,
     this.failFirstPolls = 0,
+    this.startError,
   });
   final String terminalState;
   final String? errorMessage;
   final int failFirstPolls; // simulate transient poll blips before answering
+  final Object? startError; // what the rig answers instead of taking the run
   bool vanish = false; // simulate the daemon losing the job (restart mid-sweep)
   int startCalls = 0;
   int polls = 0;
   @override
   Future<AutofocusJob> start() async {
     startCalls++;
+    if (startError case final error?) throw error;
     return const AutofocusJob(jobId: 'j1', state: 'running');
   }
 
@@ -134,6 +140,16 @@ FocuserStatus _status({
   tempCompEnabled: false,
 );
 
+/// The rig's 409 to `POST /equipment/focuser/autofocus`, raw as the API file passes it on.
+DioException _refused(Map<String, Object?> body) {
+  final request = RequestOptions(path: '/api/v1/equipment/focuser/autofocus');
+  return DioException(
+    requestOptions: request,
+    type: DioExceptionType.badResponse,
+    response: Response(requestOptions: request, statusCode: 409, data: body),
+  );
+}
+
 Future<void> _wideSurface(WidgetTester tester) async {
   await tester.binding.setSurfaceSize(const Size(1200, 1000));
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -144,6 +160,7 @@ Future<_FakeFocuserApi> _pump(
   FocuserStatus? status, {
   _FakeAutofocusApi? autofocus,
   bool advanced = false,
+  Locale? locale,
 }) async {
   // A working device's status blinks (DESIGN.md status rule) and never settles: Reduce Motion holds it.
   tester.platformDispatcher.accessibilityFeaturesTestValue =
@@ -166,7 +183,12 @@ Future<_FakeFocuserApi> _pump(
           (_) => autofocus ?? _FakeAutofocusApi(),
         ),
       ],
-      child: const MaterialApp(home: Scaffold(body: EquipmentFocuserPanel())),
+      child: MaterialApp(
+        locale: locale,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const Scaffold(body: EquipmentFocuserPanel()),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -343,6 +365,44 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     expect(find.textContaining('curve fit unusable'), findsOneWidget);
+  });
+
+  testWidgets("Run autofocus refused for a reason the app knows says so in the app's language", (
+    tester,
+  ) async {
+    const locale = Locale('pt', 'BR');
+    final af = _FakeAutofocusApi(
+      startError: _refused({
+        'title': 'The Bahtinov focus readout is running',
+        'reason': 'bahtinov-focus-active',
+        'detail': 'THE DAEMON SENTENCE',
+      }),
+    );
+    await _pump(tester, _status(), autofocus: af, locale: locale);
+    await tester.tap(find.widgetWithText(FilledButton, 'Run autofocus'));
+    await tester.pumpAndSettle();
+    expect(af.startCalls, 1);
+    expect(
+      find.text(lookupAppLocalizations(locale).refusalBahtinovFocusActive),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets("Run autofocus refused without a reason shows the rig's sentence", (
+    tester,
+  ) async {
+    const said =
+        'A focus offset calibration is running. Stop it before running autofocus.';
+    final af = _FakeAutofocusApi(
+      startError: _refused({
+        'title': 'offset_calibration_refused',
+        'detail': said,
+      }),
+    );
+    await _pump(tester, _status(), autofocus: af);
+    await tester.tap(find.widgetWithText(FilledButton, 'Run autofocus'));
+    await tester.pumpAndSettle();
+    expect(find.text(said), findsOneWidget);
   });
 
   testWidgets('transient poll blips do not abort the tracking', (tester) async {

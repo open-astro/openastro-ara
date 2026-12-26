@@ -5203,7 +5203,7 @@ For quickly changing conditions a smaller sample size will help to respond more 
     <value>Dew Heater</value>
   </data>
   <data name="Lbl_SequenceItem_Validation_Camera_DewHeater_NotPresent" xml:space="preserve">
-    <value>The connected camera lacks a dew heater that can be controlled</value>
+    <value>Ara found no dew heater for this camera. If the camera has one, connect its heater switch first.</value>
   </data>
   <data name="LblAddTargetToTargetList" xml:space="preserve">
     <value>Add target to target list</value>
@@ -6469,10 +6469,7 @@ This is evaluated AFTER the "Park mount before moving the shutter" setting.</val
     <value>Set USB Limit</value>
   </data>
   <data name="Lbl_SequenceItem_Validation_CannotSetUSBLimit" xml:space="preserve">
-    <value>Camera cannot set USB limit</value>
-  </data>
-  <data name="Lbl_SequenceItem_Validation_InvalidUSBLimit" xml:space="preserve">
-    <value>Invalid value for USB limit for the camera</value>
+    <value>Ara cannot set a USB limit: ASCOM Alpaca has no such setting. Remove this step from the plan.</value>
   </data>
   <data name="LblHighFullwellMode" xml:space="preserve">
     <value>High Fullwell Mode</value>

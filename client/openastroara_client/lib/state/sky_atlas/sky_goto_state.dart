@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -225,13 +224,7 @@ class SkyGoToNotifier extends Notifier<SkyGoTo?> {
         if (yes) return go();
         state = going;
       }
-      final refusal = e is DioException ? Refusal.fromDio(e) : null;
-      _end(
-        asked.to(
-          SkyGoToPhase.refused,
-          why: failureReason(_l, refusal?.cause != null ? refusal! : e),
-        ),
-      );
+      _end(asked.to(SkyGoToPhase.refused, why: failureReason(_l, e)));
     }
   }
 
