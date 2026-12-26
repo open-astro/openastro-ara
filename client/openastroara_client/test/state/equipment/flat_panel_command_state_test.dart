@@ -1,13 +1,17 @@
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/models/discovered_device.dart';
 import 'package:openastroara/models/equipment_device_status.dart';
 import 'package:openastroara/models/flat_panel_status.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/models/ws_event.dart';
+import 'package:openastroara/services/equipment_device_api.dart';
 import 'package:openastroara/state/equipment/device_command_state.dart';
 import 'package:openastroara/state/equipment/flat_panel_command_state.dart';
 import 'package:openastroara/state/equipment/flat_panel_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 
 FlatPanelStatus _panel({
   String runtime = 'cover_closed',
@@ -61,6 +65,31 @@ class _Panel extends FlatPanelNotifier {
   }
 
   void report(FlatPanelStatus? s) => state = AsyncData(s);
+}
+
+/// A rig on a slow link: the real flat panel notifier runs over it.
+class _SlowLink implements EquipmentDeviceClient<FlatPanelStatus> {
+  _SlowLink(this.readTakes);
+  final Duration readTakes;
+  FlatPanelStatus reads = _panel();
+
+  @override
+  Future<FlatPanelStatus?> getStatus() async {
+    final s = reads; // as it stood when the read was asked for
+    await Future<void>.delayed(readTakes);
+    return s;
+  }
+
+  @override
+  Future<void> command(String subpath, [Map<String, dynamic>? body]) async {}
+  @override
+  Future<void> connect(DiscoveredDevice device) async {}
+  @override
+  Future<void> disconnect() async {}
+  @override
+  Future<void> forget() async {}
+  @override
+  void close() {}
 }
 
 class _Run extends SequenceRunStateNotifier {
@@ -272,6 +301,38 @@ void main() {
       expect(rig.told, [_didntMove]);
       expect(rig.light.inFlight, isNull);
     });
+  });
+
+  test('on a slow link a light that came on in time is no failure', () {
+    for (final takes in const [100, 400, 600, 700, 900, 2500]) {
+      fakeAsync((async) {
+        final link = _SlowLink(Duration(milliseconds: takes));
+        final c = ProviderContainer(
+          overrides: [
+            flatPanelApiProvider.overrideWithValue(link),
+            wsEventsProvider.overrideWith((ref) => const Stream<WsEvent>.empty()),
+            sequenceRunStateProvider.overrideWith(() => _Run(false)),
+          ],
+        );
+        addTearDown(c.dispose);
+        c.listen(flatPanelProvider, (_, _) {});
+        c.listen(flatLightCommandProvider, (_, _) {});
+        async.elapse(const Duration(seconds: 3));
+        final told = <Object?>[];
+        c
+            .read(flatLightCommandProvider.notifier)
+            .request(_on, onRefused: (refusal, _) => told.add(refusal));
+        // The check comes 3 s after the first re-read is in.
+        async.elapse(Duration(milliseconds: takes + 2900));
+        link.reads = _panel(light: true, brightness: 255);
+        async.elapse(const Duration(seconds: 10));
+        expect(told, isEmpty, reason: 'reads take $takes ms');
+        expect(
+          c.read(flatLightCommandProvider).phase,
+          DeviceCommandPhase.landed,
+        );
+      });
+    }
   });
 
   test('the light is read again every half second', () {

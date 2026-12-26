@@ -114,8 +114,9 @@ class _SlowRig implements EquipmentDeviceClient<DomeStatus> {
 
   @override
   Future<DomeStatus?> getStatus() async {
+    final s = reads; // as it stood when the read was asked for
     if (readTakes > Duration.zero) await Future<void>.delayed(readTakes);
-    return reads;
+    return s;
   }
 
   @override
@@ -446,6 +447,24 @@ void main() {
       async.elapse(const Duration(milliseconds: 200));
       expect(rig.told, ['sent', (DeviceCommandRefusal.didntMove, null)]);
     });
+  });
+
+  test('on a slow link the 3 s check goes by a new reading, not by one asked for before the dome turned', () {
+    for (final takes in const [300, 1000, 1600, 2000, 4000]) {
+      fakeAsync((async) {
+        final rig = _SlowRig(async)
+          ..readTakes = Duration(milliseconds: takes)
+          ..askPark();
+        async.elapse(const Duration(milliseconds: 500));
+        rig.reads = _dome(runtime: 'slewing', azimuth: 100);
+        async.elapse(const Duration(seconds: 60));
+        expect(rig.told, ['sent'], reason: 'reads take $takes ms');
+        expect(rig.now.inFlight, DomeTarget.park);
+        rig.reads = _dome(runtime: 'parked', azimuth: 0, parked: true);
+        async.elapse(const Duration(seconds: 20));
+        expect(rig.now.phase, DeviceCommandPhase.landed);
+      });
+    }
   });
 
   test('Stop reaches the rig while the move or its re-read is still out', () {

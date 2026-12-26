@@ -6,6 +6,7 @@ import '../../models/dome_status.dart';
 import 'device_command_state.dart';
 import 'dome_shutter_state.dart';
 import 'dome_state.dart';
+import 'equipment_device_state.dart';
 
 enum DomeMove { open, close, park, home, turn }
 
@@ -76,7 +77,8 @@ class DomeCommandNotifier
   }
 
   @override
-  Future<void> refresh() => ref.read(domeProvider.notifier).refresh();
+  EquipmentDeviceNotifier<DomeStatus> get reader =>
+      ref.read(domeProvider.notifier);
 
   @override
   bool gone(DomeStatus? s) =>

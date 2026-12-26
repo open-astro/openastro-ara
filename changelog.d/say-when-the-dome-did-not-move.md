@@ -7,3 +7,4 @@
 
 ### Fixed (rotator)
 - **A rig that does not answer is named as the reason** (#1860): when the rig does not answer a rotator move, Ara now gives that reason. Before, it said only "Couldn't move the rotator" after 3 s, also when the rotator was turning.
+- **No false "Couldn't move the rotator" on a slow connection** (#1860): Ara now takes a new reading before it says that the rotator did not move. Before, it could go by an older reading while the rotator was turning.

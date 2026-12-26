@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../models/flat_panel_status.dart';
 import 'device_command_state.dart';
+import 'equipment_device_state.dart';
 import 'flat_panel_state.dart';
 
 /// A flat panel change, for both presentations (ADR 0013). The cover and the
@@ -25,7 +26,8 @@ abstract class _FlatPanelCommandNotifier<T>
       flatPanelProvider;
 
   @override
-  Future<void> refresh() => ref.read(flatPanelProvider.notifier).refresh();
+  EquipmentDeviceNotifier<FlatPanelStatus> get reader =>
+      ref.read(flatPanelProvider.notifier);
 
   @override
   bool gone(FlatPanelStatus? s) =>

@@ -4,7 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
+import '../../models/equipment_device_status.dart';
 import '../sequencer/sequence_list_state.dart';
+import 'equipment_device_state.dart';
 
 /// Where a commanded device move stands (ADR 0013): asked about while a plan
 /// runs, sent and not yet landed, or landed on its target.
@@ -73,7 +75,8 @@ class DeviceCommand<T> {
 /// outcome. A device supplies the hooks; widgets render [DeviceCommand] and
 /// hold no timer, pending target or asking state of their own. [T] is what is
 /// asked for, [S] the device's status.
-abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
+abstract class DeviceCommandNotifier<T, S extends EquipmentDeviceStatus>
+    extends Notifier<DeviceCommand<T>> {
   /// A live poll is slow; a move re-reads the device this often (for up to
   /// [_reconcileFor]) so a landing shows within seconds.
   Duration get reconcileEvery => const Duration(milliseconds: 1500);
@@ -82,11 +85,11 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
   /// The device's status, listened in [build] and read when a stall fires.
   ProviderListenable<AsyncValue<S?>> get device;
 
+  /// What reads [device] again.
+  EquipmentDeviceNotifier<S> get reader;
+
   /// Send [target]: false means the device is busy, a throw means it failed.
   Future<bool> send(T target);
-
-  /// Re-read the device.
-  Future<void> refresh();
 
   /// Nothing left to watch: the move ends with no refusal.
   bool gone(S? s);
@@ -314,16 +317,18 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
         t.cancel();
         return;
       }
-      unawaited(refresh());
+      unawaited(reader.refresh());
     });
   }
 
   /// A landing no poll saw is still a landing: ask the device before failing.
+  /// A read that is already out does not do: on a slow link it may have been
+  /// asked for before the device started to move.
   Future<void> _stallHard({required bool afterBackstop}) async {
     if (state.phase != DeviceCommandPhase.moving) return;
     final move = _move;
     try {
-      await refresh();
+      await reader.refreshNow();
     } catch (_) {
       // The read failed; no news.
     }
