@@ -1536,7 +1536,8 @@ void main() {
   });
 
   for (final look in [Look.phone, Look.full]) {
-    testWidgets('${look.title}: a tile of Monitor is ${look == Look.full ? 'outlined' : 'the card that it is sideways'}', (
+    // Simple's are the card that they are sideways; Standard's keep an outline.
+    testWidgets('${look.title}: the colours of a tile of Monitor', (
       tester,
     ) async {
       final shell = await showLook(
