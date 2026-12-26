@@ -831,7 +831,7 @@ class _EquipmentGuiderPanelState extends ConsumerState<EquipmentGuiderPanel>
         Padding(
           padding: const EdgeInsets.only(top: 4, bottom: 4),
           child: Text(
-            kNoGuideCameraWarning,
+            context.l10n.guiderNoCameraWarning,
             key: const ValueKey('guider_no_camera'),
             style: Theme.of(context)
                 .textTheme

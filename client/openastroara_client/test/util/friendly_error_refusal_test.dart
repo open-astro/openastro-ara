@@ -172,7 +172,7 @@ void main() {
       'filter-wheel-not-connected': ('No filter wheel is connected. Connect it', 'Nenhuma roda de filtros está conectada. Conecte-a'),
       'not-manual-filter-wheel': ('manual filter wheel is not in use', 'roda de filtros manual não está em uso'),
       'manual-wheel-no-filters': ('Name them in Filter wheel settings', 'Dê nome a eles em Configurações da roda de filtros'),
-      'guide-camera-in-use': ('disconnect the guider first', 'desconecte o guia primeiro'),
+      'guide-camera-in-use': ('disconnect the guider first', 'desconecte o guiador primeiro'),
       'offset-calibration-not-running': ('nothing to stop', 'nada para parar'),
       'offset-calibration-no-results': ('to save or discard', 'para salvar ou descartar'),
       'autofocus-not-running': ('nothing to cancel', 'nada para cancelar'),

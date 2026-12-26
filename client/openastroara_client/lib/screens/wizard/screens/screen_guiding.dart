@@ -11,11 +11,10 @@ import '../../../state/profile_management_state.dart';
 import '../../../state/wizard/profile_edit.dart';
 import '../../../state/wizard_state.dart';
 import '../../../theme/ara_colors.dart';
+import '../../../util/friendly_error.dart';
 import '../../../util/guide_optics.dart';
 import '../../../util/host_port.dart';
 import '../../../state/guider/guider_choice_state.dart';
-import '../../../widgets/profile/profile_import_flow.dart'
-    show friendlyDaemonError;
 import '../wizard_form_kit.dart';
 import '../wizard_save.dart' show resolveGuiderSetupType;
 import '../../../widgets/adaptive_controls.dart';
@@ -262,13 +261,21 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
     return only ?? picked;
   }
 
+  /// A choice of the guider's own lists, where "None" is a word and the rest
+  /// are names.
+  String _choiceLabel(String choice, String alpacaType) => choice != 'None'
+      ? friendlyAlpacaChoiceLabel(choice, alpacaType, _alpacaNames)
+      : alpacaType == 'rotator'
+          ? context.l10n.wizardReviewNone
+          : context.l10n.wizardGuidingNone;
+
   Widget _choicePicker({
     required String label,
     required String? current,
     required List<String> options,
     required String alpacaType,
     required void Function(String) onPick,
-    String blankLabel = "(keep guider's current)",
+    String? blankLabel,
     String? helperText,
   }) {
     final values = <String>{
@@ -285,8 +292,8 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
           DropdownMenuEntry(
               value: v,
               label: v.isEmpty
-                  ? blankLabel
-                  : friendlyAlpacaChoiceLabel(v, alpacaType, _alpacaNames)),
+                  ? blankLabel ?? context.l10n.wizardGuidingKeepCurrent
+                  : _choiceLabel(v, alpacaType)),
       ],
       onChanged: (v) {
         if (v != null) onPick(v);
@@ -347,10 +354,10 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
   /// client's. POST /equipment/guider/connect is 202-accepted; poll the
   /// status until the link resolves.
   Future<void> _testConnection() async {
+    final l = context.l10n;
     final api = ref.read(guiderApiProvider);
     if (api == null) {
-      setState(() => _testStatus =
-          'Not connected to a server — the server is what talks to OpenAstro Guider.');
+      setState(() => _testStatus = l.wizardGuidingTestNoRig);
       return;
     }
     // Same parser as the save mapper (applyDraftToPhd2) so the tested target
@@ -358,6 +365,7 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
     final parsed = parseHostPort(_g.hostPort);
     final host = parsed.host ?? 'localhost';
     final port = parsed.port ?? 4400;
+    final address = '$host:$port';
     setState(() {
       _testing = true;
       _testOk = false;
@@ -373,20 +381,17 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
         if (status?.isConnected ?? false) {
           setState(() {
             _testOk = true;
-            _testStatus = 'Connected to ${status!.name} at $host:$port.';
+            _testStatus = l.wizardGuidingTestOk(status!.name, address);
           });
           return;
         }
       }
       if (!mounted) return;
-      setState(() => _testStatus =
-          'No OpenAstro Guider answered at $host:$port within 10 s. Check that OpenAstro Guider is '
-          'running on that machine and its server is enabled '
-          '(Tools → Enable Server).');
+      setState(() => _testStatus = l.wizardGuidingTestNoAnswer(address));
     } catch (e) {
       if (!mounted) return;
       setState(() => _testStatus =
-          friendlyDaemonError(e, fallback: "Couldn't reach OpenAstro Guider at $host:$port"));
+          friendlyError(l, e, action: l.wizardGuidingActionReach(address)));
     } finally {
       if (mounted) setState(() => _testing = false);
     }
@@ -413,18 +418,16 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
   Widget build(BuildContext context) {
     // Choices arriving (or vanishing) can flip the camera gate.
     ref.listen(guiderEquipmentProvider, (_, _) => _publishValid());
+    final l = context.l10n;
     final rangeInvalid = _g.darkMinExposureMs > _g.darkMaxExposureMs;
     return WizardScreenScaffold(
       step: 4,
-      intro: _edit != null ? context.l10n.wizardEditGuidingIntro : 'Three decisions: how you guide, your exposure range, and '
-          'whether to shoot the dark library now (the scope is covered '
-          'anyway — perfect darks weather). Everything else is defaulted '
-          'under Advanced.',
+      intro: _edit != null ? l.wizardEditGuidingIntro : l.wizardGuidingIntro,
       children: [
         WizardTextField(
-          label: 'OpenAstro Guider host:port',
+          label: l.wizardGuidingAddress,
           initialValue: _g.hostPort,
-          hint: 'localhost:4400',
+          hint: 'localhost:4400', // l10n-ok
           onChanged: (v) {
             final t = v.trim();
             if (t.isNotEmpty) {
@@ -448,7 +451,7 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
                         width: 16, height: 16,
                         child: AdaptiveProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.network_check, size: 18),
-                label: const Text('Test connection'),
+                label: Text(l.wizardGuidingTest),
               ),
               if (_testStatus != null) ...[
                 const SizedBox(height: 4),
@@ -476,19 +479,19 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _choicePicker(
-                label: 'Guide camera',
+                label: l.wizardReviewRoleGuideCamera,
                 current: _g.guiderCamera,
                 options: mergedAlpacaOptions(
                     choices?.cameras ?? const [], 'camera', 'Camera',
                     _alpacaNames),
                 alpacaType: 'camera',
                 blankLabel: base == null
-                    ? 'Pick a guide camera'
-                    : '(keep ${friendlyAlpacaChoiceLabel(base, 'camera', _alpacaNames)})',
+                    ? l.wizardGuidingPickCamera
+                    : l.wizardGuidingKeep(_choiceLabel(base, 'camera')),
                 helperText: _guideIsMainCamera
-                    ? context.l10n.wizardGuideCameraIsMainCamera
+                    ? l.wizardGuideCameraIsMainCamera
                     : _cameraPickNeeded
-                        ? kNoGuideCameraWarning
+                        ? l.guiderNoCameraWarning
                         : null,
                 onPick: (v) {
                   // Camera has no ''-vs-null distinction: blank = untouched.
@@ -524,7 +527,7 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
                 },
               ),
               _choicePicker(
-                label: 'Guide mount (pulse target)',
+                label: l.wizardGuidingMount,
                 current: _guideMountOrOnly(),
                 options: mergedAlpacaOptions(
                     choices?.mounts ?? const [], 'telescope', 'Mount',
@@ -537,14 +540,14 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
                 }),
               ),
               _choicePicker(
-                label: 'Aux mount (optional)',
+                label: l.wizardGuidingAuxMount,
                 current: _g.guiderAuxMount,
                 options: choices?.auxMounts ?? const [],
                 alpacaType: 'telescope',
                 onPick: (v) => setState(() => _g.guiderAuxMount = v),
               ),
               _choicePicker(
-                label: 'Rotator (optional)',
+                label: l.wizardGuidingRotator,
                 current: _g.guiderRotator,
                 options: mergedAlpacaOptions(
                     choices?.rotators ?? const [], 'rotator', 'Rotator',
@@ -555,30 +558,33 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
               ),
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: Row(children: [
-                  OutlinedButton.icon(
-                    onPressed: equipment.isLoading || _sweeping
-                        ? null
-                        : () => unawaited(_refreshAll()),
-                    icon: _sweeping
-                        ? const SizedBox(
-                            width: 16, height: 16,
-                            child: AdaptiveProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.refresh, size: 18),
-                    label: const Text('Refresh choices'),
-                  ),
-                  if (_pixelSizeFromDriver) ...[
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Pixel size: ${_g.guidePixelSizeUm} µm — read from '
-                        'the camera driver.',
+                // The pixel size goes under the button when it does not fit
+                // beside it.
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: equipment.isLoading || _sweeping
+                          ? null
+                          : () => unawaited(_refreshAll()),
+                      icon: _sweeping
+                          ? const SizedBox(
+                              width: 16, height: 16,
+                              child: AdaptiveProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.refresh, size: 18),
+                      label: Text(l.wizardGuidingRefresh),
+                    ),
+                    if (_pixelSizeFromDriver)
+                      Text(
+                        l.wizardGuidingPixelSizeRead(
+                            l.decimalSign('${_g.guidePixelSizeUm}')),
                         style: const TextStyle(
                             fontSize: 12, color: AraColors.accentConnected),
                       ),
-                    ),
                   ],
-                ]),
+                ),
               ),
             ],
           );
@@ -586,12 +592,13 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
         // §63.19 — guide scope vs OAG (OAG derives the focal length from the
         // main optics; the wizard already read those from Alpaca).
         WizardDropdown<String>(
-          label: 'Guide setup',
+          label: l.wizardGuidingSetup,
           value: resolveGuiderSetupType(
               _g.setupType, _baseSetupType ?? 'guide_scope'),
-          entries: const [
-            DropdownMenuEntry(value: 'guide_scope', label: 'Guide scope'),
-            DropdownMenuEntry(value: 'oag', label: 'Off-axis guider (OAG)'),
+          entries: [
+            DropdownMenuEntry(
+                value: 'guide_scope', label: l.rigSetupGuideScope),
+            DropdownMenuEntry(value: 'oag', label: l.wizardGuidingOag),
           ],
           onChanged: (v) => setState(() => _g.setupType = v),
         ),
@@ -611,11 +618,8 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(
                 derived == 0
-                    ? 'Guide focal length: derived from the main optics — '
-                        'fix the telescope focal length on the equipment '
-                        'screen first.'
-                    : 'Guide focal length: $derived mm '
-                        '(derived from the main optics).',
+                    ? l.wizardGuidingOagNoFocal
+                    : l.wizardGuidingOagFocal(derived),
                 style: const TextStyle(
                     fontSize: 12, color: AraColors.textSecondary),
               ),
@@ -623,25 +627,27 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
           })
         else
           WizardTextField(
-            label: 'Guide scope focal length (mm)',
+            label: l.wizardGuidingScopeFocal,
             initialValue: _g.guideFocalLengthMm?.toString(),
             keyboardType: TextInputType.number,
             inputFormatters: WizardInput.unsignedInt,
             onChanged: (v) => _g.guideFocalLengthMm = _toInt(v),
           ),
-        const WizardSectionHeader('Guide exposure range'),
+        WizardSectionHeader(l.wizardGuidingRange),
         Padding(
           padding: const EdgeInsets.only(bottom: 4),
           child: Row(children: [
             Expanded(
               child: WizardDropdown<int>(
-                label: 'Shortest',
+                label: l.wizardGuidingShortest,
                 value: _exposures(_g.darkMinExposureMs).contains(_g.darkMinExposureMs)
                     ? _g.darkMinExposureMs
                     : 1000,
                 entries: [
                   for (final ms in _exposures(_g.darkMinExposureMs))
-                    DropdownMenuEntry(value: ms, label: guideExposureLabel(ms)),
+                    DropdownMenuEntry(
+                        value: ms,
+                        label: l.decimalSign(guideExposureLabel(ms))),
                 ],
                 onChanged: (v) => _setRange(minMs: v),
               ),
@@ -649,13 +655,15 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
             const SizedBox(width: 12),
             Expanded(
               child: WizardDropdown<int>(
-                label: 'Longest',
+                label: l.wizardGuidingLongest,
                 value: _exposures(_g.darkMaxExposureMs).contains(_g.darkMaxExposureMs)
                     ? _g.darkMaxExposureMs
                     : 6000,
                 entries: [
                   for (final ms in _exposures(_g.darkMaxExposureMs))
-                    DropdownMenuEntry(value: ms, label: guideExposureLabel(ms)),
+                    DropdownMenuEntry(
+                        value: ms,
+                        label: l.decimalSign(guideExposureLabel(ms))),
                 ],
                 onChanged: (v) => _setRange(maxMs: v),
               ),
@@ -666,11 +674,8 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
           padding: const EdgeInsets.only(bottom: 12),
           child: Text(
             rangeInvalid
-                ? 'Shortest exposure must not exceed the longest.'
-                : 'One choice, two consumers: the dark library covers exactly '
-                    'this range, and guiding stays within it — they can never '
-                    'disagree. Fast mounts (iOptron-class) often guide best '
-                    'short (0.5–2 s); slower mounts may want 2–4 s.',
+                ? l.wizardGuidingRangeBad
+                : l.wizardGuidingRangeNote,
             style: TextStyle(
               fontSize: 12,
               color: rangeInvalid
@@ -684,8 +689,8 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
           padding: const EdgeInsets.only(bottom: 4),
           child: SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text(context.l10n.darksWizardToggle),
-            subtitle: Text(context.l10n.darksWizardToggleHint),
+            title: Text(l.darksWizardToggle),
+            subtitle: Text(l.darksWizardToggleHint),
             value: _g.buildDarksOnFinish,
             onChanged: (v) =>
                 setState(() => _g.buildDarksOnFinish = v),
@@ -696,7 +701,7 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
         ExpansionTile(
           tilePadding: EdgeInsets.zero,
           childrenPadding: const EdgeInsets.only(top: 8),
-          title: Text('Advanced',
+          title: Text(l.settingsAdvancedToggle,
               style: Theme.of(context)
                   .textTheme
                   .bodySmall
@@ -705,10 +710,9 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
             if (!_pixelSizeFromDriver)
               WizardTextField(
                 key: ValueKey('guide-pixel-size-$_pixelFill'),
-                label: 'Guide pixel size (µm)',
+                label: l.wizardGuidingPixelSize,
                 initialValue: _g.guidePixelSizeUm?.toString(),
-                helperText: 'Normally read from the camera driver — only '
-                    'needed for a non-Alpaca guide camera.',
+                helperText: l.wizardGuidingPixelSizeNote,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 inputFormatters: WizardInput.unsignedDecimal,
@@ -716,7 +720,7 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
                     _assignDouble(v, (d) => _g.guidePixelSizeUm = d),
               ),
             WizardTextField(
-              label: 'Dither (main-camera pixels)',
+              label: l.wizardGuidingDither,
               initialValue: _g.ditherMainPx.toString(),
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
@@ -727,7 +731,7 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
               }),
             ),
             WizardTextField(
-              label: 'Settle tolerance (arc-seconds)',
+              label: l.wizardGuidingSettleTolerance,
               initialValue: _g.settleArcsec.toString(),
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
@@ -738,7 +742,7 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
               }),
             ),
             WizardTextField(
-              label: 'Settle time (s)',
+              label: l.wizardGuidingSettleTime,
               initialValue: _g.settleDuration.inSeconds.toString(),
               keyboardType: TextInputType.number,
               inputFormatters: WizardInput.unsignedInt,

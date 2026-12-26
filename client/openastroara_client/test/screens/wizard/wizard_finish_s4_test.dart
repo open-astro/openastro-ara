@@ -343,6 +343,36 @@ void main() {
     expect(calibration.builds, 0);
   });
 
+  for (final (what, error, note) in [
+    (
+      'gave no answer',
+      DioException.connectionError(
+        requestOptions: RequestOptions(path: '/x'),
+        reason: 'refused',
+      ),
+      'O perfil não foi enviado ao guiador. Quando ele responder, envie-o em Configurações → OpenAstro Guider (o botão do guiador na barra superior).',
+    ),
+    // The server's reason has the server's words.
+    ('refused', refusal(422, 'No guide camera.'), 'Guia: No guide camera.'),
+  ]) {
+    testWidgets('a guider that $what is said after Save in Brazilian '
+        'Portuguese', (tester) async {
+      const pt = Locale('pt', 'BR');
+      await _pump(
+        tester,
+        api: _FastProfileApi(),
+        guider: _FakeGuiderEquipment()..pushError = error,
+        calibration: _FakeCalibration(),
+        locale: pt,
+      );
+      await tester.tap(find.text(lookupAppLocalizations(pt).wizardSaveProfile));
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.textContaining('Perfil salvo. $note'), findsOneWidget);
+    });
+  }
+
   /// Finishes the wizard on a rig that answers the main camera's connect with a 409 and [problem].
   Future<void> finishWithRefusedCamera(
     WidgetTester tester,
@@ -400,7 +430,7 @@ void main() {
     container.read(wizardControllerProvider).draft.equipment.cameraDeviceId =
         'cam-1';
 
-    await tester.tap(find.byType(FilledButton).last);
+    await tester.tap(find.text(lookupAppLocalizations(locale ?? const Locale('en')).wizardSaveProfile));
     for (var i = 0; i < 40; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
