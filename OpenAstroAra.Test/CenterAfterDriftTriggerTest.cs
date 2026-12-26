@@ -332,6 +332,47 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void A_solve_that_lands_while_its_block_ends_never_leaves_its_drift_behind() {
+            // The solve and the end of the block race: over many rounds they meet at every step of each other.
+            for (var round = 0; round < 20_000; round++) {
+                var feed = new ScriptedSolveFeed();
+                var t = Trigger(feed);
+                feed.Save(OffsetBy(20));
+                t.ShouldTrigger(Light(), Light());
+                Thread.SpinWait(round % 500);
+                t.SequenceBlockTeardown();
+                SpinWait.SpinUntil(() => !t.SolveInFlight, TimeSpan.FromSeconds(10));
+                Assert.That(t.LastDistanceArcMinutes, Is.EqualTo(0), $"round {round}");
+            }
+        }
+
+        [Test]
+        public async Task A_solve_that_lands_while_the_next_block_starts_is_not_that_blocks_drift() {
+            var solve = new TaskCompletionSource<Coordinates?>();
+            var latest = new SavedLight(Guid.NewGuid(), 0, DateTimeOffset.UtcNow);
+            Action? onLatestRead = null;
+            var feed = new Mock<IFrameSolveFeed>();
+            feed.SetupGet(f => f.LatestLight).Returns(() => { onLatestRead?.Invoke(); return latest; });
+            feed.Setup(f => f.SolveFrameAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).Returns(solve.Task);
+            var t = Trigger(feed.Object);
+            latest = new SavedLight(Guid.NewGuid(), 1, DateTimeOffset.UtcNow);
+            t.ShouldTrigger(Light(), Light());
+            Assert.That(t.SolveInFlight, Is.True);
+
+            // The next block's start reads the newest light: the old block's solve lands in the middle of it.
+            onLatestRead = () => {
+                solve.TrySetResult(OffsetBy(20));
+                SpinWait.SpinUntil(() => !t.SolveInFlight, TimeSpan.FromSeconds(10));
+            };
+            t.SequenceBlockInitialize();
+            onLatestRead = null;
+            await SettleAsync(t);
+
+            Assert.That(t.LastDistanceArcMinutes, Is.EqualTo(0));
+            Assert.That(t.ShouldTrigger(null, Light()), Is.False, "no re-centre for the block before");
+        }
+
+        [Test]
         public async Task A_solve_of_the_frame_taken_before_the_recentre_is_discarded() {
             // AfterExposures = 1: the boundary that fires also starts a solve of the light just saved —
             // a frame taken BEFORE the re-centre. Landing after Execute it must not re-arm the trigger.
