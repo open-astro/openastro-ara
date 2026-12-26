@@ -422,7 +422,7 @@ internal static class ProfileSections {
         (st, v) => st.PutFocusCalibration(v),
         null,
         kept: [],
-        stripped: ["Samples", "CalibratedUtc", "FocuserTemperatureC", "Filter", "CurveHalfWidthSteps", "InFocusHfr", "BacklashUpSteps", "BacklashVerified"],
+        stripped: ["Samples", "CalibratedUtc", "FocuserTemperatureC", "Filter", "CurveHalfWidthSteps", "InFocusHfr", "BacklashUpSteps", "BacklashVerified", "InFocusBinnedHfr"],
         strip: _ => null);
 
     /// <summary>Everything invalid until a build stamps it. The donor's dark library and defect map live on the donor's guider host (§30.7.4).</summary>
