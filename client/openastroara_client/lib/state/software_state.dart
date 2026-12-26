@@ -184,8 +184,10 @@ class SoftwareNotifier extends Notifier<Software> {
   /// How long a lost link may stay unexplained before it counts as lost.
   static const _askTime = Duration(seconds: 4);
 
-  /// How long Ara Server's link may take to come back after an update.
-  static const _returnTime = Duration(seconds: 30);
+  /// How long Ara Server's link may take to come back after an update: the next
+  /// try to connect comes after up to 10 s, and Ara Server may then ask another
+  /// device for 30 s whether this one may take over.
+  static const _returnTime = Duration(seconds: 60);
 
   AraServer? _rig;
   Timer? _poll;
@@ -193,15 +195,20 @@ class SoftwareNotifier extends Notifier<Software> {
   Timer? _returning;
   var _pages = 0;
   var _away = false;
-  var _reading = false;
+  Future<void>? _reading;
 
-  /// Counts the rigs, so an answer of the last one is not taken for this one's.
+  /// The last question got no answer.
+  var _missed = false;
+
+  /// Counts the rigs and their updates, so an answer of the last rig, or from
+  /// before the end of an update, is not taken for how it is now.
   var _session = 0;
 
   @override
   Software build() {
     _session++;
-    _away = _reading = false;
+    _away = _missed = false;
+    _reading = null;
     ref.onDispose(() {
       _poll?.cancel();
       _asking?.cancel();
@@ -225,10 +232,11 @@ class SoftwareNotifier extends Notifier<Software> {
       }
     });
     ref.listen(boxSetupsProvider.select((all) => all[rig.hostname]), (was, now) {
-      if (!(was?.running ?? false) || (now?.running ?? false)) return;
+      if (was == null || !was.running || (now?.running ?? false)) return;
       // Refused before anything changed: nothing ended.
-      final refused = now?.trouble?.failed == false;
-      unawaited(refused ? read() : _ended());
+      final refused =
+          now?.stage == BoxStage.failed && !(now!.trouble?.failed ?? true);
+      unawaited(refused ? read() : _ended(now ?? was));
     });
     final session = _session;
     scheduleMicrotask(() {
@@ -262,7 +270,7 @@ class SoftwareNotifier extends Notifier<Software> {
     if (_away) return;
     _away = true;
     _pace();
-    if (warns && !state.returns) {
+    if (warns) {
       state = state.copyWith(asks: true);
       _asking?.cancel();
       _asking = Timer(_askTime, _asked);
@@ -331,15 +339,13 @@ class SoftwareNotifier extends Notifier<Software> {
   bool _still(int session) => ref.mounted && session == _session;
 
   /// What the SBC says now. Fetches nothing from the internet.
-  Future<void> read() async {
-    if (_reading || _rig == null) return;
-    _reading = true;
+  Future<void> read() {
+    if (_rig == null) return Future.value();
     final session = _session;
-    try {
-      await _ask(session, (client) => client.suite());
-    } finally {
-      if (_still(session)) _reading = false;
-    }
+    return _reading ??=
+        _ask(session, (client) => client.suite(), again: true).whenComplete(() {
+          if (_still(session)) _reading = null;
+        });
   }
 
   /// The SBC looks at the download server.
@@ -360,10 +366,13 @@ class SoftwareNotifier extends Notifier<Software> {
     if (_still(session)) state = state.copyWith(checking: false, looked: true);
   }
 
+  /// [again]: it asks soon again, so one lost answer is nothing to show as long
+  /// as Ara Server answers.
   Future<void> _ask(
     int session,
-    Future<SuiteStatus?> Function(BoxClient client) question,
-  ) async {
+    Future<SuiteStatus?> Function(BoxClient client) question, {
+    bool again = false,
+  }) async {
     final rig = _rig!;
     final client = ref.read(boxClientProvider)(rig.hostname);
     try {
@@ -374,22 +383,14 @@ class SoftwareNotifier extends Notifier<Software> {
       }
       final bridge = await client.bridge();
       if (!_still(session)) return;
+      _missed = false;
+      final runs = ref.read(boxSetupsProvider.notifier);
       if (suite != null && suite.running) {
-        unawaited(
-          ref
-              .read(boxSetupsProvider.notifier)
-              .follow(FoundBox.of(rig), suite),
-        );
+        unawaited(runs.follow(FoundBox.of(rig), suite));
+      } else {
+        runs.heard(rig.hostname, suite, bridge);
       }
-      final now = Software(
-        read: true,
-        suite: suite,
-        bridge: bridge,
-        checking: state.checking,
-        asks: state.asks,
-        // Nothing is on its way back: the rig needs a look.
-        returns: state.returns && suite?.putBack != PutBack.failed,
-      );
+      final now = Software(read: true, suite: suite, bridge: bridge);
       final blocked = await _whyNot(now, rig);
       if (!_still(session)) return;
       state = Software(
@@ -400,12 +401,14 @@ class SoftwareNotifier extends Notifier<Software> {
         checking: state.checking,
         looked: state.looked,
         asks: state.asks,
-        returns: state.returns && now.returns,
+        returns: state.returns,
       );
     } on BoxTrouble catch (trouble) {
-      if (_still(session)) {
-        state = state.copyWith(read: true, trouble: () => trouble);
-      }
+      if (!_still(session)) return;
+      final first = !_missed;
+      _missed = trouble.problem == BoxProblem.noAnswer;
+      if (again && first && _missed && !_away && state.read) return;
+      state = state.copyWith(read: true, trouble: () => trouble);
     } finally {
       client.close();
     }
@@ -444,18 +447,33 @@ class SoftwareNotifier extends Notifier<Software> {
     );
   }
 
-  /// An update is over. AlpacaBridge may have forgotten what the download
-  /// server has, and the link needs a moment to come back.
-  Future<void> _ended() async {
-    if (_away) {
-      state = state.copyWith(returns: true, asks: false);
-      _returning?.cancel();
+  /// An update is over: [run] saw last how the SBC is now. AlpacaBridge may have
+  /// forgotten what the download server has, and the link needs a moment to come
+  /// back.
+  Future<void> _ended(BoxSetup run) async {
+    final session = ++_session;
+    _reading = null;
+    final silent = run.trouble?.problem == BoxProblem.noAnswer;
+    final suite = silent ? null : run.suite;
+    state = Software(
+      read: true,
+      suite: suite ?? state.suite,
+      bridge: state.bridge,
+      looked: state.looked,
+      // Nothing is on its way back from a silent SBC, or from one where not
+      // every old version came back: the rig needs a look.
+      returns: _away && !silent && suite?.putBack != PutBack.failed,
+    );
+    _returning?.cancel();
+    if (state.returns) {
       _returning = Timer(_returnTime, () {
         if (ref.mounted) state = state.copyWith(returns: false);
       });
     }
     ref.invalidate(daemonVersionsProvider);
-    await check();
+    // The download server may need long for its answer.
+    await read();
+    if (_still(session)) await check();
   }
 }
 

@@ -9,6 +9,7 @@ import 'package:openastroara/services/box_api.dart';
 import 'package:openastroara/services/end_night_api.dart' show endNightApiProvider;
 import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/services/server_api.dart' show RigUse;
+import 'package:openastroara/services/server_maintenance_api.dart' show daemonVersionsProvider;
 import 'package:openastroara/services/ws_event_stream.dart';
 import 'package:openastroara/state/box_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
@@ -23,10 +24,15 @@ import '../helpers/fake_box.dart';
 
 const _host = '192.0.2.7';
 const _rig = AraServer(hostname: _host, port: 5555, mdnsName: 'openastro', uuid: 'the-rig');
+const _nextHost = '192.0.2.8';
+const _nextRig = AraServer(hostname: _nextHost, port: 5555, mdnsName: 'openastro', uuid: 'the-next-rig');
 
 class _Servers extends SavedServerService {
+  final _all = [_rig];
   @override
-  Future<List<AraServer>> loadAll() async => const [_rig];
+  Future<List<AraServer>> loadAll() async => [..._all];
+  @override
+  Future<void> add(AraServer server) async => _all.add(server);
 }
 
 /// No folder for a file: the log of checks lasts for this session.
@@ -39,24 +45,36 @@ class _Disk extends PathProviderPlatform {
   Future<String?> getApplicationSupportPath() async => path;
 }
 
-/// One device whose rig is on [box], in fake time.
+/// One device whose rig is on [box], in fake time. [next]: the SBC of the rig
+/// that [switchRig] goes to. [socket]: its real link to Ara Server, in place of
+/// what [link] says.
 class _App {
-  _App(this.async, this.box, {UpdateCheckLog? log, bool connected = true}) {
+  _App(this.async, this.box, {UpdateCheckLog? log, bool connected = true, FakeBox? next, WsEventStream? socket}) {
     container = ProviderContainer(
       overrides: [
-        ...box.overrides(_host).cast(),
+        ...box.overrides(_host, others: {_nextHost: ?next}).cast(),
         savedServerServiceProvider.overrideWithValue(_Servers()),
-        wsEventStreamProvider.overrideWithValue(null),
-        wsConnectionStateProvider.overrideWith((ref) => _states.stream),
+        wsEventStreamProvider.overrideWithValue(socket),
+        if (socket == null) wsConnectionStateProvider.overrideWith((ref) => _states.stream),
         endNightApiProvider.overrideWithValue(null),
         updateCheckLogProvider.overrideWithValue(log ?? UpdateCheckLog()),
         clockProvider.overrideWithValue(() => now),
+        daemonVersionsProvider.overrideWith((ref) async {
+          askedVersions++;
+          return null;
+        }),
       ],
     );
     container.listen(savedServersProvider, (_, _) {});
     container.listen(rigAwayProvider, (_, _) {});
+    container.listen(daemonVersionsProvider, (_, _) {});
     settle();
-    if (connected) link(WsConnectionState.connected);
+    if (socket != null) {
+      socket.connect();
+      settle();
+    } else if (connected) {
+      link(WsConnectionState.connected);
+    }
   }
 
   final FakeAsync async;
@@ -66,6 +84,9 @@ class _App {
 
   /// This device's clock.
   DateTime now = DateTime.now();
+
+  /// How often it asked Ara Server for its versions.
+  int askedVersions = 0;
 
   Software get software => container.read(softwareProvider);
   SoftwareNotifier get page => container.read(softwareProvider.notifier);
@@ -83,6 +104,11 @@ class _App {
 
   void press() {
     page.update();
+    settle();
+  }
+
+  void switchRig() {
+    unawaited(container.read(savedServersProvider.notifier).add(_nextRig));
     settle();
   }
 
@@ -280,6 +306,70 @@ void main() {
       expect(app.box.told, ['suite/check', 'suite/install']);
     }));
 
+    test('asks again when one answer of Ara Server gets lost', _with((app) {
+      app.box.nextUse.addAll([RigUse.unclear, RigUse.unclear]);
+      app.press();
+      expect(app.box.told, isEmpty);
+      app.wait(4);
+      expect(app.box.told, ['suite/check', 'suite/install']);
+    }));
+
+    test('is refused while another updater works, and does not wait for a run that never comes', _with((app) {
+      app.box
+        ..slowCheck = const Duration(seconds: 1)
+        ..refusal = 'Another update is running.';
+      app.press();
+      // It starts right after the look at the download server.
+      app.box.blocked = 'other_update_running';
+      app.wait(6);
+      expect(app.problem, BoxProblem.otherUpdateRunning);
+      expect(app.run!.trouble!.failed, isFalse);
+      expect(app.box.told, ['suite/check', 'suite/install']);
+    }));
+
+    test('says that the SBC is silent only after two lost answers', _with((app) {
+      app.press();
+      app.box.off = true;
+      app.wait();
+      expect(app.run!.silent, isFalse);
+      app.wait();
+      expect(app.run!.silent, isTrue);
+    }));
+
+    test('says so when the own update of an AlpacaBridge that knows a little fails', _with((app) {
+      app.box.contract = 1;
+      app.press();
+      app.box.updater = 'failed';
+      app.wait();
+      expect(app.problem, BoxProblem.bridgeUpdateFailed);
+      expect(app.run!.trouble!.failed, isTrue);
+    }, box: () => FakeBox.rig(newerBridge: true)));
+
+    test('ends well when only AlpacaBridge could be updated, and says what is left out', () {
+      for (final knows in [false, true]) {
+        _with((app) {
+          app.box.contract = 1;
+          app.press();
+          app.box
+            ..slowCheck = const Duration(seconds: 1)
+            ..knowsSuite = knows
+            ..versions[SuiteStatus.bridge] = '7.2.0'
+            ..newerBridge = false
+            ..updater = 'succeeded';
+          app.wait(4);
+          expect(app.run!.stage, BoxStage.done);
+          expect(app.software.bridge!.part.installed, '7.2.0');
+          expect(app.software.wantsUpdate, isFalse);
+          expect(app.problem, BoxProblem.bridgeTooOld);
+          expect(app.box.told, isNot(contains('suite/install')));
+          unawaited(app.page.open());
+          app.settle();
+          app.page.close();
+          expect(app.run, isNull, reason: 'read');
+        }, box: () => FakeBox.rig(knowsSuite: knows, newerBridge: true))();
+      }
+    });
+
     test('without the internet says so and starts nothing', _with((app) {
       app.box
         ..checkCode = 'no_internet'
@@ -326,6 +416,168 @@ void main() {
       expect(app.run, isNull);
       expect(app.software.putBack, isNull);
     }));
+  });
+
+  group('how an update ended', () {
+    test('shows at once, before the SBC has looked at the download server again', () {
+      for (final back in [null, 'done']) {
+        _with((app) {
+          final other = _App(app.async, app.box);
+          app.press();
+          other.lose();
+          app.wait();
+          app.box
+            ..slow = const Duration(seconds: 1)
+            ..slowCheck = const Duration(seconds: 20);
+          back == null ? app.box.finish() : app.box.breakOff('start_failed', back: back);
+          for (final device in [app, other]) {
+            while (device.run?.running ?? false) {
+              app.async.elapse(const Duration(milliseconds: 100));
+            }
+            expect(device.software.putBack, back == null ? null : PutBack.done);
+            expect(
+              device.software.suite!.parts[SuiteStatus.server]!.installed,
+              back == null ? '0.9.1' : '0.9.0',
+            );
+            expect(device.software.wantsUpdate, back != null);
+          }
+          app.wait(5);
+          expect(app.software.checking, isTrue);
+          app.wait(30);
+          expect(app.software.checking, isFalse);
+          other.close();
+        })();
+      }
+    });
+
+    test('is not undone by an answer from before the end', _with((app) {
+      app.press();
+      app.wait();
+      app.box.slow = const Duration(seconds: 3);
+      unawaited(app.page.read());
+      app.settle();
+      app.box
+        ..slow = Duration.zero
+        ..breakOff('apt_refused');
+      app.wait();
+      expect(app.problem, BoxProblem.aptRefused);
+      app.wait(3);
+      expect(app.problem, BoxProblem.aptRefused);
+      expect(app.software.suite!.running, isFalse);
+    }));
+
+    test('stays until another device has updated the rig', () {
+      for (final back in [null, 'done', 'failed']) {
+        _with((app) {
+          app.press();
+          app.box.breakOff('start_failed', back: back);
+          app.wait();
+          unawaited(app.page.open());
+          app.wait(60);
+          app.page.close();
+          expect(app.problem, BoxProblem.startFailed, reason: 'nothing happened since');
+
+          // This device sleeps, and another one presses.
+          app.box
+            ..startedAt = app.box.startedAt! + 600
+            ..putBack = null
+            ..failure = null
+            ..finish();
+          unawaited(app.page.open());
+          app.settle();
+          expect(app.run, isNull);
+          expect(app.software.suite!.upToDate, isTrue);
+          app.page.close();
+        })();
+      }
+    });
+
+    test('is old news also when the SBC was not heard between its end and the next update', _with((app) {
+      app.press();
+      app.box
+        ..slow = const Duration(seconds: 1)
+        ..breakOff('start_failed');
+      while (app.run!.running) {
+        app.async.elapse(const Duration(milliseconds: 100));
+      }
+      app.box.off = true;
+      app.wait(30);
+      expect(app.problem, BoxProblem.startFailed);
+      app.box
+        ..off = false
+        ..startedAt = app.box.startedAt! + 600
+        ..finish();
+      unawaited(app.page.read());
+      app.wait(3);
+      expect(app.run, isNull);
+    }));
+
+    test('is not told of another SBC at the same address', () {
+      for (final done in [true, false]) {
+        _with((app) {
+          app.press();
+          done ? app.box.finish() : app.box.breakOff('start_failed');
+          app.wait();
+          unawaited(app.page.open());
+          app.settle();
+          expect(app.run!.running, isFalse);
+          app.box
+            ..installer = 'idle'
+            ..step = app.box.failure = null
+            ..startedAt = null;
+          app.wait(5);
+          expect(app.run, isNull);
+          app.page.close();
+        })();
+      }
+    });
+
+    test('stays when AlpacaBridge itself was the reason, until that one is another', _with((app) {
+      app.press();
+      app.box.updater = 'failed';
+      app.wait();
+      expect(app.problem, BoxProblem.bridgeUpdateFailed);
+      unawaited(app.page.open());
+      app.wait(60);
+      expect(app.problem, BoxProblem.bridgeUpdateFailed);
+      app.box
+        ..updater = 'succeeded'
+        ..versions[SuiteStatus.bridge] = '7.2.0'
+        ..newerBridge = false;
+      app.wait(5);
+      expect(app.run, isNull);
+      app.page.close();
+    }, box: _old));
+
+    test('is no news any more when an SBC that went silent answers again', _with((app) {
+      app.press();
+      app.box.off = true;
+      app.wait(4 * 60);
+      expect(app.problem, BoxProblem.noAnswer);
+      expect(app.run!.trouble!.failed, isTrue);
+      app.box
+        ..off = false
+        ..installer = 'idle'
+        ..startedAt = null;
+      unawaited(app.page.read());
+      app.settle();
+      expect(app.run, isNull);
+    }));
+
+    test('is forgotten once it was read, but not a failure', () {
+      for (final (use, back) in [(null, false), (null, true), (RigUse.busy, false)]) {
+        _with((app) {
+          unawaited(app.page.open());
+          app.box.rigUse = use;
+          app.press();
+          back ? app.box.breakOff('start_failed') : app.box.finish();
+          app.wait();
+          expect(app.run!.running, isFalse);
+          app.page.close();
+          expect(app.run, back ? isNotNull : isNull);
+        })();
+      }
+    });
   });
 
   group('a rig that is away', () {
@@ -390,9 +642,83 @@ void main() {
       app.box
         ..finish()
         ..rigUp = false;
-      app.wait(20);
+      app.wait(50);
       expect(app.away, RigAway.updates);
       app.wait(20);
+      expect(app.away, isNull);
+    }));
+
+    test('is not lost while Ara Server asks another device whether this one may take over', () {
+      // Each try to connect comes up to 10 s after the last one, and the other
+      // device may take 30 s to say nothing.
+      for (var away = 60; away < 70; away++) {
+        fakeAsync((async) {
+          final box = FakeBox.rig();
+          var up = true;
+          var asks = Duration.zero;
+          var frames = StreamController<dynamic>();
+          final socket = WsEventStream(
+            _rig,
+            claimSession: () async {
+              if (!up) throw const SocketException('refused');
+              await Future<void>.delayed(asks);
+              return null;
+            },
+            connect: (_, _) {
+              frames = StreamController<dynamic>();
+              up ? frames.add('{"resumed":false}') : unawaited(frames.close());
+              return WsSocket(stream: frames.stream, send: (_) {}, close: () async {});
+            },
+          );
+          final app = _App(async, box, socket: socket);
+          expect(socket.connectionState, WsConnectionState.connected);
+          box
+            ..installer = 'running'
+            ..step = 'prepare'
+            ..rigUp = false;
+          up = false;
+          unawaited(frames.close());
+          app.wait(away);
+          up = true;
+          asks = const Duration(seconds: 30);
+          app.wait(1);
+          box.finish();
+          for (var s = 0; s < 60 && socket.connectionState != WsConnectionState.connected; s++) {
+            expect(app.away, RigAway.updates, reason: 'away for $away s, $s s after the end');
+            app.wait(1);
+          }
+          expect(socket.connectionState, WsConnectionState.connected);
+          app.settle();
+          expect(app.away, isNull);
+          app.close();
+          unawaited(socket.dispose());
+          async.elapse(const Duration(minutes: 11));
+        });
+      }
+    });
+
+    test('waits for the answer that is already on its way', _with((app) {
+      app.box
+        ..installer = 'running'
+        ..slow = const Duration(seconds: 1);
+      unawaited(app.page.read());
+      app.settle();
+      app.lose();
+      expect(app.away, RigAway.asks);
+      app.wait();
+      expect(app.away, RigAway.updates);
+    }));
+
+    test('says its versions again once it is back', _with((app) {
+      app.lose();
+      final before = app.askedVersions;
+      app.comeBack();
+      expect(app.askedVersions, before + 1);
+    }));
+
+    test('is not asked for when another device took it over', _with((app) {
+      app.box.slow = const Duration(seconds: 2);
+      app.link(WsConnectionState.takenOver);
       expect(app.away, isNull);
     }));
 
@@ -428,6 +754,50 @@ void main() {
       expect(app.away, RigAway.updates);
       app.close();
       async.elapse(const Duration(minutes: 11));
+    }));
+  });
+
+  group('what the SBC says', () {
+    test('of the rig before never shows for the next one, however late it comes', () => fakeAsync((async) {
+      final next = FakeBox.rig()..versions[SuiteStatus.bridge] = '6.9.9';
+      final app = _App(async, FakeBox.rig(), next: next);
+      final seen = <String?>{};
+      app.box.slow = const Duration(seconds: 3);
+      unawaited(app.page.read());
+      app.settle();
+      app.container.listen(softwareProvider, (_, now) => seen.add(now.suite?.parts[SuiteStatus.bridge]?.installed));
+      app.switchRig();
+      app.wait(10);
+      expect(seen, {null, '6.9.9'});
+      app.close();
+      async.elapse(const Duration(minutes: 11));
+    }));
+
+    test('counts until two answers in a row are lost, as long as Ara Server answers', _with((app) {
+      unawaited(app.page.open());
+      app.settle();
+      app.box.off = true;
+      app.wait(5);
+      expect(app.software.trouble, isNull);
+      app.wait(5);
+      expect(app.software.trouble!.problem, BoxProblem.noAnswer);
+      app.box.off = false;
+      app.wait(5);
+      expect(app.software.trouble, isNull);
+      app.box.off = true;
+      app.lose();
+      expect(app.software.trouble!.problem, BoxProblem.noAnswer, reason: 'neither of the two answers');
+      app.page.close();
+    }));
+
+    test('of a rig that it can not ask is not taken for a rig that works', _with((app) {
+      // To AlpacaBridge an Ara Server that says nothing clear is a busy one.
+      app.box
+        ..blocked = 'busy'
+        ..rigUse = RigUse.unclear;
+      unawaited(app.page.read());
+      app.settle();
+      expect(app.software.blocked!.problem, BoxProblem.rigUnclear);
     }));
   });
 

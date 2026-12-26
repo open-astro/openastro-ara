@@ -86,6 +86,9 @@ class FakeBox implements HttpClientAdapter {
   /// How long the next answers take. They still say how it was when asked.
   Duration slow = Duration.zero;
 
+  /// The same for a look at the download server alone.
+  Duration slowCheck = Duration.zero;
+
   /// The answer to the next press of an install gets lost on the way.
   bool losesAnswer = false;
 
@@ -326,7 +329,8 @@ class FakeBox implements HttpClientAdapter {
       );
     }
     final (status, body) = answer(options.method, options.path, options.data);
-    if (slow > Duration.zero) await Future<void>.delayed(slow);
+    final wait = options.path.endsWith('/check') ? slow + slowCheck : slow;
+    if (wait > Duration.zero) await Future<void>.delayed(wait);
     final lost = losesAnswer && options.path.endsWith('/install');
     if (lost ||
         options.path.endsWith('suite/status') && losesSuite > 0 && --losesSuite == 0) {
@@ -384,14 +388,16 @@ class FakeBox implements HttpClientAdapter {
         )
       : throw const SocketException('refused');
 
-  /// For a container that meets this box at [host].
-  List<Object> overrides(String host) {
+  /// For a container that meets this box at [host], and [others] at theirs.
+  List<Object> overrides(String host, {Map<String, FakeBox> others = const {}}) {
     addresses.add(host);
+    others.forEach((at, box) => box.addresses.add(at));
+    FakeBox on(String at) => others[at] ?? this;
     return [
       discoveryServiceProvider.overrideWithValue(network(host)),
-      boxClientProvider.overrideWithValue(client),
-      newRigInfoProvider.overrideWithValue(rigInfo),
-      rigUseProvider.overrideWithValue(use),
+      boxClientProvider.overrideWithValue((at) => on(at).client(at)),
+      newRigInfoProvider.overrideWithValue((rig) => on(rig.hostname).rigInfo(rig)),
+      rigUseProvider.overrideWithValue((rig) => on(rig.hostname).use(rig)),
     ];
   }
 }

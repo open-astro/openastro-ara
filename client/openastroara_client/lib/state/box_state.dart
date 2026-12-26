@@ -248,6 +248,8 @@ class BoxSetup {
 
   /// What the SBC says; while it installs, what it said before that.
   final SuiteStatus? suite;
+
+  /// Why it failed; at [BoxStage.done], what of it could not be done.
   final BoxTrouble? trouble;
 
   /// It failed before the person could see what is installed.
@@ -407,6 +409,34 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
     if (state[host] case final was? when was.update && !was.running) {
       state = {...state}..remove(host);
     }
+  }
+
+  /// What the SBC of a rig said first after an update ended here, by its
+  /// address and with that end.
+  final _since = <String, (BoxSetup, Object)>{};
+
+  /// The SBC at [host] says how it is. How an update ended here is old news as
+  /// soon as that is something else: another device updated the rig, or another
+  /// SBC answers at its address.
+  void heard(String host, SuiteStatus? suite, BridgeUpdate bridge) {
+    final end = state[host];
+    if (end == null || !end.update || end.running) return;
+    final now = (
+      (suite?.state, suite?.startedAt),
+      (bridge.state, bridge.part.installed),
+    );
+    final bool news;
+    if (_since[host] case (final of, final then) when identical(of, end)) {
+      news = then != now;
+    } else {
+      _since[host] = (end, now);
+      final then = end.suite;
+      news =
+          then != null && (then.state, then.startedAt) != now.$1 ||
+          // It answers again.
+          (end.trouble?.problem == BoxProblem.noAnswer && end.trouble!.failed);
+    }
+    if (news) forget(host);
   }
 
   Future<void> _run(
@@ -581,6 +611,22 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
     if (was != null && was.running && was.bridgeFirst && !was.updatingBridge) {
       trouble = BoxTrouble(trouble.problem, words: trouble.words, failed: true);
     }
+    // AlpacaBridge has its update; the rest has to wait for a later one.
+    if (was != null &&
+        was.update &&
+        trouble.failed &&
+        trouble.problem == BoxProblem.bridgeTooOld) {
+      return _set(
+        BoxSetup(
+          box,
+          BoxStage.done,
+          update: true,
+          bridgeFirst: true,
+          suite: was.suite,
+          trouble: const BoxTrouble(BoxProblem.bridgeTooOld),
+        ),
+      );
+    }
     _set(
       BoxSetup(
         box,
@@ -736,9 +782,12 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
         seen = true;
         return false;
       }
+      if (update && own.state == BoxInstallerState.failed) {
+        throw const BoxTrouble(BoxProblem.bridgeUpdateFailed, failed: true);
+      }
       final suite = await client.suite();
-      // A newer one that still only installs what is missing is new enough for a
-      // set-up; an update says what it can't do when it gets there.
+      // One that only installs what is missing is new enough for a set-up; an
+      // update says what it can't do when it gets there.
       if (suite != null) return true;
       throw BoxTrouble(
         own.state == BoxInstallerState.succeeded
@@ -786,6 +835,21 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
         suite: before,
       ),
     );
+    // The versions that are installed now, and whether the old ones are back.
+    void ended() {
+      if (!update || last == null) return;
+      _set(
+        BoxSetup(
+          box,
+          BoxStage.running,
+          update: true,
+          mine: mine,
+          bridgeFirst: bridgeFirst,
+          suite: last,
+        ),
+      );
+    }
+
     show(false, false);
     try {
       await _ask(show, seen: () => seen, () async {
@@ -808,19 +872,7 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
             : throw suite.failure ?? _brokeOff;
       });
     } on BoxTrouble {
-      // The versions that are installed now, and whether the old ones are back.
-      if (update && last != null && ref.mounted) {
-        _set(
-          BoxSetup(
-            box,
-            BoxStage.running,
-            update: true,
-            mine: mine,
-            bridgeFirst: bridgeFirst,
-            suite: last,
-          ),
-        );
-      }
+      ended();
       rethrow;
     }
     if (!update) {
@@ -828,6 +880,7 @@ class BoxSetupsNotifier extends Notifier<Map<String, BoxSetup>> {
     }
     if (!ref.mounted) return;
     if (!mine) {
+      ended();
       state = {...state}..remove(box.host);
       return;
     }
