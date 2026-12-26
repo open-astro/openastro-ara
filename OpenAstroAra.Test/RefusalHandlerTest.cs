@@ -75,6 +75,12 @@ namespace OpenAstroAra.Test {
             new object[] { "offset-calibration-manual-wheel", 409, Array.Empty<string>() },
             new object[] { "offset-calibration-relative-focuser", 409, Array.Empty<string>() },
             new object[] { "offset-calibration-no-filter", 409, Array.Empty<string>() },
+            new object[] { "not-manual-filter-wheel", 409, Array.Empty<string>() },
+            new object[] { "manual-wheel-no-filters", 409, Array.Empty<string>() },
+            new object[] { "guide-camera-in-use", 409, Array.Empty<string>() },
+            new object[] { "offset-calibration-not-running", 409, Array.Empty<string>() },
+            new object[] { "offset-calibration-no-results", 409, Array.Empty<string>() },
+            new object[] { "autofocus-not-running", 409, Array.Empty<string>() },
         };
 
         private static readonly string[] BothOptics = { "focal_length", "pixel_size" };
