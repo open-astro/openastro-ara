@@ -484,7 +484,7 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        // The last calibration's results can be on view while its job still turns the wheel back to the reference filter.
+        // The last calibration's results can be on view a moment before its job ends.
         // A start then has no job of its own: it must not read as a calibration that runs for good.
         [Test]
         public async Task A_start_while_the_last_job_still_finishes_is_refused_and_leaves_no_calibration_running() {
