@@ -8,6 +8,8 @@ import 'package:openastroara/state/sequencer/run_event_ticker.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 
+import '../../support/frame_events.dart';
+
 /// A run-state notifier the test can push new values through.
 class _PushableRun extends SequenceRunStateNotifier {
   @override
@@ -85,10 +87,21 @@ void main() {
         type: 'frame.complete',
         ts: DateTime.now().toUtc(),
         seq: 1,
-        payload: const {'frame_id': 'f1', 'filter_name': 'OIII'}));
+        payload: frameComplete('f1', filter: 'OIII')));
     await Future<void>.delayed(Duration.zero);
     expect(container.read(runEventTickerProvider).first.label,
         'Frame captured · OIII');
+  });
+
+  test('a frame without a filter is one line, a malformed frame.complete none', () async {
+    run.push(info(SequenceRunState.running));
+    WsEvent frame(Map<String, dynamic> payload) => WsEvent(
+        type: 'frame.complete', ts: DateTime.now().toUtc(), seq: 1, payload: payload);
+    ws.add(frame({...frameComplete('f1'), 'filter_name': 3}));
+    ws.add(frame(frameComplete('f2')));
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(runEventTickerProvider).map((e) => e.label),
+        ['Frame captured', 'Run started']);
   });
 
   test('a completed run with a failed step is logged as attention', () {
