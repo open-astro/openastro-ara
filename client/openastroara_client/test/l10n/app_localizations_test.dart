@@ -70,9 +70,11 @@ void main() {
     final br = arb('app_pt_BR.arb');
     // The programs' own names stay, and `guider{` is a case of a select.
     final names = RegExp(r'(OpenAstro|Ara) Guider|\bguider\{');
+    // On the Guide camera tab; with the camera's name it is cut on a small phone with large text.
+    const short = {'calibrationTapShutterGuideDefects'};
     final other = [
       for (final MapEntry(:key, :value) in arb('app_en.arb').entries)
-        if (!key.startsWith('@'))
+        if (!key.startsWith('@') && !short.contains(key))
           for (final (english, portuguese) in [
             (r'\brotators?\b', 'rotador'),
             (r'\bguiders?\b', 'guia'),
