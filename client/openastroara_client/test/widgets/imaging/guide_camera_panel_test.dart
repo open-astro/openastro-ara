@@ -21,9 +21,13 @@ import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/state/imaging/main_camera_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/widgets/imaging/guide_calibration_panel.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/guiding_assistant.dart';
+import 'package:openastroara/models/guiding_tune.dart';
 import 'package:openastroara/services/guiding_assistant_api.dart';
 import 'package:openastroara/state/guider/guiding_assistant_state.dart';
+import 'package:openastroara/state/guider/guiding_tune_state.dart';
 import 'package:openastroara/widgets/imaging/guide_camera_panel.dart';
 import 'package:openastroara/widgets/imaging/guider_advanced_dialog.dart';
 import 'package:openastroara/widgets/imaging/guiding_assistant_dialog.dart';
@@ -147,6 +151,8 @@ Future<void> _pumpPanel(
   _FakeLive fake, {
   _FakeGuider? guider,
   SequenceRunStateNotifier Function() run = _IdleRun.new,
+  bool guidingStepRuns = false,
+  Locale? locale,
 }) async {
   await t.pumpWidget(
     ProviderScope(
@@ -165,9 +171,13 @@ Future<void> _pumpPanel(
         guidingAssistantApiFactoryProvider.overrideWithValue(
           (_) => _FakeAssistant(),
         ),
+        guidingTuneProvider.overrideWith(() => _Tune(guidingStepRuns)),
       ],
-      child: const MaterialApp(
-        home: Scaffold(
+      child: MaterialApp(
+        locale: locale,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const Scaffold(
           body: SizedBox(width: 1000, height: 600, child: GuideCameraPanel()),
         ),
       ),
@@ -175,6 +185,17 @@ Future<void> _pumpPanel(
   );
   await t.pump();
   await t.pump();
+}
+
+/// The Checklist's Guiding step, with no rig behind it.
+class _Tune extends GuidingTuneNotifier {
+  _Tune(this.runs);
+  final bool runs;
+  @override
+  GuidingTuneState build() => GuidingTuneState(
+    tune: runs ? const GuidingTune(state: 'calibrating') : GuidingTune.empty,
+    loaded: true,
+  );
 }
 
 GuiderLive _looping() => GuiderLive.fromJson({
@@ -228,6 +249,15 @@ void main() {
     expect(guider.starts, 1);
   });
 
+  testWidgets('Clear calibration is off while the Guiding step runs, and says why', (t) async {
+    final fake = _FakeLive(_looping());
+    await _pumpPanel(t, fake, guidingStepRuns: true, locale: const Locale('pt', 'BR'));
+    expect(find.textContaining('A etapa de Guiagem está em andamento.'), findsOneWidget);
+    await t.tap(find.text('Clear calibration'));
+    await t.pump();
+    expect(fake.calls, isNot(contains('clear_calibration')));
+  });
+
   test('the live view parses and summarises', () {
     final v = _looping();
     expect(v.connected, isTrue);
@@ -278,6 +308,7 @@ void main() {
               const AraServer(hostname: 'localhost', port: 5555),
             ),
             guiderLiveApiFactoryProvider.overrideWithValue((_) => fake),
+            guidingTuneProvider.overrideWith(() => _Tune(false)),
             guiderAdvancedApiFactoryProvider.overrideWithValue((_) => adv),
           ],
           child: const MaterialApp(
@@ -349,6 +380,7 @@ void main() {
             const AraServer(hostname: 'localhost', port: 5555),
           ),
           guiderLiveApiFactoryProvider.overrideWithValue((_) => fake),
+          guidingTuneProvider.overrideWith(() => _Tune(false)),
           guiderAdvancedApiFactoryProvider.overrideWithValue((_) => adv),
         ],
         child: const MaterialApp(
@@ -389,6 +421,7 @@ void main() {
             const AraServer(hostname: 'localhost', port: 5555),
           ),
           guiderLiveApiFactoryProvider.overrideWithValue((_) => fake),
+          guidingTuneProvider.overrideWith(() => _Tune(false)),
           guiderAdvancedApiFactoryProvider.overrideWithValue((_) => adv),
           sequenceRunStateProvider.overrideWith(_FakeRun.new),
         ],
@@ -423,6 +456,7 @@ void main() {
             const AraServer(hostname: 'localhost', port: 5555),
           ),
           guiderLiveApiFactoryProvider.overrideWithValue((_) => fake),
+          guidingTuneProvider.overrideWith(() => _Tune(false)),
         ],
         child: const MaterialApp(
           home: Scaffold(
@@ -552,6 +586,7 @@ void main() {
               const AraServer(hostname: 'localhost', port: 5555),
             ),
             guiderLiveApiFactoryProvider.overrideWithValue((_) => fake),
+            guidingTuneProvider.overrideWith(() => _Tune(false)),
           ],
           child: const MaterialApp(
             home: Scaffold(
@@ -669,6 +704,7 @@ void main() {
             const AraServer(hostname: 'localhost', port: 5555),
           ),
           guiderLiveApiFactoryProvider.overrideWithValue((_) => fake),
+          guidingTuneProvider.overrideWith(() => _Tune(false)),
         ],
         child: const MaterialApp(
           home: Scaffold(
@@ -700,6 +736,7 @@ void main() {
             const AraServer(hostname: 'localhost', port: 5555),
           ),
           guiderLiveApiFactoryProvider.overrideWithValue((_) => fake),
+          guidingTuneProvider.overrideWith(() => _Tune(false)),
         ],
         child: const MaterialApp(
           home: Scaffold(

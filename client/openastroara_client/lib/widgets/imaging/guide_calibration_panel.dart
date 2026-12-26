@@ -12,7 +12,15 @@ import '../../theme/ara_colors.dart';
 class GuideCalibrationPanel extends StatelessWidget {
   final GuiderCalibrationView view;
   final VoidCallback? onClear;
-  const GuideCalibrationPanel({super.key, required this.view, this.onClear});
+
+  /// Why Clear is off, when that needs words.
+  final String? clearWaits;
+  const GuideCalibrationPanel({
+    super.key,
+    required this.view,
+    this.onClear,
+    this.clearWaits,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -122,6 +130,7 @@ class GuideCalibrationPanel extends StatelessWidget {
             small,
           ),
         ],
+        if (clearWaits case final why?) Text(why, style: small),
         Align(
           alignment: Alignment.centerRight,
           child: TextButton.icon(
