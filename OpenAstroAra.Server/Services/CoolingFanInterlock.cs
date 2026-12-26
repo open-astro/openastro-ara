@@ -27,7 +27,7 @@ namespace OpenAstroAra.Server.Services;
 /// fan capability and ADR 0003 rule 2 forbids picking one by device name; no designation, no
 /// interlock); two rules keep the camera safe and they now live HERE so every path to the cooler and the fan that goes through
 /// these services (REST from any client, the §58 unattended shutdown's warm ramp, the sequencer's
-/// SetSwitchValue instruction via <see cref="SwitchService.SetSwitchValue"/>, #1076) gets them, not
+/// SetSwitchValue instruction via <see cref="SwitchService.SetPortAsync"/>, #1076) gets them, not
 /// just the Flutter UI's own buttons.
 /// <list type="number">
 /// <item><b>The fan follows the cooler.</b> <see cref="CameraService.SetCoolerAsync"/> writes the
