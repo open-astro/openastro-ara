@@ -3,7 +3,7 @@
 - **Calibrate pressed again right after a Cancel does not get stuck**: the new calibration was refused, but it stayed on "running" for ever and could not be cancelled, and autofocus was refused until Ara Server restarted. A refused calibration now leaves nothing behind.
 
 ### Fixed (run)
-- **A Resume right after a pause goes back to the target**: the run read "paused" a moment before Ara had noted which target it paused on. A Resume in that moment went on without putting the mount back on the target, or, after a failed meridian flip, left the mount where it was. It could also announce an unattended shutdown although you were there.
+- **A Resume right after a pause goes back to the target**: the run read "paused" a moment before Ara had noted which target it paused on. A Resume in that moment went on without putting the mount back on the target, or, after a failed meridian flip, left the mount where it was. When Ara could not bring the mount back and paused again, a Resume in that moment did nothing. A Resume could also be followed by the announcement of an unattended shutdown although you were there.
 - **A lost guide star reports a skip only when something was skipped**: with "skip the target" as the reaction, Ara said "current target skipped" also when no step of the plan was running yet.
 
 ### Fixed (devices)
