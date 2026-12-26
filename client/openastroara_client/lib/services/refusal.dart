@@ -18,6 +18,7 @@ enum RefusalCause {
   storageUnavailable('storage-unavailable'),
   belowHorizonLimit('below-horizon-limit'),
   endNightInProgress('end-night-in-progress'),
+  anotherPlanRunning('another-plan-running'),
   mountPositionUnverified('mount-position-unverified'),
   counterweightLimit('counterweight-limit'),
   polarAlignMountParked('polar-align-mount-parked'),
@@ -69,7 +70,7 @@ class Refusal implements Exception {
 
   /// The problem's extensions other than `reason` (`missing`, `job_id`, `altitude_deg`, `limit_deg`,
   /// `position_unverified_reason`, `home_is_sensor_search`, `hour_angle_hours`, `counterweight_angle_deg`, `direction`, `offset_deg`,
-  /// `target_deg`, `min_deg`, `max_deg`).
+  /// `target_deg`, `min_deg`, `max_deg`). [RefusalCause.anotherPlanRunning]'s have getters below.
   final Map<String, Object?> parameters;
   final int? status;
 
@@ -133,6 +134,34 @@ class Refusal implements Exception {
 
   /// The driver says its Home is a real home-sensor search (#2173).
   bool get homeIsSensorSearch => parameters['home_is_sensor_search'] == true;
+
+  /// #1185 — [error] as the refusal of a Start because another plan is not over
+  /// (decoded from a raw 409 too); null for anything else.
+  static Refusal? anotherPlanOf(Object? error) {
+    final r = switch (error) {
+      final Refusal r => r,
+      final DioException e => fromDio(e),
+      _ => null,
+    };
+    return r?.cause == RefusalCause.anotherPlanRunning ? r : null;
+  }
+
+  /// The plan that is not over yet, for a [RefusalCause.anotherPlanRunning];
+  /// null otherwise.
+  String? get runningPlanId => _ofRunningPlan('running_sequence_id');
+
+  /// Its name; null too when the rig could not say it.
+  String? get runningPlanName => _ofRunningPlan('running_sequence_name');
+
+  /// It was stopped already, and its last step has not ended.
+  bool get runningPlanStops => _ofRunningPlan('running_state') == 'aborting';
+
+  String? _ofRunningPlan(String parameter) => switch (parameters[parameter]) {
+    final String s
+        when cause == RefusalCause.anotherPlanRunning && s.isNotEmpty =>
+      s,
+    _ => null,
+  };
 
   @override
   String toString() => detail ?? reason ?? 'Refusal';

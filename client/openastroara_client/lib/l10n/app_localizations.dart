@@ -12729,6 +12729,18 @@ abstract class AppLocalizations {
   /// **'End Night is already running. Wait for it to finish, or cancel it, before starting it again.'**
   String get refusalEndNightInProgress;
 
+  /// Refusal (another-plan-running, #1185): a plan was started while another one runs, is paused or waits for the person; which is named, or other when the rig could not say the plan's name
+  ///
+  /// In en, this message translates to:
+  /// **'{which, select, named{Not started: the plan \"{name}\" is not over yet. Stop it first.} other{Not started: another plan is not over yet. Stop it first.}}'**
+  String refusalAnotherPlanRunning(String which, String name);
+
+  /// Refusal (another-plan-running, #1185): a plan was started while another one was stopped but its last step has not ended; which is named, or other when the rig could not say the plan's name
+  ///
+  /// In en, this message translates to:
+  /// **'{which, select, named{Not started: the plan \"{name}\" is still stopping. Try again in a moment.} other{Not started: another plan is still stopping. Try again in a moment.}}'**
+  String refusalAnotherPlanStopping(String which, String name);
+
   /// Refusal (mount-position-unverified): GoTo, Park and Polar Align are blocked (and Home on a mount that cannot find Home) because the mount's reported position is not trusted after a power loss
   ///
   /// In en, this message translates to:

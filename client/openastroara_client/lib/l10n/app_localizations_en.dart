@@ -7643,6 +7643,27 @@ class AppLocalizationsEn extends AppLocalizations {
       'End Night is already running. Wait for it to finish, or cancel it, before starting it again.';
 
   @override
+  String refusalAnotherPlanRunning(String which, String name) {
+    String _temp0 = intl.Intl.selectLogic(which, {
+      'named':
+          'Not started: the plan \"$name\" is not over yet. Stop it first.',
+      'other': 'Not started: another plan is not over yet. Stop it first.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String refusalAnotherPlanStopping(String which, String name) {
+    String _temp0 = intl.Intl.selectLogic(which, {
+      'named':
+          'Not started: the plan \"$name\" is still stopping. Try again in a moment.',
+      'other':
+          'Not started: another plan is still stopping. Try again in a moment.',
+    });
+    return '$_temp0';
+  }
+
+  @override
   String get refusalMountPositionUnverified =>
       'The mount\'s position is unverified: it may have lost power, and it reports Home wherever it points. Press Home (stop a running or paused plan first), then, after Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.';
 
