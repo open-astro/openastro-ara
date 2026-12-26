@@ -397,7 +397,7 @@ Controls behave like labelled hardware: each one names its state and shows it wi
 - **Shape:** Material 3 filled and text buttons on the theme radius.
 - **Primary:** Console Blue fill, white text. Reserved for the main action of a pane.
 - **Secondary:** text or outlined buttons, with Hairline outlines. The `button-secondary` grey exists but is rarely used.
-- **Simple Mode** (user, 2026-12-26): a button has the same colours upright and sideways, on a phone, a tablet and a computer; turning the device changes its place and size only. A panel has one main button in Selection Blue with white words, the others are grey (`bg-input`) with no outline, and what stops or deletes is red. Both come from Simple Mode's theme, so a button without a style of its own has them; no button is green.
+- **Simple Mode** (user, 2026-12-26): a button has the same colours upright and sideways, on a phone, a tablet and a computer; turning the device changes its place and size only. A panel has one main button in Selection Blue with white words, the others are grey (`bg-input`) with no outline. Red is for Emergency Stop, for stopping the plan or moving gear, and for the button that confirms a delete. Blue and grey come from Simple Mode's theme, so a button in its panels, sheets and windows without a style of its own has them; no button there is green. A page of Standard that opens over Simple Mode (All settings) keeps Standard's button colours, the same upright and sideways.
 - **Destructive:** Fault Red fill (`AraColors.accentError`), with the action named in the label. In Simple Mode the Emergency Stop's darker red (`AraColors.emergencyStop`), on which the white label reads at 5:1.
 
 ### Platform gestures (iOS and iPadOS)

@@ -15,6 +15,7 @@ import 'package:openastroara/state/setup/setup_readiness.dart'
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/simple_preflight_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
+import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 
@@ -227,6 +228,25 @@ class _Walk {
     shell.read(planetariumSelectionProvider.notifier).set(target);
     await settle(tester);
   }
+
+  /// Plan's Rotate camera, for a target framed at 35 degrees.
+  Future<void> rotateCamera() async {
+    await pick(_orion);
+    shell
+        .read(planFramingProvider.notifier)
+        .set(
+          const PlanFraming(
+            on: true,
+            raDeg: 83.8,
+            decDeg: -5.39,
+            rotationDeg: 35,
+            name: 'Orion Nebula',
+          ),
+        );
+    await open('plan');
+    if (!shows('simple-run-rotate')) await tap('simple-run-options');
+    await tap('simple-run-rotate');
+  }
 }
 
 /// Makes the walk [steps] upright and sideways, and names every button that
@@ -278,6 +298,54 @@ void _same(
       },
     );
   }
+}
+
+/// Of the buttons in the panel that [steps] open, [main] is blue and [quiet]
+/// is not, both ways.
+void _oneBlue(
+  String what,
+  String main,
+  String quiet,
+  Future<void> Function(_Walk w) steps, {
+  Map<String, Object?> rig = const {},
+  SimpleRun plan = const SimpleRun(),
+}) {
+  testWidgets(
+    '$what has one blue button, the same one upright and sideways',
+    (tester) async {
+      for (final size in [_phone.$1, _phone.$2]) {
+        final shell = await showLook(
+          tester,
+          Look.phone,
+          FakeRig({..._quiet, ...rig}),
+          size: size,
+          overrides: _plan(plan)(),
+        );
+        final w = _Walk(tester, shell, RigLink(), sideways: size == _phone.$2);
+        await steps(w);
+        w.look('the panel', [main, quiet]);
+        final fills = {
+          for (final id in [main, quiet, 'preflight-skip'])
+            id: w.seen['the panel']![id]?.single.split(',').first,
+        };
+        final blue = 'fill ${_name(AraColors.selectionBg)}';
+        expect(
+          {
+            for (final MapEntry(key: id, value: fill) in fills.entries)
+              if (fill == blue) id,
+          },
+          {main},
+          reason: '$size $fills',
+        );
+        expect(
+          fills.values,
+          isNot(contains('fill ${_name(AraColors.accentConnected)}')),
+          reason: '$size',
+        );
+        await closeLook(tester, shell);
+      }
+    },
+  );
 }
 
 Map<String, Object?> _guider(String state, {bool ready = false}) => {
@@ -557,6 +625,38 @@ const _offsets = <String, Object?>{
   },
 };
 
+/// The readout of a camera turned by hand, in [state]; [solved] once a frame
+/// says how far there is to turn.
+Map<String, Object?> _rotate(
+  String state, {
+  bool solved = false,
+  String mode = 'loop',
+}) => {
+  '/api/v1/equipment/rotator': {
+    'device_id': 'd',
+    'name': 'Rotator',
+    'state': 'disconnected',
+  },
+  '/api/v1/rotation-assist/state': {
+    'active': state == 'running',
+    'state': state,
+    'mode': mode,
+    'target_position_angle_deg': 35,
+    'tolerance_deg': 1,
+    'default_exposure_seconds': 4,
+    'exposure_seconds': 4,
+    'auto_binning': 2,
+    'max_binning': 4,
+    'seq': 1,
+    if (solved)
+      'latest': {
+        'seq': 1,
+        'solved_position_angle_deg': 23.0,
+        'delta_deg': 12.0,
+      },
+  },
+};
+
 Map<String, Object?> _aligner({bool moving = false}) => {
   '/api/v1/equipment/polaraligner': {
     'present': true,
@@ -718,6 +818,19 @@ void main() {
       'simple-run-coordinates-use',
     ]);
   }, overrides: _plan());
+  for (final (name, rig, button) in [
+    ('', _rotate('idle'), 'rotation-assist-start'),
+    (
+      ' with a solved frame',
+      _rotate('running', solved: true),
+      'rotation-assist-stop',
+    ),
+  ]) {
+    _same('Rotate camera$name', (w) async {
+      await w.rotateCamera();
+      w.look('its panel', [button, 'rotation-assist-done']);
+    }, rig: rig, overrides: _plan());
+  }
   _same('Plan without a target', (w) async {
     await w.open('plan');
     w.look('empty', ['simple-run-queue', 'simple-run-start']);
@@ -956,41 +1069,44 @@ void main() {
       'simple-run-start',
     ),
   ]) {
-    testWidgets(
-      'Plan with $name has one blue button, the same one upright and sideways',
-      (tester) async {
-        for (final size in [_phone.$1, _phone.$2]) {
-          final shell = await showLook(
-            tester,
-            Look.phone,
-            FakeRig(_quiet),
-            size: size,
-            overrides: _plan(plan)(),
-          );
-          final w = _Walk(
-            tester,
-            shell,
-            RigLink(),
-            sideways: size == _phone.$2,
-          );
-          await w.pick(_orion);
-          await w.open(mode);
-          w.look('the foot', [main, quiet]);
-          expect(
-            {
-              for (final id in [main, quiet, 'preflight-skip'])
-                if (w.seen['the foot']![id]?.single.startsWith(
-                      'fill ${_name(AraColors.selectionBg)},',
-                    ) ??
-                    false)
-                  id,
-            },
-            {main},
-            reason: '$size',
-          );
-          await closeLook(tester, shell);
-        }
-      },
+    _oneBlue('Plan with $name', main, quiet, (w) async {
+      await w.pick(_orion);
+      await w.open(mode);
+    }, plan: plan);
+  }
+
+  // A frame has to say how far there is to turn before Done can check it.
+  const start = 'rotation-assist-start';
+  const frame = 'rotation-assist-take-frame';
+  const done = 'rotation-assist-done';
+  for (final (name, rig, main, quiet) in [
+    ('before its first loop', _rotate('idle'), start, done),
+    (
+      'before its first single frame',
+      _rotate('stopped', mode: 'single'),
+      frame,
+      done,
+    ),
+    (
+      'while it loops',
+      _rotate('running', solved: true),
+      done,
+      'rotation-assist-stop',
+    ),
+    ('after a loop', _rotate('stopped', solved: true), done, start),
+    (
+      'after a single frame',
+      _rotate('stopped', solved: true, mode: 'single'),
+      done,
+      frame,
+    ),
+  ]) {
+    _oneBlue(
+      'Rotate camera $name',
+      main,
+      quiet,
+      (w) => w.rotateCamera(),
+      rig: rig,
     );
   }
 }

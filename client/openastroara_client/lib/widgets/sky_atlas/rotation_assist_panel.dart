@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/rotation_assist.dart';
+import '../../screens/simple/phone_sheet.dart' show PhoneFoot;
 import '../../state/rotation/rotation_assist_state.dart';
 import '../../state/sky_atlas/plan_framing_state.dart';
 import '../../state/sky_atlas/sky_atlas_state.dart';
@@ -146,6 +147,10 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
         !status.confirming &&
         hasTarget &&
         !stale;
+    // Simple Mode has one blue button, the next step: a frame first, then Done.
+    // The theme makes it blue.
+    final quiet = _inSheet ? PhoneFoot.quietColors : null;
+    final captureStyle = canConfirm ? quiet : null;
 
     final buttons = Row(
       children: [
@@ -166,6 +171,7 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
               : single
               ? FilledButton.icon(
                   key: const Key('rotation-assist-take-frame'),
+                  style: captureStyle,
                   onPressed: canStart
                       ? () =>
                             unawaited(_start(framing.rotationDeg))
@@ -191,6 +197,7 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
               : status.active
               ? FilledButton.tonalIcon(
                   key: const Key('rotation-assist-stop'),
+                  style: quiet,
                   onPressed: live.busy
                       ? null
                       : () => unawaited(_assist.stop()),
@@ -199,6 +206,7 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
                 )
               : FilledButton.icon(
                   key: const Key('rotation-assist-start'),
+                  style: captureStyle,
                   onPressed: canStart
                       ? () =>
                             unawaited(_start(framing.rotationDeg))
@@ -212,11 +220,11 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
         // full exposure, never from the quick binned loop.
         FilledButton.icon(
           key: const Key('rotation-assist-done'),
-          style: FilledButton.styleFrom(
-            backgroundColor: AraColors.accentConnected,
-            // Simple Mode's go buttons: dark words read on the green.
-            foregroundColor: _inSheet ? AraColors.bgPrimary : null,
-          ),
+          style: _inSheet
+              ? null
+              : FilledButton.styleFrom(
+                  backgroundColor: AraColors.accentConnected,
+                ),
           onPressed: canConfirm
               ? () => unawaited(_assist.confirm())
               : null,
