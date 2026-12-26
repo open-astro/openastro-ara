@@ -177,8 +177,8 @@ public sealed partial class SequencerService : IAutoFlatsService {
         } catch (RefusalException ex) when (ex.Cause == RefusalCatalog.AnotherPlanRunning) {
             LogAutoFlatsExecuteFailed(ex, sequenceId, sessionId);
             await NotifyAutoFlatsQuietlyAsync("The flats did not start",
-                "Another plan was started right after your sequence completed, so the matching flats did not start. "
-                + "Their plan is saved: run it when the other plan is over.").ConfigureAwait(false);
+                "A plan was started right after your sequence completed, so the matching flats did not start. "
+                + "Their plan is saved: run it when the running plan is over.").ConfigureAwait(false);
         } catch (Exception ex) {
             LogAutoFlatsExecuteFailed(ex, sequenceId, sessionId);
             await NotifyAutoFlatsQuietlyAsync("End-of-session flats could not be prepared",

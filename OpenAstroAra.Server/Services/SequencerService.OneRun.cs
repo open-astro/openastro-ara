@@ -82,6 +82,11 @@ public sealed partial class SequencerService {
         if (!run.TryTransition(SequenceRunState.Aborting, SequenceRunState.Stopped)) {
             return;
         }
+        // Rig Occupancy reads this register too: a Home, a park or a profile switch would stay refused for a plan that
+        // nobody can stop any more. The worker takes its session out itself when it ends after all.
+        if (run.CaptureSessionId is Guid session) {
+            _runSessions?.Exit(session);
+        }
         LogAbortGivenUp(id, AbortedRunWait.TotalSeconds);
         await EmitAsync(WsEventCatalog.SequenceAborted, id, run).ConfigureAwait(false);
         await NotifyQuietlyAsync("A plan did not stop as it should",

@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using Microsoft.Extensions.Hosting;
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Sequencer.Container;
@@ -58,6 +59,7 @@ namespace OpenAstroAra.Test {
             public Mock<ICalibrationService> Calibration { get; } = new();
             public ConcurrentQueue<(string Type, string? Sequence)> Events { get; } = new();
             public ConcurrentQueue<NotificationDto> Told { get; } = new();
+            public ActiveRunSessionRegistry Sessions { get; } = new();
             public ActiveSequenceCheckpoint? Checkpoint { get; init; }
             public string CaptureDefault { get; init; } = "never";
 
@@ -100,7 +102,8 @@ namespace OpenAstroAra.Test {
                     GuiderRetryTimeoutSec: 60, SkipTargetIfRecoveryFails: false, CalibrationCaptureDefault: CaptureDefault));
                 return new SequencerService(new SequenceBodyDeserializer(HeadlessSequencerFactory.WithDefaults()), ws.Object,
                     () => Store.Object, Checkpoint, frames: frames.Object, profileStore: profile.Object,
-                    calibrationResolver: () => Calibration.Object, notifications: notifications.Object, cameraResolver: () => Camera.Object);
+                    calibrationResolver: () => Calibration.Object, notifications: notifications.Object, runSessions: Sessions,
+                    cameraResolver: () => Camera.Object);
             }
         }
 
@@ -311,6 +314,28 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task Flats_that_find_the_same_plan_started_again_do_not_call_it_another_one() {
+            var flats = Guid.NewGuid();
+            var rig = new Rig { CaptureDefault = "panel_at_end" }.With(_m31, "M 31", 0).With(flats, "Flats of tonight");
+            SequencerService? daemon = null;
+            rig.Calibration.Setup(c => c.GenerateMatchingFlatsAsync(It.IsAny<Guid>(), It.IsAny<MatchingFlatsRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .Returns(async () => {
+                    rig.With(_m31, "M 31"); // an hour this time
+                    await daemon!.StartAsync(_m31, Request, null, None);
+                    return Flats(flats);
+                });
+            daemon = rig.Daemon();
+
+            await daemon.StartAsync(_m31, Request, null, None);
+
+            Assert.That(await SoonAsync(() => Task.FromResult(!rig.Told.IsEmpty)), Is.True, "the person hears of it");
+            Assert.That(string.Join(", ", rig.Told.Select(n => n.Message)), Is.EqualTo(
+                "A plan was started right after your sequence completed, so the matching flats did not start. "
+                + "Their plan is saved: run it when the running plan is over."));
+            await StopAsync(daemon, _m31);
+        }
+
+        [Test]
         public async Task A_plan_that_never_finishes_stopping_gives_the_rig_back_after_a_while() {
             var rig = TwoPlans();
             var saves = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -327,6 +352,7 @@ namespace OpenAstroAra.Test {
             await daemon.StartAsync(_m42, Request, null, None);
             await ReadsAsync(daemon, _m42, SequenceRunState.Running);
 
+            Assert.That(await SoonAsync(() => Task.FromResult(!rig.Told.IsEmpty)), Is.True, "the person hears of it");
             Assert.That(string.Join(", ", rig.Told.Select(n => n.Title)), Is.EqualTo("A plan did not stop as it should"));
             // The step lets go at last: the run was already reported as over, and is not reported again.
             saves.SetResult(0);
@@ -338,27 +364,56 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_plan_that_never_finishes_stopping_no_longer_holds_the_mount() {
+            // A person's Home and Park are refused while a plan holds the mount, and here no plan is left to stop.
+            var rig = TwoPlans();
+            var saves = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            rig.Camera.Setup(c => c.FinishPendingSavesAsync()).Returns(saves.Task);
+            var daemon = rig.Daemon();
+            daemon.StoppedRunSavesWait = TimeSpan.FromHours(1);
+            daemon.AbortedRunWait = TimeSpan.FromSeconds(1);
+            var occupancy = new RigOccupancy().RegisterSession(rig.Sessions, () => daemon);
+            await daemon.StartAsync(_m31, Request, null, None);
+            Assert.That(await SoonAsync(() => Task.FromResult(rig.Sessions.HasAny)), Is.True, "the run opens its session");
+            await daemon.AbortAsync(_m31, null, None);
+            Assert.That(occupancy.Holder(RigHolding.Mount), Is.EqualTo(RigOccupancy.Session), "it still stops");
+
+            await ReadsAsync(daemon, _m31, SequenceRunState.Stopped);
+
+            Assert.That(await SoonAsync(() => Task.FromResult(occupancy.Holder(RigHolding.Mount) is null)), Is.True, "the mount is free");
+            saves.SetResult(0);
+        }
+
+        /// <summary>The daemon's own shutdown: it returns when the workers of its runs have ended. A stopped run reads
+        /// Stopped at once, and its worker can still write the checkpoint after that.</summary>
+        private static Task ShutDownAsync(SequencerService daemon) => ((IHostedService)daemon).StopAsync(None);
+
+        [Test]
         [Category("IO")]
         public async Task After_a_restart_of_the_daemon_the_interrupted_plan_and_any_other_start() {
             var dir = Path.Combine(Path.GetTempPath(), $"oara-one-plan-{Guid.NewGuid():N}");
             Directory.CreateDirectory(dir);
+            var daemons = new List<SequencerService>();
             try {
                 foreach (var next in new[] { _m31, _m42 }) {
                     var checkpoint = new ActiveSequenceCheckpoint(dir);
                     var rig = new Rig { Checkpoint = checkpoint }.With(_m31, "M 31").With(_m42, "M 42");
                     var before = rig.Daemon();
+                    daemons.Add(before);
                     await before.StartAsync(_m31, Request, null, None);
                     await ReadsAsync(before, _m31, SequenceRunState.Running);
                     Assert.That(await SoonAsync(() => Task.FromResult(checkpoint.Exists())), Is.True);
 
                     var after = rig.Daemon(); // the daemon died in the middle of the run, and its checkpoint is still there
+                    daemons.Add(after);
                     await after.StartAsync(next, Request, null, None);
 
                     await ReadsAsync(after, next, SequenceRunState.Running);
-                    await StopAsync(after, next);
-                    await StopAsync(before, _m31);
+                    await ShutDownAsync(after);
+                    await ShutDownAsync(before);
                 }
             } finally {
+                await Task.WhenAll(daemons.Select(ShutDownAsync)); // also when a check above failed
                 Directory.Delete(dir, recursive: true);
             }
         }
