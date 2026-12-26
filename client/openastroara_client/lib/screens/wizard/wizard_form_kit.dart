@@ -111,6 +111,10 @@ class _SkippedBanner extends StatelessWidget {
   }
 }
 
+/// The most lines of a note or an error under a field: enough for the longest
+/// one with large letters on a phone. Past it Flutter cuts the text with "…".
+const kWizardNoteLines = 16;
+
 /// A labelled text field bound to the draft. Writes back on every change so
 /// the draft is always current when the user navigates away or hits Save &
 /// Exit — wizard screens never rely on an explicit "apply" step.
@@ -186,7 +190,8 @@ class _WizardTextFieldState extends State<WizardTextField> {
           hintText: widget.hint,
           helperText: widget.helperText,
           errorText: widget.errorText,
-          helperMaxLines: 3,
+          helperMaxLines: kWizardNoteLines,
+          errorMaxLines: kWizardNoteLines,
           filled: true,
           fillColor: AraColors.bgInput,
           border: const OutlineInputBorder(),

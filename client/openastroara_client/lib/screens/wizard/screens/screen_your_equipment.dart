@@ -81,19 +81,23 @@ const List<EquipmentDeviceType> _otherTypes = [
   EquipmentDeviceType.flatPanel,
 ];
 
-String _typeLabel(EquipmentDeviceType t) => switch (t) {
-      EquipmentDeviceType.camera => 'Camera',
-      EquipmentDeviceType.mount => 'Mount (Telescope)',
-      EquipmentDeviceType.filterWheel => 'Filter wheel',
-      EquipmentDeviceType.focuser => 'Focuser',
-      EquipmentDeviceType.rotator => 'Rotator',
-      EquipmentDeviceType.dome => 'Dome',
-      EquipmentDeviceType.weather => 'Observing conditions',
-      EquipmentDeviceType.safetyMonitor => 'Safety monitor',
-      EquipmentDeviceType.flatPanel => 'Flat panel',
-      EquipmentDeviceType.switchDevice => 'Switch',
-      EquipmentDeviceType.guider => 'Guider',
+String _typeLabel(AppLocalizations l, EquipmentDeviceType t) => switch (t) {
+      EquipmentDeviceType.camera => l.wizardReviewSlotCamera,
+      EquipmentDeviceType.mount => l.wizardEquipmentMount,
+      EquipmentDeviceType.filterWheel => l.wizardReviewSlotFilterWheel,
+      EquipmentDeviceType.focuser => l.wizardReviewSlotFocuser,
+      EquipmentDeviceType.rotator => l.wizardReviewSlotRotator,
+      EquipmentDeviceType.dome => l.wizardReviewSlotDome,
+      EquipmentDeviceType.weather => l.wizardEquipmentConditions,
+      EquipmentDeviceType.safetyMonitor => l.wizardReviewSlotSafety,
+      EquipmentDeviceType.flatPanel => l.wizardReviewSlotFlatPanel,
+      EquipmentDeviceType.switchDevice => l.wizardReviewSlotSwitches(1),
+      EquipmentDeviceType.guider => l.deviceGuider,
     };
+
+/// What a card calls a device whose name is not known.
+String _noNameLabel(AppLocalizations l, EquipmentDeviceType t) =>
+    t == EquipmentDeviceType.mount ? l.wizardReviewSlotMount : _typeLabel(l, t);
 
 /// §76.2 Screen 3 — "Your equipment": discover, auto-assign, then VERIFY.
 /// Facts are read from Alpaca and shown on a card per device; a gap deep-links
@@ -154,8 +158,7 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
     final server = await ref.read(activeServerFutureProvider.future);
     if (!mounted) return;
     if (server == null) {
-      setState(() =>
-          _prepareError = 'Not connected — connect to your rig to save this.');
+      setState(() => _prepareError = context.l10n.deviceChooserNotConnected);
       return;
     }
     setState(() {
@@ -195,9 +198,9 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
       // ignore: avoid_catches_without_on_clauses
     } catch (e) {
       if (mounted) {
+        final l = context.l10n;
         setState(() => _prepareError =
-            'Discovery failed: ${failureReason(context.l10n, e)} '
-            'Check the bridge, then Re-scan.');
+            l.wizardEquipmentSearchFailed(failureReason(l, e)));
       }
     } finally {
       if (mounted) setState(() => _preparing = false);
@@ -254,7 +257,7 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
       backgroundColor: AraColors.bgPanel,
       isScrollControlled: true,
       builder: (_) => DiscoverySheet(
-        slotLabel: _typeLabel(type),
+        slotLabel: _typeLabel(context.l10n, type),
         type: type,
         api: api,
       ),
@@ -299,7 +302,8 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
       backgroundColor: AraColors.bgPanel,
       isScrollControlled: true,
       builder: (_) => DiscoverySheet(
-        slotLabel: 'Switch',
+        slotLabel:
+            _typeLabel(context.l10n, EquipmentDeviceType.switchDevice),
         type: EquipmentDeviceType.switchDevice,
         api: api,
       ),
@@ -330,6 +334,7 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
 
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     final edit = _edit;
     final fan = edit?.coolingFan ??
         _draft.coolingFan ??
@@ -360,9 +365,7 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
 
     return WizardScreenScaffold(
       step: 3,
-      intro: edit != null ? context.l10n.wizardEditEquipmentIntro : 'ARA read your gear straight from AlpacaBridge — confirm it, '
-          'don\'t re-type it. Anything marked ⚠ is fixed at the source: open '
-          'the device in AlpacaBridge, correct it, then Recheck.',
+      intro: edit != null ? l.wizardEditEquipmentIntro : l.wizardEquipmentIntro,
       children: [
         if (_prepareError != null) _errorBanner(context, _prepareError!),
         if (_preparing && readiness.isEmpty)
@@ -374,7 +377,7 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
           Padding(
             padding: const EdgeInsets.only(bottom: 16),
             child: Text(
-              context.l10n.wizardEditGearUnknown,
+              l.wizardEditGearUnknown,
               style: const TextStyle(color: AraColors.accentWarning),
             ),
           ),
@@ -399,14 +402,14 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
             )
           else _draft.equipment.of(type) == null
               ? _UnassignedRow(
-                  label: _typeLabel(type),
+                  label: _typeLabel(l, type),
                   onChoose: () => unawaited(_choose(type)),
                 )
               : _DeviceCard(
                   readiness: readiness[type] ??
                       DeviceReadiness(
                           type: type,
-                          label: _typeLabel(type),
+                          label: _typeLabel(l, type),
                           state: ReadinessState.reading),
                   draft: _draft,
                   rig: rig,
@@ -415,10 +418,10 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
                   onChange: () => unawaited(_choose(type)),
                 ),
         const SizedBox(height: 8),
-        const WizardSectionHeader('Other equipment'),
+        WizardSectionHeader(l.wizardEquipmentOther),
         if (edit == null || edit.gear != null) for (final type in _otherTypes)
           _OtherRow(
-            label: _typeLabel(type),
+            label: _typeLabel(l, type),
             assigned: _draft.equipment.of(type) == null
                 ? null
                 : (_draft.deviceNames[_draft.equipment.of(type)!] ??
@@ -438,10 +441,11 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
 
   /// The slot's device by name, switched on or not.
   String _savedLabel(ProfileEditSession edit, EquipmentDeviceType type) {
-    if (edit.gear == null) return _typeLabel(type);
+    final kind = _typeLabel(context.l10n, type);
+    if (edit.gear == null) return kind;
     final id = _draft.equipment.of(type);
     return id == null
-        ? '${_typeLabel(type)} — none'
+        ? context.l10n.wizardEquipmentNone(kind)
         : _draft.deviceNames[id] ?? id;
   }
 
@@ -463,14 +467,14 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
               Expanded(
                 child: Text(
                   ids.isEmpty
-                      ? 'Switches — none (add every switch hub your rig uses)'
-                      : 'Switches — ${ids.length} assigned',
+                      ? context.l10n.wizardEquipmentSwitchesNone
+                      : context.l10n.wizardEquipmentSwitches(ids.length),
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
               ),
               TextButton(
                 onPressed: () => unawaited(_addSwitch()),
-                child: const Text('Add switch'),
+                child: Text(context.l10n.wizardEquipmentAddSwitch),
               ),
             ]),
             if (ids.isNotEmpty)
@@ -512,7 +516,7 @@ class _ScreenYourEquipmentState extends ConsumerState<ScreenYourEquipment> {
                     Text(message, style: Theme.of(context).textTheme.bodySmall)),
             TextButton(
               onPressed: _preparing ? null : () => unawaited(_prepare()),
-              child: const Text('Re-scan'),
+              child: Text(context.l10n.wizardDiscoveryRescan),
             ),
           ]),
         ),
@@ -542,13 +546,14 @@ class _UnassignedRow extends StatelessWidget {
               size: 18, color: AraColors.textDisabled),
           const SizedBox(width: 10),
           Expanded(
-            child: Text('$label — none',
+            child: Text(context.l10n.wizardEquipmentNone(label),
                 style: Theme.of(context)
                     .textTheme
                     .bodyMedium
                     ?.copyWith(color: AraColors.textSecondary)),
           ),
-          TextButton(onPressed: onChoose, child: const Text('Choose')),
+          TextButton(
+              onPressed: onChoose, child: Text(context.l10n.coolingFanChoose)),
         ]),
       ),
     );
@@ -584,7 +589,9 @@ class _OtherRow extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              assigned != null ? '$label — $assigned' : '$label — none',
+              assigned != null
+                  ? '$label — $assigned'
+                  : context.l10n.wizardEquipmentNone(label),
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: assigned != null
                         ? AraColors.textPrimary
@@ -594,7 +601,9 @@ class _OtherRow extends StatelessWidget {
           ),
           TextButton(
               onPressed: onChoose,
-              child: Text(assigned == null ? 'Choose' : 'Change')),
+              child: Text(assigned == null
+                  ? context.l10n.coolingFanChoose
+                  : context.l10n.shellChange)),
         ]),
       ),
     );
@@ -634,6 +643,7 @@ class _DeviceCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
     final r = readiness;
     final (icon, color) = editing
         ? (Icons.settings_input_component, AraColors.textSecondary)
@@ -671,9 +681,9 @@ class _DeviceCard extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(r.label,
+                    Text(r.label ?? _noNameLabel(l, r.type),
                         style: Theme.of(context).textTheme.bodyMedium),
-                    Text(_typeLabel(r.type),
+                    Text(_typeLabel(l, r.type),
                         style: Theme.of(context)
                             .textTheme
                             .bodySmall
@@ -682,7 +692,7 @@ class _DeviceCard extends ConsumerWidget {
                 ),
               ),
               if (onChange != null)
-                TextButton(onPressed: onChange, child: const Text('Change')),
+                TextButton(onPressed: onChange, child: Text(l.shellChange)),
             ]),
             if (r.facts.isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -691,7 +701,7 @@ class _DeviceCard extends ConsumerWidget {
                 runSpacing: 4,
                 children: [
                   for (final f in r.facts)
-                    Text('${f.label}: ${f.value}',
+                    Text('${f.label(l)}: ${f.value(l)}',
                         style: Theme.of(context)
                             .textTheme
                             .bodySmall
@@ -716,7 +726,7 @@ class _DeviceCard extends ConsumerWidget {
                     ),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: Text('${gap.label} — ${gap.hint}',
+                      child: Text('${gap.fact.label(l)} — ${gap.hint(l)}',
                           style: Theme.of(context)
                               .textTheme
                               .bodySmall
@@ -732,7 +742,7 @@ class _DeviceCard extends ConsumerWidget {
                   OutlinedButton.icon(
                     onPressed: () => unawaited(_openBridge(context, r.setupUri!)),
                     icon: const Icon(Icons.open_in_new, size: 15),
-                    label: const Text('Open in AlpacaBridge'),
+                    label: Text(l.wizardEquipmentOpenBridge),
                   ),
                 if (r.hasBlockingGap ||
                     r.gaps.isNotEmpty ||
@@ -740,7 +750,7 @@ class _DeviceCard extends ConsumerWidget {
                   OutlinedButton.icon(
                     onPressed: onRecheck,
                     icon: const Icon(Icons.refresh, size: 15),
-                    label: const Text('Recheck'),
+                    label: Text(l.wizardReviewRecheck),
                   ),
               ]),
             ],
@@ -760,10 +770,10 @@ class _DeviceCard extends ConsumerWidget {
 
   Future<void> _openBridge(BuildContext context, Uri uri) async {
     final messenger = ScaffoldMessenger.of(context);
+    final failed = context.l10n.wizardEquipmentOpenFailed('$uri');
     final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!ok) {
-      messenger.showSnackBar(SnackBar(
-          content: Text('Couldn\'t open $uri — browse to it manually.')));
+      messenger.showSnackBar(SnackBar(content: Text(failed)));
     }
   }
 }
@@ -792,8 +802,8 @@ class _DetailsDisclosure extends StatelessWidget {
   /// The filter names the profile has, which may hold a comma.
   final List<String> savedFilters;
 
-  bool _gapFor(String label) =>
-      readiness.gaps.any((g) => g.label.contains(label));
+  bool _gapFor(MissingFact fact) =>
+      readiness.gaps.any((g) => g.fact == fact);
 
   @override
   Widget build(BuildContext context) {
@@ -807,7 +817,7 @@ class _DetailsDisclosure extends StatelessWidget {
       EquipmentDeviceType.camera => _camera(context.l10n),
       EquipmentDeviceType.mount => _mount(context.l10n),
       EquipmentDeviceType.filterWheel => _filterWheel(context.l10n),
-      EquipmentDeviceType.focuser => _focuser(),
+      EquipmentDeviceType.focuser => _focuser(context.l10n),
       EquipmentDeviceType.rotator => _rotator(context.l10n),
       _ => const <Widget>[],
     };
@@ -827,7 +837,7 @@ class _DetailsDisclosure extends StatelessWidget {
     return ExpansionTile(
         tilePadding: EdgeInsets.zero,
         childrenPadding: const EdgeInsets.only(top: 4),
-        title: Text('Details',
+        title: Text(context.l10n.stepDetails,
             style: Theme.of(context)
                 .textTheme
                 .bodySmall
@@ -838,23 +848,23 @@ class _DetailsDisclosure extends StatelessWidget {
   List<Widget> _camera(AppLocalizations l) {
     final c = draft.camera;
     return [
-      if (editing || _gapFor('Pixel size'))
+      if (editing || _gapFor(MissingFact.sensor))
         WizardTextField(
           key: const ValueKey('details-camera-pixel-size'),
-          label: editing ? l.wizardEditPixelSize : 'Pixel size (µm) — manual fallback',
+          label: editing ? l.wizardEditPixelSize : l.wizardManualPixelSize,
           initialValue: c.pixelSizeMicrons?.toString(),
           helperText: editing
               ? l.wizardEditPixelSizeNote
-              : 'Only needed because the camera didn\'t report it.',
+              : l.wizardManualPixelSizeNote,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: WizardInput.unsignedDecimal,
           onChanged: (v) => _assignDouble(v, (d) => c.pixelSizeMicrons = d),
         ),
       WizardTextField(
         key: const ValueKey('details-camera-cooling'),
-        label: 'Cooling target (°C)',
+        label: l.wizardCameraCooling,
         initialValue: c.coolingTargetC?.toString(),
-        hint: 'e.g. -10',
+        hint: l.wizardCameraCoolingHint,
         keyboardType:
             const TextInputType.numberWithOptions(decimal: true, signed: true),
         inputFormatters: WizardInput.signedDecimal,
@@ -862,7 +872,7 @@ class _DetailsDisclosure extends StatelessWidget {
       ),
       WizardTextField(
         key: const ValueKey('details-camera-gain'),
-        label: 'Default gain',
+        label: l.wizardCameraGain,
         initialValue: c.defaultGain?.toString(),
         keyboardType: TextInputType.number,
         inputFormatters: WizardInput.unsignedInt,
@@ -870,7 +880,7 @@ class _DetailsDisclosure extends StatelessWidget {
       ),
       WizardTextField(
         key: const ValueKey('details-camera-offset'),
-        label: 'Default offset',
+        label: l.wizardCameraOffset,
         initialValue: c.defaultOffset?.toString(),
         keyboardType: TextInputType.number,
         inputFormatters: WizardInput.unsignedInt,
@@ -878,17 +888,16 @@ class _DetailsDisclosure extends StatelessWidget {
       ),
       WizardTextField(
         key: const ValueKey('details-camera-readnoise'),
-        label: 'Read noise (e⁻)',
+        label: l.wizardCameraReadNoise,
         initialValue: c.readNoiseE?.toString(),
-        helperText: 'Spec-sheet value — Alpaca doesn\'t report it. Feeds '
-            'exposure planning; leave blank to set later in Settings.',
+        helperText: l.wizardCameraReadNoiseNote,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         inputFormatters: WizardInput.unsignedDecimal,
         onChanged: (v) => _assignDouble(v, (d) => c.readNoiseE = d),
       ),
       WizardTextField(
         key: const ValueKey('details-camera-qe'),
-        label: 'Peak QE (%)',
+        label: l.wizardCameraPeakQe,
         initialValue: c.qePeakPct?.toString(),
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         inputFormatters: WizardInput.unsignedDecimal,
@@ -900,22 +909,22 @@ class _DetailsDisclosure extends StatelessWidget {
   List<Widget> _mount(AppLocalizations l) {
     final t = draft.telescope;
     return [
-      if (editing || _gapFor('Focal length'))
+      if (editing || _gapFor(MissingFact.focalLength))
         WizardTextField(
           key: const ValueKey('details-mount-fl'),
-          label: editing ? l.wizardEditFocalLength : 'Focal length (mm) — manual fallback',
+          label: editing ? l.wizardEditFocalLength : l.wizardManualFocalLength,
           initialValue: t.focalLengthMm?.toString(),
           helperText: editing
               ? null
-              : 'Only needed because the driver didn\'t report it.',
+              : l.wizardManualFocalLengthNote,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: WizardInput.unsignedDecimal,
           onChanged: (v) => _assignDouble(v, (d) => t.focalLengthMm = d),
         ),
-      if (editing || _gapFor('Aperture'))
+      if (editing || _gapFor(MissingFact.aperture))
         WizardTextField(
           key: const ValueKey('details-mount-aperture'),
-          label: editing ? l.wizardEditAperture : 'Aperture (mm) — manual fallback',
+          label: editing ? l.wizardEditAperture : l.wizardManualAperture,
           initialValue: t.apertureMm?.toString(),
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: WizardInput.unsignedDecimal,
@@ -946,20 +955,19 @@ class _DetailsDisclosure extends StatelessWidget {
     // (review r1) — same secondary posture as the other fallback fields. A
     // comma-separated list keeps it one field; types are inferred like the
     // Alpaca-read path so both entry routes agree.
-    if (!editing && !_gapFor('Filter names')) return const [];
+    if (!editing && !_gapFor(MissingFact.filterNames)) return const [];
     return [
       WizardTextField(
         key: const ValueKey('details-fw-names'),
-        label: editing ? l.wizardEditFilterNames : 'Filter names — manual fallback',
+        label: editing ? l.wizardEditFilterNames : l.wizardManualFilterNames,
         initialValue: draft.filterWheel.filters
             .map((f) => f.name)
             .whereType<String>()
             .join(', '),
-        hint: 'L, R, G, B, Hα, OIII, SII',
+        hint: 'L, R, G, B, Hα, OIII, SII', // l10n-ok
         helperText: editing
             ? l.wizardEditFilterNamesNote
-            : 'Only needed because the wheel didn\'t report its slots. '
-                'Comma-separated, in slot order.',
+            : l.wizardManualFilterNamesNote,
         onChanged: (v) {
           final names = filterNamesIn(v, known: savedFilters);
           draft.filterWheel.filters
@@ -972,22 +980,22 @@ class _DetailsDisclosure extends StatelessWidget {
     ];
   }
 
-  List<Widget> _focuser() {
+  List<Widget> _focuser(AppLocalizations l) {
     final f = draft.focuser;
     return [
-      if (_gapFor('Step size'))
+      if (_gapFor(MissingFact.stepSize))
         WizardTextField(
           key: const ValueKey('details-focuser-step'),
-          label: 'Step size (µm/step) — optional',
+          label: l.wizardFocuserStep,
           initialValue: f.stepSizeMicrons?.toString(),
-          helperText: 'Refines autofocus seeding; fine to leave blank.',
+          helperText: l.wizardFocuserStepNote,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: WizardInput.unsignedDecimal,
           onChanged: (v) => _assignDouble(v, (d) => f.stepSizeMicrons = d),
         ),
       WizardTextField(
         key: const ValueKey('details-focuser-backlash-in'),
-        label: 'Backlash in (steps)',
+        label: l.wizardFocuserBacklashIn,
         initialValue: f.backlashInSteps?.toString(),
         keyboardType: TextInputType.number,
         inputFormatters: WizardInput.unsignedInt,
@@ -995,7 +1003,7 @@ class _DetailsDisclosure extends StatelessWidget {
       ),
       WizardTextField(
         key: const ValueKey('details-focuser-backlash-out'),
-        label: 'Backlash out (steps)',
+        label: l.wizardFocuserBacklashOut,
         initialValue: f.backlashOutSteps?.toString(),
         keyboardType: TextInputType.number,
         inputFormatters: WizardInput.unsignedInt,
@@ -1068,11 +1076,11 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
   }
 
   /// "Effective focal length 2463 mm · field 1.30° × 0.87°", as far as the draft knows it.
-  String _helper() {
+  String _helper(AppLocalizations l) {
     final t = widget.draft.telescope;
     final fl = t.effectiveFocalLengthMm;
     if (fl == null || fl <= 0) {
-      return 'Scales the focal length: 0.63 for a Celestron reducer, 2 for a 2× Barlow. 1 = none.';
+      return l.wizardReducerNote(formatReducer(_quickPicks.first));
     }
     final c = widget.draft.camera;
     final h = fieldOfViewHeightDeg(
@@ -1081,10 +1089,9 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
     final w = fieldOfViewHeightDeg(
         focalLengthMm: t.focalLengthMm, reducerFactor: t.reducerFactor,
         heightPx: c.sensorWidthPx, pixelSizeUm: c.pixelSizeMicrons);
-    final field = (h != null && w != null)
-        ? ' · field ${w.toStringAsFixed(2)}° × ${h.toStringAsFixed(2)}°'
-        : ' · field known once the camera reports its sensor';
-    return 'Effective focal length ${fl.round()} mm$field.';
+    return h != null && w != null
+        ? l.wizardReducerField(fl.round(), l.decimal(w, 2), l.decimal(h, 2))
+        : l.wizardReducerNoField(fl.round());
   }
 
   // Any real reducer or Barlow lands in 0.1–5×; outside that the entry is a
@@ -1095,7 +1102,10 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
 
   void _set(double? v) {
     if (v != null && v > 0 && (v < _minFactor || v > _maxFactor)) {
-      setState(() => _rangeError = 'Enter a factor between ${formatReducer(_minFactor)} and ${formatReducer(_maxFactor)}× (kept ${formatReducer(widget.draft.telescope.reducerFactor ?? 1)}×).');
+      setState(() => _rangeError = context.l10n.wizardReducerRange(
+          formatReducer(_minFactor),
+          formatReducer(_maxFactor),
+          formatReducer(widget.draft.telescope.reducerFactor ?? 1)));
       return;
     }
     setState(() {
@@ -1109,6 +1119,7 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
     // Null (offline, untouched) selects no chip: Save keeps the profile's value,
     // which may not be 1×.
     final current = widget.draft.telescope.reducerFactor;
+    final l = context.l10n;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1116,10 +1127,11 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
           key: const ValueKey('details-mount-reducer'),
           controller: _ctl,
           decoration: InputDecoration(
-            labelText: 'Reducer or Barlow factor',
-            hintText: '1 = none',
-            helperText: _helper(),
-            helperMaxLines: 3,
+            labelText: l.wizardReducer,
+            hintText: l.wizardReducerHint,
+            helperText: _helper(l),
+            helperMaxLines: kWizardNoteLines,
+            errorMaxLines: kWizardNoteLines,
             errorText: _rangeError,
           ),
           keyboardType: const TextInputType.numberWithOptions(decimal: true),

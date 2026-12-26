@@ -9,6 +9,8 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/profile_meta.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/screens/wizard/wizard_shell.dart';
@@ -89,6 +91,7 @@ Future<ProviderContainer> _pump(
   FakeGuideDarks? darks,
   VoidCallback? onComplete,
   AraServer server = const AraServer(hostname: 'daemon', port: 5555),
+  Locale? locale,
 }) async {
   // Tall surface: the Done view stacks notes under the progress line.
   tester.view.physicalSize = const Size(800, 1600);
@@ -118,6 +121,9 @@ Future<ProviderContainer> _pump(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
+        locale: locale,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         home: WizardShell(
           createApi: (_) => api,
           onComplete: (_) => onComplete?.call(),
@@ -336,6 +342,36 @@ void main() {
     expect(find.textContaining('when the guider is reachable'), findsOneWidget);
     expect(calibration.builds, 0);
   });
+
+  for (final (what, error, note) in [
+    (
+      'gave no answer',
+      DioException.connectionError(
+        requestOptions: RequestOptions(path: '/x'),
+        reason: 'refused',
+      ),
+      'O perfil não foi enviado ao guiador. Quando ele responder, envie-o em Configurações → OpenAstro Guider (o botão do guiador na barra superior).',
+    ),
+    // The server's reason has the server's words.
+    ('refused', refusal(422, 'No guide camera.'), 'Guia: No guide camera.'),
+  ]) {
+    testWidgets('a guider that $what is said after Save in Brazilian '
+        'Portuguese', (tester) async {
+      const pt = Locale('pt', 'BR');
+      await _pump(
+        tester,
+        api: _FastProfileApi(),
+        guider: _FakeGuiderEquipment()..pushError = error,
+        calibration: _FakeCalibration(),
+        locale: pt,
+      );
+      await tester.tap(find.text(lookupAppLocalizations(pt).wizardSaveProfile));
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.textContaining('Perfil salvo. $note'), findsOneWidget);
+    });
+  }
 
   testWidgets('a Main Camera connect refused with 409 shows the server\'s '
       'reason, not the Dio exception text', (tester) async {

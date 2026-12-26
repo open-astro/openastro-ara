@@ -89,6 +89,9 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
   /// the push told, and the next read follows at once.
   bool get readsAgain => _pushPending;
 
+  // Done when the latest issued [refresh] is; null while none is out.
+  Future<void>? _readOut;
+
   /// When the state was read from the rig, by this device's clock: a progress
   /// in it is that old. Null before the first read.
   DateTime? get readAt => _readAt;
@@ -124,6 +127,7 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
     _refreshing = false;
     _acting = false;
     _pushPending = false;
+    _readOut = null;
     // Failures counted against the OLD server must not carry over: three
     // failures on server A plus one on server B would otherwise trip the
     // threshold on a device that has failed once on its current link.
@@ -280,6 +284,19 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
     refresh();
   }
 
+  /// Read the device with a read that starts now, whatever else is out, and
+  /// come back once the state shows it: [refresh] may be dropped for a read that
+  /// was asked for before what the caller wants to see. An older read that ends
+  /// later is dropped by its issue number; a later one takes this one's place.
+  Future<void> refreshNow() async {
+    await refresh(readClient());
+    while (ref.mounted) {
+      final later = _readOut;
+      if (later == null) return;
+      await later;
+    }
+  }
+
   /// Re-read the device status. [client] pins the read to a specific client (used
   /// by the actions so a mid-action server switch can't redirect it); when omitted
   /// it reads the current active client and is serialized by [_refreshing].
@@ -297,6 +314,8 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
     }
     final gen = _generation;
     final issue = ++_readIssue;
+    final done = Completer<void>();
+    _readOut = done.future;
     try {
       final api = client ?? readClient();
       // AsyncValue.guard captures the read into data/error rather than throwing;
@@ -343,6 +362,8 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
         }
       }
     } finally {
+      if (issue == _readIssue) _readOut = null;
+      done.complete();
       if (manual && gen == _generation) {
         _refreshing = false;
         _replayPendingPush();
