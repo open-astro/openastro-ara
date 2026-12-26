@@ -10,6 +10,7 @@
 
 ### Fixed (guiding)
 - **The calibration stays while the Guiding step runs** (#1185): **Clear calibration** in Standard, or an older app, could take the guider's calibration away under the step. The rig now refuses it, and the button is off and says why.
+- **"Guider connection lost" goes away when you connect the guider** (#1185): while Ara still tried to bring the guider back, a connect by hand left the notice "Attempting to recover it" in place. Ara now says that it is connected to the guider again.
 - **Guide and Stop guiding are in your language** (Standard, #1185): the button on the guiding strip, and the words when it fails, were always English.
 
 ### Fixed (end of the night)
