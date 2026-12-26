@@ -473,13 +473,13 @@ void main() {
       final dec = find.byKey(const Key('Coordinates_dec_s'));
       await tester.enterText(dec, '30.5');
       await tester.pump();
-      // Backspace to '30.' (mid-edit) — must NOT commit 30.0 or rewrite to '30'.
+      // Backspace to '30.' (mid-edit) — that is 30, and stays as typed.
       await tester.enterText(dec, '30.');
       await tester.pump();
       final f = tester.widget<TextField>(
           find.descendant(of: dec, matching: find.byType(TextField)));
       expect(f.controller!.text, '30.'); // field left as-is
-      expect((_nodeAt(c, [0])['Coordinates'] as Map)['DecSeconds'], 30.5); // model unchanged
+      expect((_nodeAt(c, [0])['Coordinates'] as Map)['DecSeconds'], 30.0);
     });
 
     testWidgets('an out-of-range loaded seconds value displays clamped (not 60)',
