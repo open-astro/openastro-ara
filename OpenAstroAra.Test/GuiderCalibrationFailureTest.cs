@@ -75,7 +75,11 @@ namespace OpenAstroAra.Test {
                 Server.OnRpc("get_profiles", _ => new JsonArray(new JsonObject { ["id"] = 1, ["name"] = "My Equipment" }));
                 Server.OnRpc("create_profile", _ => new JsonObject { ["id"] = 5, ["name"] = "Ara", ["selected"] = true });
                 Server.OnRpc("get_connected", JsonValue.Create(true));
-                Server.OnRpc("get_app_state", _ => JsonValue.Create(State));
+                Server.OnRpc("get_app_state", _ => {
+                    var state = State;
+                    if (state == "Calibrating") { Interlocked.Increment(ref _saidCalibrating); }
+                    return JsonValue.Create(state);
+                });
                 Server.OnRpc("get_lock_position", new JsonArray(320.0, 240.0));
                 Server.OnRpc("guide", Guide);
                 Server.OnRpc("stop_capture", _ => Stop());
@@ -87,6 +91,17 @@ namespace OpenAstroAra.Test {
             }
 
             public string State { get { lock (_gate) { return _state; } } }
+
+            private int _saidCalibrating;
+            private volatile bool _saidSettled;
+
+            /// <summary>A start that found the calibration running waits for its end: it asked for the state, heard
+            /// "Calibrating" and asked again.</summary>
+            public bool IsWaitedOn => Volatile.Read(ref _saidCalibrating) >= 2;
+
+            /// <summary>The SettleDone is on its way. True before the first byte of it is sent, so whoever acted on it finds
+            /// this true; the end of the call that sends it may come later than that.</summary>
+            public bool SaidSettled { get => _saidSettled; private set => _saidSettled = value; }
 
             /// <summary>The commands in order; a guide that was refused is "guide refused".</summary>
             public string[] Commands { get { lock (_gate) { return _commands.ToArray(); } } }
@@ -175,6 +190,7 @@ namespace OpenAstroAra.Test {
                 await Server.BroadcastAsync(PhdEvents.SettleBegin()).ConfigureAwait(false);
                 await Task.Delay(2500).ConfigureAwait(false);
                 lock (_gate) { _requestOpen = false; }
+                SaidSettled = true;
                 await Server.BroadcastAsync(PhdEvents.SettleDone()).ConfigureAwait(false);
             }
 
@@ -364,14 +380,13 @@ namespace OpenAstroAra.Test {
             using var guider = await ConnectAsync().ConfigureAwait(false);
             _fake.Put("Calibrating");
             var start = guider.StartGuiding(false, NoProgress, CancellationToken.None);
-            await Task.Delay(500).ConfigureAwait(false);
-            var settled = _fake.CompleteCalibrationAsync(); // its SettleDone comes 2.5 s later
+            Assert.That(await Until(() => _fake.IsWaitedOn).ConfigureAwait(false), Is.True, "the start waits for the calibration it found");
+            var settling = _fake.CompleteCalibrationAsync(); // its SettleDone comes 2.5 s later
 
-            await Task.WhenAny(start, settled).WaitAsync(Soon).ConfigureAwait(false);
-            Assert.That(settled.IsCompleted, Is.True, "the first light would start while the star is still pulled in");
-            await settled.ConfigureAwait(false);
             Assert.That(await start.WaitAsync(Soon).ConfigureAwait(false), Is.True, guider.LastStartError);
+            Assert.That(_fake.SaidSettled, Is.True, "the first light would start while the star is still pulled in");
             Assert.That(_fake.Commands, Is.Empty);
+            await settling.ConfigureAwait(false);
         }
 
         [Test]
@@ -379,7 +394,7 @@ namespace OpenAstroAra.Test {
             using var guider = await ConnectAsync().ConfigureAwait(false);
             _fake.Put("Calibrating");
             var start = guider.StartGuiding(false, NoProgress, CancellationToken.None);
-            await Task.Delay(500).ConfigureAwait(false);
+            Assert.That(await Until(() => _fake.IsWaitedOn).ConfigureAwait(false), Is.True, "the start waits for the calibration it found");
             await _fake.FailCalibrationAsync("DEC Calibration Failed: star did not move enough").ConfigureAwait(false);
 
             Assert.That(await start.WaitAsync(Soon).ConfigureAwait(false), Is.False);

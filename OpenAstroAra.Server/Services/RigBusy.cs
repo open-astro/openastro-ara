@@ -59,6 +59,12 @@ public sealed class RigBusy(RigOccupancy occupancy, ICameraService camera, IGuid
         return new ServerBusyDto(reason is not null, reason);
     }
 
+    /// <summary>Whether "Restart when idle" has to wait (#1951): for everything <see cref="Read"/> counts but a mount that
+    /// only tracks. That does not end by itself, and the mount tracks on for the seconds that a restart takes. A tracking
+    /// mount whose Slewing read failed may slew, so it holds the restart.</summary>
+    public bool HoldsRestart() => Read() is { Busy: true } busy
+        && (busy.Reason != RigBusyReasons.Tracking || telescope.MotionReading.Unknown);
+
     private string? Reason() {
         if (occupancy.BusyReason() is { } routine) {
             return routine;

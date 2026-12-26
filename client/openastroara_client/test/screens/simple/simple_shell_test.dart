@@ -142,6 +142,7 @@ import 'package:openastroara/state/simple_live_stack_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 
 import '../../helpers/fake_session_live_stack_client.dart';
+import '../../helpers/no_update.dart';
 
 import 'package:openastroara/theme/ara_metrics.dart' show AraBlur;
 import 'package:openastroara/widgets/imaging/frame_viewer.dart' show FrameViewer;
@@ -267,6 +268,7 @@ Future<ProviderContainer> _pump(WidgetTester tester, Size size,
     if (pier) simplePermanentPierPrefsProvider.overrideWithValue(_MemPrefs()..value = false),
     // Without the link the Connect to your rig card takes the picture's room. Null: the test has its own.
     if (linkUp != null) serverLinkUpProvider.overrideWithValue(linkUp),
+    if (linkUp == false) ...noUpdate().cast(),
     // The Connect to your rig card scans while the link is down: no network in a test.
     discoveredServersProvider.overrideWith((ref) => const Stream<AraServer>.empty()),
     // The Rig setup reads the profile once the link is up: no network either. The #1562
@@ -3959,10 +3961,10 @@ void main() {
   });
 
   // #2093: the Ara server's version row in Simple Mode carries the same
-  // update-both warning as the About panel and the first-run screen.
+  // warning as the About panel and the first-run screen.
   testWidgets('Simple Mode warns under the Ara server version when it is from another release line (#2093)',
       (tester) async {
-    const warning = 'Server 1.1.0 and app 1.0.0-beta.2 differ; update both from the same release.';
+    const warning = 'This app (1.0.0-beta.2) is older than Ara on the SBC (1.1.0). Update the app.';
     Future<void> check(String daemon, {required bool warns}) async {
       final c = await _pump(tester, const Size(1470, 854),
           server: const AraServer(hostname: '10.0.0.5', port: 5555, mdnsName: 'astro'),
@@ -5927,7 +5929,7 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('^Show controls')), findsOneWidget);
   });
 
-  testWidgets('a tap on the image hides everything (Stop too); the status stays and drops into the corner',
+  testWidgets('a tap on the image hides everything but Stop; the status stays and drops into the corner',
       (tester) async {
     final container = await _pump(tester, const Size(820, 1180));
     await _frame(tester, container);
@@ -5936,11 +5938,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     final status = _lineOf(tester, find.textContaining('Taking a frame'));
     expect(status.top, greaterThanOrEqualTo(_panelOf(tester, find.byKey(const Key('simple-ara-mark'))).bottom), reason: 'under the strip');
+    final stop = tester.getRect(find.byType(CompanionStop));
 
     await tester.tapAt(const Offset(400, 400));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byType(CompanionStop).hitTestable(), findsNothing);
+    expect(tester.getRect(find.byType(CompanionStop).hitTestable()), stop, reason: 'Stop stays where the deck has it');
     expect(find.byKey(const Key('simple-shutter')).hitTestable(), findsNothing);
     expect(_lineOf(tester, find.textContaining('Taking a frame')).top, kSimpleInset);
 

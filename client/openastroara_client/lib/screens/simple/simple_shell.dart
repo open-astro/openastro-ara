@@ -43,6 +43,8 @@ import '../../services/storage_space_api.dart' show storageSpaceProvider;
 import '../../services/equipment_driver_api.dart';
 import '../../services/dso_catalog_service.dart' 
     show PlanningDso, designationKey, suggestionDesignation;
+import '../../state/alarm/local_emergency_stop_state.dart'
+    show emergencyStopInFlightProvider;
 import '../../state/app_shell_state.dart';
 import '../../state/last_place_state.dart';
 import '../../state/launch_gate_state.dart';
@@ -56,6 +58,7 @@ import '../../state/imaging/live_view_state.dart';
 import '../../state/night_mode_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../state/shutdown_state.dart';
+import '../../state/software_state.dart' show RigAway, rigAwayProvider;
 import '../../state/simple_calibration_state.dart'
     show simpleCalibrationPickProvider;
 import '../../state/simple_recent_state.dart' show bundledNameIndexProvider;
@@ -129,6 +132,7 @@ import '../../widgets/sky_atlas/sky_slot.dart';
 import '../../widgets/sky_atlas/stellarium_view.dart';
 import '../../widgets/shutdown_button.dart';
 import '../../widgets/switch_look.dart';
+import '../../widgets/update_dot.dart';
 import '../../widgets/version_mismatch_warning.dart';
 import '../library/image_library_screen.dart';
 import '../settings/settings_shell.dart';
@@ -144,7 +148,6 @@ import '../../state/notifications/rig_notices_state.dart';
 import '../../widgets/imaging/diagnostic_panel.dart';
 import '../../widgets/imaging/fault_panel.dart';
 import '../../widgets/notifications/notification_center.dart';
-import '../../state/focus/guide_focus_state.dart' show guideFocusProvider;
 import '../../state/settings/phd2_settings_state.dart'
     show Phd2Settings, phd2SettingsProvider;
 import 'simple_message_pills.dart'
@@ -267,11 +270,6 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       (_device != null && (_side || _waits)) ||
       (_side && _popover != _Popover.none && !_popover.ofMode);
 
-  /// STOP: one widget that moves between the deck, the sideways
-  /// bar and the full picture, so a hold goes on through all of them.
-  /// Only one of the three is built at a time: two would share the key.
-  final _stopKey = GlobalKey(debugLabel: 'phone STOP');
-
   /// Closes a panel from the banner or the menu button.
   void _closePopover() {
     _popover = _popover.ofMode ? _Popover.none : _under;
@@ -322,22 +320,28 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   // The picked object's card, where the sky page keeps clear of it; 0 without one.
   final _slimPickKey = GlobalKey();
   double _slimPickHeight = 0;
+  // The foot of the full picture; 0 while the controls show.
+  final _footKey = GlobalKey();
+  double _footHeight = 0;
 
   void _measure() => WidgetsBinding.instance.addPostFrameCallback((_) {
     final row = _simplePreflightRowKey.currentContext?.size?.height;
     final deckH = _deckKey.currentContext?.size?.height ?? 0;
     final slimPick = _slimPickKey.currentContext?.size?.height ?? 0;
     final messages = _messagesKey.currentContext?.size?.height ?? 0;
+    final foot = _footKey.currentContext?.size?.height ?? 0;
     if (!mounted) return;
     if ((row != null && row != _simplePreflightRowHeight) ||
         deckH != _deckHeight ||
         slimPick != _slimPickHeight ||
-        messages != _messagesHeight) {
+        messages != _messagesHeight ||
+        foot != _footHeight) {
       setState(() {
         _simplePreflightRowHeight = row ?? _simplePreflightRowHeight;
         _deckHeight = deckH;
         _slimPickHeight = slimPick;
         _messagesHeight = messages;
+        _footHeight = foot;
       });
     }
   });
@@ -826,6 +830,8 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   /// The guider's settings page, over Simple Mode: its camera and mount are
   /// chosen there. Selected by id, as a tap on its dot opens its window.
   void _openGuiderPage() => _openFullPage('eq.guider');
+
+  void _openUpdates() => _openFullPage('app.updates');
 
   void _openFullPage(String panel) {
     ref.read(selectedSettingsPanelProvider.notifier).select(panel);
@@ -1747,8 +1753,10 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     }
     final linkUp = ref.watch(serverLinkUpProvider);
     // Shut down or restarted by a person: nothing to connect to now, and the
-    // shutdown window says how far it is.
-    final noRig = !linkUp && !ref.watch(rigLeavesProvider);
+    // shutdown window says how far it is. While the SBC is updated the card and
+    // its bar say that.
+    final away = ref.watch(rigAwayProvider);
+    final noRig = !linkUp && (away == null || away == RigAway.updates);
     // #1559 — the next drop starts with the bar again.
     ref.listen(serverLinkUpProvider, (_, up) {
       if (up) {
@@ -1820,6 +1828,13 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     final railWidth = kSideBarWidth * simpleRailScale(context);
     // Stop grows with the bars, so its label fits at the user's text size.
     final stopSize = kSimpleStopSize * simpleRailScale(context);
+    // The corner of the deck or of the bar, which leaves room for it.
+    final stopRight = side
+        ? (railWidth - stopSize) / 2
+        : column + CompanionDeck.sidePadding;
+    final stopFoot = side
+        ? AraSpace.s8
+        : kSimpleInset + CompanionDeck.padding;
     // The bottom row (guiding, histogram) grows with the text like the
     // bars, so its two lines of labels fit at the user's size.
     final bottomRow = kSimpleBarHeight * simpleRailScale(context);
@@ -1889,15 +1904,18 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // on-screen keyboard leaves, over the strip and the bottom row: a phone
     // held sideways had none. Stop, beside or under it, stays in reach.
     // A tablet or a computer has the room, also over a hardware keyboard's bar:
-    // there nothing gives way.
+    // there nothing gives way. But in the full picture a tablet is as a phone:
+    // only a rig's address is typed there, and a message would push its card
+    // out of what the keyboard leaves of a tablet held sideways.
     final typing =
         MediaQuery.viewInsetsOf(context).bottom > 0 &&
-        MediaQuery.sizeOf(context).shortestSide < 600;
+        (!panels || MediaQuery.sizeOf(context).shortestSide < 600);
     final typingInSheet = runSheet && typing;
     // The messages and an open panel never share the screen's top: a panel
     // leaves one line, which the messages fold into; a window takes the line
     // too, and they wait under it. Opened, they go over either.
     final messages = ref.watch(simpleMessagesProvider);
+    final emergencyStop = ref.watch(emergencyStopInFlightProvider);
     // So have search, a mode's settings and the rig card.
     final typingTop = typing ? edge : null;
     final typingBottom = typing ? rowBottom : null;
@@ -1987,6 +2005,26 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       lineHidden: side ? sideFull && sideTitle == null : takesLine,
     );
     final messagesFolded = folds && !messagesOpen;
+    // A stop on its way is said whole: in the panel's header or on the line of
+    // its own where it fits, else over the panel (#1911).
+    final stopOver =
+        emergencyStop &&
+        (sideFull || sideLine) &&
+        !((sideTitle != null || sideLine) &&
+            simpleMessagesWholeWidth(context, [
+                  SimpleMessage(
+                    id: 0,
+                    kind: SimpleMessageKind.result,
+                    title:
+                        '${context.l10n.estopLabel}  '
+                        '${context.l10n.estopUnderWay}',
+                  ),
+                ]) <=
+                math.min(
+                  kSimpleMessagesMaxWidth,
+                  sideLine ? sideRoom : _headerRoom,
+                ));
+    final cardOver = messagesOpen || stopOver;
     final sideRow = 44 * simpleRailScale(context);
     // Not in a panel's way, nor the graph's.
     final sideHistogram =
@@ -2021,7 +2059,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     final statusHeight = _statusSide == side ? _statusHeight : 0.0;
     final popoverTop = side
         ? railTop +
-              (sideLine && messages.isNotEmpty ? sideRow + _kBannerGap : 0)
+              (sideLine && (messages.isNotEmpty || emergencyStop)
+                  ? sideRow + _kBannerGap
+                  : 0)
         : (folds &&
                 simplePreflightRow &&
                 (messages.isNotEmpty || statusHeight > 0)
@@ -2135,6 +2175,9 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // #1559 — the rig card keeps clear of the strip and the deck. Upright it
     // folds into a bar over the deck, which stays usable; the bar's Connect
     // opens it, never over an open window or popover.
+    // In the full picture it stands between the messages and the words at the
+    // foot; many messages leave it room for its buttons.
+    final fullFoot = stopFoot + _footHeight + AraSpace.s8;
     final rigCard = Positioned(
       left: side
           // On the Sky Map in its corner, clear of the page's buttons.
@@ -2149,8 +2192,14 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                     : railTop)
               : panels
               ? railTop
-              : kSimpleInset),
-      bottom: typingBottom ?? (panels ? aboveRow : kSimpleInset),
+              : math.max(
+                  kSimpleInset,
+                  math.min(
+                    edge + _messagesHeight + AraSpace.s8,
+                    height - fullFoot - 160,
+                  ),
+                )),
+      bottom: typingBottom ?? (panels ? aboveRow : fullFoot),
       child: Center(
         child: SimpleRigCard(
           // Keeps its open address field when typing brings it to the front.
@@ -2172,13 +2221,16 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       bottom: rowBottom,
       child: SimpleRigBar(focusNode: _rigBarConnect, onOpen: _openRigCard),
     );
-    // Sideways the full picture has no status line.
+    // Sideways the full picture has no status line, but for a stop on its way.
     final statusHidden = side && (sideFull || sideLine || !panels);
     final inHeader =
-        sideTitle != null && !messagesOpen && messages.isNotEmpty;
+        sideTitle != null &&
+        !cardOver &&
+        (messages.isNotEmpty || emergencyStop);
     final hidePills =
-        (statusHidden && messages.isEmpty) ||
-        (sideFull && !messagesOpen && !inHeader);
+        !emergencyStop &&
+        ((statusHidden && messages.isEmpty) ||
+            (sideFull && !messagesOpen && !inHeader));
     final pillsLeft = side ? sideSpace?.left ?? 0.0 : column;
     // Opened while the on-screen keyboard is up, they take the top of what it
     // leaves, and scroll there.
@@ -2211,9 +2263,12 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
       key: _messagesKey,
       onOpen: _openFromPill,
       onFirstHeight: _setStatusHeight,
-      maxHeight: messagesOpen ? double.infinity : messagesRoom,
+      maxHeight: cardOver ? double.infinity : messagesRoom,
       folded: messagesFolded && !side,
-      header: messagesFolded && side && messages.isNotEmpty,
+      header:
+          messagesFolded &&
+          side &&
+          (messages.isNotEmpty || emergencyStop),
       statusHidden: statusHidden,
       side: !side
           ? null
@@ -2390,21 +2445,21 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                     ),
                                     // A caption over the frame (the Live
                                     // Stack readout), only with a screen frame.
+                                    // The full picture has it over its foot.
                                     if (screenFrame != null &&
-                                        frameCaption != null)
+                                        frameCaption != null &&
+                                        !_clean)
                                       Align(
                                         alignment: Alignment.bottomCenter,
                                         child: Padding(
                                           // Above the bottom row and the
                                           // deck.
                                           padding: EdgeInsets.only(
-                                            bottom: _clean
-                                                ? kSimpleInset
-                                                : aboveRow,
+                                            bottom: aboveRow,
                                           ),
                                           child: IgnorePointer(
                                             child: SimpleStarTaps(
-                                              on: !_clean && _device == null,
+                                              on: _device == null,
                                               child: frameCaption,
                                             ),
                                           ),
@@ -2488,33 +2543,13 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                             right: railGap,
                             bottom: betweenBottom,
                             child: IgnorePointer(
-                              child: Center(
-                                child: Text(
-                                  !guidePreview
-                                      ? context.l10n.shellTapShutter
-                                      : ref.watch(
-                                          guideFocusProvider.select(
-                                            (g) => g.status.active,
-                                          ),
-                                        )
-                                      ? context.l10n.guideFocusStarting
-                                      : context.l10n.previewGuideEmpty,
-                                  // Two lines in a narrow window.
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    letterSpacing: 2,
-                                    // Dim but solid: 8:1 on a dark sky.
-                                    color: AraColors.textSecondary,
-                                  ),
-                                ),
-                              ),
+                              child: Center(child: _ShutterHint(shown)),
                             ),
                           ),
                         // The message pills, top-left under the strip (under the
                         // Preflight strip when it shows); they stay in the
                         // immersive view.
-                        messagesOpen ? emptyPillSlot : messagePills,
+                        cardOver ? emptyPillSlot : messagePills,
                         PhoneHeaderSlot(
                           on: side,
                           message: inHeader ? statusCard : null,
@@ -2543,6 +2578,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   onSettings: () => _openMenu(),
                                   onDevices: () =>
                                       _openMenu(section: 'Devices'),
+                                  onUpdates: _openUpdates,
                                   onFullUi: _leaveForFullUi,
                                 ),
                               ),
@@ -2639,7 +2675,6 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                       preflight: pilot != null,
                                       chipLabel: _deckChipLabel(shown, pilot != null),
                                       settingsOpen: _popover == _Popover.settings && !modeCovered,
-                                      stop: CompanionStop(key: _stopKey),
                                       sky: _sky,
                                       menuOpen: _popover == _Popover.modes,
                                       onMenu: () => _toggle(_Popover.modes),
@@ -2674,10 +2709,6 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                         (modePopover == _Popover.settings ||
                                             _adding) &&
                                         !modeCovered,
-                                    // The full picture has it meanwhile.
-                                    stop: panels
-                                        ? CompanionStop(key: _stopKey)
-                                        : SizedBox.square(dimension: stopSize),
                                     sky: _sky,
                                     menuOpen: _popover == _Popover.modes,
                                     onMenu: () => _toggle(_Popover.modes),
@@ -3065,20 +3096,15 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                   right: 0,
                                   bottom: 0,
                                   top: kSimpleInset + barHeight,
-                                  child: ClipPath(
-                                    clipper: deck
-                                        ? _AroundDeckStop(stopSize, column)
-                                        : null,
-                                    child: GestureDetector(
-                                      key: const Key('simple-menu-veil'),
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: () => setState(
-                                        () => _popover = _Popover.none,
-                                      ),
-                                      child: const OverSky(
-                                        child: ColoredBox(
-                                          color: AraColors.popoverShade,
-                                        ),
+                                  child: GestureDetector(
+                                    key: const Key('simple-menu-veil'),
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => setState(
+                                      () => _popover = _Popover.none,
+                                    ),
+                                    child: const OverSky(
+                                      child: ColoredBox(
+                                        color: AraColors.popoverShade,
                                       ),
                                     ),
                                   ),
@@ -3116,6 +3142,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                           _openSettings(SettingsPlace.list),
                                         ),
                                         onGuiderPage: _openGuiderPage,
+                                        onUpdates: _openUpdates,
                                         onClose: () => setState(_closePopover),
                                       ),
                                     ),
@@ -3129,38 +3156,39 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                         // #1559 — the rig's bar, or the card it opens.
                         if (noRig && cardNarrow && !(typing && opened))
                           cardOpen ? rigCard : rigBar
-                        else if (noRig && typing && !opened)
+                        // What is open but hidden by the full picture is not
+                        // in its way.
+                        else if (noRig && typing && !(opened && panels))
                           rigCard,
                         // Above an open window or panel once opened.
-                        messagesOpen ? messagePills : emptyPillSlot,
-                        // The full picture keeps STOP where the bar has it.
-                        if (side && !panels) ...[
+                        cardOver ? messagePills : emptyPillSlot,
+                        // The full picture says how to bring the controls back,
+                        // but not over a rig's address that is typed.
+                        if (!panels && !typing)
                           Positioned(
-                            right: (railWidth - stopSize) / 2,
-                            bottom: AraSpace.s8,
-                            child: OverSky(child: CompanionStop(key: _stopKey)),
-                          ),
-                          Positioned(
-                            left: 0,
+                            left: column,
                             right: railGap,
-                            bottom: AraSpace.s8,
+                            bottom: stopFoot,
                             child: IgnorePointer(
-                              child: Center(
-                                child: SimplePanel(
-                                  key: const Key('simple-show-controls'),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: AraSpace.s16,
-                                    vertical: AraSpace.s8,
-                                  ),
-                                  child: Text(
-                                    context.l10n.shellTapForControls,
-                                    style: kSimpleText,
-                                  ),
-                                ),
+                              child: _FullPictureFoot(
+                                key: _footKey,
+                                caption: screenFrame == null
+                                    ? null
+                                    : frameCaption,
+                                // Upright STOP stands beside the hint.
+                                stop: side ? null : stopSize,
                               ),
                             ),
                           ),
-                        ],
+                        // STOP: one widget over all of it, so it never fades
+                        // with the controls, and a hold goes on whatever comes
+                        // or goes and however the phone is turned.
+                        Positioned(
+                          key: const ValueKey('stop'),
+                          right: stopRight,
+                          bottom: stopFoot,
+                          child: const OverSky(child: CompanionStop()),
+                        ),
                       ],
                     ),
                     ),
@@ -3219,6 +3247,84 @@ Widget simpleArtCredit(
   );
 }
 
+
+/// The words in the middle before the first picture ([SimpleScreen.hint]). By
+/// itself, so that what a routine reports rebuilds only them.
+class _ShutterHint extends ConsumerWidget {
+  const _ShutterHint(this.mode);
+
+  final SimpleModeScreen mode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final words = SimpleScreen.of(mode).hint(context, ref);
+    if (words == null) return const SizedBox.shrink();
+    return Text(
+      words,
+      key: const Key('simple-shutter-hint'),
+      // More than one line in a narrow window.
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        fontSize: 20,
+        letterSpacing: 2,
+        // Five lines have room on a small phone at 2x text.
+        height: 1.2,
+        // Dim but solid: 8:1 on a dark sky.
+        color: AraColors.textSecondary,
+      ),
+    );
+  }
+}
+
+/// The foot of the full picture: the picture's own [caption], over what a tap
+/// does. [stop] is the size of a STOP that stands at its right end.
+class _FullPictureFoot extends StatelessWidget {
+  const _FullPictureFoot({
+    super.key,
+    required this.caption,
+    required this.stop,
+  });
+
+  final Widget? caption;
+  final double? stop;
+
+  @override
+  Widget build(BuildContext context) {
+    final hint = SimplePanel(
+      key: const Key('simple-show-controls'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AraSpace.s16,
+        vertical: AraSpace.s8,
+      ),
+      child: Text(
+        context.l10n.shellTapForControls,
+        textAlign: TextAlign.center,
+        style: kSimpleText,
+      ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: AraSpace.s8,
+      children: [
+        // A tap picks no star here, so a caption that says it does is none.
+        if (caption case final caption?)
+          SimpleStarTaps(on: false, child: caption),
+        if (stop case final stop?)
+          Padding(
+            padding: EdgeInsets.only(
+              right: CompanionDeck.sidePadding + stop + AraSpace.s8,
+            ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: stop),
+              child: Center(child: hint),
+            ),
+          )
+        else
+          hint,
+      ],
+    );
+  }
+}
 
 /// Fades the panels out for the immersive view (220 ms, instant with reduced
 /// motion) and stops them taking taps while hidden.
@@ -3443,40 +3549,6 @@ const double _kSkyCard = 300;
 double _skyCardWidth(BuildContext context, double room) =>
     math.min(room - _kSkyColumn, _kSkyCard * simpleRailScale(context));
 
-/// The Settings veil upright, less the deck's Stop in the
-/// bottom right corner: Stop is drawn under the veil there, and stays within
-/// reach all the same.
-class _AroundDeckStop extends CustomClipper<Path> {
-  const _AroundDeckStop(this.stop, this.column);
-
-  final double stop;
-
-  /// The deck's distance from the edges ([simpleColumnMargin]).
-  final double column;
-
-  @override
-  Path getClip(Size size) {
-    final corner = size.bottomRight(Offset.zero) -
-        Offset(
-          column + CompanionDeck.sidePadding,
-          kSimpleInset + CompanionDeck.padding,
-        );
-    return Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect(Offset.zero & size)
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromPoints(corner - Offset(stop, stop), corner),
-          const Radius.circular(AraRadius.simplePanel),
-        ),
-      );
-  }
-
-  @override
-  bool shouldReclip(_AroundDeckStop old) =>
-      old.stop != stop || old.column != column;
-}
-
 /// One floating panel: overlay scrim, 10 px corners, a Hairline contour.
 /// Every Simple Mode panel's look: the 90 % scrim over a blur of the image
 /// behind ([AraBlur.panel]), first the Settings sheet's and the device
@@ -3563,13 +3635,16 @@ TextStyle get _kStripNote => kSimpleText.copyWith(fontWeight: FontWeight.w600);
 /// The note's vertical padding and horizontal padding as a button.
 const _kNotePadding = EdgeInsets.symmetric(horizontal: 12, vertical: 8);
 
-/// The note's words: no gear, no rig, or a rig that a person shut down.
+/// The note's words: no gear, no rig, or why the rig is away.
 String _stripNote(AppLocalizations l10n, WidgetRef ref) {
   if (ref.watch(serverLinkUpProvider)) return l10n.shellNoDevices;
-  if (!ref.watch(rigLeavesProvider)) return l10n.shellRigNotConnected;
-  return ref.watch(shutdownProvider.select((s) => s.restart))
-      ? l10n.shutdownRestarting
-      : l10n.shutdownGoing;
+  return switch (ref.watch(rigAwayProvider)) {
+    null => l10n.shellRigNotConnected,
+    RigAway.restarts => l10n.shutdownRestarting,
+    RigAway.shutsDown => l10n.shutdownGoing,
+    RigAway.updates => l10n.softwareUpdatingShort,
+    RigAway.asks => l10n.simpleRigConnecting,
+  };
 }
 
 /// What the strip's row has for the Ara mark, the device icons and the buttons.
@@ -3625,6 +3700,7 @@ class _StatusStrip extends ConsumerWidget {
     required this.onSearch,
     required this.onSettings,
     required this.onDevices,
+    required this.onUpdates,
     required this.gearOpen,
     required this.onGear,
     required this.onFullUi,
@@ -3638,6 +3714,9 @@ class _StatusStrip extends ConsumerWidget {
 
   /// Opens Settings › Devices (the no-devices note).
   final VoidCallback onDevices;
+
+  /// Opens Software & updates (the note while the SBC is updated).
+  final VoidCallback onUpdates;
 
   /// Upright, the one button for all devices ([_GearButton]).
   final bool gearOpen;
@@ -3661,9 +3740,12 @@ class _StatusStrip extends ConsumerWidget {
       AsyncData(:final value) => value,
       _ => false,
     };
-    final leaving = ref.watch(rigLeavesProvider);
+    final up = ref.watch(serverLinkUpProvider);
+    // An update may bring the link back before it is over.
+    final away = up ? null : ref.watch(rigAwayProvider);
+    final leaving = away != null;
     // A rig that a person shut down is no fault: its note is not amber.
-    final linkUp = ref.watch(serverLinkUpProvider) || leaving;
+    final linkUp = up || leaving;
     final anyDevice = _anyDeviceShown(ref);
     final twoRows =
         !side &&
@@ -3691,9 +3773,12 @@ class _StatusStrip extends ConsumerWidget {
           )
         : TextButton(
             key: const Key('simple-no-devices'),
-            onPressed: leaving
-                ? () => ref.read(shutdownProvider.notifier).show()
-                : onDevices,
+            onPressed: switch (away) {
+              RigAway.shutsDown || RigAway.restarts =>
+                () => ref.read(shutdownProvider.notifier).show(),
+              RigAway.updates => onUpdates,
+              RigAway.asks || null => onDevices,
+            },
             // No rig is amber (needs a look), not the link blue, which reads
             // as connecting.
             style: twoRows
@@ -3778,9 +3863,15 @@ class _StatusStrip extends ConsumerWidget {
       ),
       SwitchLookButton(style: tight, onPressed: onFullUi),
       IconButton(
-        icon: const Icon(Icons.settings_outlined, size: 22),
+        icon: const UpdateDot(
+          child: Icon(Icons.settings_outlined, size: 22),
+        ),
         style: lit(_Popover.menu),
-        tooltip: context.l10n.shellSettings,
+        tooltip: withUpdate(
+          ref,
+          context.l10n.shellSettings,
+          context.l10n.softwareReady,
+        ),
         onPressed: onSettings,
       ),
       ShutdownButton(
@@ -4598,6 +4689,7 @@ class _SettingsSheet extends ConsumerStatefulWidget {
     required this.onClose,
     required this.onAll,
     required this.onGuiderPage,
+    required this.onUpdates,
     this.revealStorage = false,
     this.onOpenGuider,
     this.row,
@@ -4619,6 +4711,9 @@ class _SettingsSheet extends ConsumerStatefulWidget {
 
   /// The guider's settings page, where its camera and mount are chosen.
   final VoidCallback onGuiderPage;
+
+  /// Software & updates, the page the full UI has.
+  final VoidCallback onUpdates;
 
   /// #1562 — the Rig page's Rig setup header, for the Guider calibration:
   /// closes Settings and shows Guider mode.
@@ -4789,6 +4884,12 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
                     PhoneGroup(
                       rows: [
                         PhoneRow(
+                          key: const Key('simple-software'),
+                          label: l10n.softwareTitle,
+                          trailing: const UpdateDot(),
+                          onTap: widget.onUpdates,
+                        ),
+                        PhoneRow(
                           key: const Key('simple-all-settings'),
                           label: l10n.settingsAll,
                           onTap: widget.onAll,
@@ -4813,7 +4914,13 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
     Widget body,
   ) {
     final l10n = context.l10n;
-    Widget row(String name, String title, Widget icon, {VoidCallback? onTap}) {
+    Widget row(
+      String name,
+      String title,
+      Widget icon, {
+      VoidCallback? onTap,
+      String? id,
+    }) {
       final picked = onTap == null && _section == name;
       return Semantics(
         key: name == widget.section ? _openedOn : null,
@@ -4822,7 +4929,7 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
           color: picked ? AraColors.selectionTint : Colors.transparent,
           child: PhoneRow(
             key: Key(
-              onTap == null ? 'simple-menu-nav-$name' : 'simple-all-settings',
+              id ?? 'simple-menu-nav-$name',
             ),
             leading: SizedBox(width: 24, child: Center(child: icon)),
             label: title,
@@ -4858,10 +4965,18 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
                   glyph(Icons.settings_input_component_outlined),
                 ),
                 row(
+                  'Software',
+                  l10n.softwareTitle,
+                  UpdateDot(child: glyph(Icons.system_update_alt)),
+                  onTap: widget.onUpdates,
+                  id: 'simple-software',
+                ),
+                row(
                   'All',
                   l10n.settingsAll,
                   glyph(Icons.tune),
                   onTap: widget.onAll,
+                  id: 'simple-all-settings',
                 ),
               ],
             ),

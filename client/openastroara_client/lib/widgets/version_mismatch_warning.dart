@@ -6,16 +6,24 @@ import '../l10n/l10n.dart';
 import '../theme/ara_colors.dart';
 import '../version/ara_version.dart';
 
-/// A one-line warning when the server and this app come from different X.Y
-/// release lines (#2093): "Server 1.2.0 and app 1.1.0 differ; update both
-/// from the same release." It never blocks anything. Nothing shows when
-/// [serverVersion] is missing or not an Ara version (an old daemon reports
-/// `1.0.0.0`). The app's side is [appVersionProvider] ([kAraAppVersion]).
+/// A short warning when the server and this app come from different X.Y release
+/// lines (#2093): which of the two is the older one, and what to update. It
+/// never blocks anything. With the number of a test build it only says that they
+/// differ ([AraVersion.isTestBuild]). Nothing shows when [serverVersion] is
+/// missing or not an Ara version (an old daemon reports `1.0.0.0`). The app's
+/// side is [appVersionProvider] ([kAraAppVersion]).
 class VersionMismatchWarning extends ConsumerWidget {
-  const VersionMismatchWarning({super.key, required this.serverVersion});
+  const VersionMismatchWarning({
+    super.key,
+    required this.serverVersion,
+    this.onlyOldApp = false,
+  });
 
   /// The server's version as it reports it, e.g. `1.0.0-beta.1`.
   final String? serverVersion;
+
+  /// On the page that updates the SBC: that one says itself what the SBC lacks.
+  final bool onlyOldApp;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -23,12 +31,18 @@ class VersionMismatchWarning extends ConsumerWidget {
     if (pair == null) {
       return const SizedBox.shrink();
     }
-    return _Warning(
-      text: context.l10n.versionMismatchWarning(
-        pair.server.display,
-        pair.app.display,
-      ),
-    );
+    final (:app, :server) = pair;
+    final l10n = context.l10n;
+    final text = app.isTestBuild || server.isTestBuild
+        ? (onlyOldApp
+              ? null
+              : l10n.versionTestBuild(server.display, app.display))
+        : app.olderLineThan(server)
+        ? l10n.versionAppOlder(app.display, server.display)
+        : onlyOldApp
+        ? null
+        : l10n.versionServerOlder(server.display, app.display);
+    return text == null ? const SizedBox.shrink() : _Warning(text: text);
   }
 }
 

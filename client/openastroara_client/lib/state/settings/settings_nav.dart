@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../app_shell_state.dart';
 
 /// Settings navigation per §25.5.5. Phase 12h.1 ships the tree structure +
@@ -43,14 +44,22 @@ void openSettingsPanel(WidgetRef ref, String panelId) {
 
 class SettingsPanelInfo {
   final String id;
-  final String label;
+
+  /// The English name, or null when [words] has it in the person's language.
+  final String? label;
+  final String Function(AppLocalizations)? words;
   final String groupId;
   const SettingsPanelInfo({
     required this.id,
-    required this.label,
+    this.label,
+    this.words,
     required this.groupId,
-  });
+  }) : assert((label == null) != (words == null));
+
+  String name(AppLocalizations l10n) => words?.call(l10n) ?? label!;
 }
+
+String _updates(AppLocalizations l10n) => l10n.softwareTitle;
 
 class SettingsGroup {
   final String id;
@@ -251,6 +260,11 @@ const List<SettingsGroup> settingsTree = <SettingsGroup>[
       SettingsPanelInfo(
         id: 'sky.data',
         label: 'Sky data',
+        groupId: 'system',
+      ),
+      SettingsPanelInfo(
+        id: 'app.updates',
+        words: _updates,
         groupId: 'system',
       ),
       SettingsPanelInfo(

@@ -34,7 +34,18 @@ enum RefusalCause {
   hostActionUnavailable('host-action-unavailable'),
   hostBusy('host-busy'),
   rotatorOutOfRange('rotator-out-of-range'),
-  rotatorAngleUnreadable('rotator-angle-unreadable');
+  rotatorAngleUnreadable('rotator-angle-unreadable'),
+  storageFull('storage-full'),
+  bahtinovFocusActive('bahtinov-focus-active'),
+  noTargetInHand('no-target-in-hand'),
+  frameCatalogUnavailable('frame-catalog-unavailable'),
+  offsetCalibrationActive('offset-calibration-active'),
+  anotherRoutineRunning('another-routine-running'),
+  focuserNotConnected('focuser-not-connected'),
+  filterWheelNotConnected('filter-wheel-not-connected'),
+  offsetCalibrationManualWheel('offset-calibration-manual-wheel'),
+  offsetCalibrationRelativeFocuser('offset-calibration-relative-focuser'),
+  offsetCalibrationNoFilter('offset-calibration-no-filter');
 
   const RefusalCause(this.token);
 
@@ -61,6 +72,7 @@ class Refusal implements Exception {
     required this.detail,
     this.parameters = const {},
     this.status,
+    this.title,
   });
 
   final RefusalCause? cause;
@@ -69,9 +81,13 @@ class Refusal implements Exception {
 
   /// The problem's extensions other than `reason` (`missing`, `job_id`, `altitude_deg`, `limit_deg`,
   /// `position_unverified_reason`, `home_is_sensor_search`, `hour_angle_hours`, `counterweight_angle_deg`, `direction`, `offset_deg`,
-  /// `target_deg`, `min_deg`, `max_deg`).
+  /// `target_deg`, `min_deg`, `max_deg`, `free_gb`, `routine`).
   final Map<String, Object?> parameters;
   final int? status;
+
+  /// The problem's own title: a sentence, or from a rig from before the reasons
+  /// (ADR 0022) a token instead of one.
+  final String? title;
 
   static const _problemFields = {
     'type',
@@ -99,6 +115,7 @@ class Refusal implements Exception {
     if (body is! Map) return null;
     final reason = body['reason'];
     final detail = body['detail'];
+    final title = body['title'];
     return Refusal(
       cause: reason is String ? RefusalCause.fromToken(reason) : null,
       reason: reason is String ? reason : null,
@@ -109,19 +126,32 @@ class Refusal implements Exception {
             f.key as String: f.value,
       },
       status: status,
+      title: title is String ? title : null,
     );
   }
+
+  /// [error] as a Refusal, whichever call it came from: decoded by its API
+  /// file, or still the raw 409 or 422; null for anything else.
+  static Refusal? of(Object? error) => switch (error) {
+    final Refusal r => r,
+    final DioException e => fromDio(e),
+    _ => null,
+  };
 
   /// Item L — [error] as the mount-position-unverified refusal (decoded from
   /// a raw 409 too); null for anything else.
   static Refusal? mountPoseOf(Object? error) {
-    final r = switch (error) {
-      final Refusal r => r,
-      final DioException e => fromDio(e),
-      _ => null,
-    };
+    final r = of(error);
     return r?.cause == RefusalCause.mountPositionUnverified ? r : null;
   }
+
+  /// The rig has nowhere to save the frames, so the Storage page is the way out:
+  /// the drive is missing or full. A rig from before the reasons says it only
+  /// in the title, for both.
+  bool get nowhereToSave =>
+      cause == RefusalCause.storageUnavailable ||
+      cause == RefusalCause.storageFull ||
+      title == 'store_unavailable';
 
   /// Why the mount's position is unverified, for a
   /// [RefusalCause.mountPositionUnverified]; null otherwise.

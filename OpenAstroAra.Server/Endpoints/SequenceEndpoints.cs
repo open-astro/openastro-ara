@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Threading;
@@ -100,23 +101,19 @@ public static class SequenceEndpoints {
         return result;
     }
 
-    /// <summary>Problem title (the wire token) of a run refused for want of a storage disk.</summary>
-    internal const string NoStoreProblemTitle = "store_unavailable";
-
-    /// <summary>The body of <c>POST /sequences/{id}/start</c>: 409 while the Bahtinov readout runs (#1299 — never
-    /// image through the mask), 409 when there is nowhere to save the frames (the store drive is not
+    /// <summary>The body of <c>POST /sequences/{id}/start</c>: refused (ADR 0022) as <c>bahtinov-focus-active</c> while the
+    /// Bahtinov readout runs (#1299 — never image through the mask), as <c>storage-unavailable</c> or <c>storage-full</c>
+    /// when there is nowhere to save the frames (the store drive is not
     /// mounted, or the disk is full under an abort/pause policy — 2026-10-16 a run started without its
-    /// drive and failed every frame), 409 <c>mount-position-unverified</c> (ADR 0022) when the plan moves the mount
+    /// drive and failed every frame), as <c>mount-position-unverified</c> when the plan moves the mount
     /// and the mount's position is unverified and no run of it is under way (2026-12-03 a run started, its go-to was refused, the only target
     /// was skipped and the run read "Completed"; the refusal says to press Home), else the run starts (202).</summary>
     internal static async Task<IResult> StartSequenceAsync(Guid id, SequenceStartRequestDto request, string? key,
             ISequencerService svc, IBahtinovFocusService bahtinov, ICameraService camera, CancellationToken ct,
             IEquipmentIdentityReconciler? identity = null, ITelescopeService? telescope = null) {
-        if (BahtinovFocusEndpoints.MaskOnConflict(bahtinov, "starting a sequence") is { } refused) {
-            return refused;
-        }
+        BahtinovFocusEndpoints.ThrowIfMaskOn(bahtinov, "starting a sequence");
         if (camera.StoreRefusal() is { } noStore) {
-            return Results.Problem(title: NoStoreProblemTitle, detail: noStore, statusCode: StatusCodes.Status409Conflict);
+            throw noStore;
         }
         // A Start on a run that is already under way (a second press, or a retry with the same Idempotency-Key whose
         // first reply was lost) gets StartAsync's 202 replay: the pose check below is for a run that would begin now.
@@ -239,6 +236,7 @@ public static class SequenceEndpoints {
            .Accepts<SequenceStartRequestDto>("application/json")
            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
            .ProducesProblem(StatusCodes.Status409Conflict)
+           .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `bahtinov-focus-active`, `storage-unavailable`, `storage-full` (with `free_gb`) or `mount-position-unverified`.")
            .WithName("StartSequence");
 
         // #2172 — the body is optional: absent = pause now (the exposure in progress stops and is taken
@@ -274,14 +272,12 @@ public static class SequenceEndpoints {
         // "Skip this target": the whole target ends (a cloud, a tree), not only the frame in hand.
         seq.MapPost("/{id:guid}/skip-target",
                 async (Guid id, [FromHeader(Name = "Idempotency-Key")] string? key, ISequencerService svc, CancellationToken ct) =>
-                    await svc.SkipTargetAsync(id, key, ct) is { } accepted
-                        ? Results.Accepted(value: accepted)
-                        : Results.Problem(
-                            title: "no_target_in_hand",
-                            detail: "The plan is not on a target right now, so there is none to skip.",
-                            statusCode: StatusCodes.Status409Conflict))
+                    Results.Accepted(value: await svc.SkipTargetAsync(id, key, ct)
+                        ?? throw new RefusalException(RefusalCatalog.NoTargetInHand,
+                            "The plan is not on a target right now, so there is none to skip.")))
            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
            .ProducesProblem(StatusCodes.Status409Conflict)
+           .WithDescription("The 409 problem carries the `reason` `no-target-in-hand` (ADR 0022).")
            .WithName("SkipTarget");
 
         // §38.9 — live mid-run editing: add / remove / reorder PENDING items while

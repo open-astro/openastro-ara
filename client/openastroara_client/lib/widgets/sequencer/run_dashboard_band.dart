@@ -15,6 +15,7 @@ import '../../models/tracking_calibration.dart';
 import '../../state/sequencer/run_spotlight_state.dart';
 import '../../state/sequencer/sequence_editor_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
+import '../../state/simple_plan_frame_state.dart';
 import '../../state/tracking/tracking_probe_live_state.dart';
 import '../../l10n/l10n.dart';
 import '../../theme/ara_colors.dart';
@@ -92,6 +93,13 @@ class _RunDashboardBandState extends ConsumerState<RunDashboardBand> {
         : null;
     final needsAttention =
         state == SequenceRunState.pausedAwaitingUser || handSwap != null;
+
+    // #1911 — a light frame of the app's own plan in the same words as Plan's
+    // line in Simple; any other step, and any other run, in the rig's text.
+    final frame = ref.watch(planFrameProvider);
+    final step = frame == null
+        ? run.currentInstructionDescription
+        : planFrameWords(context.l10n, frame);
 
     // #1068/#1080 — the daemon publishes the sequencer's own estimate and the
     // band shows it as-is; the observed elapsed rate is only the fallback for
@@ -206,9 +214,8 @@ class _RunDashboardBandState extends ConsumerState<RunDashboardBand> {
                             ? 'The rig needs you — install the $handSwap filter'
                             : needsAttention
                             ? 'The rig needs you — ${run.currentInstructionDescription ?? 'check the mount/guider and resume'}'
-                            : (run.currentInstructionDescription?.isNotEmpty ==
-                                    true
-                                ? '▶ ${run.currentInstructionDescription}'
+                            : (step?.isNotEmpty == true
+                                ? '▶ $step'
                                 : 'Running…'),
                         style: AraText.caption.copyWith(
                             color: needsAttention

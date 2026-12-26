@@ -376,9 +376,11 @@ void main() {
   });
 
   testWidgets('sideways the reason is under the frames at larger text, and short beside three buttons (#1532)', (tester) async {
+    // At a fixed time: once Orion is low, the foot warns first that the frames do
+    // not fit, and the reason has no room.
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    var shell = await _open(tester);
+    var shell = await _open(tester, clock: _evening);
     expect(_key('simple-run-sub-said'), findsNothing);
     expect(
       tester.widget<Text>(_key('simple-run-sub-line-0')).data,
@@ -392,6 +394,7 @@ void main() {
     shell = await _open(
       tester,
       size: const Size(667, 375),
+      clock: _evening,
       section: 'preflight',
       rig: _telescope,
     );

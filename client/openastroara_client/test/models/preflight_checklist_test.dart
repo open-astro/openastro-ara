@@ -1,5 +1,10 @@
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/preflight_checklist.dart';
+
+final _en = lookupAppLocalizations(const Locale('en'));
+final _pt = lookupAppLocalizations(const Locale('pt', 'BR'));
 
 void main() {
   final wire = <String, dynamic>{
@@ -62,9 +67,9 @@ void main() {
       expect(c.allGood, isTrue);
       expect(c.hasFailure, isFalse);
       expect(c.hasWarning, isTrue, reason: 'warn and unknown items both count');
-      expect(c.unattendedLine, 'Unattended hours: 23:00 — 06:30');
+      expect(c.unattendedLine(_en), 'Unattended hours: 23:00 — 06:30');
       expect(
-        c.alarmLine,
+        c.alarmLine(_en),
         'Alarm device: macbook-bedroom.local (alarm sound on)',
       );
     },
@@ -88,14 +93,36 @@ void main() {
       'all_good': false,
     })!;
     expect(c.hasFailure, isTrue);
-    expect(c.unattendedLine, contains('astronomical darkness'));
+    expect(c.unattendedLine(_en), contains('astronomical darkness'));
     expect(
-      c.alarmLine,
+      c.alarmLine(_en),
       'Alarm device: macbook-bedroom.local — alarm sound is OFF',
     );
     expect(
-      PreflightChecklist.fromJson({...wire, 'alarm_device': null})!.alarmLine,
+      PreflightChecklist.fromJson({...wire, 'alarm_device': null})!.alarmLine(_en),
       'Alarm device: no client connected',
+    );
+  });
+
+  test('the unattended and alarm lines read in Brazilian Portuguese (#1751)', () {
+    PreflightChecklist night(Map<String, dynamic> changes) =>
+        PreflightChecklist.fromJson({...wire, ...changes})!;
+    expect(night({}).unattendedLine(_pt), 'Horas sem supervisão: 23:00 — 06:30');
+    expect(
+      night({'unattended_window_source': 'sun'}).unattendedLine(_pt),
+      'Horas sem supervisão: escuridão astronômica (o sol decide)',
+    );
+    expect(
+      night({}).alarmLine(_pt),
+      'Aparelho do alarme: macbook-bedroom.local (som do alarme ligado)',
+    );
+    expect(
+      night({'alarm_sound_enabled': false}).alarmLine(_pt),
+      'Aparelho do alarme: macbook-bedroom.local — o som do alarme está DESLIGADO',
+    );
+    expect(
+      night({'alarm_device': null}).alarmLine(_pt),
+      'Aparelho do alarme: nenhum cliente conectado',
     );
   });
 

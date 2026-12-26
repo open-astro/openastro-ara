@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../helpers/fake_box.dart' show suiteSample;
 import '../support/fake_section_rig.dart' show rigDefaults, rigStorage;
 import '../support/guide_log_text.dart';
 
@@ -62,7 +63,29 @@ const _guideLog = 'PHD2_GuideLog_2026-10-03_205800.txt';
 Map<String, Object?> rigAnswers() {
   final now = DateTime.now().toUtc();
   final stamp = now.toIso8601String();
+  Map<String, Object?> alpaca(Object? value) => {
+    'Value': value,
+    'ErrorNumber': 0,
+    'ErrorMessage': '',
+  };
   return {
+    // Its AlpacaBridge: everything is up to date, looked up just now.
+    '/management/v1/description': alpaca({
+      'Manufacturer': 'OpenAstro.net',
+      'ClockSynchronized': true,
+      'SyncSystemClockFromClients': true,
+    }),
+    '/management/v1/suite/status': alpaca({
+      ...suiteSample('up_to_date'),
+      'CheckedAt': now.millisecondsSinceEpoch ~/ 1000,
+    }),
+    '/management/v1/update/status': alpaca({
+      'InstalledVersion': '7.2.0',
+      'UpdateAvailable': false,
+      'RigBusy': null,
+      'Installer': {'State': 'idle'},
+    }),
+    '/api/v1/server/busy': {'busy': false, 'reason': null},
     for (final MapEntry(:key, :value) in rigDefaults.entries)
       '/api/v1/profile/$key': value,
     '/api/v1/profile/storage': rigStorage,
@@ -374,6 +397,7 @@ Map<String, Object?> rigAnswers() {
     '/api/v1/notifications': {'items': <Object?>[], 'has_more': false},
     '/api/v1/faults': {'items': <Object?>[], 'has_more': false},
     '/api/v1/server/info': {'server_uuid': 'rig', 'version': '1.0.0'},
+    '/api/v1/server/state': {'pending_restart': null},
     '/api/v1/end-night/status': {
       'state': 'idle',
       'run_id': null,

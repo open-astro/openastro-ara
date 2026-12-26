@@ -14,6 +14,7 @@
 
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.SequenceItem.Camera;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.Server.Services.Equipment;
@@ -74,12 +75,17 @@ namespace OpenAstroAra.Test {
         [Test]
         public void Control_ops_do_not_throw() {
             var m = new HeadlessCameraMediator();
-            Assert.DoesNotThrow(() => m.SetUSBLimit(40));
-            Assert.DoesNotThrow(() => m.SetReadoutMode(0));
-            Assert.DoesNotThrow(() => m.SetReadoutModeForNormalImages(1));
             Assert.DoesNotThrow(() => m.SetBinning(2, 2));
-            Assert.DoesNotThrow(() => m.SetDewHeater(true));
             Assert.DoesNotThrow(() => m.AbortExposure());
+        }
+
+        [Test]
+        public async Task Writes_are_refused_as_not_connected() {
+            var m = new HeadlessCameraMediator();
+            foreach (var write in new Func<Task>[] { () => m.SetReadoutMode(0, CancellationToken.None), () => m.SetDewHeater(true, CancellationToken.None) }) {
+                var ex = await Assert.ThrowsAsync<EquipmentRefusedException>(() => write());
+                Assert.That(ex!.Cause, Is.EqualTo(EquipmentRefusalCause.NotConnected));
+            }
         }
 
         // Exposure-producing members have no honest headless sentinel and

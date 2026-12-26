@@ -473,8 +473,7 @@ class _RunAutofocusRowState extends ConsumerState<_RunAutofocusRow> {
       setState(() {
         _running = false;
         _lastFailed = true;
-        _result =
-            'Could not run autofocus: check the connection and try again.';
+        _result = failureReason(context.l10n, e);
       });
       debugPrint('[autofocus] run failed: $e');
     }

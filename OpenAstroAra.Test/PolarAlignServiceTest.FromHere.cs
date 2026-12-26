@@ -39,6 +39,11 @@ namespace OpenAstroAra.Test {
 
         private static readonly double[] ThreeRepeatsAndBack = { -10.0, -10.0, 10.0, 10.0, -10.0, -10.0, 10.0, 10.0 };
 
+        /// <summary>A clock the routine's timed turns move, for <see cref="GemHere"/>: it starts now, because the mount is
+        /// placed under the sky of now. The position check reads the hour angle from the time of the mount's reading, so a
+        /// fixed date put the scope at another hour angle, and the check could not tell the pier side for half of each day.</summary>
+        private static ManualMountClock ClockFromNow() => new(DateTimeOffset.UtcNow) { AutoAdvance = true };
+
         /// <summary>A counterweight-down mount pointed at (<paramref name="haHours"/>, <paramref name="decDeg"/>) that can find
         /// Home and is not there, in real time unless <paramref name="clock"/> says otherwise, its sidereal time the site's now.</summary>
         private static FakeGemMount GemHere(double haHours, double decDeg, TimeProvider? clock = null) {
@@ -72,7 +77,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_start_from_here_away_from_Home_never_goes_Home_and_its_verify_turns_back_the_way_it_came() {
-            var mount = GemHere(-2.0, 30.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
+            var mount = GemHere(-2.0, 30.0, ClockFromNow()); // no real time: a busy machine stops a motor late
             var ws = new WsRecorder();
             var store = TenDegreeStore();
             using var svc = NewHereService(mount, ws, store);
@@ -96,7 +101,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_named_start_mode_is_remembered_and_a_start_that_names_none_uses_it() {
-            var mount = GemHere(-2.0, 30.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
+            var mount = GemHere(-2.0, 30.0, ClockFromNow()); // no real time: a busy machine stops a motor late
             var ws = new WsRecorder();
             var store = TenDegreeStore();
             using var svc = NewHereService(mount, ws, store);
@@ -133,7 +138,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_repeat_test_from_here_alternates_its_turns_and_turns_an_odd_count_back_without_Home() {
-            var mount = GemHere(-2.0, 30.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
+            var mount = GemHere(-2.0, 30.0, ClockFromNow()); // no real time: a busy machine stops a motor late
             var ws = new WsRecorder();
             using var svc = NewHereService(mount, ws, TenDegreeStore());
 
@@ -149,7 +154,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task From_here_an_unverified_position_is_checked_by_the_first_solve_and_trusted_before_any_turn() {
-            var mount = GemHere(-2.0, 30.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
+            var mount = GemHere(-2.0, 30.0, ClockFromNow()); // no real time: a busy machine stops a motor late
             mount.PositionUnverifiedReason = MountPoseTrust.StopUnconfirmed;
             var ws = new WsRecorder();
             var store = TenDegreeStore();
@@ -187,7 +192,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task From_here_a_first_solve_a_few_degrees_from_a_trusted_mount_reading_still_turns() {
             // 2026-12-18 rig: the first solve was 2.0° from the mount's reading, which a mount off the pole points off by
-            var mount = GemHere(-2.0, 30.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
+            var mount = GemHere(-2.0, 30.0, ClockFromNow()); // no real time: a busy machine stops a motor late
             var ws = new WsRecorder();
             using var svc = NewHereService(mount, ws, TenDegreeStore(), solver: new OffSkySolver(mount, 3.0));
 

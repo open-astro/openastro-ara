@@ -63,6 +63,10 @@ abstract class SimpleScreen {
   /// The shutter button.
   Widget get shutter;
 
+  /// The words in the middle before the first picture: what a tap on [shutter]
+  /// does now. Null while that already runs, or when there is nothing to start.
+  String? hint(BuildContext context, WidgetRef ref);
+
   /// The settings chip's caption.
   String caption(BuildContext context, WidgetRef ref);
 

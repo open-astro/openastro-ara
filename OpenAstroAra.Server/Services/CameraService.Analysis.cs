@@ -176,16 +176,8 @@ public sealed partial class CameraService : IAnalysisFrameSource {
 
         // Same gate discipline as the sequencer capture path (CaptureImage): WAIT for an in-flight
         // capture rather than fail — an AF sweep runs inside sequences and must queue behind a
-        // manual snapshot, not abort the run. Same leak ceiling + message too.
-        var gateDeadline = DateTimeOffset.UtcNow + CaptureGateMaxWait;
-        while (Interlocked.CompareExchange(ref _captureInFlight, 1, 0) != 0) {
-            ct.ThrowIfCancellationRequested();
-            if (DateTimeOffset.UtcNow >= gateDeadline) {
-                throw new TimeoutException(
-                    $"timed out after {CaptureGateMaxWait.TotalMinutes:0} min waiting for an in-progress capture to release the camera. Likely a manual capture running a very long exposure or a download stalled on a slow bridge; check the daemon log for an active capture. If none is running the in-flight gate is stuck and the daemon must be restarted to clear it — a reconnect does not reset the gate.");
-            }
-            await Task.Delay(CaptureGatePollInterval, ct).ConfigureAwait(false);
-        }
+        // manual snapshot, not abort the run.
+        await WaitForCaptureGateAsync(ct).ConfigureAwait(false);
         try {
             // Re-snapshot under the gate — a disconnect/reconnect during the queue wait can
             // supersede the client grabbed above (same rationale as CaptureImage).

@@ -159,7 +159,7 @@ public sealed partial class SequencerService {
         if (!run.TryClaimResumeRefinement()) {
             return true; // a second tap: the first one's task owns the gate
         }
-        if (!run.TryTransition(SequenceRunState.PausedAwaitingUser, SequenceRunState.Running)) {
+        if (!TakeOnForUser(run, SequenceRunState.PausedAwaitingUser)) {
             run.ReleaseResumeRefinementClaim();
             return false; // a Stop or Abort got in first
         }
@@ -217,7 +217,7 @@ public sealed partial class SequencerService {
         if (!run.TryClaimResumeRefinement()) {
             return true; // a second tap: the first one's task owns the gate
         }
-        if (!run.TryTransition(SequenceRunState.PausedAwaitingUser, SequenceRunState.Running)) {
+        if (!TakeOnForUser(run, SequenceRunState.PausedAwaitingUser)) {
             run.ReleaseResumeRefinementClaim();
             return false; // a Stop or Abort got in first
         }
@@ -303,7 +303,7 @@ public sealed partial class SequencerService {
         if (!run.TryClaimResumeRefinement()) {
             return true; // a second tap: the first one's task owns the gate
         }
-        if (!run.TryTransition(SequenceRunState.PausedAwaitingUser, SequenceRunState.Running)) {
+        if (!TakeOnForUser(run, SequenceRunState.PausedAwaitingUser)) {
             run.ReleaseResumeRefinementClaim();
             return false; // a Stop or Abort got in first
         }
@@ -387,15 +387,15 @@ public sealed partial class SequencerService {
         return false;
     }
 
-    /// <summary>The mount's stop count (Stop Mount, Emergency Stop, a park, a Find Home) when the run paused; null when
-    /// the mount service gives none.</summary>
+    /// <summary>The mount's stop count (Stop Mount, Emergency Stop, a park, a Find Home) now, noted when a run pauses; null
+    /// when the mount service gives none.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Runs on the engine thread at the pause: a resolver fault leaves the count unknown, which Resume reads as 'nothing since'. Log-and-recover boundary.")]
-    private void NoteMountStopsAtPause(RunState run) {
+    private long? MountStopsNow() {
         try {
-            run.MountStopsAtPause = (_telescopeResolver?.Invoke() as IMountMotionControl)?.AbortEpoch;
+            return (_telescopeResolver?.Invoke() as IMountMotionControl)?.AbortEpoch;
         } catch (Exception) {
-            run.MountStopsAtPause = null;
+            return null;
         }
     }
 
@@ -580,23 +580,12 @@ public sealed partial class SequencerService {
                 : StillParked(mount) ? "The mount is still parked"
                 : await RestAgainAsync(mount).ConfigureAwait(false);
             if (failure != MountStoppedFailure && recovery.RestIfItFails) {
-                NoteMountStopsAtPause(run); // the park just sent is the flip's own rest again
+                run.MountStopsAtPause = MountStopsNow(); // the park just sent is the flip's own rest again
             }
             var aim = recovery.Target is null ? "get the mount ready for the next target" : "bring the mount back to the target";
             var line = $"Resume could not {aim}: {failure}. {rest}. Check the mount, then press Resume";
-            // The state goes back before the claim is released: a second tap in between must find
-            // either this task holding the gate or a paused run, never a free gate on a mount at rest.
-            // The alert comes last, after the claim: the next tap never waits on the notification store.
-            var pausedAgain = run.TryTransition(SequenceRunState.Running, SequenceRunState.PausedAwaitingUser);
-            if (pausedAgain) {
-                run.Gate.RequestPause(OpenAstroAra.Sequencer.Utility.PauseKind.AwaitingUser); // the claim had settled the kind
-                run.SetDescription(line);
-                _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
-                WriteCheckpointIfOwner(run, id);
-                _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
-            }
-            run.ReleaseResumeRefinementClaim();
-            if (pausedAgain) {
+            if (run.PauseAgainAfterRecovery(line)) {
+                AnnouncePause(id, run, needsUser: true);
                 await NotifyFlipResumeAsync(NotificationSeverity.Critical, FlipHoldTitle, line + ".").ConfigureAwait(false);
             }
             return;

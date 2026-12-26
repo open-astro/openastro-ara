@@ -23,6 +23,64 @@ namespace {
 // the UI thread); the page then caps its backing resolution on large views.
 bool g_heavy_compositing = false;
 
+// The sky's container: a GtkBin whose GdkWindow is a Wayland subsurface of the
+// app window. Since Flutter 3.50 FlView presents on a subsurface of its own,
+// which the compositor stacks above everything GTK paints into the toplevel,
+// so a client-side overlay is hidden behind it. A sibling subsurface made
+// later stacks above Flutter's. GtkPopover makes its window the same way.
+struct AraSkySurface {
+  GtkBin parent_instance;
+};
+struct AraSkySurfaceClass {
+  GtkBinClass parent_class;
+};
+
+G_DEFINE_TYPE(AraSkySurface, ara_sky_surface, GTK_TYPE_BIN)
+
+void ara_sky_surface_realize(GtkWidget* widget) {
+  GtkAllocation allocation;
+  gtk_widget_get_allocation(widget, &allocation);
+  GdkWindowAttr attributes = {};
+  attributes.window_type = GDK_WINDOW_SUBSURFACE;
+  attributes.wclass = GDK_INPUT_OUTPUT;
+  attributes.width = MAX(allocation.width, 1);
+  attributes.height = MAX(allocation.height, 1);
+  attributes.visual = gtk_widget_get_visual(widget);
+  attributes.event_mask = gtk_widget_get_events(widget) | GDK_EXPOSURE_MASK;
+  GdkWindow* window =
+      gdk_window_new(gdk_screen_get_root_window(gtk_widget_get_screen(widget)),
+                     &attributes, GDK_WA_VISUAL);
+  gdk_window_set_transient_for(
+      window, gtk_widget_get_window(gtk_widget_get_toplevel(widget)));
+  gtk_widget_set_window(widget, window);
+  gtk_widget_register_window(widget, window);
+  gtk_widget_set_realized(widget, TRUE);
+}
+
+void ara_sky_surface_size_allocate(GtkWidget* widget,
+                                   GtkAllocation* allocation) {
+  gtk_widget_set_allocation(widget, allocation);
+  if (gtk_widget_get_realized(widget)) {
+    gdk_window_resize(gtk_widget_get_window(widget), MAX(allocation->width, 1),
+                      MAX(allocation->height, 1));
+  }
+  GtkWidget* child = gtk_bin_get_child(GTK_BIN(widget));
+  if (child != nullptr) {
+    // The child is inside this widget's own window.
+    GtkAllocation inside = {0, 0, allocation->width, allocation->height};
+    gtk_widget_size_allocate(child, &inside);
+  }
+}
+
+void ara_sky_surface_class_init(AraSkySurfaceClass* klass) {
+  GTK_WIDGET_CLASS(klass)->realize = ara_sky_surface_realize;
+  GTK_WIDGET_CLASS(klass)->size_allocate = ara_sky_surface_size_allocate;
+}
+
+void ara_sky_surface_init(AraSkySurface* self) {
+  gtk_widget_set_has_window(GTK_WIDGET(self), TRUE);
+}
+
 // Method channel name — must match lib/services/planetarium_overlay.dart.
 const char* kChannelName = "org.openastro.openastroara/planetarium";
 
@@ -34,9 +92,8 @@ struct OverlayState {
   // crucially, no WebKit GL surface exists until the user actually opens
   // Planning (mirrors webview_all's "GL only inits when a webview is created").
   WebKitWebView* webview = nullptr;
-  // The positioned overlay child: a windowed GtkEventBox wrapping the webview.
-  // It stays a client-side GdkWindow; GtkOverlay draw order stacks it above
-  // FlView (#1200). The runner is Wayland-only (#1201).
+  // The positioned overlay child: an AraSkySurface wrapping the webview. The
+  // runner is Wayland-only (#1201).
   GtkWidget* webview_widget = nullptr;
   // Target rect in logical (GTK) pixels, relative to the FlView origin. Flutter
   // logical pixels and GTK widget coordinates share the same scale factor on a
@@ -102,13 +159,37 @@ gboolean on_get_child_position(GtkOverlay* overlay,
   return TRUE;
 }
 
+// Moves the sky's subsurface to the stored rect. Its position is relative to
+// the toplevel's surface, which includes the shadow and the header bar, and
+// takes effect when the toplevel is next committed, hence the redraw.
+void place_surface(OverlayState* state) {
+  if (state->webview_widget == nullptr || !state->has_rect) return;
+  GdkWindow* window = gtk_widget_get_window(state->webview_widget);
+  if (window == nullptr) return;
+  GtkWidget* overlay = GTK_WIDGET(state->overlay);
+  GtkWidget* toplevel = gtk_widget_get_toplevel(overlay);
+  gint x = 0, y = 0;
+  if (!gtk_widget_translate_coordinates(overlay, toplevel, state->rect.x,
+                                        state->rect.y, &x, &y)) {
+    return;
+  }
+  gdk_window_move(window, x, y);
+  gtk_widget_queue_draw(toplevel);
+}
+
+// Maximising drops the window's shadow, which moves the overlay in the
+// toplevel without Dart pushing new bounds.
+void overlay_allocated_cb(GtkWidget* widget, GdkRectangle* allocation,
+                          gpointer user_data) {
+  (void)widget;
+  (void)allocation;
+  place_surface(static_cast<OverlayState*>(user_data));
+}
+
 void apply_visibility(OverlayState* state) {
   if (state->webview_widget == nullptr) return;
   if (state->visible && state->has_rect) {
-    // Only raise on a genuine hidden→visible transition, not on every
-    // setBounds() resize/DPI tick. The window is client-side, so this only
-    // reorders GDK's child list; the visible stacking comes from GtkOverlay
-    // draw order (#1200). Kept so the child list matches the draw order.
+    place_surface(state);
     gboolean was_visible = gtk_widget_get_visible(state->webview_widget);
     gtk_widget_show(state->webview_widget);
     if (!was_visible) {
@@ -120,8 +201,6 @@ void apply_visibility(OverlayState* state) {
       gtk_widget_set_size_request(state->webview_widget, state->rect.width,
                                   state->rect.height);
       gtk_widget_queue_resize(GTK_WIDGET(state->overlay));
-      GdkWindow* window = gtk_widget_get_window(state->webview_widget);
-      if (window != nullptr) gdk_window_raise(window);
     }
   } else {
     gtk_widget_hide(state->webview_widget);
@@ -513,46 +592,39 @@ void ensure_webview(OverlayState* state) {
   // Touchpad pinch: see pinch_event_cb.
   g_signal_connect(state->webview, "event", G_CALLBACK(pinch_event_cb), state);
 
-  // Wrap the webview in a windowed GtkEventBox: the event box owns a
-  // client-side GdkWindow that GtkOverlay draw order stacks above FlView (the
-  // webview itself is windowless and would otherwise draw into the toplevel
-  // surface Flutter overpaints).
-  GtkWidget* event_box = gtk_event_box_new();
-  gtk_event_box_set_visible_window(GTK_EVENT_BOX(event_box), TRUE);
-  gtk_widget_set_can_focus(event_box, FALSE);
-  // The overlay owns the event box: a normal window close destroys it before
+  // The webview draws into its container's own subsurface, above Flutter's.
+  GtkWidget* sky_surface =
+      GTK_WIDGET(g_object_new(ara_sky_surface_get_type(), nullptr));
+  gtk_widget_set_can_focus(sky_surface, FALSE);
+  // The overlay owns the container: a normal window close destroys it before
   // GApplication::shutdown runs, so drop our pointers then and
   // planetarium_overlay_shutdown becomes a no-op instead of a use-after-free.
-  g_signal_connect(event_box, "destroy", G_CALLBACK(webview_widget_destroyed_cb),
+  g_signal_connect(sky_surface, "destroy", G_CALLBACK(webview_widget_destroyed_cb),
                    state);
-  gtk_container_add(GTK_CONTAINER(event_box), GTK_WIDGET(state->webview));
-  state->webview_widget = event_box;
-  g_signal_connect(event_box, "size-allocate", G_CALLBACK(webview_allocated_cb),
+  gtk_container_add(GTK_CONTAINER(sky_surface), GTK_WIDGET(state->webview));
+  state->webview_widget = sky_surface;
+  g_signal_connect(sky_surface, "size-allocate", G_CALLBACK(webview_allocated_cb),
                    nullptr);
 
   // get-child-position drives the geometry; alignment just keeps GTK from
   // stretching the child before our handler runs.
-  gtk_widget_set_halign(event_box, GTK_ALIGN_START);
-  gtk_widget_set_valign(event_box, GTK_ALIGN_START);
-  gtk_overlay_add_overlay(state->overlay, event_box);
+  gtk_widget_set_halign(sky_surface, GTK_ALIGN_START);
+  gtk_widget_set_valign(sky_surface, GTK_ALIGN_START);
+  gtk_overlay_add_overlay(state->overlay, sky_surface);
   // The webview must receive clicks/scroll (clickable stars, pan/zoom), so it
   // is NOT pass-through; events inside its rect go to WebKit, everything outside
   // falls through to Flutter.
-  gtk_overlay_set_overlay_pass_through(state->overlay, event_box, FALSE);
+  gtk_overlay_set_overlay_pass_through(state->overlay, sky_surface, FALSE);
 
-  // The webview child must be visible so it maps when the event box maps.
+  // The webview child must be visible so it maps when the container maps.
   gtk_widget_show(GTK_WIDGET(state->webview));
-  // Force the event box's GdkWindow into existence NOW (synchronously).
+  // Force the container's GdkWindow into existence NOW (synchronously).
   // Relying on the async show→map→realize cycle didn't work: hiding the
   // child before it kept Planning hidden races the realize.
-  gtk_widget_realize(event_box);
-  // #1200: never gdk_window_ensure_native() here. On GDK3's Wayland backend a
-  // "native" child window is not a subsurface — it becomes a parentless
-  // xdg_toplevel that never receives a buffer, so the overlay is silently
-  // invisible (verified with WAYLAND_DEBUG=client on KDE Plasma). The event
-  // box stays client-side and GtkOverlay's draw order paints it after FlView.
-  // (The X11 native-subwindow path went with X11 support, #1201.)
-  g_message("planetarium_overlay: Wayland display, using client-side overlay");
+  gtk_widget_realize(sky_surface);
+  // #1200: never gdk_window_ensure_native() here. On GDK3's Wayland backend it
+  // makes a parentless xdg_toplevel that never receives a buffer.
+  g_message("planetarium_overlay: Wayland display, using a subsurface");
   // Keep it unmapped until Dart pushes bounds and Planning is the active tab.
   apply_visibility(state);
 }
@@ -674,6 +746,8 @@ void planetarium_overlay_register(GtkOverlay* overlay,
   state->overlay = overlay;
   g_signal_connect(overlay, "get-child-position",
                    G_CALLBACK(on_get_child_position), state);
+  g_signal_connect_after(overlay, "size-allocate",
+                         G_CALLBACK(overlay_allocated_cb), state);
 
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   // The channel lives for the whole process (one window, one planetarium); it is

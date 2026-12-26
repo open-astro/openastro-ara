@@ -27,8 +27,8 @@ namespace OpenAstroAra.Test {
     public class RigBusyTest {
 
         /// <summary>An idle rig over fakes; each test makes one thing busy.</summary>
-        private sealed class Rig {
-            public readonly RigOccupancy Occupancy = new();
+        internal sealed class Rig {
+            public readonly RigOccupancy Occupancy;
             public readonly Mock<ICameraService> Camera = new();
             public readonly Mock<IGuideCameraPort> Guider = new();
             public readonly Mock<ITelescopeService> Telescope = new();
@@ -36,15 +36,18 @@ namespace OpenAstroAra.Test {
             public bool CalibrationBuild;
             public readonly Mock<IStorageDeviceService> Storage = new();
 
-            public Rig() {
+            public Rig(RigOccupancy? occupancy = null) {
+                Occupancy = occupancy ?? new();
                 Camera.Setup(c => c.IsFreeToCapture(It.IsAny<object>())).Returns(true);
                 Mount("idle");
             }
 
             public void Mount(string? state) => Telescope.SetupGet(t => t.MotionReading).Returns(new MountMotionReading(state, Unknown: false));
 
-            public ServerBusyDto Read(ITelescopeService? mount = null) =>
-                new RigBusy(Occupancy, Camera.Object, Guider.Object, () => CalibrationBuild, mount ?? Telescope.Object, Update.Object, Storage.Object).Read();
+            public RigBusy Check(ITelescopeService? mount = null) =>
+                new(Occupancy, Camera.Object, Guider.Object, () => CalibrationBuild, mount ?? Telescope.Object, Update.Object, Storage.Object);
+
+            public ServerBusyDto Read(ITelescopeService? mount = null) => Check(mount).Read();
         }
 
         private static readonly ServerBusyDto Idle = new(false, null);
@@ -204,6 +207,21 @@ namespace OpenAstroAra.Test {
             rig.Mount("tracking");
             Assert.That(rig.Read(), Is.EqualTo(Busy("tracking")));
             Assert.That(rig.Occupancy.Holder(), Is.Null);
+        }
+
+        // It does not end by itself, and the mount tracks on for the seconds that the daemon is away.
+        [Test]
+        public void A_mount_that_only_tracks_does_not_hold_a_restart() {
+            var rig = new Rig();
+            rig.Mount("tracking");
+            Assert.That(rig.Check().HoldsRestart(), Is.False);
+        }
+
+        [Test]
+        public void A_tracking_mount_whose_slewing_cannot_be_read_holds_a_restart() {
+            var rig = new Rig();
+            rig.Telescope.SetupGet(t => t.MotionReading).Returns(new MountMotionReading("tracking", Unknown: true));
+            Assert.That(rig.Check().HoldsRestart(), Is.True);
         }
 
         [Test]

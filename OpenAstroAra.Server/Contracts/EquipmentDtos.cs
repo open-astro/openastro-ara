@@ -797,7 +797,8 @@ public sealed record GuidingAssistantApplyResultDto(IReadOnlyList<string> Applie
 /// uncertainty is more than 2′ above <c>AlignErrorArcmin</c> (#1731). <c>AlignErrorArcmin</c> is the last
 /// Polar Align result in the 12 h before, for comparison. <c>AboveAlign</c> (#2072) is that second rule on its own:
 /// the two numbers disagree (Dec lost motion inflated the guiding figure, or the mount shifted or the alignment was
-/// wrong); null with no Polar Align result to compare. Hour angle / Dec are the mount's at the end.
+/// wrong); null with no Polar Align result to compare. Stored with the row (<c>pa_residuals.above_align</c>, #2103), so a
+/// listed row carries the verdict given live; null on a row stored before it. Hour angle / Dec are the mount's at the end.
 /// <c>AlignSigmaArcmin</c> (#2072) is that Polar Align result's own 1σ; with it, the two disagree when the value is
 /// above the result by more than twice their combined 1σ, √(<c>UncertaintyArcmin</c>² + <c>AlignSigmaArcmin</c>²)
 /// (without it, an older row, the fixed 2′ margin stands in for the result's error). Stored with the row

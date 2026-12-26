@@ -41,8 +41,9 @@ class PaResidual {
   final String? reason;
 
   /// #2072 the daemon's own call that this figure disagrees with
-  /// [alignErrorArcmin] (`above_align`); null from an older daemon, a stored
-  /// row, or with no Polar Align result to compare.
+  /// [alignErrorArcmin] (`above_align`, kept with a stored row too); null from
+  /// an older daemon, a row stored before it (#2103), or with no Polar Align
+  /// result to compare.
   final bool? aboveAlignFlag;
 
   /// #2072 the star did not answer the Dec pulses (`dec_pulses_unanswered`):
@@ -80,9 +81,9 @@ class PaResidual {
 
   /// #1731 / #2072 — the lower bound sits past the total error Polar Align
   /// measured: the two numbers disagree. The daemon's `above_align` decides;
-  /// without it (an older daemon, a stored row) the same rule is applied here:
-  /// with Align's own 1σ, the value more than twice their combined 1σ above
-  /// Align; without it, the value less 2σ more than
+  /// without it (an older daemon, a row stored before it, #2103) the same rule
+  /// is applied here: with Align's own 1σ, the value more than twice their
+  /// combined 1σ above Align; without it, the value less 2σ more than
   /// [alignDisagreementMarginArcmin] above Align.
   bool get aboveAlign {
     if (backlash) return false; // the daemon sends no verdict: the figure says nothing about the alignment
@@ -100,7 +101,8 @@ class PaResidual {
   }
 
   /// The daemon's margin for Polar Align's own error
-  /// (`GuiderService.AlignDisagreementMarginArcmin`).
+  /// (`GuiderService.AlignDisagreementMarginArcmin`). Used only for a residual
+  /// with neither the daemon's verdict nor Align's own 1σ.
   static const alignDisagreementMarginArcmin = 2.0;
 
   /// Null for `{status: "idle"}` (nothing measured) or an unreadable payload.
