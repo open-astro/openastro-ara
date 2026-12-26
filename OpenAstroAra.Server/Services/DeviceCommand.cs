@@ -92,7 +92,8 @@ internal sealed record DeviceCommandWatch(
 /// moves, or the reading is missing or not to be trusted. Null is never "at rest" (rule 6).
 /// <see cref="HasMoved"/>: whether two places differ by more than noise. <see cref="Clock"/> stamps the readings.
 /// At rest: the same place for <see cref="StillFor"/>, and never within <see cref="NotBefore"/> of the last stop. A stop is
-/// sent again after <see cref="NotBefore"/>, <see cref="Sends"/> times in all.</summary>
+/// sent again after <see cref="NotBefore"/>, <see cref="Sends"/> times in all, and once more when the move's own call
+/// comes back only after them.</summary>
 internal sealed record DeviceCommandStop(
     Func<bool> HasDevice,
     Func<Func<bool, bool>, DeviceCommandStopTurn> Turn,
