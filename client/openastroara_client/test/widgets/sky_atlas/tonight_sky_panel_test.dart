@@ -374,7 +374,15 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.text("The run is ending; this target can't join it."), findsOneWidget);
+    final why = find.text(
+      "The run is ending; this target can't join it. "
+      'To image again, stop the run, then start a new plan.',
+    );
+    expect(why, findsOneWidget);
+    for (final seconds in [1, 6, 1]) {
+      await tester.pump(Duration(seconds: seconds)); // it opens, stays, would close
+    }
+    expect(why, findsOneWidget, reason: 'two sentences take longer to read than 4 seconds');
     expect(client.createdName, isNull);
     expect(client.updatedId, isNull);
     expect(container.read(selectedSequenceIdProvider), 'seq-open');

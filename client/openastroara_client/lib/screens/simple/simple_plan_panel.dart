@@ -3179,12 +3179,7 @@ class _RunError extends ConsumerWidget {
       // A pre-flight refusal; a rig failure went out as a pill, and only the
       // storage hint stays here.
       if (run.error case final error?)
-        Text(
-          error,
-          style: kSimpleText.copyWith(color: AraColors.errorText),
-          maxLines: 4,
-          overflow: TextOverflow.ellipsis,
-        ),
+        Text(error, style: kSimpleText.copyWith(color: AraColors.errorText)),
       if (run.noStorage)
         TextButton(
           onPressed: () {

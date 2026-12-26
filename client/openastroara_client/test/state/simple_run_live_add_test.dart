@@ -98,6 +98,9 @@ class _Seq implements SequenceClient {
   /// has no plan yet, so it refuses (409) a target.
   int startingAnswers = 0;
 
+  /// The link drops as the Flats block is on its way.
+  bool losesFlats = false;
+
   /// The run comes to the next block when the one before it is removed.
   bool overtakes = true;
 
@@ -115,14 +118,16 @@ class _Seq implements SequenceClient {
     for (final c in childrenOf(bodies['queue']!)) c['Name'],
   ];
 
+  Never _noAnswer() => throw DioException.connectionError(
+    requestOptions: RequestOptions(path: '/run'),
+    reason: 'no route',
+  );
+
   @override
   Future<SequenceRunStateInfo?> getRunState(String id) async {
     if (down || lostAnswers > 0) {
       if (lostAnswers > 0) lostAnswers--;
-      throw DioException.connectionError(
-        requestOptions: RequestOptions(path: '/run'),
-        reason: 'no route',
-      );
+      _noAnswer();
     }
     if (id != 'queue' || over) return null;
     if (startingAnswers > 0) {
@@ -163,6 +168,7 @@ class _Seq implements SequenceClient {
     required Map<String, dynamic> item,
   }) async {
     calls.add('add');
+    if (losesFlats && item['Name'] == kEndFlatsBlockName) _noAnswer();
     if (startingAnswers > 0) _refuse(409, _stillStarting);
     if (endsOnAdd) {
       over = true;
@@ -271,7 +277,8 @@ Future<ImagingRunResult?> _addInFull(ProviderContainer c) => createImagingRun(
 );
 
 const _stillStarting = 'the run is still starting — try again in a moment';
-const _ending = "The run is ending; this target can't join it.";
+const _ending = "The run is ending; this target can't join it. "
+    'To image again, stop the run, then start a new plan.';
 
 /// The refused target left nothing on the rig, and the queue that runs is still
 /// the one Plan shows: the shutter offers Pause, and Stop reaches it.
@@ -425,6 +432,48 @@ void main() {
     expect(seq.blocks, ['M31', kEndFlatsBlockName, kCalibrationBlockName]);
     expect(seq.blocks, before);
     expect(c.read(simpleRunProvider).targets.map((t) => t.name), seq.blocks);
+  });
+
+  test('Undo of the only target with End of night flats, and the flats get lost on the way: the target is back, and the message names the flats', () async {
+    final seq = _Seq(started: 0)..overtakes = false;
+    final c = await _rig(seq);
+    c.read(simpleRunPlanProvider.notifier).load(const [
+      FilterPlanStep(filterName: 'L', exposureSeconds: 120, frameCount: 30),
+    ]);
+    c.read(simpleRunFlatsProvider.notifier).set(SimpleTargetFlats.endOfNight);
+    final run = c.read(simpleRunProvider.notifier);
+    expect(await run.create(), isTrue);
+    final gone = c.read(simpleRunProvider).targets.first;
+    await run.remove(0);
+    seq.losesFlats = true;
+    expect(await run.restore(gone, 0), isTrue);
+    expect(seq.blocks, ['M31', kCalibrationBlockName]);
+    expect(c.read(simpleRunProvider).targets.map((t) => t.name), seq.blocks);
+    expect(
+      c.read(simpleMessagesProvider).single.title,
+      startsWith("Couldn't add the end-of-night flats — your rig didn't answer."),
+    );
+    expect(c.read(simpleRunProvider).busy, isFalse);
+  });
+
+  test('Undo after the run came to the next target: it is back after that one, in the list as on the rig', () async {
+    final seq = _Seq(started: 0)..overtakes = false;
+    final c = await _rig(seq);
+    final run = c.read(simpleRunProvider.notifier);
+    expect(await run.addMosaic(_mosaic), isTrue);
+    expect(await run.create(), isTrue);
+    expect(seq.blocks, ['M31 1/2', 'M31 2/2', 'M31', kCalibrationBlockName]);
+    final gone = c.read(simpleRunProvider).targets[1];
+    await run.remove(1);
+    seq.started = 2; // M31 images now
+    expect(await run.restore(gone, 1), isTrue);
+    expect(seq.blocks, ['M31 1/2', 'M31', 'M31 2/2', kCalibrationBlockName]);
+    expect(c.read(simpleRunProvider).targets.map((t) => t.name), seq.blocks);
+    expect(
+      c.read(simpleMessagesProvider).where((m) => m.kind == SimpleMessageKind.error),
+      isEmpty,
+    );
+    expect(c.read(simpleRunProvider).busy, isFalse);
   });
 
   test('Undo of a target that was added again meanwhile says so, and the queue holds it once', () async {

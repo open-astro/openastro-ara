@@ -2924,6 +2924,10 @@
   "@planActionPutBack": {
     "description": "Simple Mode queue, after Couldn't: Undo of a removed target failed"
   },
+  "planActionEndFlats": "add the end-of-night flats",
+  "@planActionEndFlats": {
+    "description": "Simple Mode queue, after Couldn't: Undo put the target back, but its end-of-night flats did not get on the rig"
+  },
   "planActionReorder": "reorder the queue",
   "@planActionReorder": {
     "description": "Simple Mode queue, after Couldn't"
@@ -2952,9 +2956,9 @@
   "@planActionStop": {
     "description": "Simple Mode shutter, after Couldn't"
   },
-  "planRunEnding": "The run is ending; this target can't join it.",
+  "planRunEnding": "The run is ending; this target can't join it. To image again, stop the run, then start a new plan.",
   "@planRunEnding": {
-    "description": "Plan sheet: Add to queue while the run is winding down (the rig refused the append)"
+    "description": "Both looks: a target added after the blocks that close the night have started (the rig refused it)"
   },
   "planQueueBusy": "The queue is still updating on the rig. Try again in a moment.",
   "@planQueueBusy": {

@@ -76,6 +76,7 @@ void showImagingRunFeedback(
     messenger.showSnackBar(
       SnackBar(
         content: Text(messenger.context.l10n.planRunEnding),
+        duration: const Duration(seconds: 8), // two sentences
         backgroundColor: AraColors.accentError,
       ),
     );

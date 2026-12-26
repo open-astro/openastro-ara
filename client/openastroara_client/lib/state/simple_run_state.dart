@@ -1589,8 +1589,11 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// container, not a widget's ref: the pill outlives the queue panel. False
   /// for the Flats and the Calibration block: they have no place in the sky,
   /// so what came back would be a target at 0h, 0°. False too, with the reason,
-  /// for a target that was added again meanwhile: one block per name.
+  /// for a target that was added again meanwhile: one block per name. Once the
+  /// rig has it, it is back: it stays where the add put it when the run came to
+  /// its old place meanwhile, and flats that did not follow are said.
   Future<bool> restore(SimpleTarget t, int at) async {
+    final api = ref.read(sequenceApiProvider);
     final id = state.sequenceId;
     if (id == null || state.busy || t.calibration || t.steps.isEmpty) return false;
     if (state.targets.any((q) => q.name == t.name)) {
@@ -1621,21 +1624,36 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         flatsAtNightEnd: t.flats == SimpleTargetFlats.endOfNight,
         guiding: t.guide,
       );
-      if (r == null) {
+      if (r == null || api == null) {
         throw StateError("the rig didn't take it back");
       }
-      // Never after the blocks that follow the targets.
-      final end = state.targets.indexWhere((q) => q.calibration);
-      final at2 = at.clamp(0, end < 0 ? state.targets.length : end);
-      if (at2 < state.targets.length) {
-        await _moveBefore(id, t.name, state.targets[at2].name);
+      // The add put it here: never after the blocks that follow the targets.
+      final others = state.targets;
+      final trailing = others.indexWhere((q) => q.calibration);
+      final end = trailing < 0 ? others.length : trailing;
+      final at2 = at.clamp(0, end);
+      try {
+        if (at2 < others.length) {
+          await _moveBefore(id, t.name, others[at2].name);
+        }
+        state = state.copyWith(targets: [...others]..insert(at2, t));
+      } catch (e) {
+        debugPrint('[simple] a target put back stays after the others: $e');
+        state = state.copyWith(targets: [...others]..insert(end, t));
+        state = state.copyWith(targets: await _asOnRig(api, id));
       }
-      state = state.copyWith(
-        targets: [...state.targets]..insert(at2, t),
-        busy: false,
-      );
+      state = state.copyWith(busy: false);
       // The last End of night target took the Flats block with it.
-      if (t.flats == SimpleTargetFlats.endOfNight) await _syncEndFlats();
+      if (t.flats == SimpleTargetFlats.endOfNight) {
+        try {
+          await _syncEndFlats();
+        } catch (e) {
+          _fail(
+            _why(e, (l) => l.planActionEndFlats),
+            undo: state.copyWith(targets: await _asOnRig(api, id)),
+          );
+        }
+      }
       return true;
     } catch (e) {
       _fail(_why(e, (l) => l.planActionPutBack));

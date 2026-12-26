@@ -382,6 +382,14 @@ final _rig = <Object>[
   skyModelCalibrationProvider.overrideWith(_NoSkyModel.new),
 ];
 
+/// A queue that refused the last target.
+class _Refused extends SimpleRunNotifier {
+  _Refused(this.why);
+  final String why;
+  @override
+  SimpleRun build() => SimpleRun(error: why);
+}
+
 Future<ProviderContainer> _pump(
   WidgetTester tester,
   _Seq seq,
@@ -2036,6 +2044,16 @@ void main() {
       expect(c.read(simpleRunProvider).targets.map((t) => t.name), ['M42', 'M31'], reason: 'moved, not copied');
       expect(seq.targets('seq-1'), ['M42', 'M31']);
       expect(seq.calls.last, 'start seq-1');
+    });
+
+    testWidgets('the refusal at the end of a run shows whole in Plan, in the longer language and large text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final why = lookupAppLocalizations(const Locale('pt', 'BR')).planRunEnding;
+      await _pump(tester, _Seq(), SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
+          overrides: [simpleRunProvider.overrideWith(() => _Refused(why))]);
+      expect(tester.renderObject<RenderParagraph>(find.text(why)).didExceedMaxLines, isFalse,
+          reason: 'how to image again is its last sentence');
     });
 
     testWidgets('Create and start creates the run and starts it, then closes the sheet', (tester) async {
