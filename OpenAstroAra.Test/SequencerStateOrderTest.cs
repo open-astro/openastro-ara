@@ -119,6 +119,8 @@ namespace OpenAstroAra.Test {
             public readonly SequencerService Svc;
             /// <summary>What a re-centre does; by default it works at once.</summary>
             public Func<Task<PlateSolveResult>> Centre = () => Task.FromResult(new PlateSolveResult { Success = true });
+            /// <summary>Runs in a Resume after the daemon has noted that the user is there, and before it takes the run on.</summary>
+            public Action DuringAResume = () => { };
             private int _centred;
 
             public int Centred => Volatile.Read(ref _centred);
@@ -143,7 +145,8 @@ namespace OpenAstroAra.Test {
                     .Returns(() => { Interlocked.Increment(ref _centred); return Centre(); });
                 Mount.Setup(m => m.GetInfo()).Returns(new OpenAstroAra.Equipment.Equipment.MyTelescope.TelescopeInfo { Connected = true });
                 Svc = new SequencerService(new SequenceBodyDeserializer(factory), Events, () => plan, checkpoint: null,
-                    unattendedShutdown: Shutdown, centeringResolver: () => centering.Object, telescopeResolver: () => Mount.Object);
+                    unattendedShutdown: Shutdown, centeringResolver: () => centering.Object, telescopeResolver: () => Mount.Object,
+                    telescopeServiceResolver: () => { DuringAResume(); return null; });
             }
 
             public SequenceRunState? State => Svc.GetRunStateAsync(Id, CancellationToken.None).GetAwaiter().GetResult()?.State;
@@ -238,13 +241,24 @@ namespace OpenAstroAra.Test {
             Assert.That(bench.Shutdown.IsCountingDown, Is.False, "the user is there: the clock of a rig nobody looks after must not run");
         }
 
-        // The clock starts after the state, so a Resume that follows the state at once has no clock to stop yet.
-        [Test]
-        public async Task A_Resume_just_before_the_shutdown_clock_starts_leaves_no_clock() {
+        // The clock starts after the state, so a Resume that follows the state at once has no clock to stop yet. It takes the
+        // run on before the clock starts, or only after that (it waits for the mount first).
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task A_Resume_just_before_the_shutdown_clock_starts_leaves_no_clock(bool takesTheRunOnLater) {
             using var bench = new Bench();
             await bench.StartAsync();
+            using var arrived = new ManualResetEventSlim();
+            if (takesTheRunOnLater) {
+                var told = bench.Events.OnNextPaused(() => Task.CompletedTask); // the clock is started before the event
+                bench.DuringAResume = () => {
+                    arrived.Set();
+                    told.Wait(Soon);
+                };
+            }
             bench.Shutdown.WaitFromMinutes = minutes => { // read as the clock is about to start
-                Assert.That(Task.Run(bench.ResumeAsync).Wait(Soon), Is.True);
+                var resume = Task.Run(bench.ResumeAsync);
+                Assert.That(takesTheRunOnLater ? arrived.Wait(Soon) : resume.Wait(Soon), Is.True);
                 return TimeSpan.FromMinutes(minutes);
             };
 

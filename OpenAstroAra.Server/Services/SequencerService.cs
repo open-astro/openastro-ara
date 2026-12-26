@@ -454,8 +454,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // token cancel win; a released gate is then harmless). Resume covers
             // BOTH paused flavors — a §58.12 awaiting-user pause is cleared by
             // the same explicit user command (that IS the user coming back).
-            if (run.TryTransition(SequenceRunState.Paused, SequenceRunState.Running)
-                || run.TryTransition(SequenceRunState.PausedAwaitingUser, SequenceRunState.Running)) {
+            if (TakeOnForUser(run, SequenceRunState.Paused) || TakeOnForUser(run, SequenceRunState.PausedAwaitingUser)) {
                 run.SetDescription(GuiderIsStarting(id) ? WaitsForGuiderDescription : ResumedDescription);
                 _ = EmitAsync(WsEventCatalog.SequenceResumed, id, run);
                 WriteCheckpointIfOwner(run, id);
@@ -478,6 +477,17 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             }
         }
         return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
+    }
+
+    /// <summary>The user's Resume takes a paused run on. It stops the unattended-shutdown clock again, not only when the tap
+    /// came in: the pause it answers may have started the clock since then. With the look at the state in
+    /// <see cref="AnnouncePause"/>, no clock is left on a run that goes on, whichever of the two is first.</summary>
+    private bool TakeOnForUser(RunState run, SequenceRunState from) {
+        if (!run.TryTransition(from, SequenceRunState.Running)) {
+            return false;
+        }
+        _unattendedShutdown?.NotifyUserActivity("sequencer.resume");
+        return true;
     }
 
     // How long a Resume waits for the mount to take the tracking-on write before the run goes on anyway.
@@ -559,7 +569,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         if (needsUser) {
             _unattendedShutdown?.NotifyRunPausedAwaitingUser(id, run.RunId);
             if (run.State == SequenceRunState.Running) {
-                // A Resume followed the state at once: it came before the clock, so it had none to stop.
+                // A Resume followed the state at once and took the run on before the clock was there to stop (TakeOnForUser).
                 _unattendedShutdown?.NotifyUserActivity("sequencer.resume");
             }
         }

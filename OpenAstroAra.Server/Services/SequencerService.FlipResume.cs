@@ -159,7 +159,7 @@ public sealed partial class SequencerService {
         if (!run.TryClaimResumeRefinement()) {
             return true; // a second tap: the first one's task owns the gate
         }
-        if (!run.TryTransition(SequenceRunState.PausedAwaitingUser, SequenceRunState.Running)) {
+        if (!TakeOnForUser(run, SequenceRunState.PausedAwaitingUser)) {
             run.ReleaseResumeRefinementClaim();
             return false; // a Stop or Abort got in first
         }
@@ -217,7 +217,7 @@ public sealed partial class SequencerService {
         if (!run.TryClaimResumeRefinement()) {
             return true; // a second tap: the first one's task owns the gate
         }
-        if (!run.TryTransition(SequenceRunState.PausedAwaitingUser, SequenceRunState.Running)) {
+        if (!TakeOnForUser(run, SequenceRunState.PausedAwaitingUser)) {
             run.ReleaseResumeRefinementClaim();
             return false; // a Stop or Abort got in first
         }
@@ -303,7 +303,7 @@ public sealed partial class SequencerService {
         if (!run.TryClaimResumeRefinement()) {
             return true; // a second tap: the first one's task owns the gate
         }
-        if (!run.TryTransition(SequenceRunState.PausedAwaitingUser, SequenceRunState.Running)) {
+        if (!TakeOnForUser(run, SequenceRunState.PausedAwaitingUser)) {
             run.ReleaseResumeRefinementClaim();
             return false; // a Stop or Abort got in first
         }
