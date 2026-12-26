@@ -638,9 +638,11 @@ namespace OpenAstroAra.Test {
             // The drop stopped guiding no run asked for. The run started since then has its own guiding steps.
             using var rig = new Rig();
             rig.Reaction.GuideCameraDropGrace = TimeSpan.FromSeconds(1);
-            var started = false;
-            IReadOnlyList<Guid> Active() => Volatile.Read(ref started) ? new List<Guid> { rig.RunId } : Array.Empty<Guid>();
-            rig.Sequencer.SetupGet(s => s.HasUnfinishedRun).Returns(() => Volatile.Read(ref started));
+            // The run starts as soon as the first look for a run has its answer: started from the test, it could still
+            // get into that answer.
+            var looks = 0;
+            IReadOnlyList<Guid> Active() => Interlocked.Increment(ref looks) == 1 ? Array.Empty<Guid>() : new List<Guid> { rig.RunId };
+            rig.Sequencer.SetupGet(s => s.HasUnfinishedRun).Returns(() => Volatile.Read(ref looks) > 0);
             rig.Sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Active);
             rig.Sequencer.Setup(s => s.PauseActiveRunsAsync(true, It.IsAny<CancellationToken>())).ReturnsAsync(Active);
             rig.Sequencer.Setup(s => s.PauseActiveRunsAsync(false, true, It.IsAny<CancellationToken>())).ReturnsAsync(Active);
@@ -655,8 +657,7 @@ namespace OpenAstroAra.Test {
             });
 
             await fake.BroadcastAsync(PhdEvents.EquipmentDisconnected()).ConfigureAwait(false);
-            Assert.That(await WaitUntilAsync(() => rig.Paused() == 1).ConfigureAwait(false), Is.True, "precondition: no run at the drop");
-            Volatile.Write(ref started, true);
+            Assert.That(await WaitUntilAsync(() => Volatile.Read(ref looks) >= 1).ConfigureAwait(false), Is.True, "precondition: no run at the drop");
             Assert.That(await WaitUntilAsync(() => rig.Titled("Guide camera dropped — sequence paused") == 1).ConfigureAwait(false), Is.True);
             await Task.Delay(300).ConfigureAwait(false); // several polls, with failed checks behind them
             Assert.That(rig.Titled(CameraStillTryingTitle), Is.Zero, "a second notice right after the first says nothing new");
