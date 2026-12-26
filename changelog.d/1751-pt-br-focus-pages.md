@@ -7,4 +7,5 @@
 ### Fixed (focus)
 
 - **The Autofocus / Bahtinov mask switch is readable on a narrow page** (#1751): a label that did not fit was cut in half. It now stays on one line and gets smaller, and a fill marks the picked side in place of the check mark, also while a method runs.
-- **The focus pages have room for large text** (#1751): with text at twice the size on a narrow page, an empty page lost its last lines.
+- **Long and large text fits better on the focus pages** (#1751): on a narrow page, long rows of Details ran past the edge, and with text at twice the size an empty page lost its last lines. Now a long value goes under its name, and the page grows.
+- **The labels on a focus picture no longer cover each other** (#1751): on a small Bahtinov picture the legend covered the LIVE tag, and the zoom buttons covered the frame number.

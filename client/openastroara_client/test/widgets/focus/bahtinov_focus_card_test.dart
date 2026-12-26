@@ -547,6 +547,45 @@ void main() {
         }
       });
 
+      // The labels a picture can carry: tag, legend, frame number, zoom, the way back, and the hint of the whole frame.
+      BahtinovFocusLive reading({bool crop = true, bool pick = true}) {
+        final last = _running([1.2, 1.2, 1.2, -0.6, -0.6, -0.6]);
+        const peak = BahtinovSample(seq: 1106, detected: true, offsetPx: -0.6, peakAdu: 65535);
+        return BahtinovFocusLive(
+          status: BahtinovFocusStatus(
+            active: true, state: BahtinovFocusStates.running, exposureSec: 1, seq: 1106, latest: peak, recent: last.recent,
+            zonePx: 0.3, zoneFromOptics: true, zoneUm: 13, hasFrame: true, frameWidth: 3856, frameHeight: 2180,
+            frameCrop: crop ? const BahtinovFrameCrop(left: 1800, top: 900, size: 256) : null,
+            pickX: pick ? 1900 : null, pickY: pick ? 1000 : null,
+          ),
+          frame: picture, frameSeq: 1106, overlay: crop ? overlay : null,
+        );
+      }
+
+      for (final (what, bahtinov, labels) in [
+        ('a picked star', reading(), ['AO VIVO', 'Espículas do X', 'Espícula do meio', 'quadro 1106 · pico 65,5k', '1×', '2×', '4×', 'Quadro inteiro']),
+        ('the whole frame', reading(crop: false), ['AO VIVO', 'quadro 1106 · pico 65,5k', 'Toque em uma estrela para ampliá-la', 'Quadro inteiro']),
+      ]) {
+        testWidgets('the labels on the picture of $what stay apart and inside it in Brazilian Portuguese', (t) async {
+          // An upright iPad mini, a MacBook Air and a laptop at 150 %.
+          for (final (width, height) in const [(narrow, 1029.0), (1470.0 - 362, 860.0 - 104), (1280.0 - 362, 640.0 - 104)]) {
+            for (final textScale in const [1.0, 2.0]) {
+              await show(t, width: width, height: height, textScale: textScale, bahtinov: bahtinov);
+              final view = find.byType(BahtinovFrameView);
+              final where = 'at ${width.toInt()} px and $textScale x text';
+              final boxes = {for (final l in labels) l: t.getRect(find.descendant(of: view, matching: find.text(l)))};
+              for (final (i, a) in labels.indexed) {
+                expect(t.getRect(view).expandToInclude(boxes[a]!), t.getRect(view), reason: '"$a" is inside the picture $where');
+                for (final b in labels.skip(i + 1)) {
+                  expect(boxes[a]!.overlaps(boxes[b]!), isFalse, reason: '"$a" and "$b" do not touch $where');
+                }
+              }
+              await t.pumpWidget(const SizedBox());
+            }
+          }
+        });
+      }
+
       for (final (page, focuser, bahtinov) in [('live Bahtinov', null, live), ('empty autofocus', _focuser(), BahtinovFocusLive.idle)]) {
         testWidgets('the $page page has room for text twice as large on a narrow card in Brazilian Portuguese', (t) async {
           await show(t, width: narrow, height: 1029, textScale: 2, focuser: focuser, bahtinov: bahtinov);

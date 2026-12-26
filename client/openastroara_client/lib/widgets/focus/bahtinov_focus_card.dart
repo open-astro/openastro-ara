@@ -682,6 +682,8 @@ class BahtinovFrameView extends StatelessWidget {
     final jpeg = frame;
     final small = Theme.of(context).textTheme.bodySmall;
     final tappable = jpeg != null && onPick != null && frameWidth > 0 && frameHeight > 0;
+    // The short picture of a laptop window has no height for rows of large text.
+    final maxTextScale = height < 200 ? 1.3 : double.infinity;
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: Container(
@@ -707,133 +709,143 @@ class BahtinovFrameView extends StatelessWidget {
                       zoom: zoom,
                     ),
             ),
-            if (tappable && overlay == null && crop == null)
-              Positioned(
-                bottom: 12,
-                right: 12,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AraColors.onImageChip,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(context.l10n.bahtinovTapStar,
-                      style: const TextStyle(fontSize: 12, color: AraColors.onFrameText)),
-                ),
-              ),
-            if (jpeg != null && (crop != null || picked))
-              Positioned(
-                bottom: 8,
-                right: 8,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (crop != null && onZoom != null)
-                      Container(
-                        decoration: BoxDecoration(
-                          color: AraColors.onImageChip,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (final z in zooms)
-                              TextButton(
-                                onPressed: () => onZoom!(z),
-                                style: TextButton.styleFrom(
-                                  foregroundColor: z == zoom ? AraColors.onImageText : AraColors.onFrameTextQuiet,
-                                  visualDensity: VisualDensity.compact,
-                                  minimumSize: const Size(36, 32),
-                                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                                ),
-                                child: Text('$z×',
-                                    style: TextStyle(
-                                        fontSize: 12, fontWeight: z == zoom ? FontWeight.w700 : FontWeight.w400)),
-                              ),
-                          ],
-                        ),
-                      ),
-                    if (picked && onClearPick != null) ...[
-                      const SizedBox(width: 6),
-                      TextButton.icon(
-                        onPressed: onClearPick,
-                        style: TextButton.styleFrom(
-                          backgroundColor: AraColors.onImageChip,
-                          foregroundColor: AraColors.onFrameText,
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        icon: const Icon(Icons.zoom_out_map, size: 16),
-                        label: Text(context.l10n.bahtinovWholeFrame, style: const TextStyle(fontSize: 12)),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            if (jpeg != null)
-              Positioned(
-                top: 12,
-                left: 12,
+            Positioned(
+              top: 12,
+              left: 12,
+              right: 12,
+              child: _PictureLabels(maxTextScale: maxTextScale, [
                 // LIVE is the camera working: blinking green (DESIGN.md status rule).
-                child: StatusBlink(
-                  on: live,
-                  child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: (live ? AraColors.accentConnected : AraColors.textSecondary).withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(6),
+                if (jpeg != null)
+                  StatusBlink(
+                    on: live,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: (live ? AraColors.accentConnected : AraColors.textSecondary).withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(live ? context.l10n.focusBadgeLive : context.l10n.focusBadgeLast,
+                          style: TextStyle(
+                            color: live ? AraColors.accentConnected : AraColors.textSecondary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1,
+                          )),
+                    ),
                   ),
-                  child: Text(live ? context.l10n.focusBadgeLive : context.l10n.focusBadgeLast,
-                      style: TextStyle(
-                        color: live ? AraColors.accentConnected : AraColors.textSecondary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1,
-                      )),
-                ),
-                ),
-              ),
-            if (overlay != null)
-              Positioned(
-                top: 12,
-                right: 12,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: AraColors.onImageChip,
-                    borderRadius: BorderRadius.circular(8),
+                if (overlay != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: AraColors.onImageChip,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const _LegendSwatch(color: AraColors.accentBusy, dashed: true),
+                        const SizedBox(width: 6),
+                        Text(context.l10n.bahtinovXSpikes, style: const TextStyle(fontSize: 12, color: AraColors.onFrameText)),
+                        const SizedBox(width: 12),
+                        const _LegendSwatch(color: AraColors.accentInfo),
+                        const SizedBox(width: 6),
+                        Text(context.l10n.bahtinovCenterSpike, style: const TextStyle(fontSize: 12, color: AraColors.onFrameText)),
+                      ],
+                    ),
                   ),
-                  child: Row(
+              ]),
+            ),
+            Positioned(
+              bottom: 8,
+              left: 12,
+              right: 8,
+              child: _PictureLabels(maxTextScale: maxTextScale, align: WrapCrossAlignment.end, [
+                if (caption != null && jpeg != null) _note(caption!),
+                if (tappable && overlay == null && crop == null) _note(context.l10n.bahtinovTapStar),
+                if (jpeg != null && (crop != null || picked))
+                  Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const _LegendSwatch(color: AraColors.accentBusy, dashed: true),
-                      const SizedBox(width: 6),
-                      Text(context.l10n.bahtinovXSpikes, style: const TextStyle(fontSize: 12, color: AraColors.onFrameText)),
-                      const SizedBox(width: 12),
-                      const _LegendSwatch(color: AraColors.accentInfo),
-                      const SizedBox(width: 6),
-                      Text(context.l10n.bahtinovCenterSpike, style: const TextStyle(fontSize: 12, color: AraColors.onFrameText)),
+                      if (crop != null && onZoom != null)
+                        Container(
+                          decoration: BoxDecoration(
+                            color: AraColors.onImageChip,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final z in zooms)
+                                TextButton(
+                                  onPressed: () => onZoom!(z),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: z == zoom ? AraColors.onImageText : AraColors.onFrameTextQuiet,
+                                    visualDensity: VisualDensity.compact,
+                                    minimumSize: const Size(36, 32),
+                                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                                  ),
+                                  child: Text('$z×',
+                                      style: TextStyle(
+                                          fontSize: 12, fontWeight: z == zoom ? FontWeight.w700 : FontWeight.w400)),
+                                ),
+                            ],
+                          ),
+                        ),
+                      if (picked && onClearPick != null) ...[
+                        const SizedBox(width: 6),
+                        TextButton.icon(
+                          onPressed: onClearPick,
+                          style: TextButton.styleFrom(
+                            backgroundColor: AraColors.onImageChip,
+                            foregroundColor: AraColors.onFrameText,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(Icons.zoom_out_map, size: 16),
+                          label: Text(context.l10n.bahtinovWholeFrame, style: const TextStyle(fontSize: 12)),
+                        ),
+                      ],
                     ],
                   ),
-                ),
-              ),
-            if (caption != null && jpeg != null)
-              Positioned(
-                bottom: 12,
-                left: 12,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AraColors.onImageChip,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(caption!, style: const TextStyle(fontSize: 12, color: AraColors.onFrameText)),
-                ),
-              ),
+              ]),
+            ),
           ],
         ),
       ),
     );
   }
+
+  Widget _note(String text) => Container(
+        // The room a button beside it keeps around itself for a finger.
+        margin: const EdgeInsets.fromLTRB(0, 4, 4, 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: AraColors.onImageChip,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(text, style: const TextStyle(fontSize: 12, color: AraColors.onFrameText)),
+      );
+}
+
+/// Labels along one edge of the picture: spread over it, or one under the other
+/// when it has no room for all, so none covers another. One wider than the
+/// picture gets smaller.
+class _PictureLabels extends StatelessWidget {
+  final List<Widget> labels;
+  final WrapCrossAlignment align;
+  final double maxTextScale;
+  const _PictureLabels(this.labels, {this.align = WrapCrossAlignment.start, required this.maxTextScale});
+
+  @override
+  Widget build(BuildContext context) => MediaQuery.withClampedTextScaling(
+        maxScaleFactor: maxTextScale,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: align,
+          spacing: 8,
+          runSpacing: 4,
+          children: [for (final label in labels) FittedBox(fit: BoxFit.scaleDown, child: label)],
+        ),
+      );
 }
 
 /// The picture itself: the frame with the fitted spikes over it, and a tap on it
