@@ -62,6 +62,12 @@ int simpleCurrentStep(SimpleTarget t, List<int> done) {
       null => null,
     };
 
+/// Whether the rig's step [rigStep] takes a frame, "Exposure 3 s FLAT — 4/30",
+/// or a [light]. No text at all: the rig did not say, so it may.
+bool simpleTakesFrame(String? rigStep, {bool light = false}) =>
+    rigStep == null ||
+    rigStep.startsWith('Exposure ') && (!light || rigStep.contains(' s LIGHT'));
+
 /// The frame in hand of [target], which has [done] frames per row: its row,
 /// its number over all rows and its length. Null for a target with no rows.
 /// [rigStep]: the daemon's own text, whose length counts before the plan's (an

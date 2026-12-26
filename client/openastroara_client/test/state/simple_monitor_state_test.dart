@@ -19,6 +19,7 @@ import 'package:openastroara/models/ws_event.dart';
 import 'package:openastroara/screens/simple/simple_monitor_screen.dart' show monitorVerdictText;
 import 'package:openastroara/services/storage_space_api.dart';
 import 'package:openastroara/services/tonight_sky_api.dart';
+import 'package:openastroara/services/ws_event_stream.dart' show WsConnectionState;
 import 'package:openastroara/state/alarm/local_emergency_stop_state.dart';
 import 'package:openastroara/state/equipment/camera_state.dart';
 import 'package:openastroara/state/focus/autofocus_live_state.dart';
@@ -184,6 +185,7 @@ SequenceRunStateInfo _running({
   String? reasonCode,
   int? waitLeft,
   DateTime? started,
+  String? step = 'Exposure 180 s LIGHT — 2/2',
 }) =>
     SequenceRunStateInfo(
       sequenceId: 'seq-1',
@@ -193,7 +195,7 @@ SequenceRunStateInfo _running({
       framesCaptured: frames,
       meridianFlip: flip,
       estimatedRemainingSeconds: remaining,
-      currentInstructionDescription: 'Taking frames',
+      currentInstructionDescription: step,
       reasonCode: reasonCode,
       meridianWaitSecondsLeft: waitLeft,
     );
@@ -261,6 +263,7 @@ Future<_Rig> _rig({
       rigAwayProvider.overrideWith((ref) => ref.watch(_away)),
       skyClockProvider.overrideWith((ref) => const Stream<int>.empty()),
       wsEventsProvider.overrideWith((ref) => events),
+      wsConnectionStateProvider.overrideWith((ref) => Stream.value(WsConnectionState.connected)),
       frameHistogramProvider.overrideWith((ref, id) async => _histogram),
       sequenceRunStateProvider.overrideWith(() => runN),
       simpleRunProvider.overrideWith(() => _Plan(plan)),
@@ -349,7 +352,7 @@ void main() {
 
   test("Monitor's countdown goes on between two reads of the camera (#1911)", () async {
     final rig = await _rig(
-      run: _running(),
+      run: _running(step: 'Exposure 300 s LIGHT — 2/3'),
       plan: const SimpleRun(sequenceId: 'seq-1', started: true, targets: [_ic434]),
       cam: _cam(runtime: 'exposing', pct: 50),
     );
@@ -361,6 +364,59 @@ void main() {
     rig.advance(const Duration(seconds: 51));
     expect(rig.read().now.frameEndsAt, isNull);
     expect(rig.read().now.word, MonitorNowWord.exposing);
+  });
+
+  // A picture to centre on, an autofocus probe: the camera is busy, the plan's
+  // frame has not begun.
+  for (final (step, kind) in const [
+    ('Centring on M 42', 'plate-solve'),
+    ('Focusing', 'analysis'),
+    ('Exposure 180 s LIGHT — 2/2', 'plate-solve'),
+  ]) {
+    test("Monitor does not count a $kind shot as the plan's frame while the rig says $step", () async {
+      final ws = StreamController<WsEvent>();
+      addTearDown(ws.close);
+      final rig = await _rig(
+        run: _running(step: step),
+        cam: _cam(runtime: 'exposing', pct: 50),
+        events: ws.stream,
+      );
+      ws.add(WsEvent(
+        type: 'camera.exposure_started',
+        ts: DateTime.utc(2026, 11, 11),
+        seq: 1,
+        payload: {
+          'frame_id': 'x',
+          'exposure_sec': 5,
+          'started_utc': '2026-11-11T00:00:00Z',
+          'kind': kind,
+          'filter_name': null,
+        },
+      ));
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      final now = rig.read().now;
+      expect(now.word, MonitorNowWord.working);
+      expect((now.frameEndsAt, now.frameSeconds), (null, null));
+    });
+  }
+
+  test('Monitor opened while the rig centres shows no time left of a frame', () async {
+    final rig = await _rig(
+      run: _running(step: 'Centring on M 42'),
+      cam: _cam(runtime: 'exposing', pct: 50),
+    );
+    expect(rig.read().now.word, MonitorNowWord.working);
+    expect(rig.read().now.frameEndsAt, isNull);
+  });
+
+  test("a flat of the run is an exposure, but has not the length of the plan's frame", () async {
+    final rig = await _rig(
+      run: _running(step: 'Exposure 3 s FLAT — 4/30'),
+      cam: _cam(runtime: 'exposing', pct: 50),
+    );
+    expect(rig.read().now.word, MonitorNowWord.exposing);
+    expect(rig.read().now.frameEndsAt, isNull);
   });
 
   test('a stop on its way leads the top line, with the link up or lost (#1911)', () async {
@@ -644,7 +700,7 @@ void main() {
       expect(r.read().verdict.kind, MonitorVerdictKind.flipping);
       expect(r.read().now.word, MonitorNowWord.flipping);
       expect(r.read().flip.state, 'flipping');
-      expect(r.read().flip.step, 'Taking frames');
+      expect(r.read().flip.step, 'Exposure 180 s LIGHT — 2/2');
     });
 
     test('a meridian flip in progress, the wait before it, a pause and the wait for dark', () async {
@@ -884,7 +940,7 @@ void main() {
       test(state, () async {
         final r = await _rig(run: _running(flip: MeridianFlipInfo(state: state, expectedUtc: DateTime.utc(2026, 11, 11, 12))));
         expect(r.read().flip.state, state);
-        expect(r.read().flip.step, state == 'flipping' ? 'Taking frames' : null);
+        expect(r.read().flip.step, state == 'flipping' ? 'Exposure 180 s LIGHT — 2/2' : null);
       });
     }
 
