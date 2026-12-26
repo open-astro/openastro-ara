@@ -3170,6 +3170,26 @@ void main() {
       expect(seq.calls.last, 'pause seq-9');
     });
 
+    testWidgets('while another plan runs, a list of one target is still there to change', (tester) async {
+      final seq = _Seq();
+      final c = await _pump(tester, seq, SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
+          SimpleRunPanel(onAdd: () {}, onEdit: (_) {}),
+        ]),
+      ));
+      await create(tester);
+      seq.runState = const SequenceRunStateInfo(sequenceId: 'seq-9', state: SequenceRunState.running);
+      c.read(selectedSequenceIdProvider.notifier).select('seq-9');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('simple-run-stop')), findsOneWidget, reason: 'precondition: the other plan shows');
+
+      await tester.tap(find.byKey(const Key('simple-run-remove-0')));
+      await tester.pumpAndSettle();
+      expect(seq.calls.last, 'delete seq-1', reason: 'its last target: the empty list goes too');
+      expect(c.read(simpleRunProvider).targets, isEmpty);
+    });
+
     testWidgets('a panic stop reads Mount stopped while paused; resuming clears it', (tester) async {
       final ws = StreamController<WsEvent>.broadcast();
       addTearDown(ws.close);

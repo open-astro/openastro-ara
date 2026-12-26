@@ -3608,9 +3608,11 @@ class SimpleRunPanel extends ConsumerWidget {
             // Left out while hidden: an empty child would double the 8 px gap.
             const Divider(),
             if (liveStackShown) const SimpleLiveStackRow(),
-            // One target imaging is the headline; before that it's the way to edit it.
+            // One target imaging is the headline; before that it's the way to edit it,
+            // also while another plan runs (#1185).
             const Divider(),
-            if (run.targets.length > 1 || (run.targets.isNotEmpty && !imaging))
+            if (run.targets.length > 1 ||
+                (run.targets.isNotEmpty && (!imaging || !ours && !run.started)))
               _QueueList(run: run, onEdit: onEdit),
             if (run.error != null || run.noStorage) _RunError(run),
             if (imaging && paused) ...[
