@@ -180,8 +180,6 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             IDomeMediator? domeMediator = null,
             IDomeFollower? domeFollower = null,
             IFilterWheelMediator? filterWheelMediator = null,
-            IFlatDeviceMediator? flatDeviceMediator = null,
-            IWeatherDataMediator? weatherDataMediator = null,
             IProfileService? profileService = null,
             IImagingMediator? imagingMediator = null,
             IMeridianFlipExecutor? meridianFlipExecutor = null,
@@ -196,7 +194,7 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             OpenAstroAra.Sequencer.Interfaces.IGuidingRestartRecenter? guidingRestartRecenter = null,
             IEquipmentConnections? equipmentConnections = null) =>
         Build(safetyMonitorMediator, telescopeMediator, guiderMediator, focuserMediator, cameraMediator, rotatorMediator,
-            switches, domeMediator, domeFollower, filterWheelMediator, flatDeviceMediator, weatherDataMediator,
+            switches, domeMediator, domeFollower, filterWheelMediator,
             profileService, imagingMediator, meridianFlipExecutor, centeringExecutor, autofocusExecutor, imageHistory,
             autofocusConditionGate, flatCaptureExecutor, trackingProbeExecutor, frameQualityFeed, frameSolveFeed,
             guidingRestartRecenter, equipmentConnections, constructorOverrides: null);
@@ -218,8 +216,6 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             IDomeMediator? domeMediator = null,
             IDomeFollower? domeFollower = null,
             IFilterWheelMediator? filterWheelMediator = null,
-            IFlatDeviceMediator? flatDeviceMediator = null,
-            IWeatherDataMediator? weatherDataMediator = null,
             IProfileService? profileService = null,
             IImagingMediator? imagingMediator = null,
             IMeridianFlipExecutor? meridianFlipExecutor = null,
@@ -260,12 +256,8 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         domeMediator ??= new HeadlessDomeMediator();
         // §38k-21 — the one non-mediator dependency a dome instruction needs.
         domeFollower ??= new HeadlessDomeFollower();
-        // §38k-19/20 + §38k-22 — the remaining device mediators + the profile stub. SwitchFilter and the
-        // autofocus triggers take the filter wheel; no instruction takes the flat-device or weather stub
-        // (Program.cs DI still resolves them).
+        // §38k-22 — the filter wheel (SwitchFilter and the autofocus triggers take it) and the profile stub.
         filterWheelMediator ??= new HeadlessFilterWheelMediator();
-        flatDeviceMediator ??= new HeadlessFlatDeviceMediator();
-        weatherDataMediator ??= new HeadlessWeatherDataMediator();
         profileService ??= new HeadlessProfileService();
         // §58 — the meridian-flip trigger needs an IMeridianFlipExecutor to construct. The throwing
         // placeholder keeps the prototype JSON-resolvable for clone/validate; Program.cs hands in the real

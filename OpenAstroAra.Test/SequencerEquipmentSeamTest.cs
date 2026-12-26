@@ -46,5 +46,21 @@ namespace OpenAstroAra.Test {
 
             Assert.That(offenders, Is.Empty, "the Connect family reaches a device through the connections port, not reflection");
         }
+
+        // The roles that have moved to a narrow port, or that no instruction takes. Add a role here when its mediator goes.
+        [TestCase("WeatherData")]
+        [TestCase("FlatDevice")]
+        public void A_retired_role_has_no_mediator_left(string role) {
+            string[] retired = { $"I{role}Mediator", $"I{role}Consumer", $"Headless{role}Mediator" };
+            var assemblies = new[] {
+                typeof(OpenAstroAra.Equipment.Interfaces.IDevice).Assembly,
+                typeof(OpenAstroAra.Sequencer.ISequencerFactory).Assembly,
+                typeof(OpenAstroAra.Server.Services.HeadlessSequencerFactory).Assembly,
+            };
+
+            var left = assemblies.SelectMany(a => a.GetTypes()).Select(t => t.Name).Intersect(retired).ToList();
+
+            Assert.That(left, Is.Empty, $"nothing in the Sequencer goes through the {role} mediator (ADR 0023)");
+        }
     }
 }
