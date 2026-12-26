@@ -107,7 +107,7 @@ void main() {
       'calibrationShootMissingFlats.count', 'calibrationAgeWeeks.count', 'calibrationAgeMonths.count',
       'calibrationDarkGroupCount.count', 'calibrationFlatsCount.count', 'libraryDeleteAllTitle.count',
       'libraryDeleteAllConfirm.count', 'rigSetupAlsoInChecklist.count', 'wizardReviewSlotSwitches.count',
-      'wizardEquipmentSwitches.count', 'noticesUnread.count', 'noticesMinutesAgo.count',
+      'wizardEquipmentSwitches.count', 'noticesUnread.count',
       'noticesHoursAgo.count', 'noticesDaysAgo.count', 'diagnosticsCritical.count',
       'diagnosticsWarning.count', 'diagnosticsInfo.count', 'diagnosticsOpen.count',
       'diagnosticsEvents.count', 'faultsCritical.count', 'faultsAdvisory.count',

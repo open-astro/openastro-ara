@@ -23784,6 +23784,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: 'há $count minutos',
       one: 'há 1 minuto',
+      zero: 'há menos de 1 minuto',
     );
     return '$_temp0';
   }
