@@ -78,7 +78,7 @@ namespace OpenAstroAra.Test {
                     Value: 1, Min: 0, Max: 1, StepSize: 1, CanWrite: true),
                 new SwitchPortSnapshot(Id: 1, Name: "Ambient light", Description: "lux sensor",
                     Value: 42, Min: 0, Max: 100000, StepSize: 0.1, CanWrite: false),
-            ]);
+            ], slots: null);
 
             // #1680: a client slider snaps to the device's step instead of guessing one.
             Assert.That(ports[0].Step, Is.EqualTo(1));

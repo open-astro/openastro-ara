@@ -868,9 +868,9 @@ class _FieldControl extends StatelessWidget {
 /// rewritten; one the list cannot match is shown as an extra "(not connected)" /
 /// "(not available)" item. Resolution is the daemon's (`FindSwitchLocked`): all
 /// known switches count, also those that are not connected, for -1, an explicit
-/// number and ambiguity. While the list is loading, errored or empty, or no
-/// connected switch resolves for the port, [fallback] (the integer editor) is
-/// shown instead.
+/// number and ambiguity. While the list is loading, errored or empty, no
+/// connected switch resolves for the port, or no port has a sure place,
+/// [fallback] (the integer editor) is shown instead.
 class _SwitchPicker extends ConsumerWidget {
   const _SwitchPicker({
     required this.port,
@@ -939,16 +939,33 @@ class _SwitchPicker extends ConsumerWidget {
         : known.where((s) => s.alpacaDeviceNumber == n).toList();
     // Not known, ambiguous, or not connected: another switch's ports would be the wrong ones.
     if (matches.length != 1 || !matches.first.isConnected) return fallback;
-    final ports = matches.first.ports.where((p) => p.canWrite).toList();
+    final places = _placesOf(matches.first.ports);
+    if (places == null) return fallback;
     final index = value is num ? (value as num).toInt() : 0;
     return _dropdown<int>(
       selected: index,
       items: {
-        if (index >= ports.length)
+        if (!places.containsKey(index))
           index: 'Writable port #$index (not available)',
-        for (var i = 0; i < ports.length; i++) i: ports[i].label,
+        ...places,
       },
     );
+  }
+
+  /// The port names by their place among the writable ports, as the daemon
+  /// counts them. A port that cannot be read now is not in [ports] but keeps its
+  /// place, so counting the list is only right when no id is missing (an older
+  /// daemon sends no places). Null when no place is sure.
+  static Map<int, String>? _placesOf(List<SwitchPort> ports) {
+    final sent = {
+      for (final p in ports)
+        if (p.writableIndex != null) p.writableIndex!: p.label,
+    };
+    if (sent.isNotEmpty) return sent;
+    for (var i = 0; i < ports.length; i++) {
+      if (ports[i].id != i) return null;
+    }
+    return ports.where((p) => p.canWrite).map((p) => p.label).toList().asMap();
   }
 
   Widget _dropdown<T>({required T selected, required Map<T, String> items}) =>

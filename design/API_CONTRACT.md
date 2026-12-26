@@ -3259,3 +3259,17 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/SequenceEndpoints.cs`, `Endpoints/EquipmentEndpoints.cs` (`StartExposureAsync`, `RunAutofocus`, `ThrowIfCalibratingOffsets`, `StartOffsetCalibrationAsync`), `Endpoints/BahtinovFocusEndpoints.cs` (`ThrowIfMaskOn`, `StartAsync`), `Services/CameraService.cs` (`StoreRefusal`), `Services/FilterOffsetCalibrationService.cs` (`StartAsync`), `Services/BahtinovFocusService.cs` (`StartAsync`), `Services/RigOccupancy.cs` (`RunningRoutine`); client `lib/services/refusal.dart` (`nowhereToSave`). Tests `MovedRefusalAnswersTest`, `NoStorageDiskTest`, `BahtinovRunGuardTest`, `BahtinovFocusServiceTest`, `FilterOffsetCalibrationEndpointsTest`, `CompositionRootSmokeTest`, `PreferenceSyncWiringTest`.
 
 **Related:** #1847, #1374, #1450, #1299, #1675, ADR 0022
+
+---
+
+## 2026-12-26 — Switch ports carry their place among the writable ones: `writable_index` on `SwitchPortDto` (#1545)
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/switch` (and every response that carries `SwitchDto.ports`): each port gains `writable_index` (integer or null, additive).
+
+**Decision:** `writable_index` is the place of the port among the writable ports of its switch, from `0`. It is the number that a Set Switch Value step stores as `SwitchIndex`, and the daemon takes both from the same count. A port that cannot be read now is not in `ports`, but it keeps its place, so the places can have a gap. `null` means a read-only port, or a place that is not sure because a port in front of it was never read and may be writable. A client that offers ports for a step uses this number and does not count the list. When no port has one (an older daemon, or no place that is sure), it counts only if no port id is missing in the list.
+
+**Reasoning:** the client counted the ports that the list holds. While one port could not be read, a port that the user picked by name got the number of the port in front of it, and the step then switched another power port.
+
+**Spec ref:** `OpenAstroAra.Server/Contracts/EquipmentDtos.cs` (`SwitchPortDto`), `SwitchService.WritablePorts`; client `SwitchPort.writableIndex`, `_SwitchPicker` in `sequence_field_editor.dart`.
+
+**Related:** #1545; tests `SetSwitchValueStepTest`, `sequence_field_editor_test`.

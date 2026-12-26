@@ -246,12 +246,14 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
         }
     }
 
-    // Caller holds _gate.
+    // Caller holds _gate (then the lifecycle's, the documented order: the ports and their places are from one refresh).
     private static SwitchDto ProjectDto(SwitchConnection conn) {
-        IReadOnlyList<SwitchPortDto> ports = conn.State == EquipmentConnectionState.Connected
-            ? ProjectPorts(conn.CachedSnapshots)
-            : Array.Empty<SwitchPortDto>();
-        return new SwitchDto(conn.Device.UniqueId, conn.DeviceNumber, conn.Device.Name, conn.State, ports, WaitingForDevice: conn.Lifecycle.IsWaitingForDevice);
+        lock (conn.Lifecycle.Gate) {
+            IReadOnlyList<SwitchPortDto> ports = conn.State == EquipmentConnectionState.Connected
+                ? ProjectPorts(conn.CachedSnapshots, conn.Slots)
+                : Array.Empty<SwitchPortDto>();
+            return new SwitchDto(conn.Device.UniqueId, conn.DeviceNumber, conn.Device.Name, conn.State, ports, WaitingForDevice: conn.Lifecycle.IsWaitingForDevice);
+        }
     }
 
     public Task<OperationAcceptedDto> ConnectAsync(ConnectRequestDto request, string? idempotencyKey, CancellationToken ct) {
@@ -749,10 +751,12 @@ public sealed partial class SwitchService : ISwitchService, ICoolingFanActuator,
         }
     }
 
-    internal static List<SwitchPortDto> ProjectPorts(IReadOnlyList<SwitchPortSnapshot> snapshots) {
+    internal static List<SwitchPortDto> ProjectPorts(IReadOnlyList<SwitchPortSnapshot> snapshots, IReadOnlyList<SwitchPortSlot>? slots) {
         var ports = new List<SwitchPortDto>(snapshots.Count);
+        var writable = slots is null ? [] : WritablePorts(slots).Ports;
         foreach (var s in snapshots) {
-            ports.Add(new SwitchPortDto(s.Id, s.Name, s.Value, s.Min, s.Max, s.CanWrite, s.StepSize));
+            var place = writable.FindIndex(p => p.Id == s.Id);
+            ports.Add(new SwitchPortDto(s.Id, s.Name, s.Value, s.Min, s.Max, s.CanWrite, s.StepSize, place < 0 ? null : place));
         }
         return ports;
     }

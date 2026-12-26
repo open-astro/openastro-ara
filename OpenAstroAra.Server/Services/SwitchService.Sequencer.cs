@@ -74,7 +74,12 @@ public sealed partial class SwitchService : ISwitchRole {
         // §25.5.6 / #1076 — the sequencer's write goes through the same fan-off interlock as the
         // REST write: a write that would stop the designated fan while the camera cools (or its state
         // is unknown) fails the step with the refusal instead of the fan silently stopping mid-cooling.
-        var refusal = await FanOffRefusalForSequencerAsync(deviceId, portId, value, ct).ConfigureAwait(false);
+        string? refusal;
+        try {
+            refusal = await FanOffRefusalForSequencerAsync(deviceId, portId, value, ct).ConfigureAwait(false);
+        } catch (ObjectDisposedException) {
+            throw NotConnected(name); // the daemon began to stop after the port was found
+        }
         if (refusal is not null) {
             throw new EquipmentRefusedException(EquipmentRefusalCause.Busy, refusal);
         }
@@ -116,31 +121,41 @@ public sealed partial class SwitchService : ISwitchRole {
     private static EquipmentRefusedException NotConnected(string name) =>
         new(EquipmentRefusalCause.NotConnected, $"Switch '{name}' is not connected.");
 
-    // The port that a step names by its place among the writable ones. A port in front of it that may be writable but was
-    // never read makes that place unsure: the port list, and so the plan, may have been made without it.
-    private static SwitchPortSnapshot FindPort(SwitchConnection conn, short writableIndex) {
-        var name = conn.Device.Name;
-        if (conn.Slots is not { } slots) {
-            throw new EquipmentRefusedException(EquipmentRefusalCause.NotKnown, $"Ara has not read the ports of switch '{name}' yet.");
-        }
-        var writable = 0;
+    // The writable ports in the order in which a step counts them, up to the first port that may be writable but was never
+    // read (its id is Unread): the place of the ports after it is not sure, because the port list, and so the plan, may
+    // have been made without it. The step and the REST port list both take the place from here, so they always agree.
+    private static (List<SwitchPortSnapshot> Ports, int? Unread) WritablePorts(IReadOnlyList<SwitchPortSlot> slots) {
+        var ports = new List<SwitchPortSnapshot>();
         for (var id = 0; id < slots.Count; id++) {
             if (slots[id].CanWrite == false) {
                 continue;
             }
             if (slots[id].Port is not { } port) {
-                throw new EquipmentRefusedException(EquipmentRefusalCause.NotKnown,
-                    $"Ara cannot read port {id} of switch '{name}', so it is not sure which port this step means.");
+                return (ports, id);
             }
-            if (writable == writableIndex) {
-                return port;
-            }
-            writable++;
+            ports.Add(port);
+        }
+        return (ports, null);
+    }
+
+    // The port that a step names by its place among the writable ones.
+    private static SwitchPortSnapshot FindPort(SwitchConnection conn, short writableIndex) {
+        var name = conn.Device.Name;
+        if (conn.Slots is not { } slots) {
+            throw new EquipmentRefusedException(EquipmentRefusalCause.NotKnown, $"Ara has not read the ports of switch '{name}' yet.");
+        }
+        var (ports, unread) = WritablePorts(slots);
+        if (writableIndex >= 0 && writableIndex < ports.Count) {
+            return ports[writableIndex];
+        }
+        if (unread is { } id) {
+            throw new EquipmentRefusedException(EquipmentRefusalCause.NotKnown,
+                $"Ara cannot read port {id} of switch '{name}', so it is not sure which port this step means.");
         }
         throw new EquipmentRefusedException(EquipmentRefusalCause.NotSupported,
-            writable == 0 ? $"Switch '{name}' has no writable port."
+            ports.Count == 0 ? $"Switch '{name}' has no writable port."
             : $"Switch '{name}' has no writable port #{writableIndex}. "
-                + (writable == 1 ? "Its only writable port is #0." : $"Its writable ports are #0 to #{writable - 1}."));
+                + (ports.Count == 1 ? "Its only writable port is #0." : $"Its writable ports are #0 to #{ports.Count - 1}."));
     }
 
     // What one refresh did not read keeps the answer from the refresh before it.

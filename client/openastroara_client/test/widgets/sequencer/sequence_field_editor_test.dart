@@ -143,7 +143,13 @@ class _FailedSwitches extends SwitchListNotifier {
   Future<List<SwitchDevice>> build() async => throw StateError('daemon down');
 }
 
-SwitchPort _port(int id, String name, {bool canWrite = true, double max = 1}) =>
+SwitchPort _port(
+  int id,
+  String name, {
+  bool canWrite = true,
+  double max = 1,
+  int? place,
+}) =>
     SwitchPort(
       id: id,
       name: name,
@@ -151,6 +157,7 @@ SwitchPort _port(int id, String name, {bool canWrite = true, double max = 1}) =>
       min: 0,
       max: max,
       canWrite: canWrite,
+      writableIndex: place,
     );
 
 // PowerBox #0: two writable ports around a read-only one, so a port's writable
@@ -1118,6 +1125,80 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Writable port #5 (not available)'), findsOneWidget);
         expect(_nodeAt(c, [0])['SwitchIndex'], 5);
+      },
+    );
+
+    SwitchDevice hub(List<SwitchPort> ports) => SwitchDevice(
+      deviceId: 'pb',
+      alpacaDeviceNumber: 0,
+      name: 'PowerBox',
+      connectionState: SwitchConnectionState.connected,
+      ports: ports,
+    );
+
+    testWidgets(
+      'a port after one that is missing from the list keeps the place that the daemon gives',
+      (tester) async {
+        // Falsified by: the place counted in the list, which leaves out port 1
+        // while it cannot be read; the step would then set port 1 and not Cooler.
+        final c = await _pump(
+          tester,
+          detail: _setSwitchWith(device: 0, index: 1),
+          select: const [0],
+          switches: [
+            hub([_port(0, 'Dew A', place: 0), _port(2, 'Cooler', place: 2)]),
+          ],
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Writable port #1 (not available)'), findsOneWidget);
+        await tester.tap(find.byKey(portField));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Cooler').last);
+        await tester.pumpAndSettle();
+        expect(_nodeAt(c, [0])['SwitchIndex'], 2);
+      },
+    );
+
+    testWidgets('a port whose place the daemon is not sure of is not offered', (
+      tester,
+    ) async {
+      // Falsified by: a count that takes over for a port without a place.
+      await _pump(
+        tester,
+        detail: _setSwitchWith(device: 0, index: 0),
+        select: const [0],
+        switches: [
+          hub([_port(0, 'Dew A', place: 0), _port(2, 'Cooler')]),
+        ],
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(portField));
+      await tester.pumpAndSettle();
+      expect(find.text('Dew A'), findsWidgets);
+      expect(find.text('Cooler'), findsNothing);
+    });
+
+    testWidgets(
+      'a list with a missing port and no places keeps the integer port field',
+      (tester) async {
+        // An older daemon, or no place that is sure.
+        // Falsified by: a count over a list with a gap.
+        await _pump(
+          tester,
+          detail: _setSwitchWith(device: 0, index: 0),
+          select: const [0],
+          switches: [
+            hub([_port(0, 'Dew A'), _port(2, 'Cooler')]),
+          ],
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(portField),
+            matching: find.byType(TextField),
+          ),
+          findsOneWidget,
+        );
       },
     );
 

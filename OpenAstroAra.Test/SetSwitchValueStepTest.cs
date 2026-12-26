@@ -298,6 +298,35 @@ namespace OpenAstroAra.Test {
             Assert.That(hub.Writes, Is.EqualTo(new[] { ((short)0, 1.0) }));
         }
 
+        // The step editor shows the names of this list and saves the place that the list gives.
+        [Test]
+        public async Task The_port_list_gives_each_port_the_place_that_the_step_writes_to() {
+            var hub = await ConnectedAsync(Power, 0, new Port(), new Port(CanWrite: false), new Port(), new Port());
+            hub.Unreadable[2] = true;
+            await FreshReadsAsync(hub);
+
+            var ports = (await _switches.GetAsync(Power, CancellationToken.None))!.Ports;
+            Assert.That(ports.Select(p => (p.Id, p.WritableIndex)), Is.EqualTo(new (int, int?)[] { (0, 0), (1, null), (3, 2) }));
+
+            foreach (var port in ports.Where(p => p.WritableIndex is not null)) {
+                hub.Writes.Clear();
+                Assert.That(await RunInAPlanAsync(new SetSwitchValue(_switches) { SwitchIndex = (short)port.WritableIndex!, Value = 1 }), Is.Null);
+                Assert.That(hub.Writes, Is.EqualTo(new[] { ((short)port.Id, 1.0) }));
+            }
+        }
+
+        [Test]
+        public async Task The_port_list_gives_no_place_to_a_port_whose_place_is_not_sure() {
+            var hub = _hubs[Power] = new Hub(new Port(), new Port(), new Port());
+            hub.Unreadable[1] = true;
+            await DialAsync(Power, 0);
+            await WaitForAsync(() => _switches.HasCleanReadSinceConnect(Power), "the first clean read");
+
+            var ports = (await _switches.GetAsync(Power, CancellationToken.None))!.Ports;
+
+            Assert.That(ports.Select(p => (p.Id, p.WritableIndex)), Is.EqualTo(new (int, int?)[] { (0, 0), (2, null) }));
+        }
+
         // An unplugged temperature probe on a power box: its port never has a value.
         [Test]
         public async Task A_sensor_that_was_never_read_makes_no_port_unsure() {
