@@ -613,7 +613,7 @@ Widget _sideNote(String text) => PhoneLoose(
   ),
 );
 
-/// Two or more actions side by side as the last row of a sideways group.
+/// A sideways group's own buttons side by side, as its last row.
 class _SideActions extends StatelessWidget {
   const _SideActions(this.actions);
 
@@ -621,25 +621,24 @@ class _SideActions extends StatelessWidget {
   final List<(String, String, VoidCallback?)> actions;
 
   @override
-  Widget build(BuildContext context) => IntrinsicHeight(
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (i, (id, label, onTap)) in actions.indexed) ...[
-          if (i > 0) const VerticalDivider(width: 1, color: AraColors.border),
-          Expanded(
-            child: TextButton(
-              key: Key(id),
-              style: TextButton.styleFrom(
-                minimumSize: const Size(44, 44),
-                shape: const RoundedRectangleBorder(),
+  Widget build(BuildContext context) => PhoneCell(
+    padding: const EdgeInsets.all(AraSpace.s8),
+    child: IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: AraSpace.s8,
+        children: [
+          for (final (id, label, onTap) in actions)
+            Expanded(
+              child: FilledButton(
+                key: Key(id),
+                style: phoneFootButton(main: false),
+                onPressed: onTap,
+                child: Text(label, textAlign: TextAlign.center),
               ),
-              onPressed: onTap,
-              child: Text(label, textAlign: TextAlign.center),
             ),
-          ),
         ],
-      ],
+      ),
     ),
   );
 }
@@ -988,12 +987,13 @@ class _FlatsTab extends ConsumerWidget {
         if (toShoot)
           SimpleWindowButton(
             key: const Key('simple-calibration-shoot-flats'),
+            fill: AraColors.selectionBg,
             label: l.calibrationShootMissingFlats(missing),
             onTap: job.run == null ? null : () => _runJob(context, ref, job),
           )
         else ...[
           SimpleWindowButton(
-            key: const Key('simple-calibration-shoot-flats'),
+            key: const Key('simple-calibration-reshoot-flats'),
             label: l.calibrationReshootAll,
             onTap: reshoot,
           ),
@@ -1431,6 +1431,7 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
               Expanded(
                 child: SimpleWindowButton(
                   key: const Key('simple-calibration-build-library'),
+                  fill: AraColors.selectionBg,
                   label: buildLabel,
                   onTap: onBuild,
                 ),
@@ -1438,7 +1439,6 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
               Expanded(
                 child: SimpleWindowButton(
                   key: const Key('simple-calibration-queue-library'),
-                  outlined: true,
                   label: l.calibrationAddToQueue,
                   onTap: onQueue,
                 ),
@@ -1612,7 +1612,6 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
                   Expanded(
                     child: SimpleWindowButton(
                       key: Key('simple-calibration-guide-delete-$id'),
-                      outlined: true,
                       label: l.calibrationGuideDelete,
                       onTap: busy ? null : () => setState(() => _deleteAsk = id),
                     ),
@@ -1783,7 +1782,6 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
                 Text(l.calibrationGuideUnreadNote, style: _dim),
                 SimpleWindowButton(
                   key: const Key('simple-calibration-guide-retry'),
-                  outlined: true,
                   label: l.calibrationGuideRetry,
                   onTap: notifier.refresh,
                 ),

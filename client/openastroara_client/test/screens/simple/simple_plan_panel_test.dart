@@ -1571,21 +1571,6 @@ void main() {
       expect(c.read(planetariumSearchProvider), 'M42');
     });
 
-    testWidgets('Add to queue is a solid button (button-primary, white words), not an outline', (tester) async {
-      // User, 2026-11-04: the outline read too faintly beside the green Create and start.
-      await _pump(tester, _Seq(), SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}));
-      final button = tester.widget<FilledButton>(find.byKey(const Key('simple-run-queue')));
-      expect(button.style?.backgroundColor?.resolve({}), AraColors.buttonPrimary);
-      expect(button.style?.foregroundColor?.resolve({}), AraColors.selectionFg);
-    });
-
-    testWidgets("the queue panel's Add target is solid too (button-primary, white words)", (tester) async {
-      await _pump(tester, _Seq(), SimpleRunPanel(onAdd: () {}, onEdit: (_) {}));
-      final button = tester.widget<FilledButton>(find.byKey(const Key('simple-run-add')));
-      expect(button.style?.backgroundColor?.resolve({}), AraColors.buttonPrimary);
-      expect(button.style?.foregroundColor?.resolve({}), AraColors.selectionFg);
-    });
-
     testWidgets('a picked filter chip reads white on the solid selection blue, not dark on a dim tint', (tester) async {
       await _pump(tester, _Seq(), SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}));
       final chip = tester.widget<FilterChip>(find.byKey(const Key('simple-run-filter-L')));

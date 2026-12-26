@@ -3466,9 +3466,9 @@ class _AngleScalePainter extends CustomPainter {
   bool shouldRepaint(_AngleScalePainter old) => old.textScaler != textScaler;
 }
 
-/// Autofocus under the knobs, full width: green to start, red with Cancel
-/// autofocus while it runs (user, 2026-11-07). Dark words on the green and
-/// white on Emergency Stop's red (5:1; Fault Red gives 4.2:1).
+/// Autofocus under the knobs, full width: blue to start, red with Cancel
+/// autofocus while it runs (user, 2026-11-07), on Emergency Stop's red (white
+/// words 5:1; Fault Red gives 4.2:1).
 class _AutofocusButton extends ConsumerWidget {
   const _AutofocusButton();
 
@@ -3481,16 +3481,9 @@ class _AutofocusButton extends ConsumerWidget {
         ? context.l10n.deviceCancelAutofocus
         : context.l10n.deviceAutofocus;
     final sideways = PhoneLook.sidewaysOf(context);
-    // Sideways blue, as a phone panel's main action.
-    final fg = running || sideways
-        ? AraColors.selectionFg
-        : AraColors.bgPrimary;
+    const fg = AraColors.selectionFg;
     return Material(
-      color: running
-          ? AraColors.emergencyStop
-          : sideways
-          ? AraColors.selectionBg
-          : AraColors.accentConnected,
+      color: running ? AraColors.emergencyStop : AraColors.selectionBg,
       borderRadius: BorderRadius.circular(AraRadius.simplePanel),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -3509,7 +3502,7 @@ class _AutofocusButton extends ConsumerWidget {
               spacing: AraSpace.s8,
               children: [
                 if (!running && !sideways)
-                  Icon(Icons.center_focus_strong, size: 22, color: fg),
+                  const Icon(Icons.center_focus_strong, size: 22, color: fg),
                 Flexible(
                   child: Text(
                     label,
@@ -3575,18 +3568,11 @@ class _SimpleGuiderWindowState extends ConsumerState<SimpleGuiderWindow> {
       ),
     );
     children.add(
-      PhoneLook.sidewaysOf(context)
-          ? PhoneRow(
-              key: const Key('simple-guider-advanced'),
-              label: context.l10n.guideAdvancedSettings,
-              onTap: advanced,
-            )
-          : TextButton(
-              key: const Key('simple-guider-advanced'),
-              style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
-              onPressed: advanced,
-              child: Text(context.l10n.guideAdvancedSettings),
-            ),
+      PhoneRow(
+        key: const Key('simple-guider-advanced'),
+        label: context.l10n.guideAdvancedSettings,
+        onTap: advanced,
+      ),
     );
     if (widget.inSettings) children.addAll(_versions(context, camera));
     if (PhoneLook.sidewaysOf(context)) {
@@ -4238,7 +4224,6 @@ class SimpleWindowButton extends StatelessWidget {
     super.key,
     required this.label,
     required this.onTap,
-    this.outlined = false,
     this.accent,
     this.fill,
     this.spoken,
@@ -4253,34 +4238,29 @@ class SimpleWindowButton extends StatelessWidget {
   /// What a screen reader hears, where [label] is cut down to its verb.
   final String? spoken;
 
-  /// The second of a pair (Delete beside Rebuild): a Hairline outline, no fill.
-  final bool outlined;
-
   /// A fix for what needs attention (Rig setup): outline and label in this
   /// colour, no fill.
   final Color? accent;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    enabled: onTap != null,
-    label: spoken ?? label,
-    excludeSemantics: true,
-    child: Opacity(
-      opacity: onTap == null ? 0.4 : 1,
+  Widget build(BuildContext context) {
+    // Disabled as the theme's buttons are.
+    final off = onTap == null
+        ? Theme.of(context).colorScheme.onSurface
+        : null;
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: spoken ?? label,
+      excludeSemantics: true,
       child: Material(
-        color: outlined || accent != null
+        color: accent != null
             ? Colors.transparent
-            : fill ??
-                  // On a sideways panel's card the tile's own grey is lost.
-                  (PhoneLook.sidewaysOf(context)
-                      ? AraColors.bgInput
-                      : AraColors.tileFill),
+            : off?.withValues(alpha: 0.12) ?? fill ?? AraColors.bgInput,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AraRadius.simplePanel),
           side: switch (accent) {
             final c? => BorderSide(color: c),
-            null when outlined => const BorderSide(color: AraColors.border),
             null => BorderSide.none,
           },
         ),
@@ -4298,14 +4278,17 @@ class SimpleWindowButton extends StatelessWidget {
               textAlign: TextAlign.center,
               style: kSimpleText.copyWith(
                 fontWeight: FontWeight.w600,
-                color: accent ?? AraColors.textPrimary,
+                color:
+                    off?.withValues(alpha: 0.38) ??
+                    accent ??
+                    (fill == null ? AraColors.textPrimary : AraColors.onFill),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// A question a sideways panel must have answered, on a card of its own.
@@ -4331,8 +4314,8 @@ class _DialHub extends StatelessWidget {
   );
 }
 
-/// The rotator dial's middle, like the shutter: Start (a play triangle,
-/// green with a target to go to, grey and taking no tap without one), which
+/// The rotator dial's middle, like the shutter: Start (a play triangle, on
+/// blue with a target to go to, grey and taking no tap without one), which
 /// turns into Stop (the red stop square) while the rotator turns.
 class _RotatorHub extends StatelessWidget {
   const _RotatorHub({
@@ -4356,7 +4339,9 @@ class _RotatorHub extends StatelessWidget {
     label: label,
     excludeSemantics: true,
     child: Material(
-      color: AraColors.bgPrimary,
+      color: onTap == null || moving
+          ? AraColors.bgPrimary
+          : AraColors.selectionBg,
       shape: const CircleBorder(side: BorderSide(color: AraColors.border)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -4370,7 +4355,7 @@ class _RotatorHub extends StatelessWidget {
                   size: 40,
                   color: onTap == null
                       ? AraColors.textDisabled
-                      : AraColors.accentConnected,
+                      : AraColors.selectionFg,
                 ),
         ),
       ),

@@ -540,9 +540,7 @@ class _PadCell extends StatelessWidget {
     decoration: BoxDecoration(
       color: held
           ? AraColors.selectionBg
-          : plain
-          ? AraColors.bgInput
-          : AraColors.tileFill,
+          : AraColors.bgInput,
       borderRadius: BorderRadius.circular(AraRadius.simplePanel),
     ),
     child:

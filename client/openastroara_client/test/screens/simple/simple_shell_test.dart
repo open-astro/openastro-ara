@@ -8971,7 +8971,7 @@ void main() {
         expect(count, findsOneWidget);
         final notNow = find.byKey(const Key('simple-rig-setup-not-now'));
         expect(tester.getCenter(notNow).dy, closeTo(tester.getCenter(count).dy, 1));
-        expect(tester.widget(notNow), isA<TextButton>());
+        expect(tester.widget(notNow), isA<OutlinedButton>());
         await end(tester);
       },
     );

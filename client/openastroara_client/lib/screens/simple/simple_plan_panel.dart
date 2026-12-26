@@ -96,7 +96,6 @@ import 'simple_shell.dart'
         simpleArtCredit,
         SimpleSegments,
         simpleFrost,
-        kSimpleGoStyle,
         kSimpleRailWidth,
         simpleRailScale;
 import '../../widgets/adaptive_controls.dart';
@@ -905,6 +904,9 @@ class _SimpleRunShutterState extends ConsumerState<SimpleRunShutter> {
 
 TextStyle get _dim => kSimpleText.copyWith(color: AraColors.textSecondary);
 
+/// What a line of the running plan's card does, in the words' own white.
+final _line = TextButton.styleFrom(foregroundColor: AraColors.textPrimary);
+
 
 TextStyle get _head =>
     kSimpleText.copyWith(fontSize: 16, fontWeight: FontWeight.w600);
@@ -1193,11 +1195,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
         Expanded(
           child: OutlinedButton(
             key: const Key('simple-run-coordinates-cancel'),
-            style: PhoneLook.sidewaysOf(context)
-                ? SideFoot.quiet.copyWith(
-                    side: const WidgetStatePropertyAll(BorderSide.none),
-                  )
-                : null,
+            style: PhoneLook.sidewaysOf(context) ? SideFoot.quiet : null,
             onPressed: _closeCoordinates,
             child: Text(context.l10n.planCancel),
           ),
@@ -1733,9 +1731,15 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
           ?wheel,
         ],
     ];
-    Widget save(ButtonStyle? style) => FilledButton(
+    // The blue one is the next step: until something is in the queue,
+    // Preflight can only go on by adding to it.
+    final addIsNext = inPreflight && run.sequenceId == null;
+    final (main, quiet) = side
+        ? (SideFoot.main, SideFoot.quiet)
+        : (PhoneFoot.mainColors, PhoneFoot.quietColors);
+    final save = FilledButton(
       key: const Key('simple-run-save'),
-      style: style,
+      style: main,
       onPressed: run.busy
           ? null
           : () async {
@@ -1756,9 +1760,9 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
         run.busy ? context.l10n.planSaving : context.l10n.planSave,
       ),
     );
-    Widget queue(ButtonStyle? style) => FilledButton(
+    final queue = FilledButton(
       key: const Key('simple-run-queue'),
-      style: style,
+      style: addIsNext ? main : quiet,
       onPressed: queueOff
           ? null
           : () async {
@@ -1782,9 +1786,9 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
         textAlign: side ? TextAlign.center : null,
       ),
     );
-    Widget start(ButtonStyle? style) => FilledButton(
+    final start = FilledButton(
       key: const Key('simple-run-start'),
-      style: style,
+      style: main,
       onPressed: inPreflight
           ? (run.sequenceId == null || run.busy
                 ? null
@@ -1831,23 +1835,14 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                   child: Text(context.l10n.planCancel),
                 ),
               ),
-              Expanded(child: save(null)),
+              Expanded(child: save),
             ],
           )
         : Row(
             spacing: AraSpace.s8,
             children: [
-              Expanded(
-                // Solid, so it reads beside the green Create and start (user,
-                // 2026-11-04): button-primary is the fill colour.
-                child: queue(
-                  FilledButton.styleFrom(
-                    backgroundColor: AraColors.buttonPrimary,
-                    foregroundColor: AraColors.selectionFg,
-                  ),
-                ),
-              ),
-              Expanded(child: start(kSimpleGoStyle)),
+              Expanded(child: queue),
+              Expanded(child: start),
             ],
           );
     if (side && !_nightPlan) {
@@ -2371,7 +2366,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                     onPressed: widget.onCreated,
                     child: Text(l10n.planCancel),
                   ),
-                  save(SideFoot.main),
+                  save,
                 ]
               : [
                   if (inPreflight)
@@ -2383,14 +2378,8 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                           .next,
                       child: Text(l10n.simplePreflightSkip),
                     ),
-                  // The blue one is the next step: until something is in
-                  // the queue, Preflight can only go on by adding to it.
-                  queue(
-                    inPreflight && run.sequenceId == null
-                        ? SideFoot.main
-                        : SideFoot.quiet,
-                  ),
-                  start(SideFoot.main),
+                  queue,
+                  start,
                 ],
         ),
       );
@@ -2434,7 +2423,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                   leading: const Icon(
                     Icons.event_note_outlined,
                     size: 22,
-                    color: AraColors.linkText,
+                    color: AraColors.textSecondary,
                   ),
                   label: context.l10n.planMyNight,
                   onTap: () => setState(() {
@@ -2450,7 +2439,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                     leading: const Icon(
                       Icons.search,
                       size: 22,
-                      color: AraColors.linkText,
+                      color: AraColors.textSecondary,
                     ),
                     label: context.l10n.planFindTarget,
                     onTap: () => setState(() => _finding = true),
@@ -3699,12 +3688,14 @@ class SimpleRunPanel extends ConsumerWidget {
                 style: _dim.copyWith(fontSize: AraFontSize.simpleCaption),
               ),
               TextButton(
+                style: _line,
                 onPressed: () => ref
                     .read(simpleRunProvider.notifier)
                     .resume(recenter: false),
                 child: Text(context.l10n.planResumeWithoutRecenter),
               ),
               TextButton(
+                style: _line,
                 onPressed: () =>
                     ref.read(simpleRunProvider.notifier).resume(refocus: true),
                 child: Text(context.l10n.planRecenterAndRefocus),
@@ -3720,6 +3711,7 @@ class SimpleRunPanel extends ConsumerWidget {
               if (!run.pausing && info?.meridianWaitLeft == null)
                 TextButton(
                   key: const Key('simple-run-pause-after-frame'),
+                  style: _line,
                   onPressed: run.busy
                       ? null
                       : () => ref
@@ -3741,6 +3733,7 @@ class SimpleRunPanel extends ConsumerWidget {
                   info.currentBlockName!,
                 ),
                 confirm: context.l10n.planSkipTargetConfirm,
+                line: true,
                 onConfirm: ref.read(simpleRunProvider.notifier).skipTarget,
               ),
             // The plan alone, not Emergency Stop: asks in place (#1911).
@@ -3751,15 +3744,11 @@ class SimpleRunPanel extends ConsumerWidget {
                 question: context.l10n.planStopPlanAsk(allCaptured),
                 confirm: context.l10n.planStopPlanConfirm,
                 stops: true,
+                line: true,
                 onConfirm: ref.read(simpleRunProvider.notifier).stop,
               ),
-            // Solid like the sheet's Add to queue (user, 2026-11-04).
             PanelFoot(child: FilledButton(
               key: const Key('simple-run-add'),
-              style: FilledButton.styleFrom(
-                backgroundColor: AraColors.buttonPrimary,
-                foregroundColor: AraColors.selectionFg,
-              ),
               onPressed: onAdd,
               child: Text(context.l10n.planAddTarget),
             )),
@@ -4181,11 +4170,15 @@ class SimpleAskInPlace extends StatefulWidget {
     required this.onConfirm,
     this.keep,
     this.stops = false,
+    this.line = false,
     this.row = false,
   });
 
-  /// A line of a sideways phone's group instead of a button; the two answers
-  /// share a line under the question.
+  /// A line of a group instead of a button.
+  final bool line;
+
+  /// A line of a sideways phone's group; the two answers share a line under
+  /// the question.
   final bool row;
 
   /// The button's key; the two answers add `-confirm` and `-keep`.
@@ -4201,11 +4194,18 @@ class SimpleAskInPlace extends StatefulWidget {
   /// Ends the whole plan: in red.
   final bool stops;
 
+  Color get _labelColor => stops ? AraColors.errorText : AraColors.textPrimary;
+
   @override
   State<SimpleAskInPlace> createState() => _SimpleAskInPlaceState();
 }
 
 class _SimpleAskInPlaceState extends State<SimpleAskInPlace> {
+  static final _stopColors = FilledButton.styleFrom(
+    backgroundColor: AraColors.emergencyStop,
+    foregroundColor: AraColors.onEmergencyStop,
+  );
+
   bool _asking = false;
 
   Widget _row(BuildContext context) {
@@ -4224,8 +4224,7 @@ class _SimpleAskInPlaceState extends State<SimpleAskInPlace> {
                 heightFactor: 1,
                 child: Text(
                   widget.label,
-                  // Red comes with the question.
-                  style: kPhoneText,
+                  style: kPhoneText.copyWith(color: widget._labelColor),
                 ),
               ),
             ),
@@ -4259,14 +4258,7 @@ class _SimpleAskInPlaceState extends State<SimpleAskInPlace> {
                 child: FilledButton(
                   key: Key('${widget.id}-confirm'),
                   style: widget.stops
-                      ? SideFoot.main.copyWith(
-                          backgroundColor: const WidgetStatePropertyAll(
-                            AraColors.emergencyStop,
-                          ),
-                          foregroundColor: const WidgetStatePropertyAll(
-                            AraColors.onEmergencyStop,
-                          ),
-                        )
+                      ? _stopColors.merge(SideFoot.main)
                       : SideFoot.main,
                   onPressed: () {
                     setState(() => _asking = false);
@@ -4287,17 +4279,20 @@ class _SimpleAskInPlaceState extends State<SimpleAskInPlace> {
   Widget build(BuildContext context) {
     if (widget.row) return _row(context);
     if (!_asking) {
-      return OutlinedButton(
-        key: Key(widget.id),
-        style: widget.stops
-            ? OutlinedButton.styleFrom(
-                foregroundColor: AraColors.errorText,
-                side: const BorderSide(color: AraColors.emergencyStop),
-              )
-            : null,
-        onPressed: () => setState(() => _asking = true),
-        child: Text(widget.label),
-      );
+      void ask() => setState(() => _asking = true);
+      final label = Text(widget.label);
+      return widget.line
+          ? TextButton(
+              key: Key(widget.id),
+              style: TextButton.styleFrom(foregroundColor: widget._labelColor),
+              onPressed: ask,
+              child: label,
+            )
+          : OutlinedButton(
+              key: Key(widget.id),
+              onPressed: ask,
+              child: label,
+            );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4306,19 +4301,14 @@ class _SimpleAskInPlaceState extends State<SimpleAskInPlace> {
         Text(widget.question, style: kSimpleText),
         FilledButton(
           key: Key('${widget.id}-confirm'),
-          style: widget.stops
-              ? FilledButton.styleFrom(
-                  backgroundColor: AraColors.emergencyStop,
-                  foregroundColor: AraColors.onEmergencyStop,
-                )
-              : null,
+          style: widget.stops ? _stopColors : null,
           onPressed: () {
             setState(() => _asking = false);
             widget.onConfirm();
           },
           child: Text(widget.confirm),
         ),
-        TextButton(
+        OutlinedButton(
           key: Key('${widget.id}-keep'),
           onPressed: () => setState(() => _asking = false),
           child: Text(widget.keep ?? context.l10n.planKeepImaging),

@@ -40,7 +40,7 @@ import 'simple_preview_panel.dart'
         SimpleShutterButton,
         formatExposure,
         kSimpleText;
-import 'simple_shell.dart' show SimpleSegments, kSimpleGoStyle;
+import 'simple_shell.dart' show SimpleSegments;
 import '../../widgets/imaging/guide_calibration_panel.dart' show CalibrationStepsPainter;
 import '../../widgets/guider/guide_darks_view.dart' show GuideDarksLine;
 import '../../widgets/guider/guide_suggestion_text.dart';
@@ -323,7 +323,6 @@ class SimpleGuidePanel extends ConsumerWidget {
             if (preflightDone)
               FilledButton(
                 key: const Key('simple-guide-preflight-done'),
-                style: kSimpleGoStyle,
                 onPressed: ref.read(simplePreflightProvider.notifier).next,
                 child: Text(l10n.preflightDoneStartImaging),
               ),
@@ -1160,7 +1159,6 @@ class _SimpleGuiderToolsState extends ConsumerState<_SimpleGuiderTools> {
                       ),
                     if (waiting > 0)
                       FilledButton(
-                        style: kSimpleGoStyle,
                         onPressed: assistant.busy || ticked.isEmpty
                             ? null
                             : () => notifier.apply(ticked),
@@ -1285,7 +1283,7 @@ class SimpleToolRow extends StatelessWidget {
   );
 }
 
-/// A tool's quiet button: outlined with a Hairline border, 44 pt tall. The
+/// A tool's quiet button, 44 pt tall. The
 /// spoken name is the whole action, since "Run" alone says nothing.
 Widget simpleToolButton({
   required Key key,
@@ -1296,9 +1294,6 @@ Widget simpleToolButton({
   key: key,
   style: OutlinedButton.styleFrom(
     minimumSize: const Size(104, 44),
-    foregroundColor: AraColors.textPrimary,
-    disabledForegroundColor: AraColors.textDisabled,
-    side: const BorderSide(color: AraColors.border),
   ),
   onPressed: onPressed,
   child: Semantics(label: semantics, excludeSemantics: true, child: Text(label)),
@@ -1400,14 +1395,19 @@ class SimpleGuidingExpertLine extends StatelessWidget {
       children: [
         Text(l10n.simpleGuideSetsItself, style: AraText.caption),
         if (onOpen != null)
-          TextButton(
+          TextButton.icon(
             key: const Key('simple-guide-expert-settings'),
+            // White with a chevron, as the row that it is sideways.
+            icon: const Icon(Icons.chevron_right, size: 20),
+            iconAlignment: IconAlignment.end,
             style: TextButton.styleFrom(
+              foregroundColor: AraColors.textPrimary,
+              iconColor: AraColors.textSecondary,
               minimumSize: const Size(44, 44),
               padding: const EdgeInsets.symmetric(horizontal: AraSpace.s8),
             ),
             onPressed: onOpen,
-            child: Text(l10n.simpleGuideExpertSettings),
+            label: Text(l10n.simpleGuideExpertSettings),
           ),
       ],
     );

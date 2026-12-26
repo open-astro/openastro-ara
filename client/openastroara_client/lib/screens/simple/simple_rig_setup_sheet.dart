@@ -185,14 +185,10 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
                       style: AraText.caption,
                     ),
                   ),
-                  TextButton(
+                  OutlinedButton(
                     key: const Key('simple-rig-setup-not-now'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AraColors.textSecondary,
-                      minimumSize: const Size(44, 44),
-                    ),
                     onPressed: _notNow,
-                    child: Text(l10n.rigSetupNotNow, style: kSimpleText),
+                    child: Text(l10n.rigSetupNotNow),
                   ),
                 ],
               ),

@@ -453,7 +453,9 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
               key: const Key('shutdown-cancel'),
               // The theme's blue is too dark for words on Standard's panel.
               style: OutlinedButton.styleFrom(
-                foregroundColor: AraColors.linkText,
+                foregroundColor: ref.watch(simpleModeActiveProvider)
+                    ? null
+                    : AraColors.linkText,
                 minimumSize: side ? const Size(44, 50) : null,
               ),
               onPressed: now.sending ? null : _meant(_shutdown.cancel),

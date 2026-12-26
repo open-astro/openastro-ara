@@ -1451,21 +1451,26 @@ class PhoneFoot extends StatelessWidget {
     borderRadius: BorderRadius.all(Radius.circular(AraRadius.container)),
   );
 
-  /// The blue main button.
-  static final main = FilledButton.styleFrom(
+  /// The colours of Simple's buttons, upright and sideways: a panel's one main
+  /// button is blue, the others are grey. Its theme gives them to every
+  /// [FilledButton] and [OutlinedButton] without a style of its own.
+  static final mainColors = FilledButton.styleFrom(
     backgroundColor: AraColors.selectionBg,
     foregroundColor: AraColors.selectionFg,
-    minimumSize: const Size(44, 50),
-    shape: _shape,
   );
-
-  /// The quiet ones beside it.
-  static final quiet = FilledButton.styleFrom(
+  static final quietColors = FilledButton.styleFrom(
     backgroundColor: AraColors.bgInput,
     foregroundColor: AraColors.textPrimary,
-    minimumSize: const Size(44, 50),
-    shape: _shape,
   );
+
+  static const _size = ButtonStyle(
+    minimumSize: WidgetStatePropertyAll(Size(44, 50)),
+    shape: WidgetStatePropertyAll(_shape),
+  );
+
+  /// The blue main button of a foot, and the quiet ones beside it.
+  static final main = mainColors.merge(_size);
+  static final quiet = quietColors.merge(_size);
 
   @override
   Widget build(BuildContext context) {

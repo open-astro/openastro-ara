@@ -4611,13 +4611,9 @@ class SimpleSegments<T> extends StatelessWidget {
 /// Simple Mode's density (DESIGN.md "Two Densities"): 10 px corners on
 /// buttons and fields instead of Material's pills, 44 px minimum targets,
 /// fields as borderless tiles.
-/// Simple Mode's green go buttons (Start Preflight, Done, Create and start):
-/// dark text on the green, 6.3:1 (white is 2.8:1).
-final kSimpleGoStyle = FilledButton.styleFrom(
-  backgroundColor: AraColors.accentConnected,
-  foregroundColor: AraColors.bgPrimary,
-);
-
+/// A [FilledButton] is a panel's blue main button and an [OutlinedButton] a
+/// grey one ([PhoneFoot.mainColors], [PhoneFoot.quietColors]), however the
+/// device is held.
 ThemeData simpleTheme(ThemeData base) {
   const shape = RoundedRectangleBorder(
     borderRadius: BorderRadius.all(Radius.circular(AraRadius.simplePanel)),
@@ -4641,7 +4637,9 @@ ThemeData simpleTheme(ThemeData base) {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
     ),
     filledButtonTheme: FilledButtonThemeData(
-      style: buttons.merge(base.filledButtonTheme.style),
+      style: buttons
+          .merge(PhoneFoot.mainColors)
+          .merge(base.filledButtonTheme.style),
     ),
     iconButtonTheme: IconButtonThemeData(
       style: const ButtonStyle(
@@ -4649,8 +4647,7 @@ ThemeData simpleTheme(ThemeData base) {
       ).merge(base.iconButtonTheme.style),
     ),
     // The theme's primary (#1565C0) reads at 3:1 on a panel and 2:1 on a
-    // tile; labels need 4.5:1 (WCAG 2.2 AA): text buttons in linkText,
-    // outlined ones in white.
+    // tile; labels need 4.5:1 (WCAG 2.2 AA): text buttons in linkText.
     textButtonTheme: TextButtonThemeData(
       style: buttons
           .merge(TextButton.styleFrom(foregroundColor: AraColors.linkText))
@@ -4659,7 +4656,18 @@ ThemeData simpleTheme(ThemeData base) {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: buttons
           .merge(
-            OutlinedButton.styleFrom(foregroundColor: AraColors.textPrimary),
+            OutlinedButton.styleFrom(
+              backgroundColor: AraColors.bgInput,
+              foregroundColor: AraColors.textPrimary,
+              // As a disabled FilledButton: without these it has no fill.
+              disabledBackgroundColor: base.colorScheme.onSurface.withValues(
+                alpha: 0.12,
+              ),
+              disabledForegroundColor: base.colorScheme.onSurface.withValues(
+                alpha: 0.38,
+              ),
+              side: BorderSide.none,
+            ),
           )
           .merge(base.outlinedButtonTheme.style),
     ),

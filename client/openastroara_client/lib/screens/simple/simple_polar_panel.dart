@@ -39,7 +39,6 @@ import 'simple_preview_panel.dart'
 import 'simple_shell.dart'
     show
         SimpleSegments,
-        kSimpleGoStyle,
         kSimpleInset,
         simpleRailScale,
         simpleStackText;
@@ -396,7 +395,6 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         ?failure,
         PolarReadyControl(
           askStartMode: (context) => simpleAskStartMode(context, ref),
-          primaryStyle: kSimpleGoStyle,
           lineStyle: kSimpleCaption,
           // It turns the mount: never under the main camera's frame.
           startBlocked: ref.watch(mainCameraBusyProvider) ? l10n.shellMainCameraBusy : null,
@@ -459,7 +457,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
             // Single waits for a tap before each frame; Loop shoots on its own.
             if (settings != null && _single(settings))
               Expanded(
-                child: FilledButton.tonal(
+                child: OutlinedButton(
                   key: const Key('simple-polar-capture'),
                   onPressed: busy
                       ? null
@@ -471,7 +469,6 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
               Expanded(
                 child: FilledButton(
                   key: const Key('simple-polar-done'),
-                  style: kSimpleGoStyle,
                   onPressed: busy ? null : () => _run(l10n.polarActionComplete, (api) => api.complete()),
                   child: Text(l10n.polarDone),
                 ),
@@ -500,7 +497,6 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         ?failure,
         FilledButton(
           key: const Key('simple-polar-result-done'),
-          style: kSimpleGoStyle,
           onPressed: () => _leaveResult(inSimplePreflight),
           child: Text(_resultDoneLabel(l10n, inSimplePreflight)),
         ),
@@ -535,7 +531,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
   }) =>
       PolarShiftNotice(
         style: sideways ? kSimpleUnit : kSimpleText,
-        buttonStyle: sideways ? RoutineBody.mainStyle : kSimpleGoStyle,
+        buttonStyle: sideways ? RoutineBody.mainStyle : null,
         beside: sideways,
         onMeasureAgain: busy
             ? null
