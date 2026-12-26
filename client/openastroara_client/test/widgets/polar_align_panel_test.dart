@@ -349,7 +349,7 @@ void main() {
 
 
     // #1751: the help of this page explains "Azimute" by that word.
-    testWidgets('both layouts of the readout name the axes in Brazilian Portuguese', (tester) async {
+    testWidgets('every layout of the readout names the axes in Brazilian Portuguese', (tester) async {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       const live = PolarAlignLive(
@@ -358,7 +358,8 @@ void main() {
         altErrorArcmin: -1.0,
         totalErrorArcmin: 2.24,
       );
-      for (final size in const [Size(1400, 1000), Size(600, 1400)]) {
+      // Side by side, stacked, and the strip of a short window.
+      for (final size in const [Size(1400, 1000), Size(600, 1400), Size(1100, 420)]) {
         tester.view.physicalSize = size;
         await tester.pumpWidget(const SizedBox());
         await tester.pumpWidget(_harness(_FakePolarAlignClient(), live, locale: const Locale('pt', 'BR')));
