@@ -508,20 +508,18 @@ public partial class Program {
         builder.Services.AddSingleton<IPolarAlignerService>(sp => sp.GetRequiredService<PolarAlignerService>());
         builder.Services.AddSingleton<IPolarAlignerSource>(sp => sp.GetRequiredService<PolarAlignerService>());
         // §14e — second real device service: live weather sensors over REST (read-only, §32.4
-        // cached). REST-only — no sequence instruction consumes the weather mediator's data, so
-        // IWeatherDataMediator stays the headless stub.
+        // cached). REST-only: no sequence instruction reads weather data.
         builder.Services.AddSingleton<IObservingConditionsService, ObservingConditionsService>();
         // §14e — first real Alpaca-backed device service (others remain placeholders
         // until each device's connect path lands). Connects to a discovered Alpaca
         // SafetyMonitor and reports live state + IsSafe; covered by the
         // alpaca-sim-integration CI job. One singleton backs BOTH the REST
-        // ISafetyMonitorService and the Sequencer's ISafetyMonitorMediator (§8.1), so
-        // WaitUntilSafe reads the live device (the mediator wiring is below; this
-        // replaces the HeadlessSafetyMonitorMediator stub).
+        // ISafetyMonitorService and the Sequencer's ISafetyMonitorRole (registered below), so
+        // WaitUntilSafe reads the live device.
         builder.Services.AddSingleton<SafetyMonitorService>();
         builder.Services.AddSingleton<ISafetyMonitorService>(sp => sp.GetRequiredService<SafetyMonitorService>());
         // §14e — seventh real device service: live flat device / CoverCalibrator (cover + light)
-        // + apply. REST-only; the mediator unification is a follow-up.
+        // + apply. The flat-panel instructions go through IFlatCaptureExecutor.
         builder.Services.AddSingleton<IFlatDeviceService, FlatDeviceService>();
         // §63.3 guider-d — crash detection + auto-restart of the sibling openastro-guider unit.
         builder.Services.AddSingleton<IGuiderProcessSupervisor, SystemctlGuiderProcessSupervisor>();
@@ -1186,7 +1184,7 @@ public partial class Program {
                 // monitor and safety reaction (weather limits too) it asks before it moves the mount. By
                 // hand, like the rest: left out, Resume moves nothing.
                 () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
-                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ISafetyMonitorMediator>(),
+                () => sp.GetService<OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole>(),
                 () => sp.GetService<SafetyReactionService>(),
                 // 2026-12-03 — a user's Resume re-arms the mount's tracking watch, and turns tracking
                 // back on after a hold for a tracking stop.
@@ -1361,15 +1359,14 @@ public partial class Program {
         // The factory ships with structural container prototypes (§38k-3),
         // utility instructions (§38k-4), no-equipment conditions (§38k-7),
         // and the first equipment-bound instruction (§38k-9: WaitUntilSafe
-        // backed by HeadlessSafetyMonitorMediator). Real Alpaca-backed
+        // backed by the SafetyMonitorService). Real Alpaca-backed
         // mediators swap in at this DI registration point as Phase 14e
         // simulator pinning lands; SequenceBodyDeserializer is safe to
         // consume now — unknown $type values still gracefully degrade to
         // UnknownSequenceContainer for unregistered instruction types.
-        // §14e — SafetyMonitor's mediator is the REAL service (registered above), so
-        // WaitUntilSafe reads the live Alpaca device. The other devices remain headless
-        // stubs until their real services land.
-        builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.ISafetyMonitorMediator>(
+        // #1545 / ADR 0023 — the Sequencer's safety monitor is the real SafetyMonitorService
+        // (registered above), so WaitUntilSafe reads the live Alpaca device.
+        builder.Services.AddSingleton<OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole>(
             sp => sp.GetRequiredService<SafetyMonitorService>());
         // §14e — the real TelescopeService backs ITelescopeMediator too (replaces
         // HeadlessTelescopeMediator), so SetTracking, Park/UnparkScope, FindHome and
@@ -1411,15 +1408,6 @@ public partial class Program {
         // Open/Close shutter, Park, FindHome and SlewAzimuth instructions drive the live Alpaca dome.
         builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IDomeMediator>(
             sp => sp.GetRequiredService<DomeService>());
-        // §38k-19/20 — no sequence instruction takes these two stubs. The flat-panel
-        // instructions go through IFlatCaptureExecutor, nothing in the Sequencer reads
-        // weather data, and the Connect instructions reach devices through the
-        // connections port (#1545). DI-registered so consumers can resolve the full
-        // IDeviceMediator surface.
-        builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IFlatDeviceMediator,
-            OpenAstroAra.Server.Services.Equipment.HeadlessFlatDeviceMediator>();
-        builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.Mediator.IWeatherDataMediator,
-            OpenAstroAra.Server.Services.Equipment.HeadlessWeatherDataMediator>();
         // #1689 — the real follower (replaces the headless stub): turns the dome to keep the slit in front of the
         // mount. Hosted so its poll starts with the daemon and attaches itself to the DomeService.
         builder.Services.AddSingleton<OpenAstroAra.Equipment.Interfaces.IDomeSynchronization>(sp =>
@@ -1447,7 +1435,7 @@ public partial class Program {
                 sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<StoreBackedProfileService>>()));
         builder.Services.AddSingleton<OpenAstroAra.Sequencer.ISequencerFactory>(sp =>
             HeadlessSequencerFactory.WithDefaults(
-                sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ISafetyMonitorMediator>(),
+                sp.GetRequiredService<OpenAstroAra.Sequencer.Connections.ISafetyMonitorRole>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>(),
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFocuserMediator>(),
@@ -1457,8 +1445,6 @@ public partial class Program {
                 sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IDomeMediator>(),
                 domeFollower: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.IDomeFollower>(),
                 filterWheelMediator: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFilterWheelMediator>(),
-                flatDeviceMediator: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IFlatDeviceMediator>(),
-                weatherDataMediator: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IWeatherDataMediator>(),
                 profileService: sp.GetRequiredService<OpenAstroAra.Profile.Interfaces.IProfileService>(),
                 imagingMediator: sp.GetRequiredService<OpenAstroAra.Equipment.Interfaces.Mediator.IImagingMediator>(),
                 meridianFlipExecutor: sp.GetRequiredService<OpenAstroAra.Sequencer.Trigger.MeridianFlip.IMeridianFlipExecutor>(),
