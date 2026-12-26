@@ -1275,8 +1275,11 @@ namespace OpenAstroAra.Test {
         [TestCase(-5, "is running — the telescope moves")]
         [TestCase(-20, "waits for morning twilight, then the telescope moves")]
         [TestCase(null, "waits for twilight, then the telescope moves")]
-        public async Task The_sky_flats_notice_says_when_the_telescope_will_move_and_that_a_parked_mount_holds_it(double? sunAltitude, string when) {
+        [TestCase(-0.92, "is running — the telescope moves", 5)]
+        public async Task The_sky_flats_notice_says_when_the_telescope_will_move_and_that_a_parked_mount_holds_it(double? sunAltitude, string when, double sunSetting = -9) {
             var profile = ProfileWithCaptureDefault("sky_at_twilight");
+            var policies = profile.Object.GetSafetyPolicies() with { SkyFlatSunAltitude = sunSetting };
+            profile.Setup(p => p.GetSafetyPolicies()).Returns(policies);
             if (sunAltitude is { } altitude) {
                 var (latitude, longitude) = SkyFlatsPlanTest.WhereTheSunIsAt(altitude);
                 profile.Setup(p => p.GetSiteSettings()).Returns(new SiteSettingsDto("site", latitude, longitude, 0, "UTC", false, 20, 4, 2.0, "astronomical"));

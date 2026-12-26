@@ -364,7 +364,8 @@ public sealed record SafetyPoliciesDto(
     double SkyFlatStopAtMinAdu = 5000,
     // Sun altitude (deg) the sequence waits for before starting sky flats. -9 (mid nautical
     // twilight, sky bright enough to reach the target within the exposure bounds) rather than
-    // the playbook prose's astronomical twilight (-18, still dark enough for imaging).
+    // the playbook prose's astronomical twilight (-18, still dark enough for imaging). The plan
+    // reads a value above -1 as -1 (CalibrationSequenceBuilder.MorningWaitSunDeg).
     double SkyFlatSunAltitude = -9,
     // §42.2/§42.3 — equipment-fault reaction policies (FaultPolicyMatrix resolves these into a
     // plan; FaultReactionService executes it). Optional ctor defaults keep an older profile.json

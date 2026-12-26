@@ -214,7 +214,7 @@ public static class CalibrationSequenceBuilder {
         AddCoolStep(items, cooling);
         // Comparator LessThan waits WHILE the sun sits at-or-below the offset — i.e. until
         // it RISES through it (morning twilight; see WaitForSunAltitude.MustWait).
-        items.Add(WaitForSunStep(envelope.SunAltitudeDeg, OpenAstroAra.Core.Enums.ComparisonOperator.LessThan));
+        items.Add(WaitForSunStep(MorningWaitSunDeg(envelope.SunAltitudeDeg), OpenAstroAra.Core.Enums.ComparisonOperator.LessThan));
         // Whole-degree pointing (the §48.7 fields are degrees); minutes/seconds stay zero.
         items.Add(new JsonObject {
             ["$type"] = SlewScopeToAltAzType,
@@ -247,6 +247,10 @@ public static class CalibrationSequenceBuilder {
         };
         return JsonSerializer.SerializeToElement(root);
     }
+
+    /// <summary>The sun altitude the wait for the morning ends at. At most -1°, whatever the setting: the go-to after it is
+    /// refused from sunrise (-0.8°) on, and a wait that ends later would lose that morning's flats.</summary>
+    internal static double MorningWaitSunDeg(double setting) => Math.Min(setting, -1);
 
     private static JsonObject TrackingOffStep() => new() {
         ["$type"] = SetTrackingType,

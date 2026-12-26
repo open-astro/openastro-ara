@@ -68,7 +68,7 @@ namespace OpenAstroAra.Test {
             public string? Said { get; private set; }
             public ISequenceItem[] Steps { get; }
 
-            private Night(FakeMountRig rig, double sunAltitude, string[]? onlySteps) {
+            private Night(FakeMountRig rig, double sunAltitude, double sunSetting, string[]? onlySteps) {
                 Rig = rig;
                 TheSunIsNowAt(sunAltitude);
                 var flats = new Mock<IFlatCaptureExecutor>();
@@ -79,7 +79,7 @@ namespace OpenAstroAra.Test {
                         return true;
                     });
                 var body = CalibrationSequenceBuilder.BuildSkyFlatsBody("Sky flats", [new SkyFlatStepSpec(null, 3, 25000, 10, 50000, 5000, null, null, null)],
-                    new SkyFlatEnvelope(SunAltitudeDeg: -9, AzimuthDeg: 90, AltitudeDeg: 75));
+                    new SkyFlatEnvelope(SunAltitudeDeg: sunSetting, AzimuthDeg: 90, AltitudeDeg: 75));
                 if (onlySteps is not null) {
                     var tree = JsonObject.Create(body)!;
                     tree["Items"] = new JsonArray(tree["Items"]!.AsArray().Where(i => onlySteps.Any(s => i!["$type"]!.GetValue<string>().Contains(s, StringComparison.Ordinal)))
@@ -93,14 +93,15 @@ namespace OpenAstroAra.Test {
                 _root.Add(plan);
             }
 
+            /// <param name="sunSetting">The setting "Wait for sun altitude".</param>
             /// <param name="onlySteps">Keeps only these steps of the plan.</param>
-            public static async Task<Night> AtSunAltitudeAsync(double altitude, Action<FakeTelescopeDevice>? configure = null, params string[]? onlySteps) {
+            public static async Task<Night> AtSunAltitudeAsync(double altitude, Action<FakeTelescopeDevice>? configure = null, double sunSetting = -9, string[]? onlySteps = null) {
                 TelescopeAltAzSlewTest.RequireAstrometryNatives();
                 var site = WhereTheSunIsAt(altitude);
                 var store = new Mock<IProfileStore>();
                 store.Setup(p => p.GetSiteSettings()).Returns(new SiteSettingsDto("site", site.Latitude, site.Longitude, 0, "UTC", false, 20, 4, 2.0, "astronomical"));
                 store.Setup(p => p.GetCustomHorizon()).Returns(new CustomHorizonDto(Array.Empty<CustomHorizonPointDto>()));
-                return new Night(await FakeMountRig.ConnectAsync(store.Object, configure: configure), altitude, onlySteps is { Length: > 0 } ? onlySteps : null);
+                return new Night(await FakeMountRig.ConnectAsync(store.Object, configure: configure), altitude, sunSetting, onlySteps);
             }
 
             /// <summary>Hours later: the site moves to where the sun stands at this altitude now.</summary>
@@ -197,7 +198,7 @@ namespace OpenAstroAra.Test {
         // Also a plan somebody built by hand, and a run started from the go-to step.
         [Test]
         public async Task A_plan_saved_with_no_wait_for_sunset_does_not_turn_the_telescope_by_day() {
-            using var night = await Night.AtSunAltitudeAsync(20, configure: null, "SlewScopeToAltAz", "SequentialContainer");
+            using var night = await Night.AtSunAltitudeAsync(20, onlySteps: ["SlewScopeToAltAz", "SequentialContainer"]);
 
             _ = night.Start();
             await night.Paused("The sun is up");
@@ -210,7 +211,7 @@ namespace OpenAstroAra.Test {
         // A panel on the wall is a daytime target.
         [Test]
         public async Task By_day_a_go_to_that_is_not_for_sky_flats_still_moves_the_telescope() {
-            using var night = await Night.AtSunAltitudeAsync(20, configure: null, "SlewScopeToAltAz");
+            using var night = await Night.AtSunAltitudeAsync(20, onlySteps: ["SlewScopeToAltAz"]);
 
             _ = night.Start();
             await night.Finished();
@@ -231,6 +232,18 @@ namespace OpenAstroAra.Test {
                 Assert.That(night.TrackedDuringFlats, Is.False);
                 Assert.That(night.Rig.Fake.TrackingOn, Is.False, "nobody watches the mount after the flats");
             });
+        }
+
+        // The setting once took any altitude. The sun is just under sunrise here: the last moment the go-to is allowed.
+        [Test]
+        public async Task With_the_sun_setting_above_the_horizon_the_flats_are_still_taken_before_sunrise() {
+            using var night = await Night.AtSunAltitudeAsync(-0.92, sunSetting: 5);
+
+            _ = night.Start();
+            await night.Finished();
+
+            Assert.That(night.Rig.Fake.Slews, Is.EqualTo(1));
+            Assert.That(night.Sets, Is.EqualTo(1));
         }
 
         [Test]

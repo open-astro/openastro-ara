@@ -195,7 +195,7 @@ public sealed partial class SequencerService : IAutoFlatsService {
         if (sun > -AstroUtil.SunUpperLimbApparentHorizonAltitude) {
             return "it waits until the sun is down, then ";
         }
-        return sun <= _profileStore.GetSafetyPolicies().SkyFlatSunAltitude ? "it waits for morning twilight, then " : "";
+        return sun <= CalibrationSequenceBuilder.MorningWaitSunDeg(_profileStore.GetSafetyPolicies().SkyFlatSunAltitude) ? "it waits for morning twilight, then " : "";
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",

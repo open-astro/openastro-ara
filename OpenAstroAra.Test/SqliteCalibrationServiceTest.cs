@@ -1160,6 +1160,22 @@ namespace OpenAstroAra.Test {
             Assert.That(items.FindIndex(i => i.Type.Contains("SlewScopeToAltAz", StringComparison.Ordinal)), Is.GreaterThan(wait + 1));
         }
 
+        // The go-to refuses while the sun is up, so a wait that ends after sunrise would lose the morning's flats.
+        [TestCase(-9, -9)]
+        [TestCase(-1, -1)]
+        [TestCase(-0.5, -1)]
+        [TestCase(0, -1)]
+        [TestCase(5, -1)]
+        public async Task The_sky_flats_wait_for_the_morning_ends_before_sunrise_whatever_the_setting(double setting, double waitsFor) {
+            var profile = new InMemoryProfileStore();
+            profile.PutSafetyPolicies(profile.GetSafetyPolicies() with { SkyFlatSunAltitude = setting });
+
+            var items = await SkyFlatItemsAsync(profile);
+
+            var data = items.Last(i => i.Type.Contains("WaitForSunAltitude", StringComparison.Ordinal)).Node.GetProperty("Data");
+            Assert.That(data.GetProperty("Offset").GetDouble(), Is.EqualTo(waitsFor));
+        }
+
         // As NINA's flat wizard: the stars trail out of the flats, and a mount nobody watches does not track on to the meridian.
         [Test]
         public async Task Sky_flats_stop_guiding_and_tracking_before_they_wait_and_tracking_again_after_the_slew() {
@@ -1175,10 +1191,10 @@ namespace OpenAstroAra.Test {
             Assert.That(items.FindIndex(i => i.Node.TryGetProperty("Items", out _)), Is.EqualTo(slew + 2), "the first set of flats");
         }
 
-        private async Task<List<(string Type, System.Text.Json.JsonElement Node)>> SkyFlatItemsAsync() {
+        private async Task<List<(string Type, System.Text.Json.JsonElement Node)>> SkyFlatItemsAsync(IProfileStore? profile = null) {
             var store = new FileSequenceService(_dir);
             await InsertFrameAsync(Session, "light", "Ha", 300, 100, "M42", coolerSetpointC: -20);
-            var plan = await new SqliteCalibrationService(_db, store).GenerateMatchingFlatsAsync(
+            var plan = await new SqliteCalibrationService(_db, store, profile).GenerateMatchingFlatsAsync(
                 Session, new MatchingFlatsRequestDto(null, null, GenerateOnly: false, Flavor: "sky"), idempotencyKey: null, CancellationToken.None);
             var stored = await store.GetAsync(plan.GeneratedSequenceId!.Value, CancellationToken.None);
             return stored!.Body.GetProperty("Items").EnumerateArray().Select(i => (i.GetProperty("$type").GetString()!, i.Clone())).ToList();
