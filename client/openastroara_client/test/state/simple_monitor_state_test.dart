@@ -410,14 +410,24 @@ void main() {
     expect(rig.read().now.frameEndsAt, isNull);
   });
 
-  test("a flat of the run is an exposure, but has not the length of the plan's frame", () async {
-    final rig = await _rig(
-      run: _running(step: 'Exposure 3 s FLAT — 4/30'),
-      cam: _cam(runtime: 'exposing', pct: 50),
-    );
-    expect(rig.read().now.word, MonitorNowWord.exposing);
-    expect(rig.read().now.frameEndsAt, isNull);
-  });
+  // An exposure step set to flats, then the words of the app's own flat steps
+  // (FlatCaptureService.cs): the step's name until its first frame is in.
+  for (final step in [
+    'Exposure 3 s FLAT — 4/30',
+    'Flat panel flats',
+    'Flat 4/30 at 3s',
+    'Sky flats',
+    'Sky flat 4/30 at 3s',
+  ]) {
+    test("a flat of the run ($step) is an exposure, but has not the length of the plan's frame", () async {
+      final rig = await _rig(
+        run: _running(step: step),
+        cam: _cam(runtime: 'exposing', pct: 50),
+      );
+      expect(rig.read().now.word, MonitorNowWord.exposing);
+      expect(rig.read().now.frameEndsAt, isNull);
+    });
+  }
 
   test('a stop on its way leads the top line, with the link up or lost (#1911)', () async {
     final rig = await _rig(run: _running(), safe: false);

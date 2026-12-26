@@ -62,11 +62,15 @@ int simpleCurrentStep(SimpleTarget t, List<int> done) {
       null => null,
     };
 
-/// Whether the rig's step [rigStep] takes a frame, "Exposure 3 s FLAT — 4/30",
-/// or a [light]. No text at all: the rig did not say, so it may.
+/// Whether the rig's step [rigStep] takes a frame, "Exposure 120 s LIGHT —
+/// 4/30", or a [light]. A step of flats says "Flat panel flats" or "Sky flats",
+/// then "Flat 4/30 at 3s" or "Sky flat 4/30 at 3s" (FlatCaptureService.cs). No
+/// text at all: the rig did not say, so it may.
 bool simpleTakesFrame(String? rigStep, {bool light = false}) =>
     rigStep == null ||
-    rigStep.startsWith('Exposure ') && (!light || rigStep.contains(' s LIGHT'));
+    (light
+        ? rigStep.startsWith('Exposure ') && rigStep.contains(' s LIGHT')
+        : rigStep.startsWith(RegExp('Exposure |Flat |Sky flat')));
 
 /// The frame in hand of [target], which has [done] frames per row: its row,
 /// its number over all rows and its length. Null for a target with no rows.
