@@ -42,17 +42,34 @@ class _Rig implements EquipmentDeviceClient<CameraStatus> {
   /// The seconds it still takes; negative in the gap after it.
   double get left => frame * (length + _gap) + length - _now;
 
+  /// The longest time the app let go by between two reads.
+  Duration wait = Duration.zero;
+  DateTime? _read;
+  int _reads = 0;
+
   @override
-  Future<CameraStatus?> getStatus() async => CameraStatus.fromJson({
+  Future<CameraStatus?> getStatus() {
+    final now = clock.now();
+    final since = now.difference(_read ?? now);
+    if (since > wait) wait = since;
+    _read = now;
+    _reads++;
+    final status = _status();
+    return Future.delayed(const Duration(milliseconds: 50), () => status);
+  }
+
+  /// No two reads are the same: the sensor's temperature moves a little.
+  CameraStatus _status() => CameraStatus.fromJson({
     'device_id': 'cam',
     'name': 'ASI2600MM',
     'state': 'connected',
     'runtime': left > 0
         ? {
             'state': 'exposing',
+            'ccd_temperature': -10 + _reads / 100,
             'exposure_progress_pct': (100 * (1 - left / length)).floor(),
           }
-        : {'state': 'downloading'},
+        : {'state': 'downloading', 'ccd_temperature': -10 + _reads / 100},
   });
 
   @override
@@ -97,6 +114,39 @@ class _Run extends SequenceRunStateNotifier {
   void saved(int frames) => state = AsyncData(_at(frames));
 }
 
+ProviderContainer _app(_Rig rig, _Run run, StreamController<WsEvent> ws) =>
+    ProviderContainer(
+      overrides: [
+        clockProvider.overrideWithValue(() => clock.now()),
+        cameraStatusApiProvider.overrideWithValue(rig),
+        simpleRunProvider.overrideWith(() => _Plan(rig.length)),
+        sequenceRunStateProvider.overrideWith(() => run),
+        wsEventsProvider.overrideWith((ref) => ws.stream),
+        wsConnectionStateProvider.overrideWith(
+          (ref) => const Stream<WsConnectionState>.empty(),
+        ),
+      ],
+    );
+
+int _seq = 0;
+
+/// The rig's word on a frame of [length].
+WsEvent _word(String type, int frame, double length, [String kind = 'light']) =>
+    WsEvent(
+      type: 'camera.$type',
+      ts: clock.now(),
+      seq: _seq++,
+      payload: {
+        'frame_id': 'f$frame',
+        'exposure_sec': length,
+        'started_utc': clock.now().toIso8601String(),
+        'kind': kind,
+        'elapsed_ms': (length * 1000).round(),
+        'reason': 'aborted',
+        'stage': 'exposing',
+      },
+    );
+
 /// Three frames of [length], looked at each half second. [hears]: the rig's
 /// word on each start and end reaches the app. Gives what the line said and
 /// what was true.
@@ -110,43 +160,19 @@ List<({int frame, int? said, double left})> _watch({
     final rig = _Rig(length);
     final run = _Run(length);
     final ws = StreamController<WsEvent>();
-    final app = ProviderContainer(
-      overrides: [
-        clockProvider.overrideWithValue(() => clock.now()),
-        cameraStatusApiProvider.overrideWithValue(rig),
-        simpleRunProvider.overrideWith(() => _Plan(length)),
-        sequenceRunStateProvider.overrideWith(() => run),
-        wsEventsProvider.overrideWith((ref) => ws.stream),
-        wsConnectionStateProvider.overrideWith(
-          (ref) => const Stream<WsConnectionState>.empty(),
-        ),
-      ],
-    );
+    final app = _app(rig, run, ws);
     app.listen(planFrameProvider, (_, _) {});
     void tell(String type, int frame) {
       if (!hears || frame < 0) return;
-      ws.add(
-        WsEvent(
-          type: type,
-          ts: clock.now(),
-          seq: seen.length,
-          payload: {
-            'frame_id': 'f$frame',
-            'exposure_sec': length,
-            'started_utc': clock.now().toIso8601String(),
-            'kind': kind,
-            'elapsed_ms': (length * 1000).round(),
-          },
-        ),
-      );
+      ws.add(_word(type, frame, length, kind));
     }
 
     var wasFrame = -1, wasLeft = -1.0;
     while (rig.frame < 3) {
       final (frame, left) = (rig.frame, rig.left);
-      if (frame != wasFrame) tell('camera.exposure_started', frame);
+      if (frame != wasFrame) tell('exposure_started', frame);
       // Its pixels are in 2 s after its end, and it is saved 2 s later.
-      if (left <= -2 && wasLeft > -2) tell('camera.exposure_complete', frame);
+      if (left <= -2 && wasLeft > -2) tell('exposure_complete', frame);
       if (left <= -4 && wasLeft > -4 && frame >= 0) run.saved(frame + 1);
       (wasFrame, wasLeft) = (frame, left);
       time.flushMicrotasks();
@@ -161,6 +187,10 @@ List<({int frame, int? said, double left})> _watch({
     }
     app.dispose();
     unawaited(ws.close());
+    // The countdown itself asks nothing of the rig.
+    if (length > 60) {
+      expect(rig.wait, greaterThanOrEqualTo(const Duration(seconds: 15)));
+    }
   });
   return seen;
 }
@@ -171,7 +201,32 @@ void main() {
     expect({for (final s in seen) s.said}, {null});
   });
 
-  for (final length in const [30.0, 300.0]) {
+  test('a frame that breaks off takes its time left with it, whatever the camera said before', () {
+    fakeAsync((time) {
+      final rig = _Rig(300);
+      final ws = StreamController<WsEvent>();
+      final app = _app(rig, _Run(300), ws);
+      app.listen(planFrameProvider, (_, _) {});
+      int? left() {
+        time.flushMicrotasks();
+        return app.read(planFrameProvider)?.secondsLeft;
+      }
+
+      time.elapse(const Duration(seconds: 20));
+      ws.add(_word('exposure_started', 0, 300));
+      expect(left(), 300);
+      time.elapse(const Duration(seconds: 100));
+      expect(left(), 200);
+      ws.add(_word('exposure_failed', 0, 300));
+      expect(left(), isNull);
+      app.dispose();
+      unawaited(ws.close());
+    });
+  });
+
+  // In 600 s, 15 s is no whole number of percent: the camera's word is up to 6 s
+  // off, each time by another part of it.
+  for (final length in const [30.0, 300.0, 600.0]) {
     final frames = '${length.round()} s frames';
 
     test('$frames: with the camera read every 15 s the time left is right to the second', () {
@@ -187,7 +242,8 @@ void main() {
     test('$frames: an app that did not hear them start is right to a percent, and never counts up', () {
       final seen = _watch(length: length, hears: false);
       for (final (i, s) in seen.indexed) {
-        final off = length / 100 + 1;
+        // A percent, the second begun, and the way of the answer.
+        final off = length / 100 + 1.05;
         final at = 'frame ${s.frame}, ${s.left} s left';
         if (s.said == null) {
           // In the gap, or until its next look at the camera.

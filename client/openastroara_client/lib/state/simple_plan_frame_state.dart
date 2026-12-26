@@ -97,20 +97,24 @@ class LightFrameEnd extends Notifier<DateTime?> {
   /// The camera's progress in the frame that the state is about.
   double _pct = 0;
 
-  ExposureActivity? _shot;
-
   /// When the last shot went: what the camera said before is about that one.
   DateTime? _shotWent;
 
   @override
   DateTime? build() {
-    final before = stateOrNull;
+    // Heard, not watched: a rebuild lets go of the camera and takes it again,
+    // and then the app reads it at once.
+    ref.listen(cameraStatusProvider, (_, _) => state = _end(state));
+    ref.listen(exposureActivityProvider, (was, shot) {
+      if (was != null && shot == null) _shotWent = ref.read(clockProvider)();
+      state = _end(state);
+    });
+    return _end(null);
+  }
+
+  DateTime? _end(DateTime? before) {
     final now = ref.read(clockProvider)();
-    final camera = ref.watch(cameraStatusProvider).value;
-    final shot = ref.watch(exposureActivityProvider);
-    if (shot == null && _shot != null) _shotWent = now;
-    _shot = shot;
-    if (shot != null) {
+    if (ref.read(exposureActivityProvider) case final shot?) {
       _pct = 0;
       final end = shot.startedAt.add(shot.exposure);
       // Long over, and no word of the next: that start was missed.
@@ -118,6 +122,7 @@ class LightFrameEnd extends Notifier<DateTime?> {
         return shot.kind == 'light' ? end : null;
       }
     }
+    final camera = ref.read(cameraStatusProvider).value;
     final pct = camera?.runtimeState == 'exposing'
         ? camera?.exposureProgressPct?.clamp(0, 100).toDouble()
         : null;
@@ -151,7 +156,44 @@ typedef PlanFrame = ({
 /// The frame in hand while the plan this app knows images. Null for every
 /// other step (a slew, a flip, a hold with its reason), for a paused run and
 /// for a run started elsewhere: there the rig's own text says it.
-final planFrameProvider = Provider.autoDispose<PlanFrame?>((ref) {
+class PlanFrameNotifier extends Notifier<PlanFrame?> {
+  Timer? _tick;
+
+  @override
+  PlanFrame? build() {
+    ref.onDispose(() => _tick?.cancel());
+    final frame = ref.watch(_frameInHandProvider);
+    if (frame == null) return null;
+    return _at(frame, ref.watch(lightFrameEndProvider(frame.seconds)));
+  }
+
+  /// [frame] with the time left to [end], and again when that second is over.
+  PlanFrame _at(PlanFrame frame, DateTime? end) {
+    final left = end?.difference(ref.read(clockProvider)());
+    if (left == null || left <= Duration.zero) return frame;
+    // Whole seconds, rounded up: "1 s left" until it is done.
+    final seconds = (left.inMilliseconds / 1000).ceil();
+    _tick = Timer(
+      left - Duration(seconds: seconds - 1),
+      () => state = _at(frame, end),
+    );
+    return (
+      frame: frame.frame,
+      frames: frame.frames,
+      target: frame.target,
+      secondsLeft: seconds,
+      seconds: frame.seconds,
+    );
+  }
+}
+
+final planFrameProvider =
+    NotifierProvider.autoDispose<PlanFrameNotifier, PlanFrame?>(
+      PlanFrameNotifier.new,
+    );
+
+/// [planFrameProvider] without its time.
+final _frameInHandProvider = Provider.autoDispose<PlanFrame?>((ref) {
   final info = ref.watch(sequenceRunStateProvider).value;
   final light = _lightFrame(info?.currentInstructionDescription);
   if (light == null ||
@@ -176,24 +218,11 @@ final planFrameProvider = Provider.autoDispose<PlanFrame?>((ref) {
     info.currentInstructionDescription,
   );
   if (inHand == null) return null;
-  final left = ref
-      .watch(lightFrameEndProvider(inHand.seconds))
-      ?.difference(ref.read(clockProvider)());
-  // Whole seconds, rounded up: "1 s left" until it is done.
-  final secondsLeft = left == null ? 0 : (left.inMilliseconds / 1000).ceil();
-  if (secondsLeft > 0) {
-    // Again when the next second is over.
-    final tick = Timer(
-      left! - Duration(seconds: secondsLeft - 1),
-      ref.invalidateSelf,
-    );
-    ref.onDispose(tick.cancel);
-  }
   return (
     frame: inHand.frame,
     frames: inHand.frames,
     target: target.tag ?? target.name,
-    secondsLeft: secondsLeft > 0 ? secondsLeft : null,
+    secondsLeft: null,
     seconds: inHand.seconds,
   );
 });

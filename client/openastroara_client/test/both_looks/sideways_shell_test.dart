@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/screens/simple/phone_sheet.dart' show PhoneSheetHeader;
 import 'package:openastroara/screens/simple/simple_guide_graph.dart';
 import 'package:openastroara/screens/simple/simple_preflight.dart';
-import 'package:openastroara/state/alarm/local_emergency_stop_state.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/guider/guide_step_state.dart';
 import 'package:openastroara/state/imaging/capture_progress_state.dart';
