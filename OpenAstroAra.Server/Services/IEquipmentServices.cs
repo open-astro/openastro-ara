@@ -457,7 +457,7 @@ public interface IGuiderService {
 
     /// <summary>§63.17 — request a systemd restart of the guider unit (fire-and-forget 202; §63.3 recovery
     /// reports the outcome through the guider connection status). Never requires a connected guider — a manual restart is most
-    /// useful when the daemon is hung.</summary>
+    /// useful when the daemon is hung. A restart that systemd refuses is told in a notification (#1185).</summary>
     Task<OperationAcceptedDto> RestartGuiderAsync(string? idempotencyKey, CancellationToken ct);
 
     /// <summary>§63.17 — delete the stored calibration files (dark library and/or defect map); returns the
