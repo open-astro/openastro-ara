@@ -402,6 +402,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
     public async Task<OperationAcceptedDto> ResumeAsync(Guid id, SequenceResumeRequestDto? request, string? idempotencyKey, CancellationToken ct) {
         _unattendedShutdown?.NotifyUserActivity("sequencer.resume");
         if (_runs.TryGetValue(id, out var run)) {
+            var leavesTheWeatherPark = AskTheDome(run); // #1901 — refuses before anything changes
             Interlocked.Exchange(ref _lastUserResumeTicks, DateTimeOffset.UtcNow.UtcTicks);
             // The user settles whatever pause stood: daemon custody (and adoptability) ends here.
             run.DaemonPaused = false;
@@ -431,6 +432,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // flip's own go-to back to the target turns tracking on there. A go-to it starts re-arms the
             // tracking watch itself (TryResumeAfterFailedFlip); a hold moves nothing and re-arms nothing.
             if (TryResumeAfterFailedFlip(id, run, request)) {
+                return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
+            }
+            if (leavesTheWeatherPark && TryLeaveTheWeatherPark(id, run, request)) {
                 return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
             }
             // 2026-12-03 — the run is still held here (the engine cannot move before the release below), so
@@ -473,6 +477,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // refinement is in flight: that task owns the release, and a
             // double-tapped Resume must not yank the gate open mid-solve.
             if (!run.ResumeRefinementInFlight) {
+                run.PausedBehindDome = false;
                 run.Gate.Resume();
             }
         }
@@ -486,6 +491,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         if (!run.TryTransition(from, SequenceRunState.Running)) {
             return false;
         }
+        run.PausedBehindDome = false;
         _unattendedShutdown?.NotifyUserActivity("sequencer.resume");
         return true;
     }
@@ -534,7 +540,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             _ = RequestCancelAsync(sequenceId, SequenceRunState.Stopped);
             return;
         }
-        if (run.ResumeRefinementInFlight) {
+        if (run.ResumeRefinementInFlight && !run.ResumeWaitsForPause) {
             // A target skipped while Resume brings the mount back walks the engine on to the next entry. The
             // gate there is shut by Resume's own task, which opens it when it ends, or pauses the run: for a
             // Pause, or for a parallel step that needs the user meanwhile (RunState.EndResumeRefinement).
@@ -774,6 +780,10 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 // never releases a pause it does not own.
                 continue;
             }
+            if (run.PausedBehindDome && _safetyReactionResolver?.Invoke()?.DomeInTheWay() is not null) {
+                continue; // #1901 — the person opens the dome and presses Resume
+            }
+            run.PausedBehindDome = false;
             var released = false;
             run.DaemonPaused = false; // custody ends with the release, whoever releases
             run.AdoptablePause = false;
@@ -1995,6 +2005,23 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         /// may also be reported by a later daemon pause (the star-lost watch's). Both clear on release.</summary>
         public volatile bool DaemonPaused;
         public volatile bool AdoptablePause;
+
+        /// <summary>#1901 — the weather paused this run on a rig with a dome, and nobody has released it since.</summary>
+        public volatile bool PausedBehindDome;
+
+        /// <summary>#1901 — a Resume that came while the last frame still runs holds the claim, and waits for the pause to land
+        /// before it moves the mount.</summary>
+        public volatile bool ResumeWaitsForPause;
+
+        public bool TryClaimResumeThatWaitsForPause() {
+            lock (_refinementEnd) {
+                if (ResumeRefinementInFlight) {
+                    return false;
+                }
+                ResumeWaitsForPause = true; // before the claim: a pause that lands right now counts
+                return TryClaimResumeRefinement();
+            }
+        }
 
         /// <summary>#1589 — the plan's Run Autofocus that the last Resume's own autofocus stands in for, if any.</summary>
         public volatile OpenAstroAra.Sequencer.SequenceItem.Autofocus.RunAutofocus? FocusedStep;

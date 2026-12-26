@@ -182,6 +182,10 @@ public interface ITelescopeService : IMountMotionControl {
     /// fails. A routine that stops the mount confirms the stop on it.</summary>
     Task<bool?> ReadSlewingNowAsync(CancellationToken ct) => Task.FromResult<bool?>(null);
 
+    /// <summary>#1901 — whether the mount stands still in its park, read from the driver now; null when not connected or a
+    /// read fails. A dome closes only on true.</summary>
+    Task<bool?> ReadParkedNowAsync(CancellationToken ct) => Task.FromResult<bool?>(null);
+
     /// <summary>The Guiding step: the mount's guide rates as fractions of the sidereal rate, and whether the mount lets Ara
     /// set them; null when not connected or the mount does not say.</summary>
     Task<(double Ra, double Dec, bool CanSet)?> ReadGuideRatesAsync(CancellationToken ct) =>

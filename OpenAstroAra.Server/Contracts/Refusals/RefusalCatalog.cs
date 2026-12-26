@@ -53,6 +53,9 @@ public static class RefusalCatalog {
     public static readonly RefusalCause BahtinovFocusActive = new("bahtinov-focus-active", 409, "The Bahtinov focus readout is running");
     // A skip of the whole target while the plan is on none: not running, in its own start or end steps, or between two.
     public static readonly RefusalCause NoTargetInHand = new("no-target-in-hand", 409, "The plan is not on a target");
+    // Resume of a run the bad weather paused, while the dome does not read fully open (#1901). Ara never opens it.
+    // `dome` is what the rig reads: closed, not_fully_open or not_seen.
+    public static readonly RefusalCause DomeNotOpen = new("dome-not-open", 409, "The dome is not open", "dome");
     // Take One on a daemon that runs without its frame catalog: a frame could not be filed, so none is taken.
     public static readonly RefusalCause FrameCatalogUnavailable = new("frame-catalog-unavailable", 409, "The rig cannot file frames");
 
@@ -137,5 +140,6 @@ public static class RefusalCatalog {
         StorageFull, BahtinovFocusActive, NoTargetInHand, FrameCatalogUnavailable,
         OffsetCalibrationActive, AnotherRoutineRunning, FocuserNotConnected, FilterWheelNotConnected,
         OffsetCalibrationManualWheel, OffsetCalibrationRelativeFocuser, OffsetCalibrationNoFilter,
+        DomeNotOpen,
     ];
 }

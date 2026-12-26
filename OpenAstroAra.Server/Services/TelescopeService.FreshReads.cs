@@ -67,6 +67,26 @@ public sealed partial class TelescopeService {
     }
 
     /// <inheritdoc />
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A failed read is 'not known' (null) by contract: no dome closes on it.")]
+    public async Task<bool?> ReadParkedNowAsync(CancellationToken ct) {
+        ITelescopeDevice? client;
+        lock (_gate) {
+            client = _lifecycle.Live;
+        }
+        if (client is null) {
+            return null;
+        }
+        try {
+            return await Task.Run(() => ReadAtPark(client) && !ReadSlewing(client), ct).ConfigureAwait(false);
+        } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+            throw;
+        } catch (Exception) {
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
     public double? MatchMoveAxisRate(int axis, double requested) {
         IReadOnlyList<(double Min, double Max)>? bands;
         lock (_gate) {

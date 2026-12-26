@@ -1,0 +1,480 @@
+#region "copyright"
+
+/*
+    Copyright (c) 2026 - present Open Astro contributors
+
+    This Source Code Form is subject to the terms of the Mozilla Public
+    License, v. 2.0. If a copy of the MPL was not distributed with this
+    file, You can obtain one at http://mozilla.org/MPL/2.0/.
+*/
+
+#endregion "copyright"
+
+using Moq;
+using NUnit.Framework;
+using OpenAstroAra.Astrometry;
+using OpenAstroAra.Core.Model;
+using OpenAstroAra.Equipment.Interfaces;
+using OpenAstroAra.PlateSolving;
+using OpenAstroAra.PlateSolving.Interfaces;
+using OpenAstroAra.Sequencer.Container;
+using OpenAstroAra.Sequencer.SequenceItem;
+using OpenAstroAra.Sequencer.SequenceItem.Utility;
+using OpenAstroAra.Sequencer.Serialization;
+using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
+using OpenAstroAra.Server.Services;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using AscomShutter = ASCOM.Common.DeviceInterfaces.ShutterState;
+
+namespace OpenAstroAra.Test {
+
+    /// <summary>#1901 — bad weather, good weather and the person's Resume on a rig with a dome, end to end: the reaction, the
+    /// sequencer with its run, the mount service and the dome service are real. The two drivers (<see cref="ParkingMount"/>,
+    /// <see cref="SlowDome"/>), the monitor and the plate solver are stand-ins.</summary>
+    [TestFixture]
+    [NonParallelizable] // the dome service publishes through the process-global Notifier, and FrameInHand holds static state
+    public class DomeInBadWeatherEndToEndTest {
+
+        private static readonly SequenceStartRequestDto StartReq = new(DryRun: false, StartFromInstructionIndex: null, ContinueOnRecoverableErrors: false);
+        private static readonly string[] ClosedOnTheParkedMount = ["close, mount parked"];
+        private static readonly string[] ClosedTwiceOnTheParkedMount = ["close, mount parked", "close, mount parked"];
+
+        /// <summary>A step no pause can stop: the pause lands when it ends.</summary>
+        private sealed class FrameInHand : SequenceItem {
+            internal static TaskCompletionSource Ends = new();
+            public FrameInHand() { }
+            private FrameInHand(FrameInHand cloneMe) : base(cloneMe) { }
+            public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) => Ends.Task;
+            public override object Clone() => new FrameInHand(this);
+        }
+
+        private RealMountAndDome gear = null!;
+        private DomeRigForSafety rig = null!;
+        private SequencerService sequencer = null!;
+        private Guid id;
+        private int centred;
+        private readonly List<NotificationDto> told = new();
+
+        [SetUp]
+        public async Task SetUp() {
+            gear = await RealMountAndDome.ConnectAsync();
+            rig = new DomeRigForSafety();
+            (centred, id) = (0, Guid.NewGuid());
+            told.Clear();
+            FrameInHand.Ends = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        [TearDown]
+        public async Task TearDown() {
+            FrameInHand.Ends.TrySetResult();
+            await sequencer.AbortAsync(id, null, CancellationToken.None);
+            rig.Dispose();
+            gear.Dispose();
+        }
+
+        private async Task StartAsync(bool withFrame = false, bool withDome = true) {
+            var factory = HeadlessSequencerFactory.WithDefaults();
+            factory.Items.Add(new FrameInHand());
+            var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M31" };
+            target.Items.Add(withFrame ? new FrameInHand() : new WaitForTimeSpan { Time = 2 });
+            target.Items.Add(new Annotation { Name = "after the pause" });
+            var root = new SequentialContainer { Name = "Night" };
+            root.Items.Add(target);
+            using var body = JsonDocument.Parse(new SequenceJsonConverter(factory).Serialize(root));
+            var plan = body.RootElement.Clone();
+            var store = new Mock<ISequenceService>();
+            store.Setup(s => s.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid asked, CancellationToken _) =>
+                new SequenceDto(asked, "Night", null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, plan, null));
+            var notifications = new Mock<INotificationService>();
+            notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
+                .Callback<NotificationDto, CancellationToken>((n, _) => { lock (told) { told.Add(n); } }).Returns(Task.CompletedTask);
+            var centring = new Mock<ICenteringService>();
+            centring.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
+                It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => {
+                    Interlocked.Increment(ref centred);
+                    return new PlateSolveResult { Success = true };
+                });
+            sequencer = new SequencerService(new SequenceBodyDeserializer(factory), sequencesResolver: () => store.Object, notifications: notifications.Object,
+                centeringResolver: () => centring.Object, telescopeResolver: () => gear.Mount.Service, telescopeServiceResolver: () => gear.Mount.Service,
+                safetyReactionResolver: () => rig.Safety) {
+                MountStopPollInterval = TimeSpan.FromMilliseconds(10),
+                PauseLandsPollInterval = TimeSpan.FromMilliseconds(10),
+            };
+            rig.Restart(sequencer: () => sequencer, dome: withDome ? () => gear.Dome : () => null, telescope: gear.Mount.Service);
+            await sequencer.StartAsync(id, StartReq, null, CancellationToken.None);
+            await UntilAsync(s => s is { State: SequenceRunState.Running, CurrentInstructionIndex: 0 }, "the first step");
+        }
+
+        private async Task UntilAsync(Func<SequenceRunStateDto?, bool> reached, string what) {
+            for (var i = 0; i < 500; i++) {
+                if (reached(await sequencer.GetRunStateAsync(id, CancellationToken.None))) {
+                    return;
+                }
+                await Task.Delay(20);
+            }
+            Assert.Fail("timed out waiting for " + what + ", state " + (await StateAsync()));
+        }
+
+        private async Task<SequenceRunState?> StateAsync() => (await sequencer.GetRunStateAsync(id, CancellationToken.None))?.State;
+        private Task PausedAsync() => UntilAsync(s => s?.State == SequenceRunState.Paused, "the pause");
+        private Task CompletedAsync() => UntilAsync(s => s?.State == SequenceRunState.Completed, "the run to go on to its end");
+        private Task ResumeAsync() => sequencer.ResumeAsync(id, null, null, CancellationToken.None);
+
+        private async Task<RefusalException> RefusedAsync() => (await Assert.ThrowsAsync<RefusalException>(ResumeAsync))!;
+
+        private async Task ItRainsAsync() {
+            await rig.CloseForTheWeatherAsync();
+            await PausedAsync();
+        }
+
+        private async Task ItIsSafeAgainAsync() {
+            await rig.WeatherAsync(safe: true);
+            await rig.ToldAsync(SafetyReactionService.OpenTheDomeTitle);
+        }
+
+        private void NothingMoved(string because) {
+            Assert.That(gear.Driver.Moves, Is.EqualTo((0, 0)), "no unpark and no tracking: " + because);
+            Assert.That(gear.Driver.Parked, Is.True, because);
+        }
+
+        [Test]
+        public async Task Rain_closes_the_dome_on_the_parked_mount_and_the_person_opens_it_and_resumes_the_plan() {
+            await StartAsync();
+            await ItRainsAsync();
+            Assert.That(gear.Shutter.Commands, Is.EqualTo(ClosedOnTheParkedMount));
+            Assert.That(gear.Reads, Is.EqualTo(ShutterState.ShutterClosed));
+
+            await ItIsSafeAgainAsync();
+            NothingMoved("the dome is closed");
+            Assert.That(await StateAsync(), Is.EqualTo(SequenceRunState.Paused));
+
+            var refused = await RefusedAsync();
+            Assert.That((refused.Cause, refused.Message), Is.EqualTo((RefusalCatalog.DomeNotOpen, "The dome is closed. Open it, then press Resume.")));
+            Assert.That(refused.Parameters!["dome"], Is.EqualTo("closed"));
+            await DomeRigForSafety.AWhileAsync();
+            NothingMoved("the Resume was refused");
+            Assert.That(await StateAsync(), Is.EqualTo(SequenceRunState.Paused));
+
+            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await ResumeAsync();
+            await ResumeAsync(); // a second tap
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)), "unparked and tracking again, once");
+            Assert.That(centred, Is.EqualTo(1), "and back on the target before the next frame");
+            Assert.That(rig.Notices[^1].Severity, Is.EqualTo(NotificationSeverity.Info), "\"open the dome\" is over");
+            Assert.That(gear.Shutter.Commands, Is.EqualTo(ClosedOnTheParkedMount), "Ara opened nothing");
+        }
+
+        [TestCase("opening", SafetyReactionService.DomeNotFullyOpenLine)]
+        [TestCase("closing", SafetyReactionService.DomeNotFullyOpenLine)]
+        [TestCase("error", SafetyReactionService.DomeNotFullyOpenLine)]
+        [TestCase("out of reach", SafetyReactionService.DomeNotSeenLine)]
+        public async Task Resume_is_refused_under_a_dome_that_does_not_read_fully_open(string dome, string line) {
+            await StartAsync();
+            await ItRainsAsync();
+            await ItIsSafeAgainAsync();
+            switch (dome) {
+                case "opening": await gear.ByHandAsync(AscomShutter.Opening, ShutterState.ShutterOpening); break;
+                case "closing": await gear.ByHandAsync(AscomShutter.Closing, ShutterState.ShutterClosing); break;
+                case "error": await gear.ByHandAsync(AscomShutter.Error, ShutterState.ShutterError); break;
+                default:
+                    gear.Shutter.Goes();
+                    await gear.DomeReadsAsync(ShutterState.ShutterNone);
+                    break;
+            }
+
+            var refused = await RefusedAsync();
+            Assert.That(refused.Message, Is.EqualTo(line));
+            Assert.That(refused.Parameters!["dome"], Is.EqualTo(dome == "out of reach" ? "not_seen" : "not_fully_open"));
+            await DomeRigForSafety.AWhileAsync();
+
+            NothingMoved(dome);
+            Assert.That(await StateAsync(), Is.EqualTo(SequenceRunState.Paused));
+        }
+
+        [Test]
+        public async Task A_dome_the_person_disconnected_is_theirs_and_does_not_hold_their_Resume() {
+            await StartAsync();
+            await ItRainsAsync();
+            await gear.Dome.DisconnectAsync(null, CancellationToken.None);
+            await ItIsSafeAgainAsync();
+            NothingMoved("Ara does not go on by itself without the dome it saw");
+
+            await ResumeAsync();
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
+        }
+
+        // Rule: Ara never opens the dome. Every way on, in one night.
+        [Test]
+        public async Task No_open_command_ever_reaches_the_dome() {
+            await StartAsync();
+            await ItRainsAsync();
+            await ItIsSafeAgainAsync();
+            await RefusedAsync();
+
+            // The dome goes, comes back closed, and it is safe all the time.
+            gear.Shutter.Goes();
+            await gear.DomeReadsAsync(ShutterState.ShutterNone);
+            await rig.WeatherAsync(safe: true);
+            await RefusedAsync();
+            await gear.ConnectTheDomeAsync();
+            await rig.WeatherAsync(safe: true);
+            await RefusedAsync();
+
+            // Emergency Stop, more rain, and safe again.
+            rig.EmergencyStop();
+            await rig.WeatherAsync(safe: true);
+            await rig.WeatherAsync(safe: false);
+            await DomeRigForSafety.AWhileAsync();
+            await rig.WeatherAsync(safe: null);
+            await rig.WeatherAsync(safe: true);
+            await DomeRigForSafety.AWhileAsync();
+            await sequencer.ResumeRunsAsync([id], CancellationToken.None); // what another reaction does
+            await DomeRigForSafety.AWhileAsync();
+            NothingMoved("the dome was closed all the time");
+
+            // The person opens it, and the plan goes on by itself after a short shower.
+            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await rig.WeatherAsync(safe: false);
+            await DomeRigForSafety.UntilAsync(() => gear.Shutter.Commands.Count == 2, "the dome to close again");
+            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await rig.WeatherAsync(safe: true);
+            await CompletedAsync();
+
+            Assert.That(gear.Shutter.Commands, Is.EqualTo(ClosedTwiceOnTheParkedMount), "no \"open\"");
+        }
+
+        [Test]
+        public async Task The_release_by_another_reaction_leaves_the_plan_paused_behind_a_closed_dome() {
+            await StartAsync();
+            await ItRainsAsync();
+
+            Assert.That(await sequencer.ResumeRunsAsync([id], CancellationToken.None), Is.Zero);
+            Assert.That(await StateAsync(), Is.EqualTo(SequenceRunState.Paused));
+
+            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            Assert.That(await sequencer.ResumeRunsAsync([id], CancellationToken.None), Is.EqualTo(1));
+        }
+
+        // Darks behind the closed dome, a device fault, the person's own Pause: not the weather's.
+        [Test]
+        public async Task A_run_the_weather_did_not_pause_resumes_behind_the_closed_dome_as_before([Values] bool startedLater) {
+            if (startedLater) {
+                await StartAsync();
+                await ItRainsAsync();
+                await sequencer.AbortAsync(id, null, CancellationToken.None);
+                await UntilAsync(s => s?.State == SequenceRunState.Stopped, "the stop");
+                await sequencer.StartAsync(id, StartReq, null, CancellationToken.None);
+                await UntilAsync(s => s is { State: SequenceRunState.Running, CurrentInstructionIndex: 0 }, "the darks");
+                await sequencer.PauseAsync(id, null, CancellationToken.None);
+                await PausedAsync();
+            } else {
+                await StartAsync();
+                await sequencer.PauseAsync(id, null, CancellationToken.None);
+                await PausedAsync();
+                await rig.CloseForTheWeatherAsync();
+            }
+            await rig.WeatherAsync(safe: true);
+
+            await ResumeAsync();
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((0, 0)), "Ara does not unpark for it");
+        }
+
+        [Test]
+        public async Task Without_a_dome_the_persons_Resume_is_as_before() {
+            rig.AutoResume = false;
+            await StartAsync(withDome: false);
+            await rig.WeatherAsync(safe: false);
+            await DomeRigForSafety.UntilAsync(() => gear.Driver.Parked, "the mount to park");
+            await PausedAsync();
+            await rig.WeatherAsync(safe: true);
+
+            await ResumeAsync();
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((0, 0)));
+        }
+
+        // Still unsafe under an open dome: the person's word counts, as before, and no roof closes on the plan's next move.
+        [Test]
+        public async Task A_Resume_in_the_rain_goes_on_and_ends_the_closing_that_still_waited() {
+            await StartAsync();
+            gear.Mount.Fake.AtParkScript = () => false;
+            await rig.WeatherAsync(safe: false);
+            await PausedAsync();
+
+            await ResumeAsync();
+            await rig.ToldAsync(SafetyReactionService.DomeStillOpenTitle);
+            await CompletedAsync();
+            gear.Mount.Fake.AtParkScript = () => gear.Driver.Parked;
+            await DomeRigForSafety.AWhileAsync();
+
+            Assert.That(gear.Shutter.Commands, Is.Empty);
+            Assert.That(rig.Notices.Single(n => n.Title == SafetyReactionService.DomeStillOpenTitle).Message, Does.Contain("You resumed the plan"));
+            Assert.That(gear.Driver.Moves, Is.EqualTo((0, 0)));
+        }
+
+        // Safe again, and an automatic resume still counts down: the tap goes first, and brings the mount back.
+        [Test]
+        public async Task A_Resume_before_the_automatic_one_unparks_the_mount_too() {
+            await StartAsync();
+            await ItRainsAsync();
+            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            rig.Safety.ResumeDelayFromMinutes = _ => TimeSpan.FromHours(1);
+            await rig.WeatherAsync(safe: true);
+
+            await ResumeAsync();
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
+        }
+
+        [Test]
+        public async Task A_mount_that_does_not_unpark_leaves_the_plan_paused_with_the_reason_and_Resume_works_again() {
+            await StartAsync();
+            await ItRainsAsync();
+            await ItIsSafeAgainAsync();
+            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            gear.Mount.Fake.OnCommand = () => throw new InvalidOperationException("the brake is on");
+
+            await ResumeAsync();
+            await UntilAsync(s => s?.State == SequenceRunState.PausedAwaitingUser, "the run to wait again");
+            lock (told) {
+                Assert.That(told[^1].Severity, Is.EqualTo(NotificationSeverity.Critical));
+                Assert.That(told[^1].Message, Does.Contain("The mount is still parked").And.Contain("press Resume"));
+            }
+
+            gear.Driver.Attach(gear.Mount.Fake);
+            await ResumeAsync();
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
+        }
+
+        [Test]
+        public async Task A_dome_somebody_closes_while_the_mount_unparks_for_the_person_sends_it_back_to_its_park() {
+            await StartAsync();
+            await ItRainsAsync();
+            await ItIsSafeAgainAsync();
+            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            gear.Driver.OnUnpark = () => {
+                gear.Shutter.ByHand(AscomShutter.Closing);
+                SpinWait.SpinUntil(() => gear.Reads == ShutterState.ShutterClosing, TimeSpan.FromSeconds(5));
+            };
+
+            await ResumeAsync();
+            await UntilAsync(s => s?.State == SequenceRunState.PausedAwaitingUser, "the run to wait again");
+
+            Assert.That(gear.Driver.Parked, Is.True);
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 0)), "no tracking");
+            await RefusedAsync();
+        }
+
+        [Test]
+        public async Task Rain_while_the_mount_unparks_for_the_person_pauses_the_plan_for_the_weather_again() {
+            await StartAsync();
+            await ItRainsAsync();
+            await ItIsSafeAgainAsync();
+            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            gear.Driver.StaysParked = true; // the unpark is still waited for
+            await ResumeAsync();
+            await DomeRigForSafety.UntilAsync(() => gear.Driver.Moves.Unparks == 1, "the unpark");
+
+            await rig.WeatherAsync(safe: false);
+            await DomeRigForSafety.UntilAsync(() => gear.Shutter.Commands.Count == 2, "the dome to close again");
+            await PausedAsync();
+
+            Assert.That(gear.Shutter.Commands, Is.EqualTo(ClosedTwiceOnTheParkedMount));
+            await gear.DomeReadsAsync(ShutterState.ShutterClosed);
+            await RefusedAsync();
+        }
+
+        [Test]
+        public async Task A_stop_while_the_mount_unparks_ends_the_run() {
+            await StartAsync();
+            await ItRainsAsync();
+            await ItIsSafeAgainAsync();
+            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            gear.Driver.StaysParked = true;
+            await ResumeAsync();
+            await DomeRigForSafety.UntilAsync(() => gear.Driver.Moves.Unparks == 1, "the unpark");
+
+            await sequencer.AbortAsync(id, null, CancellationToken.None);
+            await UntilAsync(s => s?.State == SequenceRunState.Stopped, "the stop");
+            await DomeRigForSafety.AWhileAsync();
+
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 0)));
+            lock (told) {
+                Assert.That(told, Is.Empty, "a stop is no fault");
+            }
+        }
+
+        // A long frame outlasts the shower: the mount leaves its park only when the frame has ended.
+        [Test]
+        public async Task A_Resume_while_the_last_frame_still_runs_waits_for_its_end_before_the_mount_moves() {
+            await StartAsync(withFrame: true);
+            await rig.CloseForTheWeatherAsync();
+            await ItIsSafeAgainAsync();
+            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+
+            await ResumeAsync();
+            await DomeRigForSafety.AWhileAsync();
+            NothingMoved("the frame still runs");
+
+            FrameInHand.Ends.SetResult();
+            await CompletedAsync();
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
+        }
+
+        [Test]
+        public async Task Rain_or_a_closed_dome_before_the_last_frame_ends_keeps_the_mount_in_its_park([Values] bool rain) {
+            await StartAsync(withFrame: true);
+            await rig.CloseForTheWeatherAsync();
+            await ItIsSafeAgainAsync();
+            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            await ResumeAsync();
+
+            if (rain) {
+                await rig.WeatherAsync(safe: false);
+                await DomeRigForSafety.UntilAsync(() => gear.Shutter.Commands.Count == 2, "the dome to close again");
+            } else {
+                await gear.ByHandAsync(AscomShutter.Closed, ShutterState.ShutterClosed);
+            }
+            FrameInHand.Ends.SetResult();
+            await UntilAsync(s => s?.State is SequenceRunState.Paused or SequenceRunState.PausedAwaitingUser, "the pause");
+            await DomeRigForSafety.AWhileAsync();
+
+            NothingMoved("the dome is closed");
+            Assert.That(await StateAsync(), Is.EqualTo(rain ? SequenceRunState.Paused : SequenceRunState.PausedAwaitingUser));
+            await gear.DomeReadsAsync(ShutterState.ShutterClosed);
+            await RefusedAsync();
+        }
+
+        // The dome closes on this answer: a mount at its park position that still moves is not parked, and no answer is no.
+        [Test]
+        public async Task ReadParkedNow_is_true_only_for_a_mount_at_rest_in_its_park() {
+            await StartAsync();
+            bool? parked = false;
+            var slewing = false;
+            gear.Mount.Fake.AtParkScript = () => parked ?? throw new InvalidOperationException("no answer");
+            gear.Mount.Fake.SlewingScript = () => slewing;
+            using var none = new TelescopeService();
+            Task<bool?> ReadsAsync() => gear.Mount.Service.ReadParkedNowAsync(CancellationToken.None);
+
+            Assert.That(await ReadsAsync(), Is.False);
+            parked = true;
+            Assert.That(await ReadsAsync(), Is.True, "read now, not from the last refresh");
+            slewing = true;
+            Assert.That(await ReadsAsync(), Is.False, "at the position, still moving");
+            slewing = false;
+            parked = null;
+            Assert.That(await ReadsAsync(), Is.Null, "the mount does not answer");
+            Assert.That(await none.ReadParkedNowAsync(CancellationToken.None), Is.Null, "no mount");
+        }
+    }
+}

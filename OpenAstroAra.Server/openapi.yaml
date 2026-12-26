@@ -3502,6 +3502,7 @@ paths:
     post:
       tags:
         - Sequences
+      description: 'The 409 problem carries the `reason` `dome-not-open` (ADR 0022): the bad weather paused the run, and the dome does not read fully open. `dome` is what it reads: `closed`, `not_fully_open` or `not_seen`.'
       operationId: ResumeSequence
       parameters:
         - name: id
@@ -16707,6 +16708,7 @@ components:
         - offset-calibration-manual-wheel
         - offset-calibration-relative-focuser
         - offset-calibration-no-filter
+        - dome-not-open
       type: string
       description: 'The cause of a refusal: the `reason` extension of a 409 or 422 problem. See ADR 0022.'
     ReleaseNotesDto:
