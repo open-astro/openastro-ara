@@ -155,7 +155,7 @@ class _ImagingUnguidedPanelState extends ConsumerState<ImagingUnguidedPanel>
               AsyncData(value: final m) => switch (m!.capabilities?.specs) {
                 null => 'No spec sheet for this mount — the first unguided run measures the ceiling from the ladder.',
                 final sheet =>
-                  '${sheet.model ?? 'This mount'}: ${sheet.trackingFact}${sheet.hasPec ? ' · PEC available' : ''}',
+                  '${sheet.model ?? 'This mount'}: ${sheet.trackingFact(context.l10n)}${sheet.hasPec ? ' · PEC available' : ''}',
               },
               AsyncError() => 'Couldn\'t read the mount — check its connection.',
               _ => 'Reading the mount…',

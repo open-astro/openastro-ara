@@ -1,3 +1,4 @@
+import '../l10n/l10n.dart';
 import '../services/camera_geometry_api.dart';
 import 'tracking_calibration.dart';
 import '../services/filter_wheel_names_api.dart';
@@ -33,21 +34,45 @@ enum ReadinessState {
 /// and workable).
 enum FactNeed { required, informational }
 
+/// Words for a card, in the language the page shows.
+typedef CardWords = String Function(AppLocalizations l);
+
 /// One fact successfully read from the device, ready for display
 /// ("Pixel size" / "3.76 µm").
 class DeviceFact {
-  final String label;
-  final String value;
+  final CardWords label;
+  final CardWords value;
   const DeviceFact(this.label, this.value);
+}
+
+/// What a device left out. [device] and [connection]: nothing could be read.
+enum MissingFact {
+  sensor,
+  focalLength,
+  aperture,
+  filterNames,
+  stepSize,
+  device,
+  connection;
+
+  String label(AppLocalizations l) => switch (this) {
+    sensor => l.wizardGapSensor,
+    focalLength => l.wizardReviewRowFocalLength,
+    aperture => l.wizardReviewRowAperture,
+    filterNames => l.wizardEditFilterNames,
+    stepSize => l.wizardReviewRowStepSize,
+    device => l.wizardGapDevice,
+    connection => l.wizardReviewSecConnection,
+  };
 }
 
 /// One fact the device SHOULD have reported but didn't. [hint] says where to
 /// fix it (usually "set it in AlpacaBridge, then Recheck").
 class DeviceGap {
-  final String label;
+  final MissingFact fact;
   final FactNeed need;
-  final String hint;
-  const DeviceGap(this.label, this.need, this.hint);
+  final CardWords hint;
+  const DeviceGap(this.fact, this.need, this.hint);
 }
 
 /// The raw typed read results behind a card, so the screen can write the
@@ -75,9 +100,8 @@ class DeviceFactsPayload {
 class DeviceReadiness {
   final EquipmentDeviceType type;
 
-  /// Display label — the real device name from the bridge when known,
-  /// otherwise the generic discovery name.
-  final String label;
+  /// The real device name from the bridge; null when it is not known.
+  final String? label;
 
   final ReadinessState state;
   final List<DeviceFact> facts;
@@ -93,7 +117,7 @@ class DeviceReadiness {
 
   const DeviceReadiness({
     required this.type,
-    required this.label,
+    this.label,
     required this.state,
     this.facts = const [],
     this.gaps = const [],
@@ -142,14 +166,12 @@ String _num(double v) {
   return s.replaceFirst(RegExp(r'\.?0+$'), '');
 }
 
-const String _fixInBridge = 'Set it in AlpacaBridge, then Recheck.';
-
 /// §76.3 classifiers — pure result → (facts, gaps) rules, one per fact-bearing
 /// device type. Each takes the API read result where `null` means "connected
 /// but reported nothing usable" (transport failures never reach a classifier —
 /// the notifier maps those to [ReadinessState.unreachable]).
 abstract final class ReadinessRules {
-  static DeviceReadiness camera(String label, Uri? setupUri, CameraGeometry? g) {
+  static DeviceReadiness camera(String? label, Uri? setupUri, CameraGeometry? g) {
     if (g == null) {
       return DeviceReadiness(
         type: EquipmentDeviceType.camera,
@@ -157,9 +179,9 @@ abstract final class ReadinessRules {
         state: ReadinessState.gaps,
         setupUri: setupUri,
         payload: const DeviceFactsPayload(),
-        gaps: const [
-          DeviceGap('Pixel size + sensor geometry', FactNeed.required,
-              'The camera did not report a usable sensor. $_fixInBridge'),
+        gaps: [
+          DeviceGap(MissingFact.sensor, FactNeed.required,
+              (l) => l.wizardGapSensorHint),
         ],
       );
     }
@@ -170,14 +192,18 @@ abstract final class ReadinessRules {
       setupUri: setupUri,
       payload: DeviceFactsPayload(camera: g),
       facts: [
-        DeviceFact('Pixel size', '${_num(g.pixelSizeUm)} µm'),
-        DeviceFact('Sensor', '${g.sensorWidthPx}×${g.sensorHeightPx}'),
-        if (g.maxBin > 1) DeviceFact('Binning', 'up to ${g.maxBin}×${g.maxBin}'),
+        DeviceFact((l) => l.wizardReviewRowPixelSize,
+            (l) => '${l.decimalSign(_num(g.pixelSizeUm))} µm'),
+        DeviceFact((l) => l.monitorSensor,
+            (_) => '${g.sensorWidthPx}×${g.sensorHeightPx}'),
+        if (g.maxBin > 1)
+          DeviceFact((l) => l.wizardReviewRowBinning,
+              (l) => l.wizardFactBinning('${g.maxBin}×${g.maxBin}')),
       ],
     );
   }
 
-  static DeviceReadiness mount(String label, Uri? setupUri,
+  static DeviceReadiness mount(String? label, Uri? setupUri,
       TelescopeOptics? optics, MountProps? props,
       {TrackingCalibration? tracking}) {
     final facts = <DeviceFact>[];
@@ -185,20 +211,23 @@ abstract final class ReadinessRules {
     final fl = optics?.focalLengthMm;
     final ap = optics?.apertureMm;
     if (fl != null) {
-      facts.add(DeviceFact('Focal length', '${_num(fl)} mm'));
+      facts.add(DeviceFact((l) => l.wizardReviewRowFocalLength,
+          (l) => '${l.decimalSign(_num(fl))} mm'));
     } else {
-      gaps.add(const DeviceGap('Focal length', FactNeed.required,
-          'The driver does not report it. $_fixInBridge'));
+      gaps.add(DeviceGap(MissingFact.focalLength, FactNeed.required,
+          (l) => l.wizardGapOpticsHint));
     }
     if (ap != null) {
-      facts.add(DeviceFact('Aperture', '${_num(ap)} mm'));
+      facts.add(DeviceFact((l) => l.wizardReviewRowAperture,
+          (l) => '${l.decimalSign(_num(ap))} mm'));
     } else {
-      gaps.add(const DeviceGap('Aperture', FactNeed.required,
-          'The driver does not report it. $_fixInBridge'));
+      gaps.add(DeviceGap(MissingFact.aperture, FactNeed.required,
+          (l) => l.wizardGapOpticsHint));
     }
     final rate = props?.maxSlewRateDegPerSec;
     if (rate != null) {
-      facts.add(DeviceFact('Max slew rate', '${_num(rate)}°/s'));
+      facts.add(DeviceFact((l) => l.wizardFactSlewRate,
+          (l) => '${l.decimalSign(_num(rate))}°/s'));
     }
     // #1264 — the mount's spec sheet (AlpacaBridge #815): the tracking prior
     // an unguided run starts from. A fact when the bridge ships one; no gap
@@ -206,17 +235,20 @@ abstract final class ReadinessRules {
     // build ships sheets yet, and Settings → Imaging → Unguided already says
     // "No spec sheet for this mount".
     if (props?.specs case final sheet?) {
-      facts.add(DeviceFact('Spec sheet', sheet.trackingFact));
+      facts.add(DeviceFact((l) => l.wizardFactSpecSheet, sheet.trackingFact));
     }
     // #1264 — the unguided exposure ceiling the last Tracking Probe found (or
     // the prior it kept). Informational: a guided rig never needs it, and an
     // unguided one measures it on its first run, so its absence is no gap.
     if (tracking != null) {
       final when = formatCalibrationDate(tracking.measuredUtc);
-      facts.add(DeviceFact(
-          'Unguided ceiling',
-          '${formatExposureSeconds(tracking.ceilingSeconds)} · '
-              '${tracking.measured ? 'measured' : 'prior kept'} $when'));
+      facts.add(DeviceFact((l) => l.wizardFactCeiling, (l) {
+        final seconds =
+            l.decimalSign(formatExposureSeconds(tracking.ceilingSeconds));
+        return tracking.measured
+            ? l.wizardFactCeilingMeasured(seconds, when)
+            : l.wizardFactCeilingPrior(seconds, when);
+      }));
     }
     return DeviceReadiness(
       type: EquipmentDeviceType.mount,
@@ -230,7 +262,7 @@ abstract final class ReadinessRules {
   }
 
   static DeviceReadiness filterWheel(
-      String label, Uri? setupUri, FilterWheelSlots? slots) {
+      String? label, Uri? setupUri, FilterWheelSlots? slots) {
     final list = slots?.slots ?? const <FilterWheelSlot>[];
     final named = list.where((s) => s.name.trim().isNotEmpty).toList();
     if (named.isEmpty) {
@@ -242,11 +274,11 @@ abstract final class ReadinessRules {
         payload: DeviceFactsPayload(filterWheelSlots: slots),
         gaps: [
           DeviceGap(
-              'Filter names',
+              MissingFact.filterNames,
               FactNeed.required,
-              slots == null
-                  ? 'The wheel reported no slots. $_fixInBridge'
-                  : 'No slot has a name. $_fixInBridge'),
+              (l) => slots == null
+                  ? l.wizardGapNoSlots
+                  : l.wizardGapNoNames),
         ],
       );
     }
@@ -258,27 +290,34 @@ abstract final class ReadinessRules {
       setupUri: setupUri,
       payload: DeviceFactsPayload(filterWheelSlots: slots),
       facts: [
-        DeviceFact('Filters', named.map((s) => s.name.trim()).join(' · ')),
-        if (anyOffset) const DeviceFact('Focus offsets', 'read from the wheel'),
+        DeviceFact((l) => l.wizardReviewRowFilters,
+            (_) => named.map((s) => s.name.trim()).join(' · ')),
+        if (anyOffset)
+          DeviceFact(
+              (l) => l.focusOffsetsTitle, (l) => l.wizardFactOffsetsRead),
       ],
     );
   }
 
   static DeviceReadiness focuser(
-      String label, Uri? setupUri, FocuserProps? props) {
+      String? label, Uri? setupUri, FocuserProps? props) {
     final facts = <DeviceFact>[];
     final gaps = <DeviceGap>[];
     final um = props?.stepSizeUm;
     if (um != null) {
-      facts.add(DeviceFact('Step size', '${_num(um)} µm/step'));
+      facts.add(DeviceFact((l) => l.wizardReviewRowStepSize,
+          (l) => l.wizardFactStepMicrons(l.decimalSign(_num(um)))));
     } else {
       // Most focusers (e.g. the ZWO EAF) don't report it — workable, autofocus
       // operates in steps; the µm figure only refines seeding.
-      gaps.add(const DeviceGap('Step size', FactNeed.informational,
-          'Not reported (common — e.g. ZWO EAF). Autofocus works in steps.'));
+      gaps.add(DeviceGap(MissingFact.stepSize, FactNeed.informational,
+          (l) => l.wizardGapFocuserStep));
     }
-    facts.add(DeviceFact('Temperature compensation',
-        (props?.canTempComp ?? false) ? 'available' : 'not available'));
+    facts.add(DeviceFact(
+        (l) => l.wizardFactTempComp,
+        (l) => (props?.canTempComp ?? false)
+            ? l.wizardFactAvailable
+            : l.wizardFactNotAvailable));
     return DeviceReadiness(
       type: EquipmentDeviceType.focuser,
       label: label,
@@ -291,19 +330,23 @@ abstract final class ReadinessRules {
   }
 
   static DeviceReadiness rotator(
-      String label, Uri? setupUri, RotatorProps? props) {
+      String? label, Uri? setupUri, RotatorProps? props) {
     final facts = <DeviceFact>[];
     final gaps = <DeviceGap>[];
     final step = props?.stepDeg;
     if (step != null) {
-      facts.add(DeviceFact('Step size', '${_num(step)}°'));
+      facts.add(DeviceFact((l) => l.wizardReviewRowStepSize,
+          (l) => '${l.decimalSign(_num(step))}°'));
     } else {
-      gaps.add(const DeviceGap('Step size', FactNeed.informational,
-          'Not reported (common — e.g. ZWO CAA).'));
+      gaps.add(DeviceGap(MissingFact.stepSize, FactNeed.informational,
+          (l) => l.wizardGapRotatorStep));
     }
     if (props?.canReverse ?? false) {
-      facts.add(
-          DeviceFact('Reverse', (props?.reverse ?? false) ? 'on' : 'off'));
+      facts.add(DeviceFact(
+          (l) => l.deviceReverse,
+          (l) => (props?.reverse ?? false)
+              ? l.wizardFactOn
+              : l.wizardFactOff));
     }
     return DeviceReadiness(
       type: EquipmentDeviceType.rotator,
