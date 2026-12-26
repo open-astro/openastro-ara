@@ -45,7 +45,8 @@ enum RefusalCause {
   filterWheelNotConnected('filter-wheel-not-connected'),
   offsetCalibrationManualWheel('offset-calibration-manual-wheel'),
   offsetCalibrationRelativeFocuser('offset-calibration-relative-focuser'),
-  offsetCalibrationNoFilter('offset-calibration-no-filter');
+  offsetCalibrationNoFilter('offset-calibration-no-filter'),
+  domeNotOpen('dome-not-open');
 
   const RefusalCause(this.token);
 

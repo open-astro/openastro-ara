@@ -7342,6 +7342,7 @@ class _SimpleSafetyMonitorWindowState
       final section = ref.watch(safetyPoliciesProvider);
       final p = section.canSave ? section.value : null;
       final w = ref.watch(weatherProvider).value;
+      final dome = ref.watch(domeProvider).value;
       // Weather past its limits makes the rig unsafe too (the daemon's same
       // checks, §35.1), even while the monitor reads Safe.
       final breaches = p != null && p.weatherTriggersEnabled && w != null
@@ -7481,7 +7482,13 @@ class _SimpleSafetyMonitorWindowState
               Padding(
                 padding: const EdgeInsets.only(left: 26),
                 child: Text(
-                  p.autoResumeWhenSafe
+                  // Ara closes a dome, and never opens it.
+                  dome != null &&
+                          dome.connectionState !=
+                              EquipmentConnectionState.disconnected &&
+                          (dome.capabilities?.canSetShutter ?? true)
+                      ? l10n.deviceOpenDomeAfterSafe
+                      : p.autoResumeWhenSafe
                       ? l10n.deviceResumesAfterSafe(p.resumeDelayMin)
                       : l10n.deviceStaysPaused,
                   style: kSimpleCaption,

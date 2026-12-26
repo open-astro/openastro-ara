@@ -110,6 +110,9 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     ),
     RefusalCause.bahtinovFocusActive => l.refusalBahtinovFocusActive,
     RefusalCause.noTargetInHand => l.refusalNoTargetInHand,
+    RefusalCause.domeNotOpen => l.refusalDomeNotOpen(
+      '${r.parameters['dome'] ?? 'other'}',
+    ),
     RefusalCause.frameCatalogUnavailable => l.refusalFrameCatalogUnavailable,
     RefusalCause.offsetCalibrationActive => l.refusalOffsetCalibrationActive,
     RefusalCause.anotherRoutineRunning => l.refusalAnotherRoutineRunning(

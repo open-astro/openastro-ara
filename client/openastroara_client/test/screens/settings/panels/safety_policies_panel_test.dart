@@ -75,6 +75,12 @@ void main() {
     },
   );
 
+  testWidgets('Auto-resume says that a dome is the person\'s to open', (tester) async {
+    await pumpOnRig(tester, const SafetyPoliciesPanel());
+    expect(find.text('Pause + park + close dome'), findsOneWidget);
+    expect(find.textContaining('Ara never opens it'), findsOneWidget);
+  });
+
   testWidgets(
     'Unattended running: Save sends the edit made on the rig copy (ADR 0015)',
     (tester) async {
