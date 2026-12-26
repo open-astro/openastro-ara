@@ -44,6 +44,13 @@ class DeviceCommand<T> {
   final WeakReference<Object>? byRef;
   Object? get by => byRef?.target;
 
+  /// What the device is on its way to; null while none is under way.
+  T? get inFlight => phase == DeviceCommandPhase.moving ? target : null;
+
+  /// Whether the question that shows is [who]'s to put to the user.
+  bool asks(Object who) =>
+      phase == DeviceCommandPhase.asking && identical(by, who);
+
   DeviceCommand<T> copyWith({
     DeviceCommandPhase? phase,
     T? target,
@@ -67,10 +74,10 @@ class DeviceCommand<T> {
 /// hold no timer, pending target or asking state of their own. [T] is what is
 /// asked for, [S] the device's status.
 abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
-  /// A live poll is slow; a move re-reads the device this often (up to
-  /// [_reconcileTicks] times) so a landing shows within seconds.
-  static const _reconcileEvery = Duration(milliseconds: 1500);
-  static const _reconcileTicks = 40;
+  /// A live poll is slow; a move re-reads the device this often (for up to
+  /// [_reconcileFor]) so a landing shows within seconds.
+  Duration get reconcileEvery => const Duration(milliseconds: 1500);
+  static const _reconcileFor = Duration(minutes: 1);
 
   /// The device's status, listened in [build] and read when a stall fires.
   ProviderListenable<AsyncValue<S?>> get device;
@@ -100,7 +107,12 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
   /// False: the move lands as soon as [send] returns true, with no timers.
   bool expectsMotion(T target) => true;
 
+  /// False: a device that goes still off its target may have the command yet to
+  /// carry out (a light waits for the cover), so it gets [firstStall] again.
+  bool get endsWhereItStops => true;
+
   /// True: timers stop while nothing listens and resume with a listener.
+  /// False: a move is followed to its end with every window closed too.
   bool get pausesWithoutListeners => true;
 
   Timer? _stall;
@@ -111,6 +123,14 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
   /// The target the timers watch, kept apart from [state]: life-cycle
   /// callbacks such as onResume may not read [state] (Riverpod asserts).
   T? _timed;
+
+  /// Follows a move that goes on without listeners: Riverpod pauses the
+  /// module's own listens then, but not the container's.
+  ProviderSubscription<AsyncValue<S?>>? _hold;
+
+  // What the one who asked says of the move; see [request].
+  void Function()? _onSent;
+  void Function(DeviceCommandRefusal refusal, Object? error)? _onRefused;
 
   @override
   DeviceCommand<T> build() {
@@ -132,20 +152,31 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
 
   /// Ask for [target] on behalf of [by]; while a plan runs this asks first,
   /// and [confirm] sends it.
-  void request(T target, {Object? by}) {
+  ///
+  /// [onSent] runs once the device took it, [onRefused] if it then comes to
+  /// nothing. Both reach the user after [by] closed too, unlike a listen in its
+  /// build: a move that fails says so whatever is on screen by then.
+  void request(
+    T target, {
+    Object? by,
+    void Function()? onSent,
+    void Function(DeviceCommandRefusal refusal, Object? error)? onRefused,
+  }) {
     if (state.phase == DeviceCommandPhase.moving) return;
+    void decide(bool planRunning) {
+      if (!ref.mounted || state.phase == DeviceCommandPhase.moving) return;
+      _onSent = onSent;
+      _onRefused = onRefused;
+      _decide(target, by, planRunning);
+    }
+
     final running = ref.read(planOnRigProvider);
-    if (running != null) return _decide(target, by, running);
+    if (running != null) return decide(running);
     // Not read yet: wait for it rather than send without asking.
-    unawaited(
-      planRunsOnRig(ref.container).then((running) {
-        if (ref.mounted) _decide(target, by, running);
-      }),
-    );
+    unawaited(planRunsOnRig(ref.container).then(decide));
   }
 
   void _decide(T target, Object? by, bool planRunning) {
-    if (state.phase == DeviceCommandPhase.moving) return;
     if (planRunning) {
       state = state.copyWith(
         phase: DeviceCommandPhase.asking,
@@ -167,6 +198,7 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
   /// The question's Cancel.
   void cancel() {
     if (state.phase == DeviceCommandPhase.asking) {
+      _onSent = _onRefused = null;
       state = state.copyWith(phase: DeviceCommandPhase.idle);
     }
   }
@@ -177,8 +209,10 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
   }
 
   Future<void> _send(T target, {Object? by}) async {
-    _sawTurning = false;
-    _sawMotion = false;
+    final onSent = _onSent;
+    // A light sent while the cover moves waits for it from the start.
+    final now = ref.read(device).value;
+    _sawTurning = _sawMotion = !endsWhereItStops && now != null && moving(now);
     state = state.copyWith(
       phase: DeviceCommandPhase.moving,
       target: target,
@@ -189,6 +223,9 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
       _armStall(target);
       _armReconcile();
     }
+    if (!pausesWithoutListeners) {
+      _hold ??= ref.container.listen(device, (_, next) => _follow(next.value));
+    }
     final bool performed;
     try {
       performed = await send(target);
@@ -196,6 +233,7 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
       if (_stillMoving) _end(DeviceCommandRefusal.failed, error: e);
       return;
     }
+    if (performed) onSent?.call();
     // A poll may have ended the move while the call was out (send re-reads).
     if (!_stillMoving) return;
     if (!performed) {
@@ -223,9 +261,13 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
     if (isMoving) return;
     if (landed(s, target, motionSeen: _sawMotion)) {
       _land();
-    } else if (_sawTurning) {
+    } else if (_sawTurning && endsWhereItStops) {
       // Turned and stopped elsewhere: the presentations show where.
       _end(null);
+    } else if (_sawTurning) {
+      _sawTurning = _sawMotion = false;
+      _armStall(target);
+      _armReconcile();
     }
   }
 
@@ -247,9 +289,9 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
   void _armReconcile() {
     _reconcile?.cancel();
     var ticks = 0;
-    _reconcile = Timer.periodic(_reconcileEvery, (t) {
+    _reconcile = Timer.periodic(reconcileEvery, (t) {
       if (state.phase != DeviceCommandPhase.moving ||
-          ++ticks > _reconcileTicks) {
+          reconcileEvery * ++ticks > _reconcileFor) {
         t.cancel();
         return;
       }
@@ -292,6 +334,7 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
   void _land() {
     _stopTimers();
     _timed = null;
+    _onSent = _onRefused = null;
     state = state.copyWith(
       phase: DeviceCommandPhase.landed,
       target: state.target,
@@ -302,16 +345,21 @@ abstract class DeviceCommandNotifier<T, S> extends Notifier<DeviceCommand<T>> {
   void _end(DeviceCommandRefusal? refusal, {Object? error}) {
     _stopTimers();
     _timed = null;
+    final onRefused = _onRefused;
+    _onSent = _onRefused = null;
     state = state.copyWith(
       phase: DeviceCommandPhase.idle,
       refusal: refusal,
       error: error,
       outcome: true,
     );
+    if (refusal != null) onRefused?.call(refusal, error);
   }
 
   void _stopTimers() {
     _stall?.cancel();
     _reconcile?.cancel();
+    _hold?.close();
+    _hold = null;
   }
 }

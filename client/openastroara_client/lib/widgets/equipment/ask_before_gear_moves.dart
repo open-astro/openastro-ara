@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
+import '../../state/equipment/device_command_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 
 /// The moves that would disturb a running plan (record 0013).
@@ -63,3 +64,20 @@ Future<bool> mayMoveGear(BuildContext context, GearMove move) async {
   }
   return context.mounted && await askToMoveGear(context, move);
 }
+
+/// Full's way to put the question of a shared [command] (record 0013), called
+/// in a panel's build: what [by] asked for opens the dialog, and the answer
+/// goes back while the question is still [by]'s.
+void listenForGearQuestion<T>(
+  BuildContext context,
+  WidgetRef ref,
+  NotifierProvider<DeviceCommandNotifier<T, Object?>, DeviceCommand<T>> command,
+  GearMove move, {
+  required Object by,
+}) => ref.listen(command, (prev, next) async {
+  if (!next.asks(by) || (prev?.asks(by) ?? false)) return;
+  final go = await askToMoveGear(context, move);
+  if (!context.mounted || !ref.read(command).asks(by)) return;
+  final answered = ref.read(command.notifier);
+  go ? answered.confirm() : answered.cancel();
+});
