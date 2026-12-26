@@ -16,9 +16,10 @@ import 'gps_site_fill.dart' show clientPlatform, thisDeviceLabel;
 /// Raw exception text ("DioException [connection timeout]: The request
 /// connection took longer than 0:00:03.000000") tells an astrophotographer
 /// standing in the dark exactly nothing. Every screen that catches an error
-/// should render this instead — the daemon's own sentence on a 400, 404, 409
-/// or 422 ([daemonDetail]), otherwise a plain description of what failed and
-/// what to check, in [l]'s language and never a status code (#1699).
+/// should render this instead — the app's words for a refusal it knows, else the
+/// daemon's own sentence on a 400, 404, 409 or 422 ([daemonDetail]), otherwise a
+/// plain description of what failed and what to check, in [l]'s language and
+/// never a status code (#1699).
 ///
 /// [action] names what was being attempted, lower-case and without a period:
 /// "save your settings", "load the library". It appears as `Couldn't <action>`
@@ -67,7 +68,9 @@ String? daemonDetail(Object error) {
 
 /// Words already written for people: the daemon's, the guider's, ours.
 String? _ownWords(AppLocalizations l, Object error) {
-  if (error is Refusal) return _refusalWords(l, error);
+  // ADR 0022 — also a raw answer, so that every call's refusal is in [l]'s language.
+  final refusal = Refusal.of(error);
+  if (refusal != null) return _refusalWords(l, refusal);
   final detail = daemonDetail(error);
   if (detail != null) return detail;
   // #1664 — the guider's own reason, not "Couldn't start guiding."
@@ -91,7 +94,7 @@ String? _ownWords(AppLocalizations l, Object error) {
 String? _refusalWords(AppLocalizations l, Refusal r) {
   final missing = r.parameters['missing'];
   return switch (r.cause) {
-    RefusalCause.noCamera => l.refusalNoCamera,
+    RefusalCause.noCamera => _notConnected(l, missing) ?? l.refusalNoCamera,
     RefusalCause.cameraBusy => l.refusalCameraBusy,
     RefusalCause.gateStuck => l.refusalGateStuck,
     RefusalCause.centerInProgress => l.refusalCenterInProgress,
@@ -102,6 +105,25 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     RefusalCause.captureSettingsUnsupported =>
       l.refusalCaptureSettingsUnsupported,
     RefusalCause.storageUnavailable => l.refusalStorageUnavailable,
+    RefusalCause.storageFull => l.refusalStorageFull(
+      _gigabytes(r.parameters['free_gb']),
+    ),
+    RefusalCause.bahtinovFocusActive => l.refusalBahtinovFocusActive,
+    RefusalCause.noTargetInHand => l.refusalNoTargetInHand,
+    RefusalCause.frameCatalogUnavailable => l.refusalFrameCatalogUnavailable,
+    RefusalCause.offsetCalibrationActive => l.refusalOffsetCalibrationActive,
+    RefusalCause.anotherRoutineRunning => l.refusalAnotherRoutineRunning(
+      '${r.parameters['routine'] ?? 'other'}',
+    ),
+    RefusalCause.focuserNotConnected =>
+      _notConnected(l, missing) ?? l.refusalFocuserNotConnected,
+    RefusalCause.filterWheelNotConnected => l.refusalFilterWheelNotConnected,
+    // The words that Simple shows before a start too.
+    RefusalCause.offsetCalibrationManualWheel =>
+      l.focusOffsetsNeedsMotorisedWheel,
+    RefusalCause.offsetCalibrationRelativeFocuser =>
+      l.focusOffsetsNeedsAbsoluteFocuser,
+    RefusalCause.offsetCalibrationNoFilter => l.focusOffsetsPickOne,
     RefusalCause.belowHorizonLimit => l.refusalBelowHorizonLimit(
       _degrees(r.parameters['altitude_deg']),
       _degrees(r.parameters['limit_deg']),
@@ -149,6 +171,13 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
   };
 }
 
+/// The sentence that names every device in [missing] when there is more than one;
+/// null otherwise, and the cause's own sentence names the one.
+String? _notConnected(AppLocalizations l, Object? missing) =>
+    missing is List && missing.length > 1
+    ? l.refusalDevicesNotConnected(missing.join('_'))
+    : null;
+
 /// A start from here the rig refused, from what its turn would break (the
 /// refusal's `risks`: `counterweight_up_now`, or `horizon`, `counterweight`,
 /// `clearance` joined by commas): the first that applies, and where to point.
@@ -164,6 +193,10 @@ String _notSafeHere(AppLocalizations l, Object? risks) {
 
 /// A refusal's altitude or limit in degrees, one decimal; "?" when absent.
 String _degrees(Object? value) => value is num ? value.toStringAsFixed(1) : '?';
+
+/// A refusal's free space in GB, one decimal; "?" when absent.
+String _gigabytes(Object? value) =>
+    value is num ? value.toStringAsFixed(1) : '?';
 
 /// A refusal's counterweight angle or limit in whole degrees; "?" when absent.
 String _wholeDegrees(Object? value) =>

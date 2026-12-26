@@ -1746,6 +1746,12 @@ abstract class AppLocalizations {
   /// **'Start Polar Alignment'**
   String get polarStart;
 
+  /// Polar align: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to start Polar align'**
+  String get polarTapShutter;
+
   /// Polar align shutter button's spoken label while the routine runs
   ///
   /// In en, this message translates to:
@@ -2364,7 +2370,7 @@ abstract class AppLocalizations {
   /// **'Discard'**
   String get shellDiscard;
 
-  /// Over the full picture on a sideways phone, whose controls are hidden
+  /// Over the full picture, whose controls are hidden
   ///
   /// In en, this message translates to:
   /// **'Tap the picture for the controls'**
@@ -3107,6 +3113,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pick a target first'**
   String get planPickTargetFirst;
+
+  /// Plan with a target: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to start the plan'**
+  String get planTapShutter;
 
   /// Shutter screen-reader label: start the run
   ///
@@ -4122,6 +4134,12 @@ abstract class AppLocalizations {
   /// **'put it back'**
   String get planActionPutBack;
 
+  /// Simple Mode queue, after Couldn't: Undo put the target back, but its end-of-night flats did not get on the rig
+  ///
+  /// In en, this message translates to:
+  /// **'add the end-of-night flats'**
+  String get planActionEndFlats;
+
   /// Simple Mode queue, after Couldn't
   ///
   /// In en, this message translates to:
@@ -4164,10 +4182,10 @@ abstract class AppLocalizations {
   /// **'stop the run'**
   String get planActionStop;
 
-  /// Plan sheet: Add to queue while the run is winding down (the rig refused the append)
+  /// Both looks: a target added after the blocks that close the night have started (the rig refused it)
   ///
   /// In en, this message translates to:
-  /// **'The run is ending; this target can\'t join it.'**
+  /// **'The run is ending; this target can\'t join it. To image again, stop the run, then start a new plan.'**
   String get planRunEnding;
 
   /// Message pill: Start (Preflight's last Done) while an edit or reorder of the queue is still on its way
@@ -5178,6 +5196,30 @@ abstract class AppLocalizations {
   /// **'Stop the Bahtinov readout'**
   String get focusStopBahtinov;
 
+  /// Focus on Auto: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to start Autofocus'**
+  String get focusTapShutter;
+
+  /// Focus on Manual: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to start the Bahtinov readout'**
+  String get focusTapShutterBahtinov;
+
+  /// Focus on Offsets: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to calibrate the focus offsets'**
+  String get focusTapShutterOffsets;
+
+  /// Focus on the guide camera: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to start the guide camera\'s live focus'**
+  String get focusTapShutterGuide;
+
   /// Simple Focus panel: a finished autofocus whose curve fit was weak, short form
   ///
   /// In en, this message translates to:
@@ -5543,6 +5585,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap the shutter to start guiding. It calibrates first when needed.'**
   String get guideTapShutter;
+
+  /// Guider: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to start guiding'**
+  String get guideTapShutterShort;
 
   /// Guide panel hint with no guider: the Camera (Guide) row connects it
   ///
@@ -9083,6 +9131,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stop calibration'**
   String get calibrationShutterStop;
+
+  /// Calibration, Flats: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to take the flats'**
+  String get calibrationTapShutterFlats;
+
+  /// Calibration, Darks & bias: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to take the darks and bias you need'**
+  String get calibrationTapShutterDarks;
+
+  /// Calibration, Guide Camera: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to take the guide camera\'s darks'**
+  String get calibrationTapShutterGuideDarks;
+
+  /// Calibration, Guide Camera with its darks built: hint in the middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter to map the guide camera\'s bad pixels'**
+  String get calibrationTapShutterGuideDefects;
 
   /// Calibration shutter: why it is off when every set is covered
   ///
@@ -12965,11 +13037,89 @@ abstract class AppLocalizations {
   /// **'The camera cannot take that exposure or binning. Try a different one.'**
   String get refusalCaptureSettingsUnsupported;
 
-  /// Refusal (storage-unavailable): the disk frames are saved to is gone
+  /// Refusal (storage-unavailable): the disk frames are saved to is unplugged or ejected, or none was ever chosen on the Storage page. Not every screen that shows it has an Open Storage button
   ///
   /// In en, this message translates to:
-  /// **'The storage disk is missing. Plug it back in, then try again.'**
+  /// **'There is no storage disk. Plug in your disk, or choose one in Storage settings, then try again.'**
   String get refusalStorageUnavailable;
+
+  /// Refusal (storage-full): a plan or Take One was refused because the disk that frames are saved to is there, but critically full; free is the free space left, e.g. 0.4
+  ///
+  /// In en, this message translates to:
+  /// **'The storage disk is full: {free} GB free. Free some space, or choose another disk in Storage settings, then try again.'**
+  String refusalStorageFull(String free);
+
+  /// Refusal (bahtinov-focus-active): a plan, autofocus or a second readout was started while the Bahtinov mask readout runs, so the mask is still on the telescope
+  ///
+  /// In en, this message translates to:
+  /// **'The Bahtinov readout is running. Finish it and take the mask off, then try again.'**
+  String get refusalBahtinovFocusActive;
+
+  /// Refusal (no-target-in-hand): Skip this target was pressed while the plan is in its start or end steps, between two targets, or not running
+  ///
+  /// In en, this message translates to:
+  /// **'The plan is not on a target right now, so there is none to skip.'**
+  String get refusalNoTargetInHand;
+
+  /// Refusal (frame-catalog-unavailable): a frame was asked for while the daemon runs without the catalog that lists its frames
+  ///
+  /// In en, this message translates to:
+  /// **'Ara on your rig cannot add frames to its library right now. Restart Ara on your rig, then try again.'**
+  String get refusalFrameCatalogUnavailable;
+
+  /// Refusal (offset-calibration-active): autofocus, guide-camera focus, the Bahtinov readout or a second calibration was started while the filters' focus offsets are being calibrated
+  ///
+  /// In en, this message translates to:
+  /// **'A focus offset calibration is running. Stop it, or let it finish, then try again.'**
+  String get refusalOffsetCalibrationActive;
+
+  /// Refusal (another-routine-running): the focus offset calibration or the Bahtinov readout was started while a plan or another routine holds a camera or the focuser; routine is the rig's name for it
+  ///
+  /// In en, this message translates to:
+  /// **'{routine, select, plan{A plan is running.} polar_align{Polar alignment is running.} center{Centering is running.} end_night{End Night is running.} guiding_step{The Guiding step is running.} position_check{The check of the mount\'s position is running.} offset_calibration{A focus offset calibration is running.} autofocus{Autofocus is running.} bahtinov{The Bahtinov readout is running.} guide_focus{The guide camera\'s live focus is running.} guide_darks{The guide dark build is running.} rotation{The Rotate camera readout is running.} live_view{Live View is running.} other{A plan or another routine is using a camera or the focuser.}} Stop it, or let it finish, then try again.'**
+  String refusalAnotherRoutineRunning(String routine);
+
+  /// Refusal (no-camera or focuser-not-connected, with more than one device missing): the focus offset calibration was started without them; missing is the devices joined by _, and anything else is all three
+  ///
+  /// In en, this message translates to:
+  /// **'{missing, select, camera_focuser{The camera and the focuser are not connected.} camera_filter_wheel{The camera and the filter wheel are not connected.} focuser_filter_wheel{The focuser and the filter wheel are not connected.} other{The camera, the focuser and the filter wheel are not connected.}} Connect them, then try again.'**
+  String refusalDevicesNotConnected(String missing);
+
+  /// Refusal (focuser-not-connected): the focus offset calibration was started with no focuser connected
+  ///
+  /// In en, this message translates to:
+  /// **'No focuser is connected. Connect it, then try again.'**
+  String get refusalFocuserNotConnected;
+
+  /// Refusal (filter-wheel-not-connected): the focus offset calibration was started with no filter wheel connected
+  ///
+  /// In en, this message translates to:
+  /// **'No filter wheel is connected. Connect it, then try again.'**
+  String get refusalFilterWheelNotConnected;
+
+  /// Title of the dialog when Run is refused because the storage disk is missing or full; the text under it says which
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t save frames'**
+  String get runNowhereToSaveTitle;
+
+  /// Command palette (⌘K): what failed, lower case, inside "Couldn't {action}"
+  ///
+  /// In en, this message translates to:
+  /// **'start tracking'**
+  String get paletteActionStartTracking;
+
+  /// Command palette (⌘K): what failed, lower case, inside "Couldn't {action}"
+  ///
+  /// In en, this message translates to:
+  /// **'switch the cooler off'**
+  String get paletteActionCoolerOff;
+
+  /// Command palette (⌘K): why, after "Couldn't park the mount — ", when the command was not sent
+  ///
+  /// In en, this message translates to:
+  /// **'the device is not connected, or busy with another command.'**
+  String get paletteDeviceNotReady;
 
   /// Refusal (below-horizon-limit): a GoTo to a target under the profile's horizon; altitude and limit are degrees with one decimal
   ///

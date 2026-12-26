@@ -1,6 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
+import '../../state/guider/guider_state.dart';
+import '../../state/guider/guiding_tune_state.dart';
 import '../../state/simple_preflight_state.dart';
 import '../../state/simple_messages_state.dart';
 import 'companion_portrait_shell.dart' show simpleSideways;
@@ -31,6 +34,19 @@ class SimpleGuideScreen extends SimpleScreen {
 
   @override
   Widget get shutter => const SimpleGuideShutter();
+
+  /// None either while the Guiding step moves the mount, before the guider
+  /// itself does anything; nor in Preflight while guiding waits for the plan:
+  /// a tap guides at once, and so moves the mount.
+  @override
+  String? hint(BuildContext context, WidgetRef ref) =>
+      (ref.watch(simpleGuiderPendingProvider) ??
+              ref.watch(guiderStatusProvider).value?.isBusy ??
+              false) ||
+          ref.watch(guidingTuneProvider.select((s) => s.tune.isRunning)) ||
+          simplePlanStartsGuiding(ref)
+      ? null
+      : context.l10n.guideTapShutterShort;
 
   @override
   String caption(BuildContext context, WidgetRef ref) => simpleGuideSummary(ref);

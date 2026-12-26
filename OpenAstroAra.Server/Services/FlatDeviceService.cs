@@ -180,7 +180,7 @@ public sealed partial class FlatDeviceService : IFlatDeviceService, IRetainedDev
                     client.CalibratorOff();
                 }
             }
-            _lifecycle.Refresh();
+            _lifecycle.RequestRefresh();
         } catch (Exception ex) {
             LogApplyFailed(ex);
         }

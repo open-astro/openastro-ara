@@ -204,7 +204,7 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
         var client = RequireConnectedClient();
         StopFollowing("the dome was stopped");
         await Task.Run(() => client.AbortSlew(), CancellationToken.None).ConfigureAwait(false);
-        _lifecycle.Refresh();
+        _lifecycle.RequestRefresh();
         return Accepted("dome.abort", idempotencyKey);
     }
 
@@ -227,7 +227,7 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
         var client = RequireConnectedClient();
         var target = request.TargetAzimuthDeg;
         await Task.Run(() => client.SyncToAzimuth(target), CancellationToken.None).ConfigureAwait(false);
-        _lifecycle.Refresh();
+        _lifecycle.RequestRefresh();
         return Accepted("dome.sync", idempotencyKey);
     }
 
@@ -247,7 +247,7 @@ public sealed partial class DomeService : IDomeService, IRetainedDeviceSource, I
     private void RunControlInBackground(string op, IDomeDevice client, Action<IDomeDevice> action) {
         try {
             action(client);
-            _lifecycle.Refresh();
+            _lifecycle.RequestRefresh();
         } catch (Exception ex) {
             LogControlFailed(ex, op);
         }
