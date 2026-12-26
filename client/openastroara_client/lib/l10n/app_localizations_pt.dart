@@ -14298,6 +14298,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$count quadros',
       one: '1 quadro',
+      zero: '0 quadros',
     );
     return '$_temp0';
   }
@@ -15231,6 +15232,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$count quadros',
       one: '1 quadro',
+      zero: '0 quadros',
     );
     return '$_temp0';
   }
@@ -15334,6 +15336,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: 'alvos',
       one: 'alvo',
+      zero: 'alvos',
     );
     return 'FILA · $count $_temp0 · $duration';
   }
@@ -16737,6 +16740,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: 'Aplicar $count sugestões',
       one: 'Aplicar 1 sugestão',
+      zero: 'Aplicar 0 sugestões',
     );
     return '$_temp0';
   }
@@ -16828,6 +16832,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: 'Gráfico de calibração, $count passos',
       one: 'Gráfico de calibração, 1 passo',
+      zero: 'Gráfico de calibração, 0 passos',
     );
     return '$_temp0';
   }
@@ -17957,6 +17962,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$count estrelas em donut',
       one: '1 estrela em donut',
+      zero: '0 estrelas em donut',
     );
     return 'Centro da sombra da obstrução deslocado $offset % do diâmetro do donut na direção $_temp0 na imagem (antes de qualquer espelhamento), medido em $_temp1.';
   }
@@ -19401,6 +19407,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$frames quadros',
       one: '1 quadro',
+      zero: '0 quadros',
     );
     return '$age · $_temp0';
   }
@@ -19540,6 +19547,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$count arquivos removidos da Biblioteca: $target.',
       one: '1 arquivo removido da Biblioteca: $target.',
+      zero: 'Nenhum arquivo removido da Biblioteca: $target.',
     );
     return '$_temp0';
   }
@@ -20376,6 +20384,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$count passos',
       one: '1 passo',
+      zero: '0 passos',
     );
     return '$_temp0';
   }
@@ -21182,6 +21191,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: 'Dentro da sua tolerância de $tolerance′ após $moves movimentos.',
       one: 'Dentro da sua tolerância de $tolerance′ após 1 movimento.',
+      zero: 'Dentro da sua tolerância de $tolerance′ sem nenhum movimento.',
     );
     return '$_temp0 Termine com Concluir. Se o erro sair da tolerância, os motores corrigem de novo.';
   }
@@ -21193,6 +21203,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: 'Dentro da sua tolerância após $moves movimentos.',
       one: 'Dentro da sua tolerância após 1 movimento.',
+      zero: 'Dentro da sua tolerância sem nenhum movimento.',
     );
     return '$_temp0 Se o erro sair da tolerância, os motores corrigem de novo.';
   }
@@ -21471,6 +21482,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: 'Mostrar $count alvos',
       one: 'Mostrar 1 alvo',
+      zero: 'Mostrar 0 alvos',
     );
     return '$_temp0';
   }
@@ -22165,6 +22177,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$count quadros',
       one: '1 quadro',
+      zero: '0 quadros',
     );
     return 'Live Stack · $_temp0';
   }
@@ -25391,6 +25404,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$count conectados',
       one: '1 conectado',
+      zero: '0 conectados',
     );
     return '$_temp0';
   }
@@ -25454,6 +25468,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       locale: localeName,
       other: '$count quadros',
       one: '1 quadro',
+      zero: '0 quadros',
     );
     return '$_temp0';
   }

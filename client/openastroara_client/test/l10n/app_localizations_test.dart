@@ -64,6 +64,46 @@ void main() {
     expect(other, isEmpty);
   });
 
+  // Portuguese counts 0 as one: without a text of its own, 0 reads "1 quadro".
+  test('every pt-BR count that can be 0 says 0', () {
+    // Counts that never reach their text at 0.
+    const neverZero = {
+      'pillsMoreSemantics.count', 'deviceSwitchPorts.count', 'deviceDitherEveryFrames.count',
+      'searchMatches.count', 'planMoreInQueue.count', 'subNoteDefaultFilter.count',
+      'estopRunsAborted.count', 'focusToolOffsetsToMeasure.count', 'focusNudgeSteps.count',
+      'albumShelfTitle.count', 'albumNightsTotal.nights', 'albumNewCards.count', 'albumTiersUp.count',
+      'storageDiskContentsFrames.count', 'storageDiskContentsFramesUndated.count',
+      'storageDiskContentsNotCopied.count', 'collimationDetail.hour', 'collimationSemantics.hour',
+      'calibrationShootMissingFlats.count', 'calibrationAgeWeeks.count', 'calibrationAgeMonths.count',
+      'calibrationDarkGroupCount.count', 'calibrationFlatsCount.count', 'libraryDeleteAllTitle.count',
+      'libraryDeleteAllConfirm.count', 'rigSetupAlsoInChecklist.count', 'wizardReviewSlotSwitches.count',
+      'wizardEquipmentSwitches.count', 'noticesUnread.count', 'noticesMinutesAgo.count',
+      'noticesHoursAgo.count', 'noticesDaysAgo.count', 'diagnosticsCritical.count',
+      'diagnosticsWarning.count', 'diagnosticsInfo.count', 'diagnosticsOpen.count',
+      'diagnosticsEvents.count', 'faultsCritical.count', 'faultsAdvisory.count',
+      'preSleepUnforecast.count', 'nightPlanAdd.count', 'stepDitherEvery.n', 'planQueueTargets.count',
+    };
+    final arb = jsonDecode(File('lib/l10n/app_pt_BR.arb').readAsStringSync()) as Map<String, dynamic>;
+    final without = {
+      for (final MapEntry(:key, :value) in arb.entries)
+        if (!key.startsWith('@'))
+          for (final m in RegExp(r'\{\s*(\w+)\s*,\s*plural\s*,\s*(=0\s*\{)?').allMatches(value as String))
+            if (m[2] == null) '$key.${m[1]}',
+    };
+    expect(without, neverZero, reason: 'Begin each new plural with =0{...}, or list it when 0 never reaches it.');
+
+    final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
+    expect([
+      pt.liveCleanFrames(0), pt.planFrameCount(0), pt.guideStatsFrames(0), pt.simpleLiveStackLights(0),
+      pt.guideAssistantApply(0), pt.shellGearConnected(0), pt.bestShowTargets(0),
+      pt.polarAlignerConvergedPlain(0).split('.').first,
+    ], [
+      '0 quadros', '0 quadros', '0 quadros', 'Live Stack · 0 quadros',
+      'Aplicar 0 sugestões', '0 conectados', 'Mostrar 0 alvos',
+      'Dentro da sua tolerância sem nenhum movimento',
+    ]);
+  });
+
   test('Portuguese from Portugal reads English: only pt-BR is translated', () {
     final ptPt = lookupAppLocalizations(const Locale('pt', 'PT'));
     expect(ptPt.pillsMoreSemantics(1), en.pillsMoreSemantics(1));
