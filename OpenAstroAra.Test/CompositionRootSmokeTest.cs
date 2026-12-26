@@ -492,6 +492,15 @@ namespace OpenAstroAra.Test {
         [Test] public void Focuser_mediator_is_the_live_service() => AssertLive<IFocuserMediator, FocuserService>();
         [Test] public void Camera_mediator_is_the_live_service() => AssertLive<ICameraMediator, CameraService>();
         [Test] public void Imaging_mediator_is_the_live_camera_service() => AssertLive<IImagingMediator, CameraService>();
+
+        [Test]
+        public void The_camera_drives_its_dew_heater_through_the_live_switch_service() {
+            // #1545 — without the argument in Program.cs every Dew Heater step says that the camera has no heater.
+            var resolve = (Func<IDewHeaterSwitch?>?)typeof(CameraService)
+                .GetField("_dewHeater", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(app.Services.GetRequiredService<CameraService>());
+            Assert.That(resolve?.Invoke(), Is.SameAs(app.Services.GetRequiredService<SwitchService>()));
+        }
         // #1298 — the filter wheel mediator is the router in front of the live Alpaca wheel and the
         // manual wheel, and it is the SAME singleton the REST endpoints use.
         [Test] public void FilterWheel_mediator_is_the_live_service() => AssertLive<IFilterWheelMediator, FilterWheelRouter>();

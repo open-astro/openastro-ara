@@ -85,6 +85,10 @@ class SimpleQueueScreen extends SimpleScreen {
   Widget get shutter => const SimpleRunShutter();
 
   @override
+  String? hint(BuildContext context, WidgetRef ref) =>
+      simplePlanHint(context, ref);
+
+  @override
   String caption(BuildContext context, WidgetRef ref) {
     final run = ref.watch(simpleRunProvider);
     final rows = ref.watch(simpleRunPlanProvider);

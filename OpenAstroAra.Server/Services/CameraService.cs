@@ -110,6 +110,11 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     private readonly IProfileStore? _profileStore;
     private readonly string? _fallbackFramesDir;
     private CameraCapabilitiesDto? _capabilities;
+    // Readout-mode writes, and the count the capabilities were read at: the electronics belong to the mode, so after a
+    // write a refresh reads them again. The old ones stay in use until then, because a frame still being saved takes
+    // its Bayer pattern from them. Guarded by _gate.
+    private int _readoutModeWrites;
+    private int _capabilitiesReadAtWrite;
 
     /// <summary>Test seam (#1149): the capabilities are otherwise read only on a real Alpaca connect,
     /// which left the solve-path and autofocus-probe binning/exposure guards untestable.</summary>
@@ -168,8 +173,10 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
         IFrameQualitySink? frameQuality = null,
         ISavedLightSink? savedLights = null,
         Func<IRotatorMediator?>? rotator = null,
-        Func<OpenAstroAra.Equipment.Interfaces.IDomeFollower?>? domeFollower = null) {
+        Func<OpenAstroAra.Equipment.Interfaces.IDomeFollower?>? domeFollower = null,
+        Func<IDewHeaterSwitch?>? dewHeater = null) {
         _domeFollower = domeFollower;
+        _dewHeater = dewHeater;
         _logger = logger ?? NullLogger<CameraService>.Instance;
         _rotator = rotator;
         _frameQuality = frameQuality;
@@ -228,6 +235,9 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     private readonly Func<IRotatorMediator?>? _rotator;
     // #1689 — waits for the dome to reach the scope before a light, while the dome follows the mount.
     private readonly Func<OpenAstroAra.Equipment.Interfaces.IDomeFollower?>? _domeFollower;
+    // #1545 — the plan's Dew Heater step: Alpaca has the camera's heater on a switch of its own. Func<> for the
+    // same construction cycle as the fan.
+    private readonly Func<IDewHeaterSwitch?>? _dewHeater;
 
     /// <summary>A frame's pointing as written to its header, with the epoch the numbers are in:
     /// J2000 when the transform succeeded, else the mount's native epoch (see
@@ -648,8 +658,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     // §25.5.5 — select a readout mode by driver index. The list is re-read from the device inside
     // the write (not from the cached caps) so the validation matches what the driver will accept
     // even if it changed the list since connect. Per-mode electronics (full-well, e-/ADU) differ by
-    // mode, so a successful set invalidates the cached caps — the next refresh re-reads them along
-    // with the new current-mode name.
+    // mode, so a successful set makes the next refresh re-read the caps along with the new current-mode name.
     public async Task SetReadoutModeAsync(int modeIndex, CancellationToken ct) {
         // Argument validation precedes the connected check (the Slew/Sync precedence): a
         // structurally-bad request is a 400 regardless of connection state.
@@ -666,14 +675,18 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
                 throw new ArgumentOutOfRangeException(nameof(modeIndex), modeIndex,
                     $"readout mode index must be below the driver's {modes.Count}-entry list");
             }
-            client.ReadoutMode = (short)modeIndex; // ASCOM ReadoutMode is a short; index already validated against the list
+            WriteReadoutMode(client, (short)modeIndex); // ASCOM ReadoutMode is a short; index already validated against the list
         }, CancellationToken.None).ConfigureAwait(false);
+        RefreshCacheOnce();
+    }
+
+    private void WriteReadoutMode(ICameraDevice client, short mode) {
+        client.ReadoutMode = mode;
         lock (_gate) {
             if (_lifecycle.IsCurrent(client)) {
-                _capabilities = null; // force a caps re-read: electronics are per-readout-mode
+                _readoutModeWrites++;
             }
         }
-        RefreshCacheOnce();
     }
 
     // ── Capture pipeline ─────────────────────────────────────────────────────────────────────────
@@ -1994,8 +2007,10 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
     // (ReadRuntime reports no error for ASCOM.NotImplementedException); any other failure counts toward degraded.
     private DeviceRead ReadTick(ICameraDevice client) {
         bool needCaps;
+        int readoutModeWrites;
         lock (_gate) {
-            needCaps = _capabilities is null;
+            readoutModeWrites = _readoutModeWrites;
+            needCaps = _capabilities is null || _capabilitiesReadAtWrite != readoutModeWrites;
         }
         var exposing = Volatile.Read(ref _captureInFlight) == 1;
         var runtime = ReadRuntime(client, _heatSink, out var readError);
@@ -2017,6 +2032,7 @@ public sealed partial class CameraService : ICameraService, IRetainedDeviceSourc
                 _runtime = runtime;
                 if (caps is not null) {
                     _capabilities = caps;
+                    _capabilitiesReadAtWrite = readoutModeWrites;
                 }
                 // §42.2 — cooling-drift monitor, observed under the same commit lock so the
                 // liveness check and the observation are one critical section (the #789

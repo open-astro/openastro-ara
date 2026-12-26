@@ -32,6 +32,9 @@ namespace OpenAstroAra.Test {
         public volatile Exception? ReadThrows;
         // When set, the essential read waits for it: a refresh tick stays in flight.
         public ManualResetEventSlim? HoldReads;
+        // Every essential read so far, a held one included.
+        private int _reads;
+        public int Reads => Volatile.Read(ref _reads);
         // When set, each failed essential read first waits for a permit, so a test lets exactly N of them through.
         public SemaphoreSlim? ReadPermits;
         // When set, each failed probe first waits for a permit, so a test lets exactly N of them through.
@@ -64,7 +67,9 @@ namespace OpenAstroAra.Test {
         public void Dispose() => Disposed = true;
 
         protected void ThrowIfReadFails() {
-            HoldReads?.Wait(TimeSpan.FromSeconds(10));
+            var hold = HoldReads; // before the count: a test that saw the read may stop holding the next ones
+            Interlocked.Increment(ref _reads);
+            hold?.Wait(TimeSpan.FromSeconds(10));
             if (ReadThrows is { } thrown) {
                 Interlocked.Increment(ref _failedReads);
                 throw thrown;
@@ -84,20 +89,36 @@ namespace OpenAstroAra.Test {
         }
     }
 
+    /// <summary>Tells when the background task that made a device call is over, with all it does after the call.
+    /// <see cref="Mark"/> is called inside the device call: the value it sets leaves the thread together with the task.</summary>
+    internal sealed class BackgroundTaskEnd {
+        private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly AsyncLocal<bool> _inside;
+        public BackgroundTaskEnd() => _inside = new(change => {
+            if (change is { ThreadContextChanged: true, PreviousValue: true, CurrentValue: false }) {
+                _ended.TrySetResult();
+            }
+        });
+        public void Mark() => _inside.Value = true;
+        public Task Ended => _ended.Task;
+    }
+
     internal sealed class FakeRotatorDevice : FakeDeviceAdapter, IRotatorDevice {
         // Scripts: IsMovingScript answers (or throws) each IsMoving read; OnMove runs inside a move call
-        // (block it, or throw from it).
+        // (block it, or throw from it); OnCommand inside a Reverse write or a Sync.
         public Func<bool>? IsMovingScript;
         public Action<float>? OnMove;
+        public Action? OnCommand;
+        private bool _reverse;
         public bool IsMoving => IsMovingScript?.Invoke() ?? false;
         public float MechanicalPosition => 10f;
         public float Position { get { ThrowIfReadFails(); return 10f; } }
-        public bool Reverse { get; set; }
+        public bool Reverse { get => _reverse; set { OnCommand?.Invoke(); _reverse = value; } }
         public bool CanReverse => true;
         public float StepSize => 0.1f;
         public void MoveAbsolute(float position) => OnMove?.Invoke(position);
         public void MoveMechanical(float position) => OnMove?.Invoke(position);
-        public void Sync(float position) { }
+        public void Sync(float position) => OnCommand?.Invoke();
         public void Halt() { }
     }
 
@@ -221,7 +242,9 @@ namespace OpenAstroAra.Test {
         public CalibratorStatus CalibratorState => CalibratorStatus.Off;
         public int Brightness => 0;
         public int MaxBrightness => 255;
-        public void OpenCover() { }
+        // Runs inside an OpenCover call.
+        public Action? OnCommand;
+        public void OpenCover() => OnCommand?.Invoke();
         public void CloseCover() { }
         public void CalibratorOn(int brightness) { }
         public void CalibratorOff() { }
@@ -244,13 +267,16 @@ namespace OpenAstroAra.Test {
 
     internal sealed class FakeSwitchDevice : FakeDeviceAdapter, ISwitchDevice {
         public short MaxSwitch { get { ThrowIfReadFails(); return 2; } }
-        public string GetSwitchName(short id) => $"Port {id}";
+        /// <summary>Port 1 is a camera's own dew heater, as AlpacaBridge lists it; null: an ordinary port.</summary>
+        public (double Min, double Max, bool CanWrite)? Heater { get; init; }
+        private (double Min, double Max, bool CanWrite)? HeaterAt(short id) => id == 1 ? Heater : null;
+        public string GetSwitchName(short id) => HeaterAt(id) is null ? $"Port {id}" : "DewHeater";
         public string GetSwitchDescription(short id) => $"Port {id} description";
         public double GetSwitchValue(short id) => 1;
-        public double MinSwitchValue(short id) => 0;
-        public double MaxSwitchValue(short id) => 1;
+        public double MinSwitchValue(short id) => HeaterAt(id)?.Min ?? 0;
+        public double MaxSwitchValue(short id) => HeaterAt(id)?.Max ?? 1;
         public double SwitchStep(short id) => 1;
-        public bool CanWrite(short id) => true;
+        public bool CanWrite(short id) => HeaterAt(id)?.CanWrite ?? true;
         // Runs inside a write (block it, or throw from it).
         public volatile Action<short, double>? OnSet;
         public void SetSwitchValue(short id, double value) => OnSet?.Invoke(id, value);
@@ -352,8 +378,17 @@ namespace OpenAstroAra.Test {
         public double SetCCDTemperature { get; set; } = -10;
         public double HeatSinkTemperature => throw new ASCOM.NotImplementedException(nameof(HeatSinkTemperature));
         public short PercentCompleted => 0;
-        public IList<string> ReadoutModes => ["Normal"];
-        public short ReadoutMode { get; set; }
+        /// <summary>The driver's readout modes; null: a driver without the list.</summary>
+        public IList<string>? Modes { get; init; } = ["Normal"];
+        public IList<string> ReadoutModes => Modes ?? throw new ASCOM.NotImplementedException(nameof(ReadoutModes));
+        private int _readoutMode;
+        /// <summary>Every readout-mode write, in order; <see cref="OnReadoutModeWrite"/> runs inside it first (or throws from it).</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<short> ReadoutModeWrites { get; } = new();
+        public volatile Action<short>? OnReadoutModeWrite;
+        public short ReadoutMode {
+            get => (short)Volatile.Read(ref _readoutMode);
+            set { OnReadoutModeWrite?.Invoke(value); Volatile.Write(ref _readoutMode, value); ReadoutModeWrites.Enqueue(value); }
+        }
         public IList<string> Gains => [];
         public IList<string> Offsets => [];
         public short Gain { get; set; }
@@ -367,7 +402,7 @@ namespace OpenAstroAra.Test {
         public bool ImageReady => HoldsImage;
         public object ImageArray => throw new InvalidOperationException("the fake camera holds no image");
         public SensorType SensorType => SensorType.Monochrome;
-        public int CameraXSize => 100;
+        public int CameraXSize { get; set; } = 100;
         public int CameraYSize => 100;
         public double PixelSizeX => 3.76;
         public double PixelSizeY => 3.76;
@@ -383,7 +418,8 @@ namespace OpenAstroAra.Test {
         public double ExposureMax => 600;
         public double ExposureResolution => 0.001;
         public int MaxADU => 65535;
-        public double ElectronsPerADU => 1;
+        /// <summary>1 in readout mode 0, 2 in mode 1, and so on: the electronics belong to the mode.</summary>
+        public double ElectronsPerADU => 1 + ReadoutMode;
         public double FullWellCapacity => 50000;
         public bool HasShutter => true;
         public string SensorName => "Fake sensor";

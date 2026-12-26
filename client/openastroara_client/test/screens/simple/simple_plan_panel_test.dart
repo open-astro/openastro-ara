@@ -398,6 +398,14 @@ final _rig = <Object>[
   skyModelCalibrationProvider.overrideWith(_NoSkyModel.new),
 ];
 
+/// A queue that refused the last target.
+class _Refused extends SimpleRunNotifier {
+  _Refused(this.why);
+  final String why;
+  @override
+  SimpleRun build() => SimpleRun(error: why);
+}
+
 Future<ProviderContainer> _pump(
   WidgetTester tester,
   _Seq seq,
@@ -1095,6 +1103,11 @@ void main() {
       final t = c.read(simpleRunProvider).targets.single;
       expect(await n.edit(0, t.steps), isTrue);
       expectBlocks(1, 'edit');
+      // With no other target, the removal would delete the queue.
+      c.read(planetariumSelectionProvider.notifier).set(_m42);
+      expect(await n.create(), isTrue);
+      await n.remove(0);
+      expectBlocks(1, 'remove');
       expect(await n.restore(t, 0), isTrue);
       expectBlocks(2, 'restore');
     });
@@ -2047,6 +2060,16 @@ void main() {
       expect(c.read(simpleRunProvider).targets.map((t) => t.name), ['M42', 'M31'], reason: 'moved, not copied');
       expect(seq.targets('seq-1'), ['M42', 'M31']);
       expect(seq.calls.last, 'start seq-1');
+    });
+
+    testWidgets('the refusal at the end of a run shows whole in Plan, in the longer language and large text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final why = lookupAppLocalizations(const Locale('pt', 'BR')).planRunEnding;
+      await _pump(tester, _Seq(), SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
+          overrides: [simpleRunProvider.overrideWith(() => _Refused(why))]);
+      expect(tester.renderObject<RenderParagraph>(find.text(why)).didExceedMaxLines, isFalse,
+          reason: 'how to image again is its last sentence');
     });
 
     testWidgets('Create and start creates the run and starts it, then closes the sheet', (tester) async {
@@ -3098,6 +3121,30 @@ void main() {
       await tester.pumpAndSettle();
       expect(seq.targets('seq-1'), ['M31', 'M42', 'M45']);
       expect(c.read(simpleRunProvider).targets.map((t) => t.name), ['M31', 'M42', 'M45']);
+    });
+
+    testWidgets('a swipe left removes the Flats block; its pill offers no Undo, which would add a target of that name',
+        (tester) async {
+      final seq = _Seq();
+      final c = await _pump(
+          tester,
+          seq,
+          SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
+              SimpleRunPanel(onAdd: () {}, onEdit: (_) {}),
+            ]),
+          ));
+      c.read(simpleRunFlatsProvider.notifier).set(SimpleTargetFlats.endOfNight);
+      await create(tester);
+      expect(seq.targets('seq-1'), ['M31', kEndFlatsBlockName]);
+      await tester.drag(find.byKey(const Key('simple-run-edit-1')), const Offset(-400, 0));
+      await tester.pumpAndSettle();
+      expect(seq.targets('seq-1'), ['M31']);
+      final pill = c.read(simpleMessagesProvider).single;
+      expect(pill.title, 'Flats removed');
+      expect(pill.actions, isEmpty);
+      await tester.pump(kSimpleResultLife + const Duration(seconds: 1)); // the pill fades
     });
 
     testWidgets('Undo still puts the target back after the queue panel has closed', (tester) async {

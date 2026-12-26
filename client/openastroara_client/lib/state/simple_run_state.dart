@@ -871,9 +871,6 @@ class SimpleRun {
   /// The first target, which the run starts on.
   String? get targetName => targets.firstOrNull?.name;
 
-  /// The first target is still below the horizon at [now]: no start yet.
-  bool waiting(DateTime now) => targets.firstOrNull?.waiting(now) ?? false;
-
   SimpleRun copyWith({
     List<SimpleTarget>? targets,
     bool? started,
@@ -1327,6 +1324,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         jumpToRun: false,
         alwaysCenter: true,
         appendToOpen: queue != null,
+        onlyTo: queue,
         filterPlan: steps.first.filterName.isEmpty ? null : steps,
         exposureSeconds: steps.first.exposureSeconds,
         frameCount: steps.first.frameCount,
@@ -1342,20 +1340,6 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       );
       if (r == null || r.draft) {
         _fail(l10nFor(ref.read(appLocaleProvider)).planRigUnreachable);
-        return false;
-      }
-      if (queue != null && r.sequenceId != queue) {
-        // The daemon refused the append (the run is winding down) and a
-        // second sequence was made: don't leave it behind.
-        try {
-          await ref
-              .read(sequenceApiProvider)
-              ?.deleteSequence(r.sequenceId);
-        } catch (_) {}
-        state = state.copyWith(
-          busy: false,
-          error: l10nFor(ref.read(appLocaleProvider)).planRunEnding,
-        );
         return false;
       }
       final target = SimpleTarget(
@@ -1400,6 +1384,12 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       }
       if (flats == SimpleTargetFlats.endOfNight) await _syncEndFlats();
       return true;
+    } on RunEndingException {
+      state = state.copyWith(
+        busy: false,
+        error: l10nFor(ref.read(appLocaleProvider)).planRunEnding,
+      );
+      return false;
     } catch (e) {
       _fail(_why(e, (l) => l.planActionCreate));
       return false;
@@ -1464,6 +1454,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         jumpToRun: false,
         alwaysCenter: true,
         appendToOpen: queue != null,
+        onlyTo: queue,
         filterPlan: steps.first.filterName.isEmpty ? null : steps,
         exposureSeconds: steps.first.exposureSeconds,
         frameCount: steps.first.frameCount,
@@ -1479,13 +1470,6 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       );
       if (r == null || r.draft) {
         _fail(l.planRigUnreachable);
-        return false;
-      }
-      if (queue != null && r.sequenceId != queue) {
-        try {
-          await ref.read(sequenceApiProvider)?.deleteSequence(r.sequenceId);
-        } catch (_) {}
-        state = state.copyWith(busy: false, error: l.planRunEnding);
         return false;
       }
       final panels = [
@@ -1536,6 +1520,9 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
             origin: SimpleStatusOrigin.plan,
           );
       return true;
+    } on RunEndingException {
+      state = state.copyWith(busy: false, error: l.planRunEnding);
+      return false;
     } catch (e) {
       _fail(_why(e, (l) => l.planActionCreate));
       return false;
@@ -1604,7 +1591,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         targetName: t.name,
         jumpToRun: false,
         alwaysCenter: true,
-        appendToOpen: true,
+        onlyTo: id,
         filterPlan: steps.first.filterName.isEmpty ? null : steps,
         exposureSeconds: steps.first.exposureSeconds,
         frameCount: steps.first.frameCount,
@@ -1616,7 +1603,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         flatsAtNightEnd: t.flats == SimpleTargetFlats.endOfNight,
         guiding: t.guide,
       );
-      if (r == null || r.draft || r.sequenceId != id) {
+      if (r == null) {
         throw StateError("the rig didn't take the edited plan");
       }
       if (next != null) await _moveBefore(id, t.name, next);
@@ -1684,10 +1671,20 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
 
   /// Put a removed target back at [at] (Undo after a swipe): added to the
   /// rig again and moved into place. True once back. Through this notifier's
-  /// container, not a widget's ref: the pill outlives the queue panel.
+  /// container, not a widget's ref: the pill outlives the queue panel. False
+  /// for the Flats and the Calibration block: they have no place in the sky,
+  /// so what came back would be a target at 0h, 0°. False too, with the reason,
+  /// for a target that was added again meanwhile: one block per name. Once the
+  /// rig has it, it is back: it stays where the add put it when the run came to
+  /// its old place meanwhile, and flats that did not follow are said.
   Future<bool> restore(SimpleTarget t, int at) async {
+    final api = ref.read(sequenceApiProvider);
     final id = state.sequenceId;
-    if (id == null || state.busy || t.steps.isEmpty) return false;
+    if (id == null || state.busy || t.calibration || t.steps.isEmpty) return false;
+    if (state.targets.any((q) => q.name == t.name)) {
+      _fail(l10nFor(ref.read(appLocaleProvider)).planAlreadyQueued(t.name));
+      return false;
+    }
     state = state.copyWith(busy: true);
     try {
       ref.read(selectedSequenceIdProvider.notifier).select(id);
@@ -1701,7 +1698,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         targetName: t.name,
         jumpToRun: false,
         alwaysCenter: true,
-        appendToOpen: true,
+        onlyTo: id,
         filterPlan: t.steps.first.filterName.isEmpty ? null : t.steps,
         exposureSeconds: t.steps.first.exposureSeconds,
         frameCount: t.steps.first.frameCount,
@@ -1712,17 +1709,36 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         flatsAtNightEnd: t.flats == SimpleTargetFlats.endOfNight,
         guiding: t.guide,
       );
-      if (r == null || r.draft || r.sequenceId != id) {
+      if (r == null || api == null) {
         throw StateError("the rig didn't take it back");
       }
-      final at2 = at.clamp(0, state.targets.length);
-      if (at2 < state.targets.length) {
-        await _moveBefore(id, t.name, state.targets[at2].name);
+      // The add put it here: never after the blocks that follow the targets.
+      final others = state.targets;
+      final trailing = others.indexWhere((q) => q.calibration);
+      final end = trailing < 0 ? others.length : trailing;
+      final at2 = at.clamp(0, end);
+      try {
+        if (at2 < others.length) {
+          await _moveBefore(id, t.name, others[at2].name);
+        }
+        state = state.copyWith(targets: [...others]..insert(at2, t));
+      } catch (e) {
+        debugPrint('[simple] a target put back stays after the others: $e');
+        state = state.copyWith(targets: [...others]..insert(end, t));
+        state = state.copyWith(targets: await _asOnRig(api, id));
       }
-      state = state.copyWith(
-        targets: [...state.targets]..insert(at2, t),
-        busy: false,
-      );
+      state = state.copyWith(busy: false);
+      // The last End of night target took the Flats block with it.
+      if (t.flats == SimpleTargetFlats.endOfNight) {
+        try {
+          await _syncEndFlats();
+        } catch (e) {
+          _fail(
+            _why(e, (l) => l.planActionEndFlats),
+            undo: state.copyWith(targets: await _asOnRig(api, id)),
+          );
+        }
+      }
       return true;
     } catch (e) {
       _fail(_why(e, (l) => l.planActionPutBack));
@@ -2273,6 +2289,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   // [action] is picked from the app's locale, so the whole line reads in it.
   String _why(Object e, String Function(AppLocalizations l) action) {
     final l = l10nFor(ref.read(appLocaleProvider));
+    if (e is RunEndingException) return l.planRunEnding;
     return friendlyError(l, e, action: action(l));
   }
 }
