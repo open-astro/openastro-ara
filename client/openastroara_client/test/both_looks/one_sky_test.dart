@@ -11,6 +11,7 @@ import 'package:openastroara/screens/simple/simple_plan_panel.dart' show SimpleR
 import 'package:openastroara/screens/simple/simple_shell.dart';
 import 'package:openastroara/services/profile_cache_service.dart';
 import 'package:openastroara/services/stellarium_server.dart';
+import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/state/alarm/local_emergency_stop_state.dart';
 import 'package:openastroara/state/app_locale_state.dart';
@@ -18,6 +19,7 @@ import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/night_mode_state.dart';
 import 'package:openastroara/state/profile_cache_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
+import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/settings/optics_settings_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
@@ -876,6 +878,45 @@ void main() {
     expect(find.textContaining('Create Run M 31 was not sent'), findsOneWidget);
     expect(await create(1, 'http://rig.test:5555'), isEmpty);
     expect(await create(0, 'http://rig.test:5555'), isNotEmpty);
+    await closeLook(tester, c);
+  });
+
+  testWidgets('a second Create Run of a target on its way to a run that starts adds nothing; another target is added too', (
+    tester,
+  ) async {
+    final queue = {
+      'id': 'queue',
+      'name': 'M 1',
+      'body': buildImagingRunBody(
+        raDeg: 83.6, decDeg: 22, targetName: 'M 1', exposureSeconds: 60, frameCount: 10,
+      ),
+    };
+    Map<String, Object?> run(String state) => {
+      'sequence_id': 'queue', 'run_id': 'x', 'state': state,
+    };
+    const state = '/api/v1/sequences/queue/state', items = '/api/v1/sequences/queue/run/items';
+    final rig = FakeRig({'/api/v1/sequences/queue': queue, state: run('starting')})
+      ..replies[items] = queue;
+    final c = await _start(tester, Look.full, tab: kPlanningTabIndex, rig: rig);
+    c.read(selectedSequenceIdProvider.notifier).select('queue');
+    await settle(tester);
+    rig.told.clear();
+    Future<void> create(String name, double decDeg) => _says(tester, 'addToSequence', {
+      'raDeg': 10.0, 'decDeg': decDeg, 'name': name, 'turn': 0, 'api': 'http://rig.test:5555',
+    });
+
+    await create('M 31', 41);
+    await create('M 31', 41);
+    await create('M 33', 30.7);
+    expect(rig.told, isEmpty, reason: 'precondition: the run is still starting');
+    rig.answers[state] = run('running');
+    await settle(tester);
+    await settle(tester);
+    expect(rig.told, [items, items]);
+    expect(jsonEncode(rig.sent[items]), contains('M 33'));
+    // It is on the rig now: pressed again, the target is added again.
+    await create('M 31', 41);
+    expect(rig.told, [items, items, items]);
     await closeLook(tester, c);
   });
 

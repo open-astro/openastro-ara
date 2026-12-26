@@ -2706,6 +2706,144 @@ abstract class AppLocalizations {
   /// **'OK'**
   String get shellOk;
 
+  /// Morning summary (the full UI's card and Simple Mode's message): title after a run that went through to its end with no errors
+  ///
+  /// In en, this message translates to:
+  /// **'Session finished overnight'**
+  String get morningTitleFinished;
+
+  /// Morning summary: title after a run with a failed step
+  ///
+  /// In en, this message translates to:
+  /// **'Session ended with errors'**
+  String get morningTitleErrors;
+
+  /// Morning summary: title for a run that paused itself and waits for somebody
+  ///
+  /// In en, this message translates to:
+  /// **'Session paused — the rig needs you'**
+  String get morningTitleNeedsYou;
+
+  /// Morning summary: title after a run that was stopped or failed
+  ///
+  /// In en, this message translates to:
+  /// **'Session ended overnight'**
+  String get morningTitleEnded;
+
+  /// Morning summary: stands for {name} in the sentences below when the sequence has no name
+  ///
+  /// In en, this message translates to:
+  /// **'Your sequence'**
+  String get morningUnnamed;
+
+  /// Morning summary: name is the sequence and its target, e.g. M81 night (M81); time is e.g. 03:24
+  ///
+  /// In en, this message translates to:
+  /// **'{name} ran to completion at {time}.'**
+  String morningCompletedAt(String name, String time);
+
+  /// Morning summary, end time not known
+  ///
+  /// In en, this message translates to:
+  /// **'{name} ran to completion.'**
+  String morningCompleted(String name);
+
+  /// Morning summary: a step failed; the rig's own reason follows as a sentence of its own
+  ///
+  /// In en, this message translates to:
+  /// **'{name} ended with errors at {time}.'**
+  String morningErrorsAt(String name, String time);
+
+  /// Morning summary, end time not known
+  ///
+  /// In en, this message translates to:
+  /// **'{name} ended with errors.'**
+  String morningErrors(String name);
+
+  /// Morning summary: the run stopped on an error; the rig's own reason follows as a sentence of its own
+  ///
+  /// In en, this message translates to:
+  /// **'{name} failed at {time}.'**
+  String morningFailedAt(String name, String time);
+
+  /// Morning summary, end time not known
+  ///
+  /// In en, this message translates to:
+  /// **'{name} failed.'**
+  String morningFailed(String name);
+
+  /// Morning summary: somebody or a rule stopped the run
+  ///
+  /// In en, this message translates to:
+  /// **'{name} was stopped at {time}.'**
+  String morningStoppedAt(String name, String time);
+
+  /// Morning summary, end time not known
+  ///
+  /// In en, this message translates to:
+  /// **'{name} was stopped.'**
+  String morningStopped(String name);
+
+  /// Morning summary: the run paused itself; at that time Ara put the rig in a safe state (parked, cooler warmed)
+  ///
+  /// In en, this message translates to:
+  /// **'{name} paused and is waiting for you; the rig was dealt with at {time}. Resume it or stop it.'**
+  String morningPausedAt(String name, String time);
+
+  /// Morning summary: the run paused itself
+  ///
+  /// In en, this message translates to:
+  /// **'{name} paused and is waiting for you — resume it or stop it.'**
+  String morningPaused(String name);
+
+  /// Morning summary, any other end of a run
+  ///
+  /// In en, this message translates to:
+  /// **'{name} ended at {time}.'**
+  String morningEndedAt(String name, String time);
+
+  /// Morning summary, any other end of a run, end time not known
+  ///
+  /// In en, this message translates to:
+  /// **'{name} ended.'**
+  String morningEnded(String name);
+
+  /// Morning summary: frames the run took
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 frame captured} other{{count} frames captured}}'**
+  String morningFrames(int count);
+
+  /// Morning card (full UI): heading over the rig's warnings of that night
+  ///
+  /// In en, this message translates to:
+  /// **'What happened'**
+  String get morningWhatHappened;
+
+  /// Morning card (full UI) with no warnings to list
+  ///
+  /// In en, this message translates to:
+  /// **'No warnings were raised during the run.'**
+  String get morningNoWarnings;
+
+  /// Morning card (full UI): button that opens the list of the rig's notifications
+  ///
+  /// In en, this message translates to:
+  /// **'Review details'**
+  String get morningReview;
+
+  /// Morning card (full UI): button that opens the run on the Run tab
+  ///
+  /// In en, this message translates to:
+  /// **'Open the run'**
+  String get morningOpenRun;
+
+  /// Morning card (full UI): button that closes it
+  ///
+  /// In en, this message translates to:
+  /// **'Got it'**
+  String get morningGotIt;
+
   /// Simple Mode message pill: the once-a-night pre-sleep checklist
   ///
   /// In en, this message translates to:
@@ -4086,6 +4224,42 @@ abstract class AppLocalizations {
   /// **'Taking a 2 s picture…'**
   String get planVerifyingPosition;
 
+  /// Position check after a mount stop (both looks): where the picture says the telescope points, e.g. RA 9.93h, Dec +69.07°
+  ///
+  /// In en, this message translates to:
+  /// **'Image solved: {position}'**
+  String verifySolved(String position);
+
+  /// Position check after a mount stop: the plate solve failed
+  ///
+  /// In en, this message translates to:
+  /// **'Image did not solve.'**
+  String get verifyNotSolved;
+
+  /// Position check after a mount stop: where the mount says it points
+  ///
+  /// In en, this message translates to:
+  /// **'Mount reports: {position}'**
+  String verifyMountReports(String position);
+
+  /// Position check after a mount stop: where the interrupted slew was going
+  ///
+  /// In en, this message translates to:
+  /// **'Slew was aimed at: {position}'**
+  String verifyAimedAt(String position);
+
+  /// Position check after a mount stop: a position and how far the picture is from it, e.g. 30.0′
+  ///
+  /// In en, this message translates to:
+  /// **'{position} ({amount} off)'**
+  String verifyOffset(String position, String amount);
+
+  /// Position check after a mount stop: stands for a position the rig did not give
+  ///
+  /// In en, this message translates to:
+  /// **'unknown'**
+  String get verifyUnknown;
+
   /// Plan's panel: answers the stop question with no stop
   ///
   /// In en, this message translates to:
@@ -4134,6 +4308,12 @@ abstract class AppLocalizations {
   /// **'put it back'**
   String get planActionPutBack;
 
+  /// Simple Mode queue, after Couldn't: Undo put the target back, but its end-of-night flats did not get on the rig
+  ///
+  /// In en, this message translates to:
+  /// **'add the end-of-night flats'**
+  String get planActionEndFlats;
+
   /// Simple Mode queue, after Couldn't
   ///
   /// In en, this message translates to:
@@ -4176,10 +4356,10 @@ abstract class AppLocalizations {
   /// **'stop the run'**
   String get planActionStop;
 
-  /// Plan sheet: Add to queue while the run is winding down (the rig refused the append)
+  /// Both looks: a target added after the blocks that close the night have started (the rig refused it)
   ///
   /// In en, this message translates to:
-  /// **'The run is ending; this target can\'t join it.'**
+  /// **'The run is ending; this target can\'t join it. To image again, stop the run, then start a new plan.'**
   String get planRunEnding;
 
   /// Message pill: Start (Preflight's last Done) while an edit or reorder of the queue is still on its way
@@ -4289,6 +4469,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'EMERGENCY STOP FAILED — {error} Check your rig manually.'**
   String estopFailed(String error);
+
+  /// Button of an Emergency Stop message when the stop never reached the rig or a step failed: sends one more Emergency Stop
+  ///
+  /// In en, this message translates to:
+  /// **'Send again'**
+  String get estopSendAgain;
+
+  /// After 'Emergency Stop' in Simple's status card, and under it on Monitor's top line, while the rig carries the stop out
+  ///
+  /// In en, this message translates to:
+  /// **'Stopping the mount and the camera…'**
+  String get estopUnderWay;
 
   /// Emergency Stop: error message tail after "Couldn't " when the rig can't be reached; lower-case, no period
   ///
@@ -7464,6 +7656,96 @@ abstract class AppLocalizations {
   /// **'{reason} Try Stop Mount again.'**
   String stopMountFailed(String reason);
 
+  /// Full UI: banner over the Stop Mount button while the mount moves, target not known
+  ///
+  /// In en, this message translates to:
+  /// **'Mount is slewing'**
+  String get stopMountSlewing;
+
+  /// Full UI: banner over the Stop Mount button while the mount moves; position is e.g. RA 9.92h, Dec +69.1°
+  ///
+  /// In en, this message translates to:
+  /// **'Mount is slewing to {position}'**
+  String stopMountSlewingTo(String position);
+
+  /// Full UI: the big red button while the mount moves; one press stops it
+  ///
+  /// In en, this message translates to:
+  /// **'⛔ STOP MOUNT'**
+  String get stopMountButton;
+
+  /// Full UI: the big red button after the press, until the mount says it stopped
+  ///
+  /// In en, this message translates to:
+  /// **'STOPPING…'**
+  String get stopMountStopping;
+
+  /// Full UI: Resume, Skip or End pressed in the mount-stopped window with no paused run
+  ///
+  /// In en, this message translates to:
+  /// **'No paused run to act on — nothing was running, or the pause has not landed yet. Use the Sequence tab for sequence control.'**
+  String get stopMountNoPausedRun;
+
+  /// Mount-stopped window (full UI, after Stop Mount): title
+  ///
+  /// In en, this message translates to:
+  /// **'Mount stopped at user request'**
+  String get stopMountTitle;
+
+  /// Mount-stopped window: where the mount halted, e.g. RA 9.57h, Dec +61.0°
+  ///
+  /// In en, this message translates to:
+  /// **'Current position: {position}'**
+  String stopMountPosition(String position);
+
+  /// Mount-stopped window: the mount did not say where it halted
+  ///
+  /// In en, this message translates to:
+  /// **'Current position: unknown'**
+  String get stopMountPositionUnknown;
+
+  /// Mount-stopped window: what goes on and what to check
+  ///
+  /// In en, this message translates to:
+  /// **'Any running sequence pauses; a frame or flat set in progress finishes first. Cooler, guider, and other equipment are still running. Verify the mount is in a safe position before resuming.'**
+  String get stopMountBody;
+
+  /// Mount-stopped window: button that takes one 2 s picture and solves it. Nothing moves
+  ///
+  /// In en, this message translates to:
+  /// **'Verify Position — show me an image'**
+  String get stopMountVerify;
+
+  /// Mount-stopped window: the Verify Position button while it works
+  ///
+  /// In en, this message translates to:
+  /// **'Taking a 2 s image and solving…'**
+  String get stopMountVerifying;
+
+  /// Mount-stopped window: Verify Position with no rig connected
+  ///
+  /// In en, this message translates to:
+  /// **'No server connection — cannot take a verification image.'**
+  String get stopMountVerifyNoServer;
+
+  /// Mount-stopped window: button
+  ///
+  /// In en, this message translates to:
+  /// **'Resume sequence'**
+  String get stopMountResume;
+
+  /// Mount-stopped window: button that stops the paused run
+  ///
+  /// In en, this message translates to:
+  /// **'End session'**
+  String get stopMountEndSession;
+
+  /// Mount-stopped window: button that closes it; the run stays paused
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get stopMountClose;
+
   /// V-curve chart: autofocus is running, no probe yet
   ///
   /// In en, this message translates to:
@@ -8765,6 +9047,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'restart your rig'**
   String get actionRestartRig;
+
+  /// Error message tail after "Couldn't " (friendlyError action); lower-case verb phrase, no period
+  ///
+  /// In en, this message translates to:
+  /// **'cancel the restart'**
+  String get actionCancelRestart;
+
+  /// Error message tail after "Couldn't " (friendlyError action); lower-case verb phrase, no period
+  ///
+  /// In en, this message translates to:
+  /// **'check whether a restart is waiting'**
+  String get actionReadPendingRestart;
+
+  /// Heading of the card on Logs & bug report that restarts Ara Server
+  ///
+  /// In en, this message translates to:
+  /// **'Server maintenance'**
+  String get serverRestartHeading;
+
+  /// Button: Ara Server restarts as soon as nothing runs on the rig
+  ///
+  /// In en, this message translates to:
+  /// **'Restart when idle'**
+  String get serverRestartWhenIdle;
+
+  /// In place of the Restart when idle button, beside Cancel, while such a restart waits
+  ///
+  /// In en, this message translates to:
+  /// **'Restarts when the rig is idle'**
+  String get serverRestartWaits;
+
+  /// Message after Restart when idle, when something still runs on the rig
+  ///
+  /// In en, this message translates to:
+  /// **'Queued — the server restarts when the rig is idle.'**
+  String get serverRestartQueued;
+
+  /// Message after Restart now, and after Restart when idle when nothing runs on the rig
+  ///
+  /// In en, this message translates to:
+  /// **'Restart requested — reconnecting…'**
+  String get serverRestartRequested;
+
+  /// Button: asks, then restarts Ara Server at once
+  ///
+  /// In en, this message translates to:
+  /// **'Restart now…'**
+  String get serverRestartNow;
+
+  /// Title of the question after Restart now…
+  ///
+  /// In en, this message translates to:
+  /// **'Restart the server now?'**
+  String get serverRestartNowTitle;
+
+  /// The question after Restart now…
+  ///
+  /// In en, this message translates to:
+  /// **'Any running sequence, capture or guiding session stops immediately. Ara reconnects on its own once the server is back (usually a few seconds).'**
+  String get serverRestartNowBody;
+
+  /// Button of the question that restarts Ara Server at once
+  ///
+  /// In en, this message translates to:
+  /// **'Restart now'**
+  String get serverRestartNowConfirm;
 
   /// Error message tail after "Couldn't " (friendlyError action); lower-case verb phrase, no period
   ///
@@ -12989,11 +13337,89 @@ abstract class AppLocalizations {
   /// **'The camera cannot take that exposure or binning. Try a different one.'**
   String get refusalCaptureSettingsUnsupported;
 
-  /// Refusal (storage-unavailable): the disk frames are saved to is gone
+  /// Refusal (storage-unavailable): the disk frames are saved to is unplugged or ejected, or none was ever chosen on the Storage page. Not every screen that shows it has an Open Storage button
   ///
   /// In en, this message translates to:
-  /// **'The storage disk is missing. Plug it back in, then try again.'**
+  /// **'There is no storage disk. Plug in your disk, or choose one in Storage settings, then try again.'**
   String get refusalStorageUnavailable;
+
+  /// Refusal (storage-full): a plan or Take One was refused because the disk that frames are saved to is there, but critically full; free is the free space left, e.g. 0.4
+  ///
+  /// In en, this message translates to:
+  /// **'The storage disk is full: {free} GB free. Free some space, or choose another disk in Storage settings, then try again.'**
+  String refusalStorageFull(String free);
+
+  /// Refusal (bahtinov-focus-active): a plan, autofocus or a second readout was started while the Bahtinov mask readout runs, so the mask is still on the telescope
+  ///
+  /// In en, this message translates to:
+  /// **'The Bahtinov readout is running. Finish it and take the mask off, then try again.'**
+  String get refusalBahtinovFocusActive;
+
+  /// Refusal (no-target-in-hand): Skip this target was pressed while the plan is in its start or end steps, between two targets, or not running
+  ///
+  /// In en, this message translates to:
+  /// **'The plan is not on a target right now, so there is none to skip.'**
+  String get refusalNoTargetInHand;
+
+  /// Refusal (frame-catalog-unavailable): a frame was asked for while the daemon runs without the catalog that lists its frames
+  ///
+  /// In en, this message translates to:
+  /// **'Ara on your rig cannot add frames to its library right now. Restart Ara on your rig, then try again.'**
+  String get refusalFrameCatalogUnavailable;
+
+  /// Refusal (offset-calibration-active): autofocus, guide-camera focus, the Bahtinov readout or a second calibration was started while the filters' focus offsets are being calibrated
+  ///
+  /// In en, this message translates to:
+  /// **'A focus offset calibration is running. Stop it, or let it finish, then try again.'**
+  String get refusalOffsetCalibrationActive;
+
+  /// Refusal (another-routine-running): the focus offset calibration or the Bahtinov readout was started while a plan or another routine holds a camera or the focuser; routine is the rig's name for it
+  ///
+  /// In en, this message translates to:
+  /// **'{routine, select, plan{A plan is running.} polar_align{Polar alignment is running.} center{Centering is running.} end_night{End Night is running.} guiding_step{The Guiding step is running.} position_check{The check of the mount\'s position is running.} offset_calibration{A focus offset calibration is running.} autofocus{Autofocus is running.} bahtinov{The Bahtinov readout is running.} guide_focus{The guide camera\'s live focus is running.} guide_darks{The guide dark build is running.} rotation{The Rotate camera readout is running.} live_view{Live View is running.} other{A plan or another routine is using a camera or the focuser.}} Stop it, or let it finish, then try again.'**
+  String refusalAnotherRoutineRunning(String routine);
+
+  /// Refusal (no-camera or focuser-not-connected, with more than one device missing): the focus offset calibration was started without them; missing is the devices joined by _, and anything else is all three
+  ///
+  /// In en, this message translates to:
+  /// **'{missing, select, camera_focuser{The camera and the focuser are not connected.} camera_filter_wheel{The camera and the filter wheel are not connected.} focuser_filter_wheel{The focuser and the filter wheel are not connected.} other{The camera, the focuser and the filter wheel are not connected.}} Connect them, then try again.'**
+  String refusalDevicesNotConnected(String missing);
+
+  /// Refusal (focuser-not-connected): the focus offset calibration was started with no focuser connected
+  ///
+  /// In en, this message translates to:
+  /// **'No focuser is connected. Connect it, then try again.'**
+  String get refusalFocuserNotConnected;
+
+  /// Refusal (filter-wheel-not-connected): the focus offset calibration was started with no filter wheel connected
+  ///
+  /// In en, this message translates to:
+  /// **'No filter wheel is connected. Connect it, then try again.'**
+  String get refusalFilterWheelNotConnected;
+
+  /// Title of the dialog when Run is refused because the storage disk is missing or full; the text under it says which
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t save frames'**
+  String get runNowhereToSaveTitle;
+
+  /// Command palette (⌘K): what failed, lower case, inside "Couldn't {action}"
+  ///
+  /// In en, this message translates to:
+  /// **'start tracking'**
+  String get paletteActionStartTracking;
+
+  /// Command palette (⌘K): what failed, lower case, inside "Couldn't {action}"
+  ///
+  /// In en, this message translates to:
+  /// **'switch the cooler off'**
+  String get paletteActionCoolerOff;
+
+  /// Command palette (⌘K): why, after "Couldn't park the mount — ", when the command was not sent
+  ///
+  /// In en, this message translates to:
+  /// **'the device is not connected, or busy with another command.'**
+  String get paletteDeviceNotReady;
 
   /// Refusal (below-horizon-limit): a GoTo to a target under the profile's horizon; altitude and limit are degrees with one decimal
   ///
@@ -13969,12 +14395,6 @@ abstract class AppLocalizations {
   /// **'The camera points nearly due east or west of the pole, where this readout reads the altitude bolt poorly. Trust the result after Done, or start again with the scope nearer the pole.'**
   String get polarReadoutCautionAltitudeWeak;
 
-  /// Warning on the About panel, the first-run screen and Simple Mode's version rows when the server and the app come from different X.Y release lines; {server} and {app} are versions like '1.2.0'
-  ///
-  /// In en, this message translates to:
-  /// **'Server {server} and app {app} differ; update both from the same release.'**
-  String versionMismatchWarning(String server, String app);
-
   /// Settings › Imaging › Polar align (#2081): the way the RA axis turns in a run (NINA's East direction)
   ///
   /// In en, this message translates to:
@@ -14029,7 +14449,7 @@ abstract class AppLocalizations {
   /// **'guide camera'**
   String get poseCheckCameraGuide;
 
-  /// Mount window (#2173): one position in the plate-solve result; {ra} and {dec} are formatted coordinates
+  /// One position on the sky: in the Mount window's plate-solve result (#2173), and while and after Stop Mount; {ra} and {dec} are formatted coordinates
   ///
   /// In en, this message translates to:
   /// **'RA {ra}, Dec {dec}'**
@@ -14535,7 +14955,7 @@ abstract class AppLocalizations {
   /// Simple Mode search panel: never shown: space-separated lower-case words that also find All settings; translate as search words people might type
   ///
   /// In en, this message translates to:
-  /// **'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats'**
+  /// **'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats software updates versions'**
   String get searchWordsSettingsAll;
 
   /// Simple Mode Mount window: what a screen reader hears for the Change button beside the clearance limit; it opens the page with the limit
@@ -14891,6 +15311,101 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'All good for tonight'**
   String get preSleepAllGood;
+
+  /// Pre-flight check: heading over its lines
+  ///
+  /// In en, this message translates to:
+  /// **'Tonight\'s sequence — pre-flight check'**
+  String get preSleepCardTitle;
+
+  /// Pre-flight check: heading over the flips
+  ///
+  /// In en, this message translates to:
+  /// **'Planned meridian flips tonight:'**
+  String get preSleepFlips;
+
+  /// Pre-flight check: no flip tonight, and later targets are not forecast
+  ///
+  /// In en, this message translates to:
+  /// **'None for the active target before dawn.'**
+  String get preSleepFlipsNoneActive;
+
+  /// Pre-flight check: no flip tonight
+  ///
+  /// In en, this message translates to:
+  /// **'None forecast — nothing is running, or the active target has already crossed.'**
+  String get preSleepFlipsNone;
+
+  /// Pre-flight check: one flip. standing is the rig's own word for its altitude: below the hard floor Ara refuses the flip, below the soft warning it only warns
+  ///
+  /// In en, this message translates to:
+  /// **'• {time} — {target} (alt {altitude}° at flip, {standing, select, below_floor{BELOW the hard floor — the flip will be refused} soft_warning{below the soft warning, above the hard floor} other{OK}})'**
+  String preSleepFlip(
+    String time,
+    String target,
+    int altitude,
+    String standing,
+  );
+
+  /// Pre-flight check, under the flips: targets whose flip is not worked out
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 more target in the sequence is not forecast (only the active target is).} other{{count} more targets in the sequence are not forecast (only the active target is).}}'**
+  String preSleepUnforecast(int count);
+
+  /// Pre-flight check: the hours the user set, e.g. 23:00 — 06:30
+  ///
+  /// In en, this message translates to:
+  /// **'Unattended hours: {start} — {end}'**
+  String preSleepHours(String start, String end);
+
+  /// Pre-flight check: no hours set, so they follow the sun
+  ///
+  /// In en, this message translates to:
+  /// **'Unattended hours: astronomical darkness (the sun decides)'**
+  String get preSleepHoursSun;
+
+  /// Pre-flight check: the phone or computer that will sound the alarm; none is connected
+  ///
+  /// In en, this message translates to:
+  /// **'Alarm device: no client connected'**
+  String get preSleepAlarmNone;
+
+  /// Pre-flight check: the phone or computer that will sound the alarm
+  ///
+  /// In en, this message translates to:
+  /// **'Alarm device: {device} (alarm sound on)'**
+  String preSleepAlarmOn(String device);
+
+  /// Pre-flight check: the phone or computer that would sound the alarm, with its sound off
+  ///
+  /// In en, this message translates to:
+  /// **'Alarm device: {device} — alarm sound is OFF'**
+  String preSleepAlarmOff(String device);
+
+  /// Pre-flight check: when it was made and what it does not cover
+  ///
+  /// In en, this message translates to:
+  /// **'Checked at {time}. The solver is checked for presence, not test-solved; the slew rate is not verified.'**
+  String preSleepCheckedAt(String time);
+
+  /// Bedtime window (full UI): button that opens the check on the Checklist tab
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust'**
+  String get preSleepAdjust;
+
+  /// Bedtime window (full UI): button that answers the check for the night
+  ///
+  /// In en, this message translates to:
+  /// **'All good — let me go to bed'**
+  String get preSleepBed;
+
+  /// Bedtime window (full UI): the same button when something failed the check
+  ///
+  /// In en, this message translates to:
+  /// **'I know — let me go to bed'**
+  String get preSleepBedAnyway;
 
   /// Title of the help window and of Simple Mode's help page, and the link to it
   ///
@@ -19023,7 +19538,7 @@ abstract class AppLocalizations {
   /// Set-up page, the reason
   ///
   /// In en, this message translates to:
-  /// **'The SBC refused to install the packages. Restart the SBC, then try again.'**
+  /// **'The SBC could not install the packages.'**
   String get boxProblemApt;
 
   /// Set-up page, the reason
@@ -19080,11 +19595,263 @@ abstract class AppLocalizations {
   /// **'Ara is installed, but it does not answer yet. Restart the SBC, then try again.'**
   String get boxProblemSilent;
 
-  /// Set-up page, the reason in the SBC's own English words, when the app does not know its code
+  /// Set-up page, the reason in the SBC's own English words, where only it knows more
   ///
   /// In en, this message translates to:
   /// **'The SBC says: {words}'**
   String boxProblemUnknown(String words);
+
+  /// The page's name in the list of settings and over the page. versionServerOlder names it too: keep the two the same
+  ///
+  /// In en, this message translates to:
+  /// **'Software & updates'**
+  String get softwareTitle;
+
+  /// Software & updates page, beside a part that the SBC lacks
+  ///
+  /// In en, this message translates to:
+  /// **'not installed'**
+  String get softwareNotInstalled;
+
+  /// Software & updates page, under a part that has a newer version
+  ///
+  /// In en, this message translates to:
+  /// **'New: {version}'**
+  String softwareNew(String version);
+
+  /// Software & updates page, a hand-built part
+  ///
+  /// In en, this message translates to:
+  /// **'{part} is newer than the released version. It stays as it is.'**
+  String softwareAhead(String part);
+
+  /// Software & updates page, after a good check
+  ///
+  /// In en, this message translates to:
+  /// **'The download server does not have {part} for this SBC.'**
+  String softwareNotOnServer(String part);
+
+  /// Software & updates page, the headline
+  ///
+  /// In en, this message translates to:
+  /// **'Everything is up to date'**
+  String get softwareUpToDate;
+
+  /// Software & updates page, the headline; also the tooltip of the Settings button, after a full stop
+  ///
+  /// In en, this message translates to:
+  /// **'An update is ready'**
+  String get softwareReady;
+
+  /// Software & updates page, the headline when the SBC lacks a part of Ara
+  ///
+  /// In en, this message translates to:
+  /// **'A part of Ara is missing'**
+  String get softwareMissing;
+
+  /// Software & updates page, before Update now
+  ///
+  /// In en, this message translates to:
+  /// **'Your settings are saved first. The rig can’t be used until the update is done. If it does not work, the old versions come back by themselves where possible.'**
+  String get softwareReadyHint;
+
+  /// Software & updates page, the button
+  ///
+  /// In en, this message translates to:
+  /// **'Update now'**
+  String get softwareUpdateNow;
+
+  /// Software & updates page, the quiet button
+  ///
+  /// In en, this message translates to:
+  /// **'Check again'**
+  String get softwareCheckAgain;
+
+  /// Software & updates page
+  ///
+  /// In en, this message translates to:
+  /// **'Looking for updates…'**
+  String get softwareChecking;
+
+  /// Software & updates page, a grey line: this is normal at a dark site
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC has no internet for updates. Ara works without it.'**
+  String get softwareNoInternet;
+
+  /// Software & updates page, a grey line
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC’s clock is wrong, so it can’t look for updates. Connect it to the internet, wait a minute, then check again.'**
+  String get softwareClockWrong;
+
+  /// Software & updates page, a grey line
+  ///
+  /// In en, this message translates to:
+  /// **'This SBC does not look for updates. That is switched off in AlpacaBridge.'**
+  String get softwareChecksOff;
+
+  /// Software & updates page, a grey line
+  ///
+  /// In en, this message translates to:
+  /// **'The app can’t look for updates, because AlpacaBridge does not answer on this SBC.'**
+  String get softwareNoAnswer;
+
+  /// Software & updates page, without a rig
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to your rig to see what is installed on it.'**
+  String get softwareNoRig;
+
+  /// Software & updates page
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge on this SBC is too old to update Ara, and there is no newer one to download.'**
+  String get softwareTooOld;
+
+  /// Software & updates page, the headline when only AlpacaBridge itself could be updated
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge is updated'**
+  String get softwareBridgeDone;
+
+  /// Software & updates page, under the headline that AlpacaBridge is updated
+  ///
+  /// In en, this message translates to:
+  /// **'It can’t update Ara from the app yet. Check again later.'**
+  String get softwareBridgeOnly;
+
+  /// Software & updates page
+  ///
+  /// In en, this message translates to:
+  /// **'This SBC can’t be updated from the app, because AlpacaBridge was not installed as a package.'**
+  String get softwareCannot;
+
+  /// Software & updates page, right after Update now
+  ///
+  /// In en, this message translates to:
+  /// **'Asking whether the rig is free…'**
+  String get softwareAsking;
+
+  /// The SBC gets new software: the page, the card over a page, Monitor and the status bar
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC is being updated'**
+  String get softwareUpdating;
+
+  /// The status strip of Simple while the SBC is updated, in place of "Rig not connected"
+  ///
+  /// In en, this message translates to:
+  /// **'Updating'**
+  String get softwareUpdatingShort;
+
+  /// Software & updates page, after AlpacaBridge was updated first
+  ///
+  /// In en, this message translates to:
+  /// **'Step 2 of 2: updating the rest'**
+  String get softwarePartTwo;
+
+  /// Software & updates page, a step
+  ///
+  /// In en, this message translates to:
+  /// **'Save your settings'**
+  String get softwareStepSave;
+
+  /// Software & updates page
+  ///
+  /// In en, this message translates to:
+  /// **'The update did not work. The old versions are coming back.'**
+  String get softwarePuttingBack;
+
+  /// Set-up page, Software & updates page and the Connect card, when a run went silent for minutes
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC has not answered for a long time. Check its power and its network.'**
+  String get softwareLost;
+
+  /// Software & updates page, the headline
+  ///
+  /// In en, this message translates to:
+  /// **'The update is done'**
+  String get softwareDone;
+
+  /// Software & updates page, the headline when nothing was changed
+  ///
+  /// In en, this message translates to:
+  /// **'The update did not start'**
+  String get softwareRefused;
+
+  /// Software & updates page, the headline
+  ///
+  /// In en, this message translates to:
+  /// **'The update did not work'**
+  String get softwareFailed;
+
+  /// Software & updates page and the Connect card
+  ///
+  /// In en, this message translates to:
+  /// **'The old versions and your settings are back.'**
+  String get softwareBack;
+
+  /// Software & updates page and the Connect card
+  ///
+  /// In en, this message translates to:
+  /// **'Not every old version came back, so the rig may not work. Update again to repair it.'**
+  String get softwareNotBack;
+
+  /// Software & updates page, why the update failed
+  ///
+  /// In en, this message translates to:
+  /// **'A new version did not start.'**
+  String get softwareStartFailed;
+
+  /// Software & updates page, the headline when everything else is installed and runs
+  ///
+  /// In en, this message translates to:
+  /// **'A part does not answer'**
+  String get softwarePartSilent;
+
+  /// Software & updates page, under the headline that a part does not answer
+  ///
+  /// In en, this message translates to:
+  /// **'{part} does not answer. Restart the SBC, then try again.'**
+  String softwarePartSilentHint(String part);
+
+  /// Software & updates page, why the update failed
+  ///
+  /// In en, this message translates to:
+  /// **'The update was interrupted, perhaps by a power cut.'**
+  String get softwareInterrupted;
+
+  /// Set-up page and Software & updates page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'Ara Server does not say clearly whether the rig is free. Switching the SBC off and on may help.'**
+  String get boxProblemRigUnclear;
+
+  /// Set-up page and Software & updates page, the reason
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC did not hear the start. Try again.'**
+  String get boxProblemNotStarted;
+
+  /// App and SBC come from different release lines
+  ///
+  /// In en, this message translates to:
+  /// **'This app ({app}) is older than Ara on the SBC ({server}). Update the app.'**
+  String versionAppOlder(String app, String server);
+
+  /// App and SBC come from different release lines
+  ///
+  /// In en, this message translates to:
+  /// **'Ara on the SBC ({server}) is older than this app ({app}). Update the SBC in Settings, under Software & updates.'**
+  String versionServerOlder(String server, String app);
+
+  /// App and SBC come from different release lines, and the number of one of them is that of a test build
+  ///
+  /// In en, this message translates to:
+  /// **'Ara on the SBC ({server}) and this app ({app}) have different versions, and one of them is a test build.'**
+  String versionTestBuild(String server, String app);
 }
 
 class _AppLocalizationsDelegate

@@ -48,6 +48,7 @@ import 'package:openastroara/models/sky_model_calibration.dart';
 import 'package:openastroara/screens/simple/phone_sheet.dart';
 import 'package:openastroara/screens/simple/simple_plan_panel.dart';
 import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/services/sequence_api.dart';
 import 'package:openastroara/services/server_api.dart';
 import 'package:openastroara/state/ws/client_session_state.dart' show serverApiFactoryProvider;
@@ -398,6 +399,14 @@ final _rig = <Object>[
   skyModelCalibrationProvider.overrideWith(_NoSkyModel.new),
 ];
 
+/// A queue that refused the last target.
+class _Refused extends SimpleRunNotifier {
+  _Refused(this.why);
+  final String why;
+  @override
+  SimpleRun build() => SimpleRun(error: why);
+}
+
 Future<ProviderContainer> _pump(
   WidgetTester tester,
   _Seq seq,
@@ -409,6 +418,7 @@ Future<ProviderContainer> _pump(
   List<TonightSkyObject> tonight = const [],
   // Aligned tonight, so a start asks no polar alignment question.
   SetupStepState polar = SetupStepState.done,
+  Locale? locale,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -432,15 +442,19 @@ Future<ProviderContainer> _pump(
   addTearDown(tester.view.reset);
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
-    child: _inSheet(child),
+    child: _inSheet(child, locale: locale),
   ));
   await tester.pumpAndSettle();
   return container;
 }
 
 /// [child] in the sheet a phone shows Plan in.
-Widget _inSheet(Widget child) =>
-    MaterialApp(home: Scaffold(body: Center(child: PhoneSheet(title: 'Plan', child: child))));
+Widget _inSheet(Widget child, {Locale? locale}) =>
+    MaterialApp(
+        locale: locale,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: Center(child: PhoneSheet(title: 'Plan', child: child))));
 
 /// With a target picked, the search and the lists are behind this row.
 Future<void> _openFind(WidgetTester tester) async {
@@ -1095,6 +1109,11 @@ void main() {
       final t = c.read(simpleRunProvider).targets.single;
       expect(await n.edit(0, t.steps), isTrue);
       expectBlocks(1, 'edit');
+      // With no other target, the removal would delete the queue.
+      c.read(planetariumSelectionProvider.notifier).set(_m42);
+      expect(await n.create(), isTrue);
+      await n.remove(0);
+      expectBlocks(1, 'remove');
       expect(await n.restore(t, 0), isTrue);
       expectBlocks(2, 'restore');
     });
@@ -2049,6 +2068,16 @@ void main() {
       expect(seq.calls.last, 'start seq-1');
     });
 
+    testWidgets('the refusal at the end of a run shows whole in Plan, in the longer language and large text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final why = lookupAppLocalizations(const Locale('pt', 'BR')).planRunEnding;
+      await _pump(tester, _Seq(), SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
+          overrides: [simpleRunProvider.overrideWith(() => _Refused(why))]);
+      expect(tester.renderObject<RenderParagraph>(find.text(why)).didExceedMaxLines, isFalse,
+          reason: 'how to image again is its last sentence');
+    });
+
     testWidgets('Create and start creates the run and starts it, then closes the sheet', (tester) async {
       var created = 0;
       final seq = _Seq();
@@ -2530,6 +2559,34 @@ void main() {
     expect(c.read(simpleRunProvider).busy, isFalse);
   });
 
+  // What a rig of today answers: the reason, and a title that nothing reads.
+  for (final (reason, said, body) in [
+    ('storage-unavailable', _en.refusalStorageUnavailable, const <String, Object>{}),
+    ('storage-full', _en.refusalStorageFull('0.4'), const <String, Object>{'free_gb': 0.4}),
+  ]) {
+    testWidgets('$reason at Start: the words of the app, and Open Storage', (tester) async {
+      final seq = _Seq()
+        ..startError = DioException(
+          requestOptions: RequestOptions(),
+          response: Response(requestOptions: RequestOptions(), statusCode: 409, data: {
+            'title': 'A human title',
+            'reason': reason,
+            'detail': 'THE DAEMON SENTENCE',
+            ...body,
+          }),
+        );
+      final c = await _pump(tester, seq,
+          SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}));
+      await tester.tap(find.byKey(const Key('simple-run-start')));
+      await tester.pumpAndSettle();
+      expect(c.read(simpleMessagesProvider).single.title, said);
+      await tester.tap(find.text('Open Storage'));
+      await tester.pumpAndSettle();
+      expect(c.read(selectedSettingsPanelProvider), 'session.storage');
+    });
+  }
+
+  // A rig from before the reasons: the title alone, and its own words.
   testWidgets('no storage disk: the daemon\'s words and Open Storage, which asks the shell for Storage', (tester) async {
     final seq = _Seq()
       ..startError = DioException(
@@ -3072,6 +3129,30 @@ void main() {
       expect(c.read(simpleRunProvider).targets.map((t) => t.name), ['M31', 'M42', 'M45']);
     });
 
+    testWidgets('a swipe left removes the Flats block; its pill offers no Undo, which would add a target of that name',
+        (tester) async {
+      final seq = _Seq();
+      final c = await _pump(
+          tester,
+          seq,
+          SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
+              SimpleRunPanel(onAdd: () {}, onEdit: (_) {}),
+            ]),
+          ));
+      c.read(simpleRunFlatsProvider.notifier).set(SimpleTargetFlats.endOfNight);
+      await create(tester);
+      expect(seq.targets('seq-1'), ['M31', kEndFlatsBlockName]);
+      await tester.drag(find.byKey(const Key('simple-run-edit-1')), const Offset(-400, 0));
+      await tester.pumpAndSettle();
+      expect(seq.targets('seq-1'), ['M31']);
+      final pill = c.read(simpleMessagesProvider).single;
+      expect(pill.title, 'Flats removed');
+      expect(pill.actions, isEmpty);
+      await tester.pump(kSimpleResultLife + const Duration(seconds: 1)); // the pill fades
+    });
+
     testWidgets('Undo still puts the target back after the queue panel has closed', (tester) async {
       final (c, seq) = await queueOfThree(tester);
       await tester.drag(find.byKey(const Key('simple-run-edit-0')), const Offset(-400, 0));
@@ -3263,6 +3344,23 @@ void main() {
         expect(seq.calls.where((call) => call.startsWith('resume')), isEmpty);
       });
 
+      testWidgets('a skip that comes after the plan left the target says there is none to skip', (tester) async {
+        final (c, seq) = await two(tester, _imaging(4, block: 'M 31'));
+        seq.skipError = DioException(
+          requestOptions: RequestOptions(),
+          response: Response(requestOptions: RequestOptions(), statusCode: 409, data: const {
+            'title': 'The plan is not on a target',
+            'reason': 'no-target-in-hand',
+            'detail': 'THE DAEMON SENTENCE',
+          }),
+        );
+        await tester.tap(find.byKey(const Key('simple-run-skip')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('simple-run-skip-confirm')));
+        await tester.pumpAndSettle();
+        expect(c.read(simpleMessagesProvider).single.title, _en.refusalNoTargetInHand);
+      });
+
       testWidgets("no target in hand (the plan's own start and end steps): no Skip", (tester) async {
         await two(tester, _imaging(0));
         expect(find.byKey(const Key('simple-run-stop')), findsOneWidget);
@@ -3294,11 +3392,32 @@ void main() {
       final before = [...seq.calls];
       await tester.tap(find.text('Verify position'));
       await tester.pumpAndSettle();
-      for (final line in _Solver.found.lines) {
+      for (final line in _Solver.found.lines(_en)) {
         expect(find.text(line), findsOneWidget);
       }
       expect(seq.calls, before);
       expect(find.byKey(const Key('simple-run-stop')), findsOneWidget, reason: 'and End, as Stop plan…');
+    });
+
+    testWidgets('after a mount stop, Verify position answers in Brazilian Portuguese', (tester) async {
+      final ws = StreamController<WsEvent>.broadcast();
+      addTearDown(ws.close);
+      final seq = _Seq();
+      final c = await _pump(tester, seq, SimpleRunPanel(onAdd: () {}, onEdit: (_) {}),
+          locale: const Locale('pt', 'BR'),
+          overrides: [
+            wsEventsProvider.overrideWith((ref) => ws.stream),
+            plateSolveApiProvider.overrideWith((ref) => _Solver()),
+          ]);
+      c.read(selectedSequenceIdProvider.notifier).select('seq-1');
+      await imaging(tester, c, seq, _imaging(24));
+      ws.add(WsEvent(type: SlewWsEvents.aborted, ts: DateTime.utc(2026), seq: 1));
+      await tester.pumpAndSettle();
+      await imaging(tester, c, seq, _imaging(24, state: SequenceRunState.paused));
+      await tester.tap(find.byKey(const Key('simple-run-verify')));
+      await tester.pumpAndSettle();
+      expect(find.text('Imagem resolvida: AR 0,71h, Dec +41,30°'), findsOneWidget);
+      expect(find.text('A montagem indica: AR 0,70h, Dec +41,20° (diferença de 8,0′)'), findsOneWidget);
     });
 
     group('Stop plan… (#1911)', () {

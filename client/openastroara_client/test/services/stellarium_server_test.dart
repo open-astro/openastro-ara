@@ -1053,7 +1053,7 @@ void main() {
 
     test('the runner keeps focus on FlView and takes the Wayland branch', () {
       // #1200 — no C++ harness exists; pin the two by-hand-verified fixes so a
-      // revert is caught: the webview and its event box must stay
+      // revert is caught: the webview and its container must stay
       // non-focusable (a click on the sky stole keyboard focus from the
       // Planning search field), and gdk_window_ensure_native must be skipped
       // on a Wayland display (it made a parentless, never-mapped toplevel).
@@ -1062,7 +1062,7 @@ void main() {
       expect(
         'gtk_widget_set_can_focus'.allMatches(runner).length,
         greaterThanOrEqualTo(2),
-        reason: 'webview and event box non-focusable',
+        reason: 'webview and container non-focusable',
       );
       // No gdk_window_ensure_native() call may come back: on Wayland it made
       // a parentless toplevel (#1200), and X11 is refused (#1201). Match the
@@ -1070,6 +1070,15 @@ void main() {
       expect(runner, isNot(contains('gdk_window_ensure_native(window')));
       expect(runner, isNot(matches(RegExp(r'^\s*(if\s*\(.*)?gdk_window_ensure_native\(', multiLine: true))));
       expect(runner, isNot(contains('GDK_IS_WAYLAND_DISPLAY(')));
+      // FlView presents on a Wayland subsurface since Flutter 3.50, and the
+      // compositor stacks that above all GTK paints into the window: a sky
+      // drawn there is hidden. It needs a subsurface of its own.
+      expect(runner, contains('attributes.window_type = GDK_WINDOW_SUBSURFACE;'));
+      expect(runner, contains('g_object_new(ara_sky_surface_get_type(), nullptr)'));
+      expect(runner, isNot(contains('gtk_event_box_new(')));
+      // The sky follows the window: without this it stays where it was after
+      // a maximize.
+      expect(runner, matches(RegExp(r'g_signal_connect_after\(overlay, "size-allocate",\s*G_CALLBACK\(')));
     });
   });
 
@@ -1116,7 +1125,7 @@ void main() {
       // its own per-frame software paint (50 % of the UI thread at 4K).
       expect(app, contains('gdk_rgba_parse(&background_color, "#00000000");'));
       expect(runner, contains('void planetarium_overlay_shutdown() {'));
-      // A normal window close destroys the event box before shutdown runs;
+      // A normal window close destroys the sky surface before shutdown runs;
       // the destroy handler clears the pointers so shutdown can't touch
       // freed memory.
       expect(runner, contains('G_CALLBACK(webview_widget_destroyed_cb)'));

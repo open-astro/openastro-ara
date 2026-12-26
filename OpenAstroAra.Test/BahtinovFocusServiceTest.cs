@@ -14,6 +14,7 @@
 
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Concurrent;
@@ -307,15 +308,17 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_busy_camera_refuses_the_start_and_a_second_start_is_refused() {
-            using var busy = new BahtinovFocusService(new ScriptedFrames(), () => RedCat, () => "an autofocus run is in progress");
-            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => busy.StartAsync(new BahtinovFocusStartRequestDto(), CancellationToken.None));
-            Assert.That(ex!.Message, Does.Contain("autofocus"));
+            using var busy = new BahtinovFocusService(new ScriptedFrames(), () => RedCat, () => new RunningRoutine("autofocus", "autofocus"));
+            var ex = await Assert.ThrowsAsync<RefusalException>(() => busy.StartAsync(new BahtinovFocusStartRequestDto(), CancellationToken.None));
+            Assert.That(ex!.Cause, Is.EqualTo(RefusalCatalog.AnotherRoutineRunning));
+            Assert.That(ex.Message, Does.Contain("autofocus is running"));
 
             var frames = new ScriptedFrames();
             frames.Script.Enqueue((1.0, 23));
             using var svc = new BahtinovFocusService(frames, () => RedCat);
             await svc.StartAsync(new BahtinovFocusStartRequestDto(ExposureSec: 0.1), CancellationToken.None);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => svc.StartAsync(new BahtinovFocusStartRequestDto(), CancellationToken.None));
+            var second = await Assert.ThrowsAsync<RefusalException>(() => svc.StartAsync(new BahtinovFocusStartRequestDto(), CancellationToken.None));
+            Assert.That(second!.Cause, Is.EqualTo(RefusalCatalog.BahtinovFocusActive));
             await svc.StopAsync();
             await svc.StopAsync();
             Assert.That(svc.GetStatus().State, Is.EqualTo("stopped"), "stop is idempotent");

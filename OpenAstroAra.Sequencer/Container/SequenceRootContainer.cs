@@ -87,11 +87,12 @@ namespace OpenAstroAra.Sequencer.Container {
             }
         }
 
-        public void SkipCurrentRunningItems() {
+        public int SkipCurrentRunningItems() {
             lock (runningItemsLock) {
                 foreach (var item in runningItems) {
                     item.Skip();
                 }
+                return runningItems.Count;
             }
         }
 

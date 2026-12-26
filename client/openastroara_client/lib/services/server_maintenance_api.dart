@@ -115,15 +115,39 @@ class ServerMaintenanceApi {
         queryParameters: {'reason': reason},
       );
 
-  /// Restart when nothing is running — safe to fire mid-evening.
-  Future<void> restartOnIdle({String reason = 'operator_requested'}) =>
-      _dio.post<Map<String, dynamic>>(
-        '/api/v1/server/restart-on-idle',
-        queryParameters: {'reason': reason},
-      );
+  static const _onIdle = '/api/v1/server/restart-on-idle';
+
+  /// Restart when nothing is running — safe to fire mid-evening. True when it
+  /// waits, false when the rig restarts at once; a rig from before it said
+  /// which (#1951) may do either, and counts as waiting.
+  Future<bool> restartOnIdle({String reason = 'operator_requested'}) async {
+    final res = await _dio.post<Map<String, dynamic>>(
+      _onIdle,
+      queryParameters: {'reason': reason},
+    );
+    return res.data?['status'] != 'restarting';
+  }
+
+  /// Takes back a restart that waits; with none waiting it does nothing.
+  Future<void> cancelRestartOnIdle() => _dio.delete<void>(_onIdle);
+
+  /// Whether a restart waits for the rig to be idle, whoever asked for it.
+  Future<bool> restartWaits() async {
+    final res = await _dio.get<Map<String, dynamic>>('/api/v1/server/state');
+    return res.data?['pending_restart'] != null;
+  }
 
   void close() => _dio.close(force: true);
 }
+
+/// Null when no rig is saved.
+final serverMaintenanceApiProvider = Provider<ServerMaintenanceApi?>((ref) {
+  final server = ref.watch(activeServerProvider);
+  if (server == null) return null;
+  final api = ServerMaintenanceApi(server);
+  ref.onDispose(api.close);
+  return api;
+});
 
 final daemonVersionsProvider = FutureProvider.autoDispose<DaemonVersions?>((
   ref,

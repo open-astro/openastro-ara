@@ -1857,7 +1857,6 @@ namespace OpenAstroAra.Test {
             release.SetResult();
 
             await WaitForStateAsync(svc, id, SequenceRunState.PausedAwaitingUser);
-            await Task.Delay(100); // progress reports are posted to the pool: let any late one land
             var held = await svc.GetRunStateAsync(id, CancellationToken.None);
             Assert.That(held!.State, Is.EqualTo(SequenceRunState.PausedAwaitingUser));
             Assert.That(held.ReasonCode, Is.EqualTo("tracking_lost"), "the flip's reports do not take the hold's reason");
