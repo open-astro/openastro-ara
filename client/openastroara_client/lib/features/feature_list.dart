@@ -924,15 +924,19 @@ const features = <Feature>[
     'Swap a filter by hand',
     simple: ByItself(
       'the run wants another filter',
-      provenBy: 'test/widgets/manual_filter_swap_listener_test.dart',
-      test: 'the prompt is a question pill, no dialog; its answer reports the filter',
+      provenBy: 'test/both_looks/rig_prompts_test.dart',
+      test: 'Simple: a filter to swap by hand is asked in a pill until it is in',
+    ),
+    phone: ByItself(
+      'the run wants another filter',
+      provenBy: 'test/both_looks/rig_prompts_test.dart',
+      test: 'Simple on an upright phone: a filter to swap by hand is asked in a pill until it is in',
     ),
     full: ByItself(
       'the run wants another filter',
-      provenBy: 'test/widgets/manual_filter_swap_listener_test.dart',
-      test: 'the swap event opens the prompt from its payload; a resolve event closes it',
+      provenBy: 'test/both_looks/rig_prompts_test.dart',
+      test: 'Full: a filter to swap by hand is asked in a window until it is in',
     ),
-    covers: ['_ManualSwapDialog'],
   ),
   Feature(
     'Name the filters',

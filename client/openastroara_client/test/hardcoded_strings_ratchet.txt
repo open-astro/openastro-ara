@@ -95,7 +95,6 @@ lib/widgets/library/bulk_action_bar.dart 25
 lib/widgets/library/frame_thumbnail.dart 4
 lib/widgets/library/load_more_button.dart 1
 lib/widgets/library/mosaics_section.dart 1
-lib/widgets/manual_filter_swap_listener.dart 4
 lib/widgets/plan_offline_button.dart 2
 lib/widgets/profile/delete_profile_dialog.dart 7
 lib/widgets/profile/profile_import_flow.dart 10

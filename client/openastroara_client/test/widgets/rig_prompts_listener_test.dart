@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/l10n/app_localizations.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/rig_prompts_state.dart';
 import 'package:openastroara/state/settings/equipment_connection_state.dart'
@@ -31,6 +33,19 @@ class _Prompts extends RigPromptsNotifier {
     calls.add('resume ${prompt.sequenceId} $recenter $refocus');
     if (refusal case final e?) throw e;
   }
+
+  /// Whether an answer to a hand swap is sent.
+  var sends = true;
+  Future<bool> _answer(String call) async {
+    calls.add(call);
+    if (refusal case final e?) throw e;
+    return sends;
+  }
+
+  @override
+  Future<bool> swapDone(RigPrompt prompt) => _answer('in ${prompt.slot}');
+  @override
+  Future<bool> cancelSwap(RigPrompt prompt) => _answer('cancel');
 }
 
 const _dew = RigPrompt(RigPromptKind.dew, switchUp: true);
@@ -47,11 +62,19 @@ const _waits = RigPrompt(
   rigWords: 'Put the lens cap on.',
 );
 
+const _swap = RigPrompt(
+  RigPromptKind.filterSwap,
+  slot: 1,
+  target: 'Ha',
+  current: 'L',
+);
+const _guide = RigPrompt(RigPromptKind.guideStartFailed, rigWords: 'star lost');
+
 void main() {
   late _Prompts prompts;
   late ProviderContainer c;
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(WidgetTester tester, {Locale? locale}) async {
     prompts = _Prompts();
     c = ProviderContainer(
       overrides: [rigPromptsProvider.overrideWith(() => prompts)],
@@ -60,8 +83,11 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: c,
-        child: const MaterialApp(
-          home: RigPromptsListener(child: Scaffold(body: Text('a tab'))),
+        child: MaterialApp(
+          locale: locale,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const RigPromptsListener(child: Scaffold(body: Text('a tab'))),
         ),
       ),
     );
@@ -78,12 +104,13 @@ void main() {
     await pump(tester);
     expect(dialog, findsNothing);
     await rigSays(tester, [_dew]);
-    await rigSays(tester, [_dew, _cooler, _calibration, _mount, _gone, _waits]);
+    await rigSays(tester, [_dew, _cooler, _calibration, _guide, _mount, _gone, _waits]);
     expect(dialog, findsOneWidget);
     for (final words in [
       'Dew may be forming',
       'Cooler not responding',
       'The guider could not calibrate',
+      "Guiding didn't start: star lost.",
       "Mount didn't connect",
       'M42 is no longer on the list',
     ]) {
@@ -156,6 +183,54 @@ void main() {
     expect(dialog, findsNothing);
     expect(c.read(selectedTabIndexProvider), kOptionsTabIndex);
     expect(c.read(selectedSettingsPanelProvider), 'eq.mount');
+  });
+
+  testWidgets('a filter to swap by hand comes first and is answered with its three buttons', (tester) async {
+    await pump(tester);
+    await rigSays(tester, [_dew, _swap]);
+    final install = find.textContaining('Install the Ha filter');
+    expect(find.textContaining('Take out L and swap in Ha'), findsOneWidget);
+    expect(
+      tester.getTopLeft(install).dy,
+      lessThan(tester.getTopLeft(find.textContaining('Dew may be forming')).dy),
+      reason: 'a run may stand still for it',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Ha is in'));
+    await tester.pumpAndSettle();
+    expect(prompts.calls, ['in 1']);
+    expect(install, findsOneWidget, reason: 'it goes when the wheel says so');
+    await tester.tap(find.text('Cancel swap'));
+    await tester.pumpAndSettle();
+    expect(prompts.calls, ['in 1', 'cancel']);
+    await tester.tap(find.text('Later'));
+    await tester.pumpAndSettle();
+    expect(prompts.calls, hasLength(2), reason: 'Later answers nothing');
+    expect(install, findsNothing);
+    expect(find.textContaining('Dew may be forming'), findsOneWidget);
+  });
+
+  testWidgets('an answer to the filter swap that did not reach the rig keeps the question and says why', (tester) async {
+    await pump(tester);
+    await rigSays(tester, [_swap]);
+    prompts.sends = false;
+    await tester.tap(find.text('Ha is in'));
+    await tester.pumpAndSettle();
+    expect(find.text("Couldn't confirm the filter: Another action is still in progress."), findsOneWidget);
+    prompts.refusal = StateError('The wheel is off.');
+    await tester.tap(find.text('Cancel swap'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("Couldn't cancel the swap: The wheel is off."), findsOneWidget);
+    expect(find.textContaining('Install the Ha filter'), findsOneWidget);
+    expect(find.text('Ha is in').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('the filter swap dialog is in Brazilian Portuguese', (tester) async {
+    await pump(tester, locale: const Locale('pt', 'BR'));
+    await rigSays(tester, [const RigPrompt(RigPromptKind.filterSwap, slot: 3)]);
+    expect(find.textContaining('Coloque o filtro Posição 3'), findsOneWidget);
+    for (final label in ['Cancelar troca', 'Depois', 'Posição 3 colocado']) {
+      expect(find.text(label), findsOneWidget);
+    }
   });
 
   testWidgets('it lies over the status bar, so it has Emergency Stop itself', (tester) async {
