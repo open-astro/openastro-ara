@@ -288,7 +288,10 @@ void main() {
       final rig = _Rig(async, dome: _dome(open: true));
       rig.cmd.request(DomeTarget.close);
       async.elapse(const Duration(milliseconds: 2900));
-      rig.dome.onRefresh = _dome(runtime: 'shutter_moving');
+      // The check's own read is what sees it, not a poll before it.
+      rig.dome
+        ..refreshTakes = const Duration(milliseconds: 50)
+        ..onRefresh = _dome(runtime: 'shutter_moving');
       async.elapse(const Duration(milliseconds: 200));
       expect(rig.now.phase, DeviceCommandPhase.moving);
     });
