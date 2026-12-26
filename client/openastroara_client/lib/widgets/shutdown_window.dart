@@ -11,6 +11,7 @@ import '../models/equipment_device_status.dart';
 import '../screens/simple/companion_portrait_shell.dart'
     show CompanionStop, simpleSideways, kSideBarWidth;
 import '../screens/simple/phone_sheet.dart';
+import '../screens/simple/simple_device_windows.dart' show simpleCelsius;
 import '../screens/simple/simple_shell.dart'
     show
         SimplePanel,
@@ -417,7 +418,13 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
       child: Text(l.shutdownClose),
     );
     final going = now.restart ? l.shutdownRestarting : l.shutdownGoing;
-    final steps = _Steps(now);
+    final steps = _Steps(
+      now,
+      // Without a link the last reading is an old one.
+      cameraC: now.stage == ShutdownStage.steps && ref.watch(serverLinkUpProvider)
+          ? ref.watch(cameraStatusProvider).value?.ccdTemperature
+          : null,
+    );
     Widget note(String text, {bool warn = false}) => warn
         ? _Note(text, icon: Icons.warning_amber, color: AraColors.accentBusy)
         : Text(text, style: kSimpleText);
@@ -940,9 +947,12 @@ class _Happens extends StatelessWidget {
 /// The rig's steps, each with a word for where it stands: never by colour or
 /// shape alone.
 class _Steps extends StatelessWidget {
-  const _Steps(this.now);
+  const _Steps(this.now, {this.cameraC});
 
   final ShutdownState now;
+
+  /// The camera's sensor in °C, for the step that warms it.
+  final double? cameraC;
 
   @override
   Widget build(BuildContext context) {
@@ -988,7 +998,14 @@ class _Steps extends StatelessWidget {
       EndNightStepState.running => (
         Icons.arrow_forward,
         AraColors.linkText,
-        l.shutdownStepNow,
+        switch (cameraC) {
+          final c? when step.id == EndNightSteps.warmCooler =>
+            switch (now.status?.warmMinutesLeft) {
+              final left? => l.shutdownStepWarming(simpleCelsius(c), left),
+              null => l.shutdownStepWarmingNow(simpleCelsius(c)),
+            },
+          _ => l.shutdownStepNow,
+        },
       ),
       EndNightStepState.done => (
         Icons.check,
@@ -1002,21 +1019,28 @@ class _Steps extends StatelessWidget {
       ),
     };
     final running = step.state == EndNightStepState.running;
+    final label = Text(
+      shutdownStepLabel(l, step.id),
+      style: kSimpleText.copyWith(fontWeight: running ? FontWeight.w600 : null),
+    );
+    final state = Text(word, style: kSimpleText.copyWith(color: color));
     return MergeSemantics(
       child: Row(
         key: Key('shutdown-step-${step.id}'),
         spacing: AraSpace.s8,
         children: [
           Icon(icon, size: 18, color: color),
-          Expanded(
-            child: Text(
-              shutdownStepLabel(l, step.id),
-              style: kSimpleText.copyWith(
-                fontWeight: running ? FontWeight.w600 : null,
+          // The numbers of the warming camera go under its name where both have
+          // no room.
+          if (running && step.id == EndNightSteps.warmCooler)
+            Expanded(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: AraSpace.s8,
+                children: [label, state],
               ),
-            ),
-          ),
-          Text(word, style: kSimpleText.copyWith(color: color)),
+            )
+          else ...[Expanded(child: label), state],
         ],
       ),
     );
