@@ -323,6 +323,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Episode boundary: a reaction episode runs on a fire-and-forget task; any escape must be logged and contained, never surface as an unobserved task exception. CA1031's log-and-recover boundary applies.")]
     private async Task RunEpisodeAsync(object key, EquipmentFaultEvent fault, bool escalated = false, bool cameraStayedGone = false) {
+        LeftMoves.Leave();
         try {
             var plan = FaultPolicyMatrix.Resolve(fault.DeviceType, fault.Kind, ReadPolicies(), escalated);
             var label = fault.DeviceName ?? fault.DeviceId ?? fault.DeviceType.ToString();

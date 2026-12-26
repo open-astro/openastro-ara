@@ -373,8 +373,12 @@ void main() {
     });
   }
 
-  testWidgets('a Main Camera connect refused with 409 shows the server\'s '
-      'reason, not the Dio exception text', (tester) async {
+  /// Finishes the wizard on a rig that answers the main camera's connect with a 409 and [problem].
+  Future<void> finishWithRefusedCamera(
+    WidgetTester tester,
+    Map<String, Object?> problem, {
+    Locale? locale,
+  }) async {
     late HttpServer http;
     // The test binding swaps in a client that answers every request with 400.
     final overrides = HttpOverrides.current;
@@ -406,10 +410,7 @@ void main() {
             'problem+json',
           );
           req.response.write(
-            jsonEncode({
-              'title': 'guide_camera_in_use',
-              'detail': 'The guider is using this camera.',
-            }),
+            jsonEncode(problem),
           );
         } else {
           req.response.write('{}');
@@ -424,26 +425,51 @@ void main() {
       guider: _FakeGuiderEquipment(),
       calibration: _FakeCalibration(),
       server: AraServer(hostname: '127.0.0.1', port: http.port),
+      locale: locale,
     );
     container.read(wizardControllerProvider).draft.equipment.cameraDeviceId =
         'cam-1';
 
-    await tester.tap(find.text('Save Profile'));
+    await tester.tap(find.text(lookupAppLocalizations(locale ?? const Locale('en')).wizardSaveProfile));
     for (var i = 0; i < 40; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );
       await tester.pump(const Duration(milliseconds: 50));
     }
+  }
 
+  /// Elapses the Dio request timeouts armed inside the fake-async zone.
+  Future<void> closeWizard(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 1));
+  }
+
+  testWidgets('a Main Camera connect refused with 409 shows the server\'s '
+      'reason, not the Dio exception text', (tester) async {
+    await finishWithRefusedCamera(tester, {
+      'title': 'guide_camera_in_use',
+      'detail': 'The guider is using this camera.',
+    });
     expect(
       find.textContaining('Camera: The guider is using this camera.'),
       findsOneWidget,
     );
     expect(find.textContaining('RequestOptions'), findsNothing);
     expect(find.textContaining('DioException'), findsNothing);
-    // Elapse the Dio request timeouts armed inside the fake-async zone.
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(minutes: 1));
+    await closeWizard(tester);
+  });
+
+  // #1847
+  testWidgets("a Main Camera refused as the guide camera is worded in the app's language", (tester) async {
+    const locale = Locale('pt', 'BR');
+    await finishWithRefusedCamera(tester, {
+      'reason': 'guide-camera-in-use',
+      'title': 'The guider is using that camera',
+      'detail': "The rig's English sentence.",
+    }, locale: locale);
+    expect(find.textContaining(lookupAppLocalizations(locale).refusalGuideCameraInUse), findsOneWidget);
+    expect(find.textContaining("The rig's English sentence."), findsNothing);
+    await closeWizard(tester);
   });
 }

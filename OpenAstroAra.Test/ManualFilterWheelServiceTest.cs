@@ -16,6 +16,7 @@ using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
 using System;
@@ -231,8 +232,9 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Out_of_range_and_unconnected_requests_are_refused_or_skipped() {
             using var wheel = NewWheel();
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            var away = await Assert.ThrowsAsync<RefusalException>(() =>
                 wheel.ChangeFilterAsync(new FilterChangeRequestDto(0), null, CancellationToken.None));
+            Assert.That(away!.Cause, Is.EqualTo(RefusalCatalog.FilterWheelNotConnected));
             var skipped = await wheel.ChangeFilter(Filter("L", 0));
             Assert.That(skipped.Name, Is.EqualTo("L"), "not connected: a logged no-op, like the Alpaca wheel");
 
@@ -242,9 +244,10 @@ namespace OpenAstroAra.Test {
             await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => wheel.ReportInstalledAsync(-1, CancellationToken.None));
 
             _store.PutFilterWheelLabels(new FilterWheelLabelsDto(["", ""]));
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            var empty = await Assert.ThrowsAsync<RefusalException>(() =>
                 wheel.ChangeFilterAsync(new FilterChangeRequestDto(0), null, CancellationToken.None),
                 "no filters configured");
+            Assert.That(empty!.Cause, Is.EqualTo(RefusalCatalog.ManualWheelNoFilters));
         }
 
         [Test]

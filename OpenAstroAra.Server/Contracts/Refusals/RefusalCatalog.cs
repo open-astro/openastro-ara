@@ -62,13 +62,25 @@ public static class RefusalCatalog {
     // The other way round: a plan or another routine holds a camera or the focuser. `routine` names it (RunningRoutine.Token).
     public static readonly RefusalCause AnotherRoutineRunning = new("another-routine-running", 409, "Another routine is running", "routine");
     // A calibration needs a camera, a focuser and a filter wheel. The first that is not connected is the cause; `missing` (of
-    // no-camera too) lists them all: camera, focuser, filter_wheel.
+    // no-camera too) lists them all: camera, focuser, filter_wheel. A filter change without its wheel has no `missing`.
     public static readonly RefusalCause FocuserNotConnected = new("focuser-not-connected", 409, "No focuser is connected", "missing");
     public static readonly RefusalCause FilterWheelNotConnected = new("filter-wheel-not-connected", 409, "No filter wheel is connected", "missing");
     // What a focus offset calibration cannot run with: a wheel turned by hand, a focuser without positions, one filter alone.
     public static readonly RefusalCause OffsetCalibrationManualWheel = new("offset-calibration-manual-wheel", 409, "The filter wheel is a manual one");
     public static readonly RefusalCause OffsetCalibrationRelativeFocuser = new("offset-calibration-relative-focuser", 409, "The focuser is a relative one");
     public static readonly RefusalCause OffsetCalibrationNoFilter = new("offset-calibration-no-filter", 409, "No filter to calibrate");
+    // A cancel with no calibration running, and a save or discard with none finished (or its results saved or dropped already).
+    public static readonly RefusalCause OffsetCalibrationNotRunning = new("offset-calibration-not-running", 409, "No focus offset calibration is running");
+    public static readonly RefusalCause OffsetCalibrationNoResults = new("offset-calibration-no-results", 409, "No finished focus offset calibration");
+    // A cancel with no autofocus running, whoever would have started it.
+    public static readonly RefusalCause AutofocusNotRunning = new("autofocus-not-running", 409, "No autofocus is running");
+
+    // "This filter is in" and "Cancel swap" are for the wheel turned by hand (#1298): another wheel is the selected one, or none.
+    public static readonly RefusalCause NotManualFilterWheel = new("not-manual-filter-wheel", 409, "The manual filter wheel is not in use");
+    // The manual wheel's filters are the profile's filter labels, and there are none.
+    public static readonly RefusalCause ManualWheelNoFilters = new("manual-wheel-no-filters", 409, "The manual filter wheel has no filters");
+    // The connected guider's own camera as the main camera: two programs on one sensor break guiding. ?force=true overrides.
+    public static readonly RefusalCause GuideCameraInUse = new("guide-camera-in-use", 409, "The guider is using that camera");
 
     // Slice 2: a GoTo under the profile's horizon limit (#2044).
     public static readonly RefusalCause BelowHorizonLimit = new("below-horizon-limit", 409, "The target is below the horizon limit", "altitude_deg", "limit_deg");
@@ -137,5 +149,7 @@ public static class RefusalCatalog {
         StorageFull, BahtinovFocusActive, NoTargetInHand, FrameCatalogUnavailable,
         OffsetCalibrationActive, AnotherRoutineRunning, FocuserNotConnected, FilterWheelNotConnected,
         OffsetCalibrationManualWheel, OffsetCalibrationRelativeFocuser, OffsetCalibrationNoFilter,
+        OffsetCalibrationNotRunning, OffsetCalibrationNoResults, AutofocusNotRunning,
+        NotManualFilterWheel, ManualWheelNoFilters, GuideCameraInUse,
     ];
 }

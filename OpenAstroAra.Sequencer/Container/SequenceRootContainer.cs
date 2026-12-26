@@ -45,6 +45,14 @@ namespace OpenAstroAra.Sequencer.Container {
         /// </summary>
         public PauseGate? PauseGate { get; set; }
 
+        /// <summary>#1185 — these are twilight sky flats that the daemon started by itself, not a person: they are for the next
+        /// dawn and for no later twilight. Runtime-only, as <see cref="PauseGate"/> is: the same plan started by a person waits
+        /// for the evening.</summary>
+        public bool NextDawnOnly { get; set; }
+
+        /// <summary>Such a run found the sun up and ended there, with the telescope where it was.</summary>
+        public bool DawnIsOver { get; internal set; }
+
         [OnDeserializing]
         public void OnDeserializing(StreamingContext context) {
             this.Items.Clear();

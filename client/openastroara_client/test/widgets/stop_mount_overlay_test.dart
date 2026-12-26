@@ -347,6 +347,19 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
 
+  for (final quiet in [false, true]) {
+    testWidgets('quiet $quiet: a slew that Ara itself stopped for a plan that starts is over, and no window asks about it (#1185)', (tester) async {
+      await pump(tester, quiet: quiet, child: const Focus(autofocus: true, child: Text('tab content')));
+      await fire(tester, _event(SlewWsEvents.started, {'target_ra_hours': 9.92, 'target_dec_degrees': 69.1}));
+      await fire(tester, _event(SlewWsEvents.aborted, {'halted_ra_hours': 9.57, 'halted_dec_degrees': 61.0, 'reason': 'sky_flats'}));
+      expect(find.text('Mount stopped at user request'), findsNothing);
+      expect(find.byKey(const ValueKey('stop_mount_button')), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(mountApi.commands, isEmpty, reason: 'nothing turns any more');
+    });
+  }
+
   testWidgets('quiet: Space during a slew with the server unreachable says so in a pill, no snackbar (#1556)', (tester) async {
     await pump(
       tester,

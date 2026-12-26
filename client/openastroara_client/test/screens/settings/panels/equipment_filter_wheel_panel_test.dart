@@ -44,6 +44,9 @@ class _FakeFwApi implements EquipmentDeviceClient<FilterWheelStatus> {
   }
   _FakeFwApi(this.status);
   FilterWheelStatus? status;
+
+  /// The rig refuses every command for this declared reason.
+  String? refuse;
   final List<String> calls = [];
   @override
   Future<FilterWheelStatus?> getStatus() async => status;
@@ -53,8 +56,20 @@ class _FakeFwApi implements EquipmentDeviceClient<FilterWheelStatus> {
   @override
   Future<void> disconnect() async => calls.add('disconnect');
   @override
-  Future<void> command(String subpath, [Map<String, dynamic>? body]) async =>
-      calls.add('command:$subpath:${body?['position']}');
+  Future<void> command(String subpath, [Map<String, dynamic>? body]) async {
+    calls.add('command:$subpath:${body?['position']}');
+    if (refuse == null) return;
+    final request = RequestOptions(path: '/filterwheel/$subpath');
+    throw DioException.badResponse(
+      statusCode: 409,
+      requestOptions: request,
+      response: Response(requestOptions: request, statusCode: 409, data: {
+        'reason': refuse,
+        'title': 'A human title',
+        'detail': "The rig's English sentence.",
+      }),
+    );
+  }
   @override
   void close() {}
 }
@@ -435,6 +450,32 @@ void main() {
     // Let the backstop timers clear so nothing outlives the test.
     await tester.pump(const Duration(seconds: 11));
     await tester.pump();
+  });
+
+  // #1847 — a change on a wheel that dropped off, and an answer to a swap that another device took away.
+  testWidgets("a change and a swap answer the rig refuses are worded in the app's language", (tester) async {
+    const locale = Locale('pt', 'BR');
+    final l = lookupAppLocalizations(locale);
+    final motor = await _pump(tester, _status(currentSlot: 0), locale: locale);
+    motor.refuse = 'filter-wheel-not-connected';
+    await tester.tap(find.text('Hα'));
+    await tester.pumpAndSettle();
+    expect(find.text('${l.deviceCouldntChangeFilter}: ${l.refusalFilterWheelNotConnected}'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    final byHand = await _pump(tester, _manual(currentSlot: 0, pendingSlot: 1), locale: locale);
+    byHand.refuse = 'not-manual-filter-wheel';
+    for (final (answer, failure) in [
+      (find.widgetWithText(FilledButton, l.filterSwapIsIn('Hα')), l.filterSwapCouldntConfirm),
+      (find.text(l.filterSwapCancel), l.filterSwapCouldntCancel),
+      (find.byKey(const ValueKey('manual-slot-1')), l.filterSwapCouldntConfirm),
+    ]) {
+      await tester.tap(answer);
+      await tester.pumpAndSettle();
+      expect(find.text('$failure: ${l.refusalNotManualFilterWheel}'), findsOneWidget);
+      ScaffoldMessenger.of(tester.element(answer)).removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets('selecting shows an instant spinner on the pending row',
