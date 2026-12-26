@@ -2150,10 +2150,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       _fail(
         _why(e, action),
         undo: undo,
-        noStorage:
-            e is DioException &&
-            e.response?.data is Map &&
-            e.response!.data['title'] == 'store_unavailable',
+        noStorage: Refusal.of(e)?.nowhereToSave ?? false,
       );
       await ref.read(sequenceRunStateProvider.notifier).refresh();
       return false;

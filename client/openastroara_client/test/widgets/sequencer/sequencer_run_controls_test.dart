@@ -71,6 +71,9 @@ class _FakeClient implements SequenceClient {
   /// A daemon from before the skip-target route.
   bool oldRig = false;
 
+  /// The daemon's Problem body for a refused skip (409), when set.
+  Map<String, dynamic>? skipRefusal;
+
   @override
   Future<SequenceRunStateInfo?> getRunState(String id) async => runState;
   @override
@@ -129,6 +132,13 @@ class _FakeClient implements SequenceClient {
   @override
   Future<String> skipTarget(String id) async {
     if (oldRig) throw const SkipTargetUnsupported();
+    if (skipRefusal case final body?) {
+      final req = RequestOptions(path: '/api/v1/sequences/$id/skip-target');
+      throw DioException(
+          requestOptions: req,
+          type: DioExceptionType.badResponse,
+          response: Response(requestOptions: req, statusCode: 409, data: body));
+    }
     calls.add('skip-target');
     return 'op';
   }
@@ -418,6 +428,28 @@ void main() {
       expect(find.text('This rig cannot skip a whole target yet. Update the rig.'), findsOneWidget);
     });
 
+    testWidgets('Skip this target after the plan left it says there is none to skip', (tester) async {
+      await wideSurface(tester);
+      final container = await pump(
+        tester,
+        run: const SequenceRunStateInfo(
+          sequenceId: 'seq-1',
+          state: SequenceRunState.running,
+          currentBlockName: 'M 31',
+        ),
+      );
+      (container.read(sequenceApiProvider) as _FakeClient).skipRefusal = const {
+        'title': 'no_target_in_hand',
+        'reason': 'no-target-in-hand',
+        'detail': 'THE DAEMON SENTENCE',
+      };
+      btn(tester, 'Skip this target').onPressed!();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('skip-target-confirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('The plan is not on a target right now, so there is none to skip.'), findsOneWidget);
+    });
+
     testWidgets('one click on Skip this target asks and sends nothing', (tester) async {
       // It ends every frame left of the target, between Skip and Abort, on a
       // narrow window as a bare icon.
@@ -612,9 +644,34 @@ void main() {
       return container;
     }
 
+    // What a rig of today answers: the reason, and the title of before it.
+    for (final (reason, said, body) in [
+      ('storage-unavailable', lookupAppLocalizations(const Locale('en')).refusalStorageUnavailable, const <String, dynamic>{}),
+      ('storage-full', lookupAppLocalizations(const Locale('en')).refusalStorageFull('0.4'), const <String, dynamic>{'free_gb': 0.4}),
+    ]) {
+      testWidgets('$reason: a dialog with the words of the app opens Storage', (tester) async {
+        await wideSurface(tester);
+        final container = await pumpRefusing(tester, {
+          'title': 'store_unavailable',
+          'reason': reason,
+          'detail': 'THE DAEMON SENTENCE',
+          ...body,
+        });
+        btn(tester, 'Run').onPressed!();
+        await tester.pumpAndSettle();
+        expect(find.text("Can't save frames"), findsOneWidget, reason: 'true for a missing and for a full disk');
+        expect(find.text(said), findsOneWidget);
+        await tester.tap(find.text('Open Storage'));
+        await tester.pumpAndSettle();
+        expect(container.read(selectedTabIndexProvider), kOptionsTabIndex);
+        expect(container.read(selectedSettingsPanelProvider), 'session.storage');
+      });
+    }
+
     testWidgets('no storage disk: a dialog says so and opens Storage',
         (tester) async {
       // 2026-10-16: a run started without its drive and failed every frame.
+      // A rig from before the reasons: the title alone, and its own words.
       await wideSurface(tester);
       final container = await pumpRefusing(tester, const {
         'title': 'store_unavailable',
@@ -623,13 +680,27 @@ void main() {
       });
       btn(tester, 'Run').onPressed!();
       await tester.pumpAndSettle();
-      expect(find.text('No storage disk'), findsOneWidget);
+      expect(find.text("Can't save frames"), findsOneWidget);
       expect(find.textContaining('nothing is mounted at /media/openastroara'),
           findsOneWidget);
       await tester.tap(find.text('Open Storage'));
       await tester.pumpAndSettle();
       expect(container.read(selectedTabIndexProvider), kOptionsTabIndex);
       expect(container.read(selectedSettingsPanelProvider), 'session.storage');
+    });
+
+    testWidgets('Run while the Bahtinov mask is on says so with the words of the app', (tester) async {
+      await wideSurface(tester);
+      const locale = Locale('pt', 'BR');
+      await pumpRefusing(tester, const {
+        'title': 'bahtinov_focus_active',
+        'reason': 'bahtinov-focus-active',
+        'detail': 'THE DAEMON SENTENCE',
+      }, locale: locale);
+      btn(tester, 'Run').onPressed!();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400)); // SnackBar entrance
+      expect(find.text(lookupAppLocalizations(locale).refusalBahtinovFocusActive), findsOneWidget);
     });
 
     testWidgets("any other refusal shows the daemon's words", (tester) async {

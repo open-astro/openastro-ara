@@ -797,30 +797,31 @@ Future<bool> _saveBeforeRun(BuildContext context, ProviderReader read, String id
 
 enum _PreflightChoice { cancel, goToSetup, runAnyway }
 
-/// The daemon refused to start: there is no storage disk for the frames.
+/// The daemon refused to start: there is nowhere to save the frames, and [why]
+/// says if the disk is missing or full (the title fits both).
 /// "Open Storage" jumps to Options → Storage, where the drive is set up.
-Future<void> _showNoStorageDisk(
-    BuildContext context, ProviderReader read, String detail) async {
+Future<void> _showNowhereToSave(
+    BuildContext context, ProviderReader read, String why) async {
   final openStorage = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
-      backgroundColor: AraColors.bgPanel,
-      title: const Text('No storage disk'),
-      content: Text(detail.isNotEmpty
-          ? detail
-          : 'There is no disk to save frames to. Plug in the storage drive '
-              'before imaging.'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: const Text('Open Storage'),
-        ),
-      ],
-    ),
+    builder: (dialogContext) {
+      final l = dialogContext.l10n;
+      return AlertDialog(
+        backgroundColor: AraColors.bgPanel,
+        title: Text(l.runNowhereToSaveTitle),
+        content: Text(why),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l.planCancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l.planOpenStorage),
+          ),
+        ],
+      );
+    },
   );
   if (openStorage != true) return;
   read(selectedSettingsPanelProvider.notifier).select('session.storage');
@@ -854,19 +855,19 @@ Future<void> runSequenceLifecycle(
     } on DioException catch (e) {
       final code = e.response?.statusCode;
       final data = e.response?.data;
-      final title = data is Map ? data['title'] : null;
+      final refusal = Refusal.of(e);
       final detail = data is Map && data['detail'] is String
           ? (data['detail'] as String).trim()
           : '';
-      if (title == 'store_unavailable' && context.mounted) {
+      if ((refusal?.nowhereToSave ?? false) && context.mounted) {
         // No disk, no run: a dialog the user must answer, not a toast that
         // fades while they walk back to the rig (2026-10-16).
-        await _showNoStorageDisk(context, read, detail);
+        await _showNowhereToSave(context, read, friendlyError(l, e));
       } else {
         // The app's words for a reason it knows, else the daemon's own when it
         // sent them; a bare 409 is the run having already moved past this action.
         messenger.showSnackBar(SnackBar(
-          content: Text(Refusal.of(e)?.cause != null
+          content: Text(refusal?.cause != null
               ? friendlyError(l, e)
               : detail.isNotEmpty
               ? detail

@@ -2472,6 +2472,34 @@ void main() {
     expect(c.read(simpleRunProvider).busy, isFalse);
   });
 
+  // What a rig of today answers: the reason, and the title of before it.
+  for (final (reason, said, body) in [
+    ('storage-unavailable', _en.refusalStorageUnavailable, const <String, Object>{}),
+    ('storage-full', _en.refusalStorageFull('0.4'), const <String, Object>{'free_gb': 0.4}),
+  ]) {
+    testWidgets('$reason at Start: the words of the app, and Open Storage', (tester) async {
+      final seq = _Seq()
+        ..startError = DioException(
+          requestOptions: RequestOptions(),
+          response: Response(requestOptions: RequestOptions(), statusCode: 409, data: {
+            'title': 'store_unavailable',
+            'reason': reason,
+            'detail': 'THE DAEMON SENTENCE',
+            ...body,
+          }),
+        );
+      final c = await _pump(tester, seq,
+          SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}));
+      await tester.tap(find.byKey(const Key('simple-run-start')));
+      await tester.pumpAndSettle();
+      expect(c.read(simpleMessagesProvider).single.title, said);
+      await tester.tap(find.text('Open Storage'));
+      await tester.pumpAndSettle();
+      expect(c.read(selectedSettingsPanelProvider), 'session.storage');
+    });
+  }
+
+  // A rig from before the reasons: the title alone, and its own words.
   testWidgets('no storage disk: the daemon\'s words and Open Storage, which asks the shell for Storage', (tester) async {
     final seq = _Seq()
       ..startError = DioException(
@@ -3187,6 +3215,23 @@ void main() {
         await tester.pumpAndSettle();
         expect(c.read(simpleMessagesProvider).single.title, _en.skipTargetUnsupported);
         expect(seq.calls.where((call) => call.startsWith('resume')), isEmpty);
+      });
+
+      testWidgets('a skip that comes after the plan left the target says there is none to skip', (tester) async {
+        final (c, seq) = await two(tester, _imaging(4, block: 'M 31'));
+        seq.skipError = DioException(
+          requestOptions: RequestOptions(),
+          response: Response(requestOptions: RequestOptions(), statusCode: 409, data: const {
+            'title': 'no_target_in_hand',
+            'reason': 'no-target-in-hand',
+            'detail': 'THE DAEMON SENTENCE',
+          }),
+        );
+        await tester.tap(find.byKey(const Key('simple-run-skip')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('simple-run-skip-confirm')));
+        await tester.pumpAndSettle();
+        expect(c.read(simpleMessagesProvider).single.title, _en.refusalNoTargetInHand);
       });
 
       testWidgets("no target in hand (the plan's own start and end steps): no Skip", (tester) async {

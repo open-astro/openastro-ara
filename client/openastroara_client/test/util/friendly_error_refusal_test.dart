@@ -33,6 +33,8 @@ Refusal _known(RefusalCause cause) => Refusal(
           'counterweight_angle_deg': 77.0,
           'limit_deg': 60,
         }
+      : cause == RefusalCause.storageFull
+      ? const {'free_gb': 0.4}
       : const {},
 );
 
@@ -128,6 +130,15 @@ void main() {
       ),
     );
     expect(words(['focal_length']), isNot(words(['pixel_size'])));
+  });
+
+  test('a full disk says how much is free, and not that the disk is missing', () {
+    for (final l in [_en, _pt]) {
+      final words = failureReason(l, _known(RefusalCause.storageFull));
+      expect(words, contains('0.4 GB'));
+      expect(words, isNot(l.refusalStorageUnavailable));
+    }
+    expect(failureReason(_en, _known(RefusalCause.storageFull)), isNot(contains('missing')));
   });
 
   test('the below-horizon sentence names the altitude and the limit', () {
