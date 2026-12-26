@@ -269,13 +269,16 @@ namespace OpenAstroAra.Test {
 
     internal sealed class FakeSwitchDevice : FakeDeviceAdapter, ISwitchDevice {
         public short MaxSwitch { get { ThrowIfReadFails(); return 2; } }
-        public string GetSwitchName(short id) => $"Port {id}";
+        /// <summary>Port 1 is a camera's own dew heater, as AlpacaBridge lists it; null: an ordinary port.</summary>
+        public (double Min, double Max, bool CanWrite)? Heater { get; init; }
+        private (double Min, double Max, bool CanWrite)? HeaterAt(short id) => id == 1 ? Heater : null;
+        public string GetSwitchName(short id) => HeaterAt(id) is null ? $"Port {id}" : "DewHeater";
         public string GetSwitchDescription(short id) => $"Port {id} description";
         public double GetSwitchValue(short id) => 1;
-        public double MinSwitchValue(short id) => 0;
-        public double MaxSwitchValue(short id) => 1;
+        public double MinSwitchValue(short id) => HeaterAt(id)?.Min ?? 0;
+        public double MaxSwitchValue(short id) => HeaterAt(id)?.Max ?? 1;
         public double SwitchStep(short id) => 1;
-        public bool CanWrite(short id) => true;
+        public bool CanWrite(short id) => HeaterAt(id)?.CanWrite ?? true;
         // Runs inside a write (block it, or throw from it).
         public volatile Action<short, double>? OnSet;
         public void SetSwitchValue(short id, double value) => OnSet?.Invoke(id, value);
@@ -377,8 +380,17 @@ namespace OpenAstroAra.Test {
         public double SetCCDTemperature { get; set; } = -10;
         public double HeatSinkTemperature => throw new ASCOM.NotImplementedException(nameof(HeatSinkTemperature));
         public short PercentCompleted => 0;
-        public IList<string> ReadoutModes => ["Normal"];
-        public short ReadoutMode { get; set; }
+        /// <summary>The driver's readout modes; null: a driver without the list.</summary>
+        public IList<string>? Modes { get; init; } = ["Normal"];
+        public IList<string> ReadoutModes => Modes ?? throw new ASCOM.NotImplementedException(nameof(ReadoutModes));
+        private int _readoutMode;
+        /// <summary>Every readout-mode write, in order; <see cref="OnReadoutModeWrite"/> runs inside it first (or throws from it).</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<short> ReadoutModeWrites { get; } = new();
+        public volatile Action<short>? OnReadoutModeWrite;
+        public short ReadoutMode {
+            get => (short)Volatile.Read(ref _readoutMode);
+            set { OnReadoutModeWrite?.Invoke(value); Volatile.Write(ref _readoutMode, value); ReadoutModeWrites.Enqueue(value); }
+        }
         public IList<string> Gains => [];
         public IList<string> Offsets => [];
         public short Gain { get; set; }
@@ -392,7 +404,7 @@ namespace OpenAstroAra.Test {
         public bool ImageReady => HoldsImage;
         public object ImageArray => throw new InvalidOperationException("the fake camera holds no image");
         public SensorType SensorType => SensorType.Monochrome;
-        public int CameraXSize => 100;
+        public int CameraXSize { get; set; } = 100;
         public int CameraYSize => 100;
         public double PixelSizeX => 3.76;
         public double PixelSizeY => 3.76;
@@ -408,7 +420,8 @@ namespace OpenAstroAra.Test {
         public double ExposureMax => 600;
         public double ExposureResolution => 0.001;
         public int MaxADU => 65535;
-        public double ElectronsPerADU => 1;
+        /// <summary>1 in readout mode 0, 2 in mode 1, and so on: the electronics belong to the mode.</summary>
+        public double ElectronsPerADU => 1 + ReadoutMode;
         public double FullWellCapacity => 50000;
         public bool HasShutter => true;
         public string SensorName => "Fake sensor";

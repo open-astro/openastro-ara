@@ -563,6 +563,7 @@ class PhoneRow extends StatelessWidget {
         if (sub != null) Text(sub!, style: kSimpleUnit),
       ],
     );
+    final leads = onTap != null && chevron;
     final row = ConstrainedBox(
       constraints: BoxConstraints(
         minHeight: PhoneLook.sidewaysOf(context) ? 44 : 50,
@@ -571,7 +572,8 @@ class PhoneRow extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(
           14,
           trailing == null ? 6 : 3,
-          trailing == null ? 14 : 6,
+          // A control has its own room at the right, a chevron has none.
+          trailing == null || leads ? 14 : 6,
           trailing == null ? 6 : 3,
         ),
         child: Row(
@@ -592,7 +594,7 @@ class PhoneRow extends StatelessWidget {
                           )),
               ),
             ),
-            if (onTap != null && chevron)
+            if (leads)
               const Icon(
                 Icons.chevron_right,
                 size: 20,

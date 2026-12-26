@@ -86,8 +86,8 @@ public sealed record PendingRestartDto(
     DateTimeOffset? PlannedAtUtc,
     bool RestartOnIdle);
 
-/// <summary>202 body of POST /api/v1/server/restart-on-idle (#1951): <c>status</c> is <c>queued</c> while a run
-/// holds the restart and <c>restarting</c> when the 2 s notice starts at once.</summary>
+/// <summary>202 body of POST /api/v1/server/restart-on-idle (#1951): <c>status</c> is <c>queued</c> while something
+/// on the rig holds the restart and <c>restarting</c> when the 2 s notice starts at once.</summary>
 public sealed record RestartOnIdleAcceptedDto(
     Guid OperationId,
     string OperationType,

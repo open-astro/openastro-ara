@@ -66,6 +66,7 @@ class _SessionEndedSummaryListenerState
     // The pill can outlive this listener (a switch to the full UI): its
     // action goes through the container, never this widget's ref.
     final container = ProviderScope.containerOf(context, listen: false);
+    final l10n = context.l10n;
     void acknowledge() {
       unawaited(
         container.read(sessionSummaryProvider.notifier).acknowledge(summary),
@@ -81,21 +82,21 @@ class _SessionEndedSummaryListenerState
           summary.hadErrors
               ? SimpleMessageKind.error
               : SimpleMessageKind.question,
-          summary.title,
+          summary.title(l10n),
           detail: [
-            summary.headline,
-            summary.framesLine,
+            summary.headline(l10n),
+            summary.framesLine(l10n),
             for (final n in summary.worstIncidents) n.title,
           ].join('\n'),
           sticky: summary.hadErrors,
           actions: [
             // As the full UI's card: only with something to review.
             if (summary.incidents.isNotEmpty)
-              SimpleMessageAction(context.l10n.rigNoticesReview, () {
+              SimpleMessageAction(l10n.rigNoticesReview, () {
                 acknowledge();
                 container.read(noticeListAskedProvider.notifier).ask();
               }),
-            SimpleMessageAction(context.l10n.shellOk, acknowledge),
+            SimpleMessageAction(l10n.shellOk, acknowledge),
           ],
         );
   }
@@ -144,6 +145,7 @@ class SessionEndedSummaryDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = context.l10n;
     final dim = theme.textTheme.bodySmall?.copyWith(
       color: AraColors.textSecondary,
     );
@@ -160,7 +162,7 @@ class SessionEndedSummaryDialog extends StatelessWidget {
             color: needsYou ? AraColors.accentBusy : AraColors.accentInfo,
           ),
           const SizedBox(width: 8),
-          Expanded(child: Text(summary.title)),
+          Expanded(child: Text(summary.title(l10n))),
         ],
       ),
       content: ConstrainedBox(
@@ -170,17 +172,17 @@ class SessionEndedSummaryDialog extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(summary.headline),
+              Text(summary.headline(l10n)),
               const SizedBox(height: 8),
-              Text(summary.framesLine, style: dim),
+              Text(summary.framesLine(l10n), style: dim),
               if (summary.incidents.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                Text('What happened', style: theme.textTheme.titleSmall),
+                Text(l10n.morningWhatHappened, style: theme.textTheme.titleSmall),
                 const SizedBox(height: 4),
                 for (final n in summary.incidents) _Incident(n),
               ] else ...[
                 const SizedBox(height: 8),
-                Text('No warnings were raised during the run.', style: dim),
+                Text(l10n.morningNoWarnings, style: dim),
               ],
             ],
           ),
@@ -188,9 +190,9 @@ class SessionEndedSummaryDialog extends StatelessWidget {
       ),
       actions: [
         if (summary.incidents.isNotEmpty)
-          TextButton(onPressed: onReview, child: const Text('Review details')),
-        TextButton(onPressed: onOpenRun, child: const Text('Open the run')),
-        FilledButton(onPressed: onDismiss, child: const Text('Got it')),
+          TextButton(onPressed: onReview, child: Text(l10n.morningReview)),
+        TextButton(onPressed: onOpenRun, child: Text(l10n.morningOpenRun)),
+        FilledButton(onPressed: onDismiss, child: Text(l10n.morningGotIt)),
       ],
     );
   }

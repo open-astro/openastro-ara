@@ -245,7 +245,8 @@ public interface ISequencerService {
     /// <summary>
     /// §42.2 — skip the target of every active run (the guider-fault flow's <c>skip_target</c> action), or
     /// the step in hand of a run that is on none. A Flats or Calibration block goes on: it needs no guiding. As <see cref="SkipTargetAsync"/> per run, but
-    /// daemon-automated (no §58.12 user-activity signal). Returns the count of runs a skip was issued on.
+    /// daemon-automated (no §58.12 user-activity signal). Returns how many runs it skipped something of: a run with no
+    /// step in hand (between two steps, before the first) is not counted.
     /// </summary>
     Task<int> SkipActiveRunsAsync(CancellationToken ct);
 

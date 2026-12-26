@@ -38,7 +38,7 @@ public readonly record struct RefusalCause {
 /// <c>openapi.yaml</c> is built from <see cref="All"/>; the client's <c>RefusalCause</c> enum must equal it.</summary>
 public static class RefusalCatalog {
     // Slice 1: the pointing endpoints (Check, solve a frame, Center).
-    public static readonly RefusalCause NoCamera = new("no-camera", 409, "No camera is connected");
+    public static readonly RefusalCause NoCamera = new("no-camera", 409, "No camera is connected", "missing");
     public static readonly RefusalCause CameraBusy = new("camera-busy", 409, "The camera is busy");
     public static readonly RefusalCause GateStuck = new("gate-stuck", 409, "The camera's capture gate is stuck");
     public static readonly RefusalCause CenterInProgress = new("center-in-progress", 409, "Another centring is running", "job_id");
@@ -46,6 +46,29 @@ public static class RefusalCatalog {
     public static readonly RefusalCause SolverNotSet = new("solver-not-set", 422, "The plate solver is not set up");
     public static readonly RefusalCause CaptureSettingsUnsupported = new("capture-settings-unsupported", 422, "The camera cannot take that exposure");
     public static readonly RefusalCause StorageUnavailable = new("storage-unavailable", 409, "The storage disk is missing");
+
+    // The drive is there and critically full, under a policy that then stops imaging (#1847): not the same as a missing one.
+    public static readonly RefusalCause StorageFull = new("storage-full", 409, "The storage disk is full", "free_gb");
+    // The Bahtinov readout runs, so the mask is on: no plan and no autofocus sweep through it (#1299).
+    public static readonly RefusalCause BahtinovFocusActive = new("bahtinov-focus-active", 409, "The Bahtinov focus readout is running");
+    // A skip of the whole target while the plan is on none: not running, in its own start or end steps, or between two.
+    public static readonly RefusalCause NoTargetInHand = new("no-target-in-hand", 409, "The plan is not on a target");
+    // Take One on a daemon that runs without its frame catalog: a frame could not be filed, so none is taken.
+    public static readonly RefusalCause FrameCatalogUnavailable = new("frame-catalog-unavailable", 409, "The rig cannot file frames");
+
+    // One focus routine at a time (#1675): autofocus, guide-camera focus, the Bahtinov readout and a second calibration
+    // are refused while a focus offset calibration runs, also between its autofocus runs.
+    public static readonly RefusalCause OffsetCalibrationActive = new("offset-calibration-active", 409, "A focus offset calibration is running");
+    // The other way round: a plan or another routine holds a camera or the focuser. `routine` names it (RunningRoutine.Token).
+    public static readonly RefusalCause AnotherRoutineRunning = new("another-routine-running", 409, "Another routine is running", "routine");
+    // A calibration needs a camera, a focuser and a filter wheel. The first that is not connected is the cause; `missing` (of
+    // no-camera too) lists them all: camera, focuser, filter_wheel.
+    public static readonly RefusalCause FocuserNotConnected = new("focuser-not-connected", 409, "No focuser is connected", "missing");
+    public static readonly RefusalCause FilterWheelNotConnected = new("filter-wheel-not-connected", 409, "No filter wheel is connected", "missing");
+    // What a focus offset calibration cannot run with: a wheel turned by hand, a focuser without positions, one filter alone.
+    public static readonly RefusalCause OffsetCalibrationManualWheel = new("offset-calibration-manual-wheel", 409, "The filter wheel is a manual one");
+    public static readonly RefusalCause OffsetCalibrationRelativeFocuser = new("offset-calibration-relative-focuser", 409, "The focuser is a relative one");
+    public static readonly RefusalCause OffsetCalibrationNoFilter = new("offset-calibration-no-filter", 409, "No filter to calibrate");
 
     // Slice 2: a GoTo under the profile's horizon limit (#2044).
     public static readonly RefusalCause BelowHorizonLimit = new("below-horizon-limit", 409, "The target is below the horizon limit", "altitude_deg", "limit_deg");
@@ -111,5 +134,8 @@ public static class RefusalCatalog {
         AboveClearanceLimit,
         PoseCheckNotNeeded, PoseSyncNotOffered, MountNotConnected, HostActionUnavailable, HostBusy,
         RotatorOutOfRange, RotatorAngleUnreadable,
+        StorageFull, BahtinovFocusActive, NoTargetInHand, FrameCatalogUnavailable,
+        OffsetCalibrationActive, AnotherRoutineRunning, FocuserNotConnected, FilterWheelNotConnected,
+        OffsetCalibrationManualWheel, OffsetCalibrationRelativeFocuser, OffsetCalibrationNoFilter,
     ];
 }

@@ -867,7 +867,6 @@ namespace OpenAstroAra.Test {
             public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
                 await Solving.Task.WaitAsync(token);
                 progress.Report(new ApplicationStatus { Status = Says });
-                await Task.Delay(300, token); // the report is posted to the pool
                 var gate = ItemUtility.GetPauseGate(Parent)!;
                 gate.RequestPause(Kind);
                 Asked.TrySetResult();

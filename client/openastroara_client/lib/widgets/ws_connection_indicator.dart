@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../l10n/l10n.dart';
 import '../services/ws_event_stream.dart';
+import '../state/software_state.dart' show RigAway, rigAwayProvider;
 import '../state/ws/ws_providers.dart';
 import 'status_indicator.dart';
 
@@ -18,7 +20,11 @@ class WsConnectionIndicator extends ConsumerWidget {
     final state =
         ref.watch(wsConnectionStateProvider).asData?.value ??
         WsConnectionState.disconnected;
-    final (level, label) = describeWsConnection(state);
+    final (level, label) =
+        state != WsConnectionState.connected &&
+            ref.watch(rigAwayProvider) == RigAway.updates
+        ? (StatusLevel.changing, context.l10n.softwareUpdating)
+        : describeWsConnection(state);
     return StatusIndicator(level: level, label: label);
   }
 }

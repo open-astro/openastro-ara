@@ -7,6 +7,7 @@ import '../../models/discovered_device.dart';
 import '../../models/equipment_device_status.dart';
 import '../../services/equipment_device_api.dart';
 import '../settings/equipment_connection_state.dart';
+import '../sky_atlas/tonight_sky_state.dart' show clockProvider;
 import '../ws/ws_providers.dart';
 
 /// Shared connect / disconnect / refresh / settle engine for the single-instance
@@ -82,6 +83,11 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
   // (staler, issued-before-the-transition) build read completes — the generation
   // guard can't catch that, both reads share the generation.
   int _readIssue = 0;
+
+  /// When the state was read from the rig, by this device's clock: a progress
+  /// in it is that old. Null before the first read.
+  DateTime? get readAt => _readAt;
+  DateTime? _readAt;
 
   /// The API client bound to the **active** server, read with `ref.watch` so a
   /// server change rebuilds the notifier. Returns `null` when no server is active.
@@ -165,6 +171,7 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
         return value;
       }
     }
+    _readAt = ref.read(clockProvider)();
     _syncPolls(status);
     return status;
   }
@@ -290,6 +297,7 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
       if (ref.mounted && gen == _generation && issue == _readIssue) {
         if (next case AsyncData<T?>(:final value)) {
           _consecutiveReadFailures = 0;
+          _readAt = ref.read(clockProvider)();
           state = next;
           _syncPolls(value);
         } else if (next case AsyncError<T?>(:final error, :final stackTrace)) {
