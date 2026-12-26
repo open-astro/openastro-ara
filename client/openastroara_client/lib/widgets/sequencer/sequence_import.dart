@@ -86,6 +86,18 @@ String ninaFileErrorMessage(AppLocalizations l10n, NinaFileError error) =>
       NinaFileError.notJson => l10n.sequenceImportNotNina,
     };
 
+/// The sentence for a [NinaImportWarning] (docs/specs/sequence-v2.md, "What the
+/// user is told").
+String ninaWarningText(AppLocalizations l10n, NinaImportWarning warning) =>
+    switch (warning.what) {
+      NinaWarning.step => l10n.sequenceImportStep(warning.name),
+      NinaWarning.loop => l10n.sequenceImportLoop(warning.name, warning.where),
+      NinaWarning.device => l10n.sequenceImportDevice(
+        warning.name,
+        warning.where,
+      ),
+    };
+
 /// §38.4 — let the user pick a NINA sequence `.json` and import it. A cancelled
 /// pick is a no-op; an oversized / unreadable / non-JSON file surfaces a
 /// specific SnackBar. On a valid file it delegates to [importSequenceFromJson].
@@ -252,7 +264,7 @@ Future<String?> importSequenceFromJson(
 Future<bool> _confirmWarnings(
   BuildContext context,
   String name,
-  List<String> warnings,
+  List<NinaImportWarning> warnings,
 ) async {
   final l10n = context.l10n;
   final confirmed = await showDialog<bool>(
@@ -271,7 +283,7 @@ Future<bool> _confirmWarnings(
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
                   child: Text(
-                    w,
+                    ninaWarningText(l10n, w),
                     style: const TextStyle(color: AraColors.textSecondary),
                   ),
                 ),

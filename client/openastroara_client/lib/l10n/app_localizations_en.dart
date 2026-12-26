@@ -9422,6 +9422,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sequenceImportConfirmBody => 'Check these before you import:';
 
   @override
+  String sequenceImportStep(String type) {
+    return '\"$type\" is not supported by OpenAstro Ara and was not imported. It stays in the sequence as a placeholder that is skipped when the sequence runs.';
+  }
+
+  @override
+  String sequenceImportLoop(String type, String set) {
+    return 'Ara does not know the loop condition \"$type\", so \"$set\" does not run: everything in it is skipped. Remove the condition in the editor, or use another one.';
+  }
+
+  @override
+  String sequenceImportDevice(String device, String step) {
+    return 'The device \"$device\" of \"$step\" is not one of this rig\'s equipment roles. It was kept as found; assign it in the editor.';
+  }
+
+  @override
   String get sequenceImportConfirm => 'Import';
 
   @override

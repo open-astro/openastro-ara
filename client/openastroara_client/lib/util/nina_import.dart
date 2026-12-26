@@ -16,9 +16,25 @@ import '../models/sequence/slew_target_body.dart' show sequenceSchemaVersion;
 /// [NinaImportRefused] and nothing is uploaded.
 class NinaImportTranslation {
   final Map<String, dynamic> body;
-  final List<String> warnings;
+  final List<NinaImportWarning> warnings;
   const NinaImportTranslation({required this.body, required this.warnings});
 }
+
+/// What the user is told before the upload. The widget words it.
+enum NinaWarning {
+  /// Ara has no step, instruction set or trigger of the type `name`: it is
+  /// skipped.
+  step,
+
+  /// Ara has no loop condition of the type `name`: the instruction set `where`
+  /// does not run, since a condition that cannot be checked is never met.
+  loop,
+
+  /// The device `name` of the step `where` is none of the rig's.
+  device,
+}
+
+typedef NinaImportWarning = ({NinaWarning what, String name, String where});
 
 /// Why a whole import was refused. The widget shows the localized sentence for
 /// each; [NinaImportRefused.message] is the English one the spec words.
@@ -161,14 +177,18 @@ const _reasonPlugin =
     'This type comes from a NINA plugin that OpenAstro Ara does not support.';
 const _reasonNoType = 'This node has no type.';
 
-String _placeholderWarning(String originalType) =>
-    '"$originalType" is not supported by OpenAstro Ara and was not imported. '
-    'It stays in the sequence as a placeholder that is skipped when the '
-    'sequence runs.';
-
-String _deviceWarning(String device, String kind) =>
-    'The device "$device" of "$kind" is not one of this rig\'s equipment '
-    'roles. It was kept as found; assign it in the editor.';
+/// What the user calls the instruction set [src]: its name, else its target's,
+/// else its class.
+String _setName(Map<String, dynamic> src) {
+  final target = src[ninaTargetProperty];
+  for (final name in [
+    src['Name'],
+    if (target is Map) target['TargetName'],
+  ]) {
+    if (name is String && name.trim().isNotEmpty) return name;
+  }
+  return '${src[r'$type']}'.split(',').first.split('.').last;
+}
 
 /// Map a decoded NINA export to a v2 document and its warnings. A body that
 /// already says [schemaVersion] is returned as written; any other
@@ -258,7 +278,7 @@ class _Mapper {
   _Mapper(Map<String, dynamic> root) : _ids = _objectsById(root);
 
   final targets = <Map<String, dynamic>>[];
-  final warnings = <String>[];
+  final warnings = <NinaImportWarning>[];
   final Map<String, Map> _ids;
   final _active = Set<Object>.identity();
 
@@ -321,18 +341,25 @@ class _Mapper {
     return list is List ? list : _refuse();
   }
 
-  List<Map<String, dynamic>> _children(Object? v, _List list) => [
-    for (final e in _entries(v)) _listEntry(e, list),
-  ];
+  List<Map<String, dynamic>> _children(
+    Object? v,
+    _List list,
+    Map<String, dynamic> of,
+  ) => [for (final e in _entries(v)) _listEntry(e, list, of)];
 
-  /// A node found in [list]: mapped by its kind, or a placeholder.
-  Map<String, dynamic> _listEntry(Object? entry, _List list) {
+  /// A node found in [list] of the node [of]: mapped by its kind, or a
+  /// placeholder.
+  Map<String, dynamic> _listEntry(
+    Object? entry,
+    _List list,
+    Map<String, dynamic> of,
+  ) {
     if (entry is! Map) _refuse();
     if (entry.containsKey(r'$ref')) _refuse(NinaRefusal.sharedNode);
     final src = entry.cast<String, dynamic>();
     final type = src[r'$type'];
     if (type is! String || type.isEmpty) {
-      return _placeholder(src, list, '', _reasonNoType);
+      return _placeholder(src, list, of, '', _reasonNoType);
     }
     final kind = _kindFor(type);
     if (kind == null ||
@@ -342,6 +369,7 @@ class _Mapper {
       return _placeholder(
         src,
         list,
+        of,
         type,
         core ? _reasonNoKind : _reasonPlugin,
       );
@@ -352,10 +380,16 @@ class _Mapper {
   Map<String, dynamic> _placeholder(
     Map<String, dynamic> src,
     _List list,
+    Map<String, dynamic> of,
     String originalType,
     String reason,
   ) {
-    warnings.add(_placeholderWarning(originalType));
+    final loop = list == _List.conditions;
+    warnings.add((
+      what: loop ? NinaWarning.loop : NinaWarning.step,
+      name: originalType,
+      where: loop ? _setName(of) : '',
+    ));
     final full = originalType.split(',').first.trim();
     final dot = full.lastIndexOf('.');
     final namespace = dot < 0 ? '' : full.substring(0, dot);
@@ -406,17 +440,17 @@ class _Mapper {
       final v = e.value;
       switch (name) {
         case 'items':
-          out[name] = _children(v, _List.items);
+          out[name] = _children(v, _List.items, src);
         case 'conditions':
-          out[name] = _children(v, _List.conditions);
+          out[name] = _children(v, _List.conditions, src);
         case 'triggers':
-          out[name] = _children(v, _List.triggers);
+          out[name] = _children(v, _List.triggers, src);
         case 'run':
           if (v is Map && v.containsKey(r'$ref')) {
             _refuse(NinaRefusal.sharedNode);
           }
           // An empty runner is the default, so it is not written.
-          final run = v is Map ? _children(v['Items'], _List.run) : const [];
+          final run = v is Map ? _children(v['Items'], _List.run, src) : const [];
           if (run.isNotEmpty) out[name] = run;
         case 'errorBehavior':
           _word(out, name, v, errorBehaviorTokens);
@@ -478,11 +512,19 @@ class _Mapper {
     if (device is String &&
         device.isNotEmpty &&
         !rigRoleKeys.contains(device)) {
-      warnings.add(_deviceWarning(device, kind.kind));
+      warnings.add((
+        what: NinaWarning.device,
+        name: device,
+        where: kind.kind,
+      ));
     }
     final number = out['alpacaDeviceNumber'];
     if (number is int && number != -1) {
-      warnings.add(_deviceWarning('$number', kind.kind));
+      warnings.add((
+        what: NinaWarning.device,
+        name: '$number',
+        where: kind.kind,
+      ));
     }
   }
 

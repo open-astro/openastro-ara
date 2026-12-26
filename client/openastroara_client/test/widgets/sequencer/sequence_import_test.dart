@@ -17,6 +17,7 @@ import 'package:openastroara/models/sequence/slew_target_body.dart' show sequenc
 import 'package:openastroara/services/sequence_api.dart';
 import 'package:openastroara/state/sequencer/draft_sequences_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+import 'package:openastroara/util/nina_import.dart';
 import 'package:openastroara/widgets/sequencer/sequence_import.dart';
 
 /// create() returns a configured id (or throws); records what was sent —
@@ -310,6 +311,32 @@ void main() {
     expect(client.lastBody!['schemaVersion'], sequenceSchemaVersion);
     expect(container.read(selectedSequenceIdProvider), 'imp-1');
     expect(returnedId, 'imp-1');
+  });
+
+  testWidgets('the warnings are in the app\'s language, and one names the block that will not run', (
+    tester,
+  ) async {
+    const type = 'NINA.Plugin.Example.LoopWhileExample, NINA.Plugin.Example';
+    const loop = (what: NinaWarning.loop, name: type, where: 'M 31');
+    const device = (what: NinaWarning.device, name: 'Camera 7', where: 'connect-equipment');
+    const step = (what: NinaWarning.step, name: _exampleType, where: '');
+    final en = await AppLocalizations.delegate.load(const Locale('en'));
+    expect(ninaWarningText(en, step), _placeholderWarning);
+    expect(
+      ninaWarningText(en, loop),
+      'Ara does not know the loop condition "$type", so "M 31" does not run: '
+      'everything in it is skipped. Remove the condition in the editor, or use '
+      'another one.',
+    );
+    expect(
+      ninaWarningText(en, device),
+      'The device "Camera 7" of "connect-equipment" is not one of this rig\'s '
+      'equipment roles. It was kept as found; assign it in the editor.',
+    );
+    final pt = await AppLocalizations.delegate.load(const Locale('pt', 'BR'));
+    expect(ninaWarningText(pt, loop), contains('"M 31" não roda'));
+    expect(ninaWarningText(pt, step), contains('é pulado quando a sequência roda'));
+    expect(ninaWarningText(pt, device), contains('atribua-o no editor'));
   });
 
   testWidgets('cancelling the warnings uploads nothing and selects nothing', (

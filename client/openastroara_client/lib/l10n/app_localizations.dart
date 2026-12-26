@@ -15495,6 +15495,24 @@ abstract class AppLocalizations {
   /// **'Check these before you import:'**
   String get sequenceImportConfirmBody;
 
+  /// Sequencer, Import NINA: a warning; Ara has no step of the NINA type named
+  ///
+  /// In en, this message translates to:
+  /// **'\"{type}\" is not supported by OpenAstro Ara and was not imported. It stays in the sequence as a placeholder that is skipped when the sequence runs.'**
+  String sequenceImportStep(String type);
+
+  /// Sequencer, Import NINA: a warning; Ara has no loop condition of the NINA type named; set is the name of the instruction set that has it
+  ///
+  /// In en, this message translates to:
+  /// **'Ara does not know the loop condition \"{type}\", so \"{set}\" does not run: everything in it is skipped. Remove the condition in the editor, or use another one.'**
+  String sequenceImportLoop(String type, String set);
+
+  /// Sequencer, Import NINA: a warning; a step names a device that is not on this rig
+  ///
+  /// In en, this message translates to:
+  /// **'The device \"{device}\" of \"{step}\" is not one of this rig\'s equipment roles. It was kept as found; assign it in the editor.'**
+  String sequenceImportDevice(String device, String step);
+
   /// Sequencer, Import NINA: the button that uploads after the warnings
   ///
   /// In en, this message translates to:

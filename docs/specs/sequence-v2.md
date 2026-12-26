@@ -99,7 +99,7 @@ A node's `Parent` is never stored; the tree gives it. The v1 `$id` / `$ref` refe
 
 ## Kind to engine class
 
-The namespace for every class is `OpenAstroAra.Sequencer.<group>` as listed; the assembly is `OpenAstroAra.Sequencer`. This is every class `HeadlessSequencerFactory.WithDefaults` registers at the head this spec was written against (47 instructions, 5 conditions, 5 containers, 10 triggers). `HeadlessSequencerFactory.Instantiate` skips `AboveHorizonCondition` and `AltitudeCondition` on a daemon without the astrometry natives; the kinds stay valid there, but a body naming them loads as a placeholder (today's behaviour, and the user sees the placeholder message below).
+The namespace for every class is `OpenAstroAra.Sequencer.<group>` as listed; the assembly is `OpenAstroAra.Sequencer`. This is every class `HeadlessSequencerFactory.WithDefaults` registers (47 instructions, 7 conditions, 5 containers, 10 triggers). `HeadlessSequencerFactory.Instantiate` skips `AboveHorizonCondition` and `AltitudeCondition` on a daemon without the astrometry natives; the kinds stay valid there, but a body naming them loads as a placeholder (today's behaviour, and the user sees the placeholder message below).
 
 Units are the engine's. A unit that is not obvious is in the Fields column. Any field not listed for a kind is the engine's `[JsonProperty]` set for that class and follows the lowerCamelCase rule; `SequenceV2Fields` computes the exhaustive per-kind table from that contract, and tests pin it to these cells both ways.
 
@@ -176,6 +176,8 @@ Units are the engine's. A unit that is not obvious is in the Fields column. Any 
 | `loop-until-time` | `TimeCondition` | `Conditions` | `provider` (string, see Time sources), `hours` (int), `minutes` (int), `minutesOffset` (int), `seconds` (int) |
 | `loop-while-above-horizon` | `AboveHorizonCondition` | `Conditions` | `hasDsoParent` (bool), `data` (`WaitLoopData` from `LoopForAltitudeBase`: `offset` in degrees, `comparator` as for `wait-for-sun-altitude`) |
 | `loop-while-altitude` | `AltitudeCondition` | `Conditions` | `hasDsoParent` (bool), `data` (`WaitLoopData` from `LoopForAltitudeBase`: altitude in degrees as `offset`, `comparator` as for `wait-for-sun-altitude`) |
+| `loop-while-safe` | `SafetyMonitorCondition` | `Conditions` | none; it runs only while a connected safety monitor says safe |
+| `loop-while-unsafe` | `LoopWhileUnsafe` | `Conditions` | none; a monitor that is not connected or cannot be read counts as unsafe |
 
 ### Triggers
 
@@ -257,9 +259,13 @@ Import is client-side and one-way. The NINA file lives on the client machine, so
 | a device id (`SelectedDevice`, `AlpacaDeviceNumber`) that names a NINA ASCOM device: a non-empty `selectedDevice` that is not a rig role key (`Camera`, `Filter Wheel`, `Focuser`, `Rotator`, `Telescope`, `Mount`, `Guider`, `Switch`, `Flat Panel`, `Weather`, `Dome`, `Safety Monitor`), or an `alpacaDeviceNumber` other than `-1` | kept as found; the client adds a warning `equipment_unmatched` (the user reassigns it in the editor) |
 | malformed JSON, a body that is not an object, or a root that is not a container | the whole import is refused; nothing is uploaded |
 
-6. **What the user is told.** The client collects `warnings`, one per placeholder and per unmatched device, and shows them before upload. The text of a placeholder warning is exactly:
+6. **What the user is told.** The client collects `warnings`, one per placeholder and per unmatched device, and shows them before upload, in the app's language. The English text of a placeholder warning is exactly:
 
    `"<originalType>" is not supported by OpenAstro Ara and was not imported. It stays in the sequence as a placeholder that is skipped when the sequence runs.`
+
+   A placeholder with the `role` `condition` stops more than itself: its check is never met, so the instruction set that has it does not run. Its warning names that set (its `Name`, else the name of its target, else its class):
+
+   `Ara does not know the loop condition "<originalType>", so "<instruction set>" does not run: everything in it is skipped. Remove the condition in the editor, or use another one.`
 
    The text of an `equipment_unmatched` warning is `The device "<id>" of "<kind>" is not one of this rig's equipment roles. It was kept as found; assign it in the editor.` (`<id>` is the device number for an `alpacaDeviceNumber`).
 

@@ -16,10 +16,18 @@ Map<String, dynamic> _fixture(String name) =>
     jsonDecode(File('test/fixtures/nina/$name.json').readAsStringSync())
         as Map<String, dynamic>;
 
-String _placeholderWarning(String originalType) =>
-    '"$originalType" is not supported by OpenAstro Ara and was not imported. '
-    'It stays in the sequence as a placeholder that is skipped when the '
-    'sequence runs.';
+NinaImportWarning _skipped(String originalType) =>
+    (what: NinaWarning.step, name: originalType, where: '');
+
+NinaImportWarning _noSuchDevice(String device, String kind) =>
+    (what: NinaWarning.device, name: device, where: kind);
+
+/// [t]'s warnings about a loop condition: the condition and the set that does
+/// not run because of it.
+List<(String, String)> _blocksThatDoNotRun(NinaImportTranslation t) => [
+  for (final w in t.warnings)
+    if (w.what == NinaWarning.loop) (w.name, w.where),
+];
 
 /// Translates and checks the one thing every success test depends on, so a
 /// failure names the document version, not a missing key further down.
@@ -308,7 +316,7 @@ void main() {
         ];
         expect(devices, containsAll(['Camera', 'Example Camera 7']));
         final unmatched = t.warnings
-            .where((w) => w.contains('Example Camera 7'))
+            .where((w) => w.name == 'Example Camera 7')
             .toList();
         expect(unmatched, hasLength(1));
         expect(
@@ -389,19 +397,21 @@ void main() {
       },
     );
 
-    test('the warning is the spec sentence, one per placeholder', () {
+    test('each is warned of once, and a loop condition with the set it stops', () {
       expect(
         t.warnings,
         unorderedEquals([
-          _placeholderWarning(
+          _skipped(
             'NINA.Plugin.Example.Instructions.ExampleInstruction, NINA.Plugin.Example',
           ),
-          _placeholderWarning(
+          _skipped(
             'NINA.Sequencer.Container.ConditionalContainer, NINA.Sequencer',
           ),
-          _placeholderWarning(''),
-          _placeholderWarning(
-            'NINA.Plugin.Example.Conditions.LoopWhileExample, NINA.Plugin.Example',
+          _skipped(''),
+          (
+            what: NinaWarning.loop,
+            name: 'NINA.Plugin.Example.Conditions.LoopWhileExample, NINA.Plugin.Example',
+            where: 'Guarded',
           ),
         ]),
       );
@@ -1036,6 +1046,47 @@ void main() {
     });
   });
 
+  group('loop conditions', () {
+    Map<String, dynamic> loop(String cls) => {
+      'Conditions': {
+        r'$values': [
+          {r'$type': 'NINA.Sequencer.Conditions.$cls, NINA.Sequencer'},
+        ],
+      },
+    };
+
+    test('Loop While Safe and Loop While Unsafe import with no warning', () {
+      for (final (cls, kind) in [
+        ('SafetyMonitorCondition', 'loop-while-safe'),
+        ('LoopWhileUnsafe', 'loop-while-unsafe'),
+      ]) {
+        final t = _import(_ninaRoot(extra: loop(cls)));
+        expect(_root(t)['conditions'], [
+          {'kind': kind},
+        ]);
+        expect(t.warnings, isEmpty);
+        expect(schemaViolations(t.body), isEmpty);
+      }
+    });
+
+    test('one Ara does not know names the set that does not run', () {
+      const moon = 'NINA.Sequencer.Conditions.MoonIlluminationCondition, NINA.Sequencer';
+      const block = 'NINA.Sequencer.Container.SequentialContainer, NINA.Sequencer';
+      final by = loop('MoonIlluminationCondition');
+      for (final (own, name) in [
+        ({'Name': 'Dark nights'}, 'Dark nights'),
+        ({'Name': ' ', 'Target': {'TargetName': 'M 31'}}, 'M 31'),
+        (<String, dynamic>{}, 'SequentialContainer'),
+      ]) {
+        final t = _import(
+          _ninaRoot(items: [{r'$type': block, ...own, ...by}]),
+        );
+        expect(_blocksThatDoNotRun(t), [(moon, name)]);
+        expect(t.warnings, hasLength(1));
+      }
+    });
+  });
+
   group('device ids', () {
     Map<String, dynamic> switchValue(int device) => {
       r'$type':
@@ -1052,8 +1103,7 @@ void main() {
         [3, -1],
       );
       expect(t.warnings, [
-        'The device "3" of "set-switch-value" is not one of this rig\'s '
-            'equipment roles. It was kept as found; assign it in the editor.',
+        _noSuchDevice('3', 'set-switch-value'),
       ]);
     });
 
@@ -1073,9 +1123,7 @@ void main() {
         ),
       );
       expect(t.warnings, [
-        'The device "Example Camera 7" of "connect-equipment" is not one of '
-            'this rig\'s equipment roles. It was kept as found; assign it in '
-            'the editor.',
+        _noSuchDevice('Example Camera 7', 'connect-equipment'),
       ]);
     });
   });
