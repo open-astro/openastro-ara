@@ -987,7 +987,8 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
   @override
   void initState() {
     super.initState();
-    // The rows start from the profile's filters and default exposure.
+    // The rows start from the profile's filters and the recommended sub of each:
+    // this loads the settings behind them.
     final container = ProviderScope.containerOf(context, listen: false);
     _form = container.read(simpleCoordinatesFormProvider.notifier);
     hydratePlanningSettings(container);

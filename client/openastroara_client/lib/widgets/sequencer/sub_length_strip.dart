@@ -132,8 +132,6 @@ class SubLengthStrip extends ConsumerWidget {
           Expanded(
             child: Text(
               [for (final note in notes) note.text].join(' '),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: AraColors.textPrimary,
                 fontSize: 12,

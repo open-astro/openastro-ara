@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -241,6 +242,35 @@ void main() {
     expect(step[r'$type'], takeExposureType);
     expect(filterNameForExposure(editor.body, editor.selectedPath!), 'Ha');
     expect(editor.isDirty, isFalse);
+  });
+
+  testWidgets('at large text in a small window the whole line can be read', (tester) async {
+    tester.view
+      ..physicalSize = const Size(700, 700)
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await show(
+      tester,
+      buildImagingRunBody(
+        raDeg: 10.68,
+        decDeg: 41.27,
+        exposureSeconds: 600,
+        frameCount: 10,
+      ),
+      electronics: _noReadNoise,
+      filters: _dualBand,
+    );
+    final line = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        of: find.textContaining('typical camera'),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(line.size.height, greaterThan(60), reason: 'more than two lines');
+    expect(line.didExceedMaxLines, isFalse);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a rig with no filters to choose from says here that its lengths are for a typical camera', (tester) async {

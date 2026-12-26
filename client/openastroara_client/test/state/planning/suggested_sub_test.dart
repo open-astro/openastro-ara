@@ -113,6 +113,25 @@ void main() {
     expect(noFullWell.fitOf(1e6), isNull);
   });
 
+  test('an assumed efficiency calls a length too short only when it is so for every sensor', () {
+    SuggestedSub ha([double efficiency = 0]) => subInputs(
+      electronics: TestCameraElectronics(
+        readNoiseE: 1.5,
+        fullWellE: 50000,
+        electronsPerAdu: 0.8,
+        quantumEfficiencyPeak: efficiency,
+      ),
+    ).of(filterName: 'Ha');
+    final assumed = ha();
+    expect(assumed.result!.assumedDefaults, ['quantum_efficiency']);
+    final best = ha(1).result!.floorSec;
+    expect(best, lessThan(assumed.result!.floorSec - 2), reason: 'precondition');
+    expect(assumed.fitOf(best + 1), isNull);
+    expect(assumed.fitOf(best - 1), SubLengthFit.tooShort);
+    // Entered: that one counts.
+    expect(ha(0.8).fitOf(best + 1), SubLengthFit.tooShort);
+  });
+
   test('the filter of a step that names none is only known on a rig with one', () {
     const ha = PlanningFilter(name: 'Ha', kind: FilterKind.ha, bandwidthNm: 7);
     const l = PlanningFilter(name: 'L', kind: FilterKind.l, bandwidthNm: 100);

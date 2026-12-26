@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/sky_model_calibration.dart';
 import '../../services/optimal_sub_api.dart' show OptimalSubResult;
 import '../../util/optimal_sub.dart'
-    show PlannedSubLimit, SkyState, plannedSub;
+    show PlannedSubLimit, SkyState, defaultQuantumEfficiency, plannedSub;
 import '../../util/optimal_sub_local.dart';
 import '../settings/camera_electronics_state.dart';
 import '../settings/filter_set_state.dart';
@@ -73,11 +73,16 @@ class SuggestedSub {
   /// saturation ceiling. A length Ara's own limits gave is never outside it;
   /// null inside the range and without a recommendation. A read noise or a full
   /// well that is only assumed calls no length too short or too long: with the
-  /// camera's own figure it may be right.
+  /// camera's own figure it may be right. With an assumed efficiency a length is
+  /// too short only when it is so for the best sensor there can be.
   SubLengthFit? fitOf(double used) {
     final r = result;
     if (r == null) return null;
-    if (used < math.min(r.floorSec, seconds)) {
+    // The floor falls as the efficiency rises, and none is over 1.
+    final floor = _assumes('quantum_efficiency')
+        ? r.floorSec * defaultQuantumEfficiency
+        : r.floorSec;
+    if (used < math.min(floor, seconds)) {
       return _assumes('read_noise_e') ? null : SubLengthFit.tooShort;
     }
     if (used > math.max(r.ceilingSec, seconds)) {
