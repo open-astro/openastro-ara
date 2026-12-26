@@ -125,8 +125,9 @@ internal sealed class DeviceLifecycle<TDevice> : IBootConnect, IDisposable where
     private DiscoveredDeviceDto? _connectAfterTry; // somebody pressed Connect during that try: sent if it fails
     private DateTimeOffset _lastTransition = DateTimeOffset.UtcNow;
     private bool _cleanReadSinceConnect;
-    private int _refreshing;
-    private int _refreshRequested;
+    private readonly object _refreshGate = new();
+    private bool _refreshing;
+    private bool _refreshRequested;
     private long _connectGeneration;
     private bool _disposed;
 
@@ -390,26 +391,41 @@ internal sealed class DeviceLifecycle<TDevice> : IBootConnect, IDisposable where
         }
     }
 
-    public void Refresh() {
-        if (Interlocked.CompareExchange(ref _refreshing, 1, 0) != 0) {
-            return;
+    public void Refresh() => Refresh(asked: false);
+
+    private void Refresh(bool asked) {
+        lock (_refreshGate) {
+            if (_refreshing) {
+                _refreshRequested |= asked;
+                return;
+            }
+            _refreshing = true;
         }
         try {
             do {
-                Volatile.Write(ref _refreshRequested, 0);
                 RefreshPass();
-            } while (Volatile.Read(ref _refreshRequested) == 1);
-        } finally {
-            Interlocked.Exchange(ref _refreshing, 0);
+            } while (AnotherPassAsked());
+        } catch {
+            lock (_refreshGate) {
+                _refreshing = false;
+            }
+            throw;
+        }
+    }
+
+    // The last look for a request and the end of the refresh are one step. Between the two a request found the refresh still
+    // running, left it the pass, and got none: the device showed the value from before the command until the next tick.
+    private bool AnotherPassAsked() {
+        lock (_refreshGate) {
+            _refreshing = _refreshRequested;
+            _refreshRequested = false;
+            return _refreshing;
         }
     }
 
     /// <summary>A refresh now (a command just changed the device): when a tick is already in flight it
     /// makes one more pass after it, so a write that lands mid-tick is not left stale until the next period.</summary>
-    public void RequestRefresh() {
-        Volatile.Write(ref _refreshRequested, 1);
-        Refresh();
-    }
+    public void RequestRefresh() => Refresh(asked: true);
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Timer-callback boundary: an unhandled exception in a System.Threading.Timer callback crashes the process. The device class's reads already absorb device failures; this catch-all is a hard backstop so a refresh tick can never fault the daemon. CA1031's log-and-recover boundary applies.")]
