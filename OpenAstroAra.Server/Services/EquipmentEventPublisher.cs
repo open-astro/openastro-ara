@@ -157,7 +157,7 @@ public sealed partial class EquipmentEventPublisher {
     /// prompt and re-read the wheel.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Event publication is best-effort UX freshness: serialization or channel faults must be logged and dropped, never propagated into a filter change. CA1031's log-and-recover boundary applies.")]
-    public void ManualFilterSwap(int? pendingSlot, string? pendingName, int? currentSlot, string? currentName) {
+    public void ManualFilterSwap(int? pendingSlot, string? pendingName, int? currentSlot, string? currentName, bool askedAgain = false) {
         try {
             var payload = new JsonObject {
                 ["device_type"] = DeviceType.FilterWheel.ToString().ToLowerInvariant(),
@@ -166,6 +166,9 @@ public sealed partial class EquipmentEventPublisher {
                 ["current_slot"] = currentSlot,
                 ["current_name"] = currentName,
             };
+            if (askedAgain) {
+                payload["asked_again"] = true;
+            }
             using var doc = JsonDocument.Parse(payload.ToJsonString());
             Publish(WsEventCatalog.FilterWheelManualSwap, doc.RootElement.Clone());
         } catch (Exception ex) {

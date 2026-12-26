@@ -335,15 +335,17 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
   /// the plan tries once more) looks like one swap to the reads around it.
   void _onSwapEvent(Map<String, dynamic> p) {
     final slot = (p['pending_slot'] as num?)?.toInt();
-    _onSwap(
-      slot == null
-          ? null
-          : _swapTo(
-              slot,
-              p['pending_name'] as String?,
-              p['current_name'] as String?,
-            ),
-    );
+    final swap = slot == null
+        ? null
+        : _swapTo(
+            slot,
+            p['pending_name'] as String?,
+            p['current_name'] as String?,
+          );
+    _onSwap(swap);
+    // A person or the plan wants the same filter once more: Later was for the
+    // time before.
+    if (swap != null && p['asked_again'] == true) _raise(swap);
   }
 
   static RigPrompt _swapTo(int slot, String? target, String? current) =>

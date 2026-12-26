@@ -206,7 +206,7 @@ public sealed partial class ManualFilterWheelService : IFilterWheelService, IFil
         ArgumentNullException.ThrowIfNull(request);
         var slots = RefreshSlots();
         ValidatePosition(slots, request.Position);
-        RequestSwap(slots, request.Position);
+        RequestSwap(slots, request.Position, notifyAgain: false);
         return Task.FromResult(Accepted("filter-wheel.change", idempotencyKey));
     }
 
@@ -293,9 +293,10 @@ public sealed partial class ManualFilterWheelService : IFilterWheelService, IFil
         _events?.ManualFilterSwap(null, null, current, current is int c ? NameAt(slots, c) : null);
     }
 
-    private bool RequestSwap(List<FilterSlotDto> slots, int position) {
+    private bool RequestSwap(List<FilterSlotDto> slots, int position, bool notifyAgain) {
         int? current;
         var withdrawn = false;
+        var askedAgain = false;
         lock (_gate) {
             if (_current == position) {
                 if (_pending is null) {
@@ -307,13 +308,10 @@ public sealed partial class ManualFilterWheelService : IFilterWheelService, IFil
                 withdrawn = true;
                 current = _current;
             } else {
-                var unchanged = _pending == position;
+                askedAgain = _pending == position;
                 _pending = position;
                 current = _current;
                 SignalLocked();
-                if (unchanged) {
-                    return true; // same prompt already standing: no second notification
-                }
             }
         }
         if (withdrawn) {
@@ -324,8 +322,11 @@ public sealed partial class ManualFilterWheelService : IFilterWheelService, IFil
         var targetName = NameAt(slots, position);
         var currentName = current is int c ? NameAt(slots, c) : null;
         LogSwapRequested(targetName, position, currentName ?? "unknown");
-        _events?.ManualFilterSwap(position, targetName, current, currentName);
-        _ = NotifyQuietlyAsync(targetName, currentName);
+        // Asked for again: somebody may have put the question away with Later, so the apps hear of it once more.
+        _events?.ManualFilterSwap(position, targetName, current, currentName, askedAgain);
+        if (!askedAgain || notifyAgain) {
+            _ = NotifyQuietlyAsync(targetName, currentName);
+        }
         return true;
     }
 
@@ -371,7 +372,7 @@ public sealed partial class ManualFilterWheelService : IFilterWheelService, IFil
             throw FilterWheelService.NoSuchFilter(inputFilter, slots.Count);
         }
         var name = NameAt(slots, target);
-        RequestSwap(slots, target);
+        RequestSwap(slots, target, notifyAgain: true); // a run stands still until it is answered
         while (true) {
             Task changed;
             lock (_gate) {

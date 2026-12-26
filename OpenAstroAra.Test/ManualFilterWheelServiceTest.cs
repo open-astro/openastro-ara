@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Core.Model.Equipment;
@@ -38,6 +39,8 @@ namespace OpenAstroAra.Test {
         private static readonly string[] FiveFilters = ["L", "R", "G", "B", "Ha"];
         private static readonly string[] EfwThenManual = ["efw-1", ManualFilterWheelService.DeviceUniqueId];
         private static readonly string[] EfwOnly = ["efw-1"];
+        private static readonly int[] HaThreeTimes = [4, 4, 4];
+        private static readonly bool[] FirstThenAgainTwice = [false, true, true];
 
         private string _dir = null!;
         private InMemoryProfileStore _store = null!;
@@ -162,6 +165,30 @@ namespace OpenAstroAra.Test {
             Assert.That(reached.Name, Is.EqualTo("R"));
             Assert.That(wheel.GetInfo().IsMoving, Is.False);
             Assert.That(statuses, Has.Some.Contains("install the R filter"));
+        }
+
+        // "Later" put the question away on every screen; a plan that wants the same filter would wait without a word.
+        [Test]
+        public async Task Asking_again_for_the_filter_that_is_waited_for_tells_the_apps_again_and_a_plan_notifies_too() {
+            var notices = new List<NotificationDto>();
+            var inbox = new Mock<INotificationService>();
+            inbox.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
+                .Callback((NotificationDto n, CancellationToken _) => { lock (notices) { notices.Add(n); } });
+            using var wheel = new ManualFilterWheelService(profileStore: _store, profileService: _profile,
+                events: new EquipmentEventPublisher(_ws), notifications: inbox.Object, profileDir: _dir);
+            await wheel.ConnectAsync(Manual(), null, CancellationToken.None);
+
+            await wheel.ChangeFilterAsync(new FilterChangeRequestDto(4), null, CancellationToken.None);
+            await wheel.ChangeFilterAsync(new FilterChangeRequestDto(4), null, CancellationToken.None);
+            lock (notices) { Assert.That(notices, Has.Count.EqualTo(1), "the person who asks again is at the screen"); }
+            var plan = wheel.ChangeFilter(Filter("Ha", 4));
+
+            var asked = _ws.Events.Where(e => e.EventType == WsEventCatalog.FilterWheelManualSwap).Select(e => e.Payload).ToList();
+            Assert.That(asked.Select(p => p.GetProperty("pending_slot").GetInt32()), Is.EqualTo(HaThreeTimes));
+            Assert.That(asked.Select(p => p.TryGetProperty("asked_again", out var again) && again.GetBoolean()), Is.EqualTo(FirstThenAgainTwice));
+            lock (notices) { Assert.That(notices, Has.Count.EqualTo(2), "nobody may be at the screen when a plan asks"); }
+            await wheel.ReportInstalledAsync(4, CancellationToken.None);
+            await plan.WaitAsync(TimeSpan.FromSeconds(2));
         }
 
         [Test]
