@@ -37,6 +37,7 @@ import 'package:openastroara/state/settings/imaging_defaults_state.dart';
 
 import '../../support/fake_section_rig.dart';
 import '../../support/imaging_sections.dart';
+import '../../support/safety_section.dart';
 
 /// The rig's calibration routes: its sessions, and the matching-flats
 /// requests sent.
@@ -405,6 +406,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(cal.requests.single, containsPair('flavor', 'sky'));
       expect(childrenOf(childrenOf(seq.bodies['queue-cal']!).single), isEmpty, reason: 'nothing asked');
+    });
+
+    testWidgets('with the twilight sky picked, Take flats says that the telescope will move, and where it will point', (tester) async {
+      final (c, _, _, _) = await _pump(tester, [_session(darks: true, bias: true)], overrides: [safetyFromRig()]);
+      expect(find.textContaining('The telescope moves'), findsNothing, reason: 'a panel moves nothing');
+      c.read(simpleFlatLightProvider.notifier).set(SimpleFlatLight.sky);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('it points 75° up, toward the east. If the mount is parked, unpark it first.'), findsOneWidget);
+    });
+
+    testWidgets('with the flats on file, nothing is said about the telescope', (tester) async {
+      final (c, _, _, _) = await _pump(tester, [_session(flats: true)], overrides: [safetyFromRig()]);
+      c.read(simpleFlatLightProvider.notifier).set(SimpleFlatLight.sky);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('simple-calibration-take-darks')), findsOneWidget);
+      expect(find.textContaining('The telescope moves'), findsNothing);
     });
 
     testWidgets('everything on file says so and offers nothing', (tester) async {

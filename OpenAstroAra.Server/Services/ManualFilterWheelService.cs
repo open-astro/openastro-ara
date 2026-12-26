@@ -24,6 +24,7 @@ using OpenAstroAra.Equipment.Equipment.MyFilterWheel;
 using OpenAstroAra.Equipment.Interfaces;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using DeviceType = OpenAstroAra.Server.Contracts.DeviceType;
 using System;
 using System.Collections.Generic;
@@ -262,11 +263,11 @@ public sealed partial class ManualFilterWheelService : IFilterWheelService, IFil
         lock (_gate) {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_state != EquipmentConnectionState.Connected) {
-                throw new InvalidOperationException("filter wheel is not connected");
+                throw new RefusalException(RefusalCatalog.FilterWheelNotConnected, "filter wheel is not connected");
             }
         }
         if (slots.Count == 0) {
-            throw new InvalidOperationException(
+            throw new RefusalException(RefusalCatalog.ManualWheelNoFilters,
                 "the manual filter wheel has no filters — add them under Settings → Equipment → Filter wheel");
         }
         if (position < 0 || position >= slots.Count) {
