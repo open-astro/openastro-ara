@@ -64,7 +64,7 @@ void main() {
     expect(other, isEmpty);
   });
 
-  test('pt-BR has one word each for the rotator, the guider and the guide camera', () {
+  test('pt-BR has one word each for the rotator, the guider, the guide camera and the guide scope', () {
     Map<String, dynamic> arb(String f) =>
         jsonDecode(File('lib/l10n/$f').readAsStringSync()) as Map<String, dynamic>;
     final br = arb('app_pt_BR.arb');
@@ -79,6 +79,7 @@ void main() {
             (r'\brotators?\b', 'rotador'),
             (r'\bguiders?\b', 'guia'),
             (r'\bguide[ -]camera\b', 'câmera de guiagem'),
+            (r'\bguide[ -]scope\b', 'luneta guia'),
           ])
             if (RegExp(english, caseSensitive: false).hasMatch((value as String).replaceAll(names, '')) &&
                 !RegExp('(^|\\W)$portuguese(\\W|\$)', caseSensitive: false).hasMatch(br[key] as String))
@@ -88,7 +89,7 @@ void main() {
     expect(
       [
         for (final MapEntry(:key, :value) in br.entries)
-          if (RegExp(r'rotacionador|guiador|câmera (de )?guia(?!gem)', caseSensitive: false).hasMatch('$value')) key,
+          if (RegExp(r'rotacionador|guiador|câmera (de )?guia(?!gem)|luneta de guiagem', caseSensitive: false).hasMatch('$value')) key,
       ],
       isEmpty,
     );

@@ -633,7 +633,7 @@ void main() {
   }
 
   // #1562: on a phone the Rig setup sheet puts each fix's button under its
-  // words (beside them, pt-BR's "Luneta de guiagem" went one letter per line),
+  // words (beside them, pt-BR's "Luneta guia" went one letter per line),
   // and Not now keeps its own width (measured with real Roboto).
   for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
     testWidgets('${locale.toLanguageTag()} at 390x844 the Rig setup sheet puts each button under its words, every label on one line', (tester) async {

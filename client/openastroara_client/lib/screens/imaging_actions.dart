@@ -51,7 +51,7 @@ Future<void> toggleLiveView(
     if (!lvState.active && lvState.error != null) {
       controller.set(false);
       notify(
-        "Couldn't start Live View",
+        context.l10n.liveViewFailed,
         detail: '${lvState.error}',
         error: true,
         snackBarRed: false,
@@ -75,7 +75,7 @@ Future<void> takeOne(BuildContext context, WidgetRef ref) async {
   await Future<void>.delayed(Duration.zero);
   final server = ref.read(activeServerProvider);
   if (server == null) {
-    notify('Not connected to a server.', error: true, snackBarRed: false);
+    notify(l10n.captureNoServer, error: true, snackBarRed: false);
     return;
   }
   final params = ref.read(exposureControllerProvider);
@@ -151,7 +151,7 @@ Future<void> takeOne(BuildContext context, WidgetRef ref) async {
     // Force a re-fetch in case the same id was shown before.
     ref.invalidate(framePreviewProvider(frameId));
   } else {
-    progress.fail('Capture timed out.', generation: generation);
+    progress.fail(l10n.captureTimedOut, generation: generation);
   }
   // The notifier owns the terminal-state auto-clear (done ~1.8s, failed
   // ~6s) — nothing to do here.

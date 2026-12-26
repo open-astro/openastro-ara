@@ -12,25 +12,27 @@ import 'package:openastroara/theme/ara_theme.dart';
 
 import '../../helpers/fake_data_manager_client.dart';
 
+final _en = lookupAppLocalizations(const Locale('en'));
+
 void main() {
   group('formatNumber', () {
     test('rounds away float noise and strips trailing zeros', () {
-      expect(formatNumber(45.0), '45');
-      expect(formatNumber(31.2), '31.2');
-      expect(formatNumber(51.50000000000001), '51.5');
-      expect(formatNumber(31.123456, decimals: 4), '31.1235');
-      expect(formatNumber(-10.0), '-10');
+      expect(formatNumber(_en, 45.0), '45');
+      expect(formatNumber(_en, 31.2), '31.2');
+      expect(formatNumber(_en, 51.50000000000001), '51.5');
+      expect(formatNumber(_en, 31.123456, decimals: 4), '31.1235');
+      expect(formatNumber(_en, -10.0), '-10');
     });
   });
 
   group('formatDuration', () {
     test('whole minutes collapse; otherwise seconds, parts of one kept', () {
-      expect(formatDuration(const Duration(milliseconds: 500)), '0.5 s');
-      expect(formatDuration(const Duration(milliseconds: 60500)), '60.5 s');
-      expect(formatDuration(const Duration(seconds: 30)), '30 s');
-      expect(formatDuration(const Duration(seconds: 90)), '90 s');
-      expect(formatDuration(const Duration(minutes: 5)), '5 min');
-      expect(formatDuration(const Duration(seconds: 60)), '1 min');
+      expect(formatDuration(_en, const Duration(milliseconds: 500)), '0.5 s');
+      expect(formatDuration(_en, const Duration(milliseconds: 60500)), '60.5 s');
+      expect(formatDuration(_en, const Duration(seconds: 30)), '30 s');
+      expect(formatDuration(_en, const Duration(seconds: 90)), '90 s');
+      expect(formatDuration(_en, const Duration(minutes: 5)), '5 min');
+      expect(formatDuration(_en, const Duration(seconds: 60)), '1 min');
     });
   });
 

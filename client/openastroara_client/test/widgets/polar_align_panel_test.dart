@@ -14,10 +14,12 @@ import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/fit_pane.dart';
 import 'package:openastroara/widgets/imaging/polar_align_panel.dart';
 import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 
 import '../support/fake_mount.dart';
 import '../support/imaging_sections.dart' show staleSave;
 import '../support/polar_align_section.dart';
+import '../support/screen_words.dart';
 
 /// Pure fake — records calls; scripted status. The profile's polar-align
 /// settings are a profile section (ADR 0015): [section], with no HTTP.
@@ -111,7 +113,7 @@ class _NightOn extends NightModeController {
 }
 
 /// [mount]: at Home, and able to find it, unless a test says otherwise.
-Widget _harness(_FakePolarAlignClient api, PolarAlignLive live, {FakeMount? mount}) {
+Widget _harness(_FakePolarAlignClient api, PolarAlignLive live, {FakeMount? mount, Locale? locale}) {
   return ProviderScope(
     overrides: [
       ...polarAlignSectionOverrides(api.section),
@@ -119,8 +121,11 @@ Widget _harness(_FakePolarAlignClient api, PolarAlignLive live, {FakeMount? moun
       polarAlignLiveProvider.overrideWith(() => _StubLiveNotifier(live)),
       mountProvider.overrideWith(() => mount ?? FakeMount.atHome()),
     ],
-    child: const MaterialApp(
-      home: Scaffold(body: SingleChildScrollView(child: PolarAlignPanel())),
+    child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: const Scaffold(body: SingleChildScrollView(child: PolarAlignPanel())),
     ),
   );
 }
@@ -258,20 +263,29 @@ void main() {
       expect(polarErrorRating(10).$1, 'Good');
       expect(polarErrorRating(30).$1, 'Rough');
       expect(polarErrorRating(31).$1, 'Far off');
-      expect(moonWidthComparison(0.8), "1/39 of the Moon's width");
-      expect(moonWidthComparison(46.5), "1.5× the Moon's width");
+      expect(moonWidthComparison(_en, 0.8), "1/39 of the Moon's width");
+      expect(moonWidthComparison(_en, 46.5), "1.5× the Moon's width");
+    });
+
+    test('the readouts are Brazilian Portuguese with a decimal comma (#1751)', () {
+      final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
+      expect(formatArcmin(pt, -23.41), '−23,4′');
+      expect(formatPoleOffset(90, pt), ('1,5°', 'graus do polo'));
+      expect(polarErrorRating(10, pt), ('Bom', 'Bom com guiagem; mantenha curtas as exposições sem guiagem.'));
+      expect(moonWidthComparison(pt, 46.5), '1,5× a largura da Lua');
+      expect(polarUnconfirmedText(pt, 1.2, 0.8, 1.5), pt.polarUnconfirmedBySigma('1,5', '0,8′'));
     });
 
     test('formatArcmin renders signed arcminutes', () {
-      expect(formatArcmin(14.23), '+14.2′');
-      expect(formatArcmin(-23.41), '−23.4′');
-      expect(formatArcmin(null), '—');
+      expect(formatArcmin(_en, 14.23), '+14.2′');
+      expect(formatArcmin(_en, -23.41), '−23.4′');
+      expect(formatArcmin(_en, null), '—');
     });
 
     test('an error reads with its 1σ in English and pt-BR, and alone without one (#2072)', () {
       final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
       expect(polarErrorWithSigmaText(_en, '+0.2′', 1.1), '+0.2′ ± 1.1′');
-      expect(polarErrorWithSigmaText(pt, '+0.2′', 1.14), '+0.2′ ± 1.1′');
+      expect(polarErrorWithSigmaText(pt, '+0,2′', 1.14), '+0,2′ ± 1,1′');
       expect(polarErrorWithSigmaText(_en, '+0.2′', null), '+0.2′ (accuracy unknown)', reason: 'an older daemon sends no σ: never a bare number');
     });
 
@@ -320,6 +334,47 @@ void main() {
   });
 
   group('PolarAlignPanel', () {
+    for (final (name, size) in [('a desktop window', const Size(1400, 1000)), ('a laptop window', const Size(1280, 640))]) {
+      testWidgets('$name: no line of the panel stays English in Brazilian Portuguese (#1751)', (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        const adjusting = PolarAlignLive(
+          phase: PolarAlignStates.adjusting,
+          azErrorArcmin: 2.0,
+          altErrorArcmin: -1.0,
+          totalErrorArcmin: 2.24,
+          totalSigmaArcmin: 0.31,
+        );
+        const frame = PolarAlignFrameInfo(
+          frameId: 'f', exposureSeconds: 1.5, captureMs: 2600, solveMs: 1200, solved: true, raDeg: 138.7, decDeg: 87.2);
+        final left = <String, Set<String>>{};
+        for (final (state, live) in [
+          ('ready', const PolarAlignLive()),
+          ('adjusting', adjusting),
+          ('no numbers yet', const PolarAlignLive(phase: PolarAlignStates.adjusting)),
+          ('close', adjusting.copyWith(totalErrorArcmin: 0.8)),
+          ('far', adjusting.copyWith(totalErrorArcmin: 900)),
+          ('no solve', adjusting.copyWith(phase: PolarAlignStates.paused)),
+          ('one missed', adjusting.copyWith(consecutiveSolveFailures: 2)),
+          ('a frame', adjusting.copyWith(lastFrame: frame)),
+          ('result', _measured),
+        ]) {
+          Future<Set<String>> lines(Locale locale) async {
+            await tester.pumpWidget(const SizedBox());
+            await tester.pumpWidget(_harness(_FakePolarAlignClient(), live, locale: locale));
+            await tester.pump(const Duration(seconds: 1));
+            return linesIn(find.byType(PolarAlignPanel));
+          }
+
+          final still = leftEnglish(await lines(const Locale('en')), await lines(const Locale('pt', 'BR')),
+              shared: {'Altitude', 'ALTITUDE', 'Home'});
+          if (still.isNotEmpty) left[state] = still;
+        }
+        expect(left, isEmpty);
+      });
+    }
+
     testWidgets('the live readout is always visible (no collapse)',
         (tester) async {
       final api = _FakePolarAlignClient();

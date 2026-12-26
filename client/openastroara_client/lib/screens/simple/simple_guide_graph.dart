@@ -240,7 +240,7 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
                       height: math.max(room - top, 120),
                       left: l10n.guideGraphLines,
                       right:
-                          '±${half.toStringAsFixed(half == half.roundToDouble() ? 0 : 1)}$u',
+                          '±${l10n.decimal(half, half == half.roundToDouble() ? 0 : 1)}$u',
                       empty: model.visible.isEmpty
                           ? GuidingStrip.stateLabel(l10n, status)
                           : null,

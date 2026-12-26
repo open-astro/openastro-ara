@@ -621,7 +621,7 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
       ),
     };
     String deg(double? v, [int d = 1]) =>
-        v == null ? '—' : '${v.toStringAsFixed(d)}°';
+        v == null ? '—' : '${l10n.decimal(v, d)}°';
     final error =
         live.error == null ? status.error : failureReason(l10n, live.error!);
     final frame = status.confirmation?.seq == live.frameSeq

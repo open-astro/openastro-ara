@@ -200,20 +200,20 @@ String? polarInitialErrorText(AppLocalizations l10n, double? initialArcmin) =>
     };
 
 /// Format a signed arcminute value like `+14.2′` / `−23.4′`.
-String formatArcmin(double? v) {
+String formatArcmin(AppLocalizations l10n, double? v) {
   if (v == null) return '—';
   final sign = v >= 0 ? '+' : '−';
-  return '$sign${v.abs().toStringAsFixed(1)}′';
+  return '$sign${l10n.decimal(v.abs(), 1)}′';
 }
 
 /// #2072 a 1σ the way the readout shows it: `1.1′`.
-String formatSigmaArcmin(double sigma) => '${sigma.toStringAsFixed(1)}′';
+String formatSigmaArcmin(AppLocalizations l10n, double sigma) => '${l10n.decimal(sigma, 1)}′';
 
 /// #2072 [value] (already formatted) with its 1σ: `+0.2′ ± 1.1′`. P3: a
 /// readout without one (an older daemon) says its accuracy is unknown, never
 /// a bare number that reads as exact.
 String polarErrorWithSigmaText(AppLocalizations l10n, String value, double? sigma) =>
-    sigma == null ? l10n.paAccuracyUnknown(value) : l10n.polarErrorWithSigma(value, formatSigmaArcmin(sigma));
+    sigma == null ? l10n.paAccuracyUnknown(value) : l10n.polarErrorWithSigma(value, formatSigmaArcmin(l10n, sigma));
 
 /// #2072 "aligned": the total error plus twice its 1σ is inside the
 /// tolerance, so a noisy fit never shows a small error as aligned (Joey,
@@ -236,11 +236,11 @@ bool polarUnconfirmed(double? totalArcmin, double? sigmaArcmin, double? toleranc
 /// cure (larger turns); null when it is confirmed or outside the tolerance.
 String? polarUnconfirmedText(AppLocalizations l10n, double? totalArcmin, double? sigmaArcmin, double? toleranceArcmin) =>
     polarUnconfirmed(totalArcmin, sigmaArcmin, toleranceArcmin)
-        ? l10n.polarUnconfirmedBySigma(_toleranceText(toleranceArcmin!), formatSigmaArcmin(sigmaArcmin!))
+        ? l10n.polarUnconfirmedBySigma(_toleranceText(l10n, toleranceArcmin!), formatSigmaArcmin(l10n, sigmaArcmin!))
         : null;
 
 // "2" for 2.0, "1.5" for 1.5 (polarToleranceText's rule).
-String _toleranceText(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+String _toleranceText(AppLocalizations l10n, double v) => l10n.decimal(v, v == v.roundToDouble() ? 0 : 1);
 
 /// Worst-case declination drift, in arcseconds, that a polar error of
 /// [arcmin] causes over [seconds]: error × Earth's rotation rate
@@ -250,12 +250,12 @@ double maxDriftArcsec(double arcmin, double seconds) => arcmin.abs() * 60 * 7.29
 
 /// [arcmin] as a share of the Moon's ~31′ width: `1/39 of the Moon's width`
 /// or `1.5× the Moon's width`. Pure — unit-tested.
-String moonWidthComparison(double arcmin) {
+String moonWidthComparison(AppLocalizations l10n, double arcmin) {
   const moon = 31.0;
   final a = arcmin.abs();
-  if (a <= 0) return "0 × the Moon's width";
-  if (a >= moon) return "${(a / moon).toStringAsFixed(1)}× the Moon's width";
-  return "1/${(moon / a).round()} of the Moon's width";
+  if (a <= 0) return l10n.polarMoonNone;
+  if (a >= moon) return l10n.polarMoonTimes(l10n.decimal(a / moon, 1));
+  return l10n.polarMoonPart((moon / a).round());
 }
 
 /// The zooming bullseye: three concentric rings, cross-hairs, and the RA-axis

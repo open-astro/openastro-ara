@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/nina_dom.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
@@ -50,6 +52,7 @@ Future<ProviderContainer> _pump(
   WidgetTester tester,
   Widget child, {
   NodePath? select,
+  Locale? locale,
 }) async {
   await wideSurface(tester);
   final container = ProviderContainer(
@@ -62,7 +65,12 @@ Future<ProviderContainer> _pump(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: MaterialApp(home: Scaffold(body: child)),
+      child: MaterialApp(
+        locale: locale,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: child),
+      ),
     ),
   );
   await tester.pump();
@@ -158,6 +166,24 @@ void main() {
       expect(blockChildren(), before);
     },
   );
+
+  testWidgets('the message about a deleted item is Brazilian Portuguese, with Undo, and ends by itself (#1751)', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const SequencerToolbar(),
+      select: _pathTo(_run(), 'OIII Imaging'),
+      locale: const Locale('pt', 'BR'),
+    );
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('OIII Imaging: excluído'), findsOneWidget);
+    expect(find.text('Desfazer'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing, reason: 'nobody has to press Undo to be rid of it');
+  });
 
   testWidgets('with nothing highlighted Delete offers the whole sequence', (
     tester,

@@ -474,6 +474,66 @@ abstract class AppLocalizations {
   /// **'This wheel reports no filters.'**
   String get deviceNoFilters;
 
+  /// Standard, the filter wheel page: switch
+  ///
+  /// In en, this message translates to:
+  /// **'Park on slot 0 on first connect'**
+  String get wheelPanelHomeOnConnect;
+
+  /// Standard, the filter wheel page: switch
+  ///
+  /// In en, this message translates to:
+  /// **'Move the focuser by each filter\'s offset'**
+  String get wheelPanelUseOffsets;
+
+  /// Standard, the filter wheel page: header, the filters that the person swaps by hand
+  ///
+  /// In en, this message translates to:
+  /// **'Filters (manual filter wheel)'**
+  String get wheelPanelManualFilters;
+
+  /// Standard, the filter wheel page: header
+  ///
+  /// In en, this message translates to:
+  /// **'Slot labels (for sequences)'**
+  String get wheelPanelSlotLabels;
+
+  /// Standard, the filter wheel page: under the name of a slot
+  ///
+  /// In en, this message translates to:
+  /// **'Empty = unused'**
+  String get wheelPanelEmptyUnused;
+
+  /// Standard, the filter wheel page: the wheel turns to another filter
+  ///
+  /// In en, this message translates to:
+  /// **'Changing…'**
+  String get wheelPanelChanging;
+
+  /// Standard, the filter wheel page: the filter in the light path and its slot
+  ///
+  /// In en, this message translates to:
+  /// **'{filter} (slot {position})'**
+  String wheelPanelCurrentSlot(String filter, int position);
+
+  /// Standard, the filter wheel page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Current filter'**
+  String get wheelPanelCurrentFilter;
+
+  /// Standard, the filter wheel page
+  ///
+  /// In en, this message translates to:
+  /// **'This filter wheel reports no slots.'**
+  String get wheelPanelNoSlots;
+
+  /// Standard, the filter wheel page: beside a filter, in focuser steps
+  ///
+  /// In en, this message translates to:
+  /// **'focus offset {steps}'**
+  String wheelPanelFocusOffset(int steps);
+
   /// Error message when the filter wheel refused a change
   ///
   /// In en, this message translates to:
@@ -605,6 +665,102 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cover moving…'**
   String get deviceCoverMoving;
+
+  /// Standard, the flat panel page: header
+  ///
+  /// In en, this message translates to:
+  /// **'Flat capture'**
+  String get flatPanelCapture;
+
+  /// Standard, the flat panel page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-brightness target'**
+  String get flatPanelBrightnessTarget;
+
+  /// Standard, the flat panel page: value of flatPanelBrightnessTarget
+  ///
+  /// In en, this message translates to:
+  /// **'{percent}% of the camera\'s range'**
+  String flatPanelOfCameraRange(String percent);
+
+  /// Standard, the flat panel page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Target tolerance (%)'**
+  String get flatPanelTolerance;
+
+  /// Standard, the flat panel page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Frames per filter'**
+  String get flatPanelFramesPerFilter;
+
+  /// Standard, the flat panel page: where the cover is
+  ///
+  /// In en, this message translates to:
+  /// **'Cover open'**
+  String get flatPanelCoverOpen;
+
+  /// Standard, the flat panel page: where the cover is
+  ///
+  /// In en, this message translates to:
+  /// **'Cover closed'**
+  String get flatPanelCoverClosed;
+
+  /// Standard, the flat panel page: button that opens the cover
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get flatPanelOpen;
+
+  /// Standard, the flat panel page: the light switch was pressed while the cover moves
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the cover, then turning the light on…'**
+  String get flatPanelLightOnAfterCover;
+
+  /// Standard, the flat panel page: the light switch was pressed while the cover moves
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the cover, then turning the light off…'**
+  String get flatPanelLightOffAfterCover;
+
+  /// Standard, the flat panel page
+  ///
+  /// In en, this message translates to:
+  /// **'Light warming up…'**
+  String get flatPanelLightWarming;
+
+  /// Standard, the flat panel page
+  ///
+  /// In en, this message translates to:
+  /// **'Turning the light on…'**
+  String get flatPanelTurningOn;
+
+  /// Standard, the flat panel page
+  ///
+  /// In en, this message translates to:
+  /// **'Turning the light off…'**
+  String get flatPanelTurningOff;
+
+  /// Standard, the flat panel page; level is the panel's own number
+  ///
+  /// In en, this message translates to:
+  /// **'Light on · brightness {level}'**
+  String flatPanelLightOn(int level);
+
+  /// Standard, the flat panel page
+  ///
+  /// In en, this message translates to:
+  /// **'Light off'**
+  String get flatPanelLightOff;
+
+  /// Standard, the flat panel page: until then the brightness slider is off
+  ///
+  /// In en, this message translates to:
+  /// **'Reading the panel\'s brightness range…'**
+  String get flatPanelReadingRange;
 
   /// Status pill detail while the flat panel's light warms up
   ///
@@ -840,6 +996,60 @@ abstract class AppLocalizations {
   /// **'Slewing…'**
   String get domePanelSlewing;
 
+  /// Standard, the dome page: under equipmentAutoConnect
+  ///
+  /// In en, this message translates to:
+  /// **'Off by default — dome connect actuates shutter'**
+  String get domePanelAutoConnectHint;
+
+  /// Standard, the dome page: button
+  ///
+  /// In en, this message translates to:
+  /// **'Open shutter'**
+  String get domePanelOpenShutter;
+
+  /// Standard, the dome page: button
+  ///
+  /// In en, this message translates to:
+  /// **'Close shutter'**
+  String get domePanelCloseShutter;
+
+  /// Standard, the dome page: button, the dome parks where it stands now
+  ///
+  /// In en, this message translates to:
+  /// **'Set park here'**
+  String get domePanelSetParkHere;
+
+  /// Standard, the dome page: button
+  ///
+  /// In en, this message translates to:
+  /// **'Find home'**
+  String get domePanelFindHome;
+
+  /// Standard, the dome page: field
+  ///
+  /// In en, this message translates to:
+  /// **'Azimuth (°)'**
+  String get domePanelAzimuthField;
+
+  /// Standard, the dome page: under domePanelAzimuthField
+  ///
+  /// In en, this message translates to:
+  /// **'0 to <360'**
+  String get domePanelAzimuthRange;
+
+  /// Standard, the dome page: button, turn the dome to the azimuth in the field
+  ///
+  /// In en, this message translates to:
+  /// **'Slew'**
+  String get domePanelSlew;
+
+  /// Standard, the dome page: Slew or Sync with no such number in the field
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an azimuth from 0 up to (not including) 360.'**
+  String get domePanelEnterAzimuth;
+
   /// Dome window: the daemon couldn't read the dome
   ///
   /// In en, this message translates to:
@@ -1020,11 +1230,173 @@ abstract class AppLocalizations {
   /// **'Sensor read failed — check the device.'**
   String get deviceSensorReadFailed;
 
+  /// Standard, the safety monitor page: header
+  ///
+  /// In en, this message translates to:
+  /// **'Behavior'**
+  String get safetyPanelBehavior;
+
+  /// Standard, the safety monitor page: row, what the rig does then
+  ///
+  /// In en, this message translates to:
+  /// **'On unsafe'**
+  String get safetyPanelOnUnsafe;
+
+  /// Standard, the safety monitor page: row, on or off
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-resume when safe'**
+  String get safetyPanelAutoResume;
+
+  /// Standard, the safety monitor page: row, in minutes
+  ///
+  /// In en, this message translates to:
+  /// **'Resume delay (min)'**
+  String get safetyPanelResumeDelay;
+
+  /// Standard, the safety monitor page: value of safetyPanelOnUnsafe
+  ///
+  /// In en, this message translates to:
+  /// **'Pause + park + close dome'**
+  String get safetyPanelPauseAndPark;
+
+  /// Standard, the safety monitor page: value of safetyPanelOnUnsafe
+  ///
+  /// In en, this message translates to:
+  /// **'Park only'**
+  String get safetyPanelParkOnly;
+
+  /// Standard, the safety monitor page: value of safetyPanelOnUnsafe
+  ///
+  /// In en, this message translates to:
+  /// **'Abort sequence + park'**
+  String get safetyPanelAbortAndPark;
+
+  /// Standard, the safety monitor page: value of safetyPanelOnUnsafe
+  ///
+  /// In en, this message translates to:
+  /// **'Ignore (not recommended)'**
+  String get safetyPanelIgnore;
+
   /// Weather window tile: cloud cover in %
   ///
   /// In en, this message translates to:
   /// **'Cloud cover'**
   String get deviceCloudCover;
+
+  /// Standard, the weather page: header over the values that stop a run
+  ///
+  /// In en, this message translates to:
+  /// **'Thresholds'**
+  String get weatherPanelThresholds;
+
+  /// Standard, the weather page: row, on or off
+  ///
+  /// In en, this message translates to:
+  /// **'Weather triggers safety'**
+  String get weatherPanelTriggers;
+
+  /// Standard, the weather page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Wind speed max (km/h)'**
+  String get weatherPanelWindMax;
+
+  /// Standard, the weather page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Humidity max (%)'**
+  String get weatherPanelHumidityMax;
+
+  /// Standard, the weather page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Dew-point margin (°C)'**
+  String get weatherPanelDewMargin;
+
+  /// Standard, the weather page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Pressure'**
+  String get weatherPanelPressure;
+
+  /// Standard, the weather page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Wind speed'**
+  String get weatherPanelWindSpeed;
+
+  /// Standard, the weather page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Wind gust'**
+  String get weatherPanelWindGust;
+
+  /// Standard, the weather page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Wind direction'**
+  String get weatherPanelWindDirection;
+
+  /// Standard, the weather page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Rain rate'**
+  String get weatherPanelRainRate;
+
+  /// Standard, the weather page: row; SQM is the name of the meter
+  ///
+  /// In en, this message translates to:
+  /// **'Sky quality (SQM)'**
+  String get weatherPanelSkyQuality;
+
+  /// Standard, the weather page: row; temp is temperature
+  ///
+  /// In en, this message translates to:
+  /// **'SQM sensor temp'**
+  String get weatherPanelSqmTemperature;
+
+  /// Standard, the weather page: row, the faintest star the eye sees
+  ///
+  /// In en, this message translates to:
+  /// **'Limiting magnitude (NELM)'**
+  String get weatherPanelNelm;
+
+  /// Standard, the weather page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Sky luminance'**
+  String get weatherPanelLuminance;
+
+  /// Standard, the weather page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Night sky units (NSU)'**
+  String get weatherPanelNsu;
+
+  /// Standard, the weather page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Sun altitude'**
+  String get weatherPanelSunAltitude;
+
+  /// Standard, the weather page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Moon altitude'**
+  String get weatherPanelMoonAltitude;
+
+  /// Standard, the weather page: value of the row Moon; phase is deviceMoonPhase in lower case
+  ///
+  /// In en, this message translates to:
+  /// **'{percent}% lit — {phase}'**
+  String weatherPanelMoonLit(int percent, String phase);
+
+  /// Standard, the weather page
+  ///
+  /// In en, this message translates to:
+  /// **'This weather station reports no sensors — showing computed sky data only.'**
+  String get weatherPanelNoSensors;
 
   /// Weather window tile: sky quality (SQM) in mag/arcsec²
   ///
@@ -1361,6 +1733,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sky angle'**
   String get deviceSkyAngle;
+
+  /// Standard, the rotator page: under the header Framing
+  ///
+  /// In en, this message translates to:
+  /// **'Rotator angle is set by the center-and-rotate step whenever a target carries a position angle; there is no separate toggle.'**
+  String get rotatorPanelFramingNote;
+
+  /// Standard, the rotator page: switch
+  ///
+  /// In en, this message translates to:
+  /// **'Reverse direction'**
+  String get rotatorPanelReverse;
+
+  /// Standard, the rotator page: field
+  ///
+  /// In en, this message translates to:
+  /// **'Angle (°)'**
+  String get rotatorPanelAngleField;
+
+  /// Standard, the rotator page: checkbox
+  ///
+  /// In en, this message translates to:
+  /// **'Move to sky angle (off = mechanical)'**
+  String get rotatorPanelSkyAngleBox;
+
+  /// Standard, the rotator page: Move or Sync with no such number in the field
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an angle in 0–360.'**
+  String get rotatorPanelEnterAngle;
 
   /// Rotator window: the rotator's own angle, shown when it differs from the sky angle
   ///
@@ -1859,6 +2261,198 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Azimuth'**
   String get polarAzimuth;
+
+  /// Polar align: the unit under the distance in ″
+  ///
+  /// In en, this message translates to:
+  /// **'arcseconds from the pole'**
+  String get polarOffsetArcseconds;
+
+  /// Polar align: the unit under the distance in ′
+  ///
+  /// In en, this message translates to:
+  /// **'arcminutes from the pole'**
+  String get polarOffsetArcminutes;
+
+  /// Polar align: the unit under the distance in °
+  ///
+  /// In en, this message translates to:
+  /// **'degrees from the pole'**
+  String get polarOffsetDegrees;
+
+  /// Polar align while the person turns the knobs: what Good means
+  ///
+  /// In en, this message translates to:
+  /// **'Fine with guiding; keep unguided exposures short.'**
+  String get polarRatingGoodMeaning;
+
+  /// Polar align while the person turns the knobs: what Rough means
+  ///
+  /// In en, this message translates to:
+  /// **'Keep adjusting — stars will drift in longer exposures.'**
+  String get polarRatingRoughMeaning;
+
+  /// Polar align while the person turns the knobs: what Far off means
+  ///
+  /// In en, this message translates to:
+  /// **'Keep turning the knobs toward the arrows.'**
+  String get polarRatingFarOffMeaning;
+
+  /// Polar align: the error compared with the Moon
+  ///
+  /// In en, this message translates to:
+  /// **'0 × the Moon\'s width'**
+  String get polarMoonNone;
+
+  /// Polar align: the error compared with the Moon, larger than it
+  ///
+  /// In en, this message translates to:
+  /// **'{times}× the Moon\'s width'**
+  String polarMoonTimes(String times);
+
+  /// Polar align: the error compared with the Moon, smaller than it
+  ///
+  /// In en, this message translates to:
+  /// **'1/{part} of the Moon\'s width'**
+  String polarMoonPart(int part);
+
+  /// Standard, polar align: a number was typed that cannot be used
+  ///
+  /// In en, this message translates to:
+  /// **'Exposure must be more than 0 and at most 60 seconds.'**
+  String get polarExposureRange;
+
+  /// Standard, polar align: the app has no rig
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to your rig first.'**
+  String get polarConnectFirst;
+
+  /// Standard, polar align: the last frames gave no position
+  ///
+  /// In en, this message translates to:
+  /// **'No solve — check sky and focus. Retrying…'**
+  String get polarNoSolveRetrying;
+
+  /// Standard, polar align: count frames in a row gave no position
+  ///
+  /// In en, this message translates to:
+  /// **'No solve ({count}) — check sky and focus.'**
+  String polarNoSolveCount(int count);
+
+  /// Standard, polar align: the scale of the target drawing close to the pole
+  ///
+  /// In en, this message translates to:
+  /// **'Reticle {size}′ · rings 30″'**
+  String polarReticle(String size);
+
+  /// Standard, polar align: the scale of the target drawing, such as 30′ or 5°
+  ///
+  /// In en, this message translates to:
+  /// **'Ring {size}'**
+  String polarRing(String size);
+
+  /// Standard, polar align: header, shown in capitals
+  ///
+  /// In en, this message translates to:
+  /// **'Alignment'**
+  String get polarAlignmentHeader;
+
+  /// Standard, polar align: header, shown in capitals
+  ///
+  /// In en, this message translates to:
+  /// **'Total error'**
+  String get polarTotalError;
+
+  /// Standard, polar align: header, shown in capitals
+  ///
+  /// In en, this message translates to:
+  /// **'Alignment quality'**
+  String get polarQualityHeader;
+
+  /// Standard, polar align: in place of the distance
+  ///
+  /// In en, this message translates to:
+  /// **'waiting for a solve'**
+  String get polarWaitingSolve;
+
+  /// Standard, polar align
+  ///
+  /// In en, this message translates to:
+  /// **'Star drift in a 5-min exposure'**
+  String get polarStarDrift;
+
+  /// Standard, polar align: value of polarStarDrift, such as 1.6″
+  ///
+  /// In en, this message translates to:
+  /// **'up to {drift}'**
+  String polarDriftUpTo(String drift);
+
+  /// Standard, polar align: over polarMoonTimes
+  ///
+  /// In en, this message translates to:
+  /// **'Compared with the Moon'**
+  String get polarMoonCompare;
+
+  /// Standard, polar align: small print
+  ///
+  /// In en, this message translates to:
+  /// **'1° = 60′ (arcminutes)  ·  1′ = 60″ (arcseconds)  ·  the Moon is about 30′ across'**
+  String get polarUnitsNote;
+
+  /// Standard, polar align: beside the picture
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to enlarge'**
+  String get polarTapEnlarge;
+
+  /// Standard, polar align: the picture being taken
+  ///
+  /// In en, this message translates to:
+  /// **'Exposing {elapsed} / {total} s…'**
+  String polarFrameExposing(String elapsed, String total);
+
+  /// Standard, polar align: the picture being read
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading and solving… {elapsed} s'**
+  String polarFrameSolving(String elapsed);
+
+  /// Standard, polar align: how long the last picture took
+  ///
+  /// In en, this message translates to:
+  /// **'{exposure} · capture {capture} · solve {solve}'**
+  String polarFrameTimes(String exposure, String capture, String solve);
+
+  /// Standard, polar align: how long the last picture took
+  ///
+  /// In en, this message translates to:
+  /// **'Last frame: {exposure} exposure · capture {capture} · solve {solve}'**
+  String polarLastFrame(String exposure, String capture, String solve);
+
+  /// Standard, polar align: where the last picture points
+  ///
+  /// In en, this message translates to:
+  /// **'RA {ra}  Dec {dec}'**
+  String polarFramePointing(String ra, String dec);
+
+  /// Standard, polar align: after polarFrameTimes
+  ///
+  /// In en, this message translates to:
+  /// **'did not solve'**
+  String get polarFrameNotSolved;
+
+  /// Standard, polar align: the last picture gave no position
+  ///
+  /// In en, this message translates to:
+  /// **'Did not solve'**
+  String get polarDidNotSolve;
+
+  /// Standard, polar align: pointing is polarFramePointing
+  ///
+  /// In en, this message translates to:
+  /// **'Solved: {pointing}'**
+  String polarSolvedAt(String pointing);
 
   /// Simple Mode Polar align panel: warning after a bolt turn made the error worse
   ///
@@ -4944,6 +5538,30 @@ abstract class AppLocalizations {
   /// **'Not connected'**
   String get guiderStateNotConnected;
 
+  /// Standard, the guider page: the card of the connection
+  ///
+  /// In en, this message translates to:
+  /// **'Could not reach the guider. Check the connection and try again.'**
+  String get guiderCardUnreachable;
+
+  /// Standard, the guider page: the card of the connection
+  ///
+  /// In en, this message translates to:
+  /// **'No guider configured on this server.'**
+  String get guiderCardNone;
+
+  /// Standard, the guider page: row, what the guider does now
+  ///
+  /// In en, this message translates to:
+  /// **'State'**
+  String get guiderCardState;
+
+  /// Standard, the guider page: row, the profile the guider uses
+  ///
+  /// In en, this message translates to:
+  /// **'Profile'**
+  String get guiderCardProfile;
+
   /// Guider state (Simple Mode guider window, guiding strip, full UI guider page and Run tab): the calibration leg; direction is the guider's own word (North, West)
   ///
   /// In en, this message translates to:
@@ -5051,6 +5669,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'your rig hit an error. Support → Logs has the details.'**
   String get errorServer;
+
+  /// Error message: the failure said nothing about itself
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown error'**
+  String get errorUnknown;
 
   /// Error message (every screen), after "Couldn't <action> — "; lower-case start
   ///
@@ -5172,6 +5796,48 @@ abstract class AppLocalizations {
   /// **'Autofocus settings'**
   String get focusAutofocusSettings;
 
+  /// Standard, the focuser page: button that opens the page of that name
+  ///
+  /// In en, this message translates to:
+  /// **'Autofocus settings (Imaging → Autofocus)'**
+  String get focuserPanelAutofocusLink;
+
+  /// Standard, the focuser page: row, on or off; temp. is temperature
+  ///
+  /// In en, this message translates to:
+  /// **'Temp. compensation'**
+  String get focuserPanelTempComp;
+
+  /// Standard, the focuser page: field of a focuser that only knows steps from where it stands
+  ///
+  /// In en, this message translates to:
+  /// **'Steps (±)'**
+  String get focuserPanelSteps;
+
+  /// Standard, the focuser page: the positions the focuser can go to
+  ///
+  /// In en, this message translates to:
+  /// **'Range {min}–{max}'**
+  String focuserPanelRange(int min, int max);
+
+  /// Standard, the focuser page: under focuserPanelSteps
+  ///
+  /// In en, this message translates to:
+  /// **'Relative move (− inward)'**
+  String get focuserPanelRelative;
+
+  /// Standard, the focuser page: checkbox
+  ///
+  /// In en, this message translates to:
+  /// **'Use temperature compensation for this move'**
+  String get focuserPanelUseTempComp;
+
+  /// Standard, the focuser page: Move was pressed with no number in the field
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a target position.'**
+  String get focuserPanelEnterTarget;
+
   /// Full UI Smart Focus: notice after a canceled run; focusCardBackAt may follow it
   ///
   /// In en, this message translates to:
@@ -5225,6 +5891,138 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'LIVE'**
   String get focusBadgeLive;
+
+  /// Imaging, both looks: title of a message; the reason follows
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t start Live View'**
+  String get liveViewFailed;
+
+  /// Standard, Imaging tab, middle of the screen: before the first live picture
+  ///
+  /// In en, this message translates to:
+  /// **'Starting Live View…'**
+  String get liveViewStarting;
+
+  /// Standard, Imaging tab, over the live picture: the last picture failed
+  ///
+  /// In en, this message translates to:
+  /// **'Live View: {reason}'**
+  String liveViewError(String reason);
+
+  /// Take One without a rig, both looks
+  ///
+  /// In en, this message translates to:
+  /// **'Not connected to a server.'**
+  String get captureNoServer;
+
+  /// Take One: the picture did not come in time
+  ///
+  /// In en, this message translates to:
+  /// **'Capture timed out.'**
+  String get captureTimedOut;
+
+  /// Standard, Imaging tab, middle of the screen before the first picture
+  ///
+  /// In en, this message translates to:
+  /// **'No frame yet'**
+  String get viewerNoFrame;
+
+  /// Standard, Imaging tab, under viewerNoFrame
+  ///
+  /// In en, this message translates to:
+  /// **'Take One to capture, or start a sequence in the Sequence tab'**
+  String get viewerNoFrameHint;
+
+  /// Standard, Imaging tab, the exposure timer; subject is the kind of the picture and its filter
+  ///
+  /// In en, this message translates to:
+  /// **'Exposing · {subject}'**
+  String exposureExposing(String subject);
+
+  /// Standard, Imaging tab, the exposure timer; subject is the kind of the picture and its filter
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading · {subject}'**
+  String exposureDownloading(String subject);
+
+  /// Standard, Imaging tab, the exposure timer: the shutter has closed
+  ///
+  /// In en, this message translates to:
+  /// **'Reading out the sensor…'**
+  String get exposureReadingOut;
+
+  /// The exposure timer: kind of a picture taken by autofocus
+  ///
+  /// In en, this message translates to:
+  /// **'Focus probe'**
+  String get exposureFocusProbe;
+
+  /// The exposure timer: kind of a picture taken to find where the telescope points
+  ///
+  /// In en, this message translates to:
+  /// **'Plate solve'**
+  String get exposurePlateSolve;
+
+  /// Standard, Imaging tab, label of a field for seconds
+  ///
+  /// In en, this message translates to:
+  /// **'Exposure (s)'**
+  String get exposureSeconds;
+
+  /// Standard, Imaging tab, button: takes one picture
+  ///
+  /// In en, this message translates to:
+  /// **'Take One'**
+  String get captureTakeOne;
+
+  /// Standard, Imaging tab, label of the choice 1x1, 2x2 and so on; narrow
+  ///
+  /// In en, this message translates to:
+  /// **'Bin'**
+  String get captureBin;
+
+  /// Standard, Imaging tab, the card of a picture on its way
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading frame…'**
+  String get captureDownloading;
+
+  /// Standard, Imaging tab, the card of a picture on its way: it is there
+  ///
+  /// In en, this message translates to:
+  /// **'Frame ready'**
+  String get captureReady;
+
+  /// Standard, Imaging tab, the card of a picture on its way; percent of the exposure time
+  ///
+  /// In en, this message translates to:
+  /// **'Exposing {seconds}s… {percent}%'**
+  String captureExposing(String seconds, String percent);
+
+  /// Standard, Imaging tab, the card of a picture on its way: exposure time left
+  ///
+  /// In en, this message translates to:
+  /// **'~{seconds} s left'**
+  String captureLeft(String seconds);
+
+  /// Standard, Imaging tab, the card of a picture on its way, after captureLeft or captureSoFar: when the picture shows
+  ///
+  /// In en, this message translates to:
+  /// **'ready in ~{seconds} s'**
+  String captureReadyIn(String seconds);
+
+  /// Standard, Imaging tab, the card of a picture on its way: the shutter has closed
+  ///
+  /// In en, this message translates to:
+  /// **'Writing the FITS and registering…'**
+  String get captureWriting;
+
+  /// Standard, Imaging tab, the card of a picture on its way: how long the download takes already
+  ///
+  /// In en, this message translates to:
+  /// **'{seconds} s so far'**
+  String captureSoFar(String seconds);
 
   /// Full UI Smart Focus, Bahtinov mask and guide camera: tag on the last picture (quadro) after a stop. Capitals.
   ///
@@ -7308,6 +8106,114 @@ abstract class AppLocalizations {
   /// **'Choose your camera\'s cooling fan in Settings › Camera so it runs with the cooler.'**
   String get coolingFanAskFullUi;
 
+  /// Standard, the camera page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Sensor type'**
+  String get cameraPanelSensorType;
+
+  /// Standard, the camera page: a color sensor and its Bayer pattern, such as RGGB
+  ///
+  /// In en, this message translates to:
+  /// **'Color ({pattern})'**
+  String cameraPanelColor(String pattern);
+
+  /// Standard, the camera page: a sensor without colors
+  ///
+  /// In en, this message translates to:
+  /// **'Mono'**
+  String get cameraPanelMono;
+
+  /// Standard, the camera page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Gain range'**
+  String get cameraPanelGainRange;
+
+  /// Standard, the camera page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Offset range'**
+  String get cameraPanelOffsetRange;
+
+  /// Standard, the camera page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Max binning'**
+  String get cameraPanelMaxBinning;
+
+  /// Standard, the camera page: over the choices of the driver
+  ///
+  /// In en, this message translates to:
+  /// **'Readout mode'**
+  String get cameraPanelReadoutMode;
+
+  /// Standard, the camera page: a camera without a cooler
+  ///
+  /// In en, this message translates to:
+  /// **'Does not support cooling'**
+  String get coolerNotSupported;
+
+  /// Standard: header over the target temperatures
+  ///
+  /// In en, this message translates to:
+  /// **'Cooling target'**
+  String get coolerTargetHeader;
+
+  /// Standard: over the choices of a target temperature
+  ///
+  /// In en, this message translates to:
+  /// **'Target temperature (°C)'**
+  String get coolerTargetLabel;
+
+  /// Standard: field for a target temperature that is not among the choices
+  ///
+  /// In en, this message translates to:
+  /// **'Custom (°C)'**
+  String get coolerCustom;
+
+  /// Standard: button beside coolerCustom
+  ///
+  /// In en, this message translates to:
+  /// **'Set'**
+  String get coolerSet;
+
+  /// Standard, the camera page: header
+  ///
+  /// In en, this message translates to:
+  /// **'Cooling'**
+  String get coolerHeader;
+
+  /// Standard, the camera page: row, in percent
+  ///
+  /// In en, this message translates to:
+  /// **'Cooler power'**
+  String get coolerPower;
+
+  /// Standard, the camera page: row, the temperature the cooler goes to
+  ///
+  /// In en, this message translates to:
+  /// **'Cooling to'**
+  String get coolerCoolingTo;
+
+  /// Standard: Set was pressed with no number in coolerCustom
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a target temperature.'**
+  String get coolerEnterTarget;
+
+  /// Standard, the camera page: the switch while the camera cools
+  ///
+  /// In en, this message translates to:
+  /// **'Cooling fan (needed while cooling)'**
+  String get coolingFanNeeded;
+
+  /// Standard, the camera page: the fan was switched while another port changes
+  ///
+  /// In en, this message translates to:
+  /// **'Another switch action is in progress.'**
+  String get coolingFanBusy;
+
   /// Cooling fan pill's action: opens the Camera window
   ///
   /// In en, this message translates to:
@@ -7836,6 +8742,48 @@ abstract class AppLocalizations {
   /// **'device #{number}'**
   String switchNumber(int number);
 
+  /// Standard, the Switch page: header, shown in capitals, over ports that cannot be set
+  ///
+  /// In en, this message translates to:
+  /// **'Unavailable'**
+  String get switchUnavailable;
+
+  /// Standard, the Switch page: header, shown in capitals, over volts, amps and the like
+  ///
+  /// In en, this message translates to:
+  /// **'Readings'**
+  String get switchReadings;
+
+  /// Standard, the Switch page: beside the name of a sensor that is plugged in
+  ///
+  /// In en, this message translates to:
+  /// **'Attached'**
+  String get switchAttached;
+
+  /// Standard, the Switch page: beside the name of a sensor that is not plugged in
+  ///
+  /// In en, this message translates to:
+  /// **'Absent'**
+  String get switchAbsent;
+
+  /// Standard, the Switch page: beside an output that cannot be switched off
+  ///
+  /// In en, this message translates to:
+  /// **'Always on'**
+  String get switchAlwaysOn;
+
+  /// Standard, the Switch page: over a slider
+  ///
+  /// In en, this message translates to:
+  /// **'Output'**
+  String get switchOutput;
+
+  /// Standard, the Switch page: before the choices Auto, Manual and Switch
+  ///
+  /// In en, this message translates to:
+  /// **'Mode'**
+  String get switchMode;
+
   /// Standard, Switch page: tooltip
   ///
   /// In en, this message translates to:
@@ -7871,6 +8819,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remove {name}?'**
   String equipmentRemoveTitle(String name);
+
+  /// Standard, a device card: button that opens the list of devices to pick one
+  ///
+  /// In en, this message translates to:
+  /// **'Connect…'**
+  String get equipmentConnect;
+
+  /// A type of device inside a sentence, lower case; device is the type. Also the title of a card whose device has no name
+  ///
+  /// In en, this message translates to:
+  /// **'{device, select, camera{camera} mount{mount} focuser{focuser} filterWheel{filter wheel} rotator{rotator} flatPanel{flat panel} dome{dome} weather{weather station} safetyMonitor{safety monitor} switchDevice{switch} other{device}}'**
+  String equipmentTypeWord(String device);
+
+  /// Both looks, the row of device icons at the top: name of the device; device is the type
+  ///
+  /// In en, this message translates to:
+  /// **'{device, select, camera{Camera} mount{Mount} guider{Guider} focuser{Focuser} filterWheel{Filter Wheel} rotator{Rotator} flatPanel{Flat Panel} switchDevice{Switch} weather{Weather} safetyMonitor{Safety} dome{Dome} other{Device}}'**
+  String equipmentChipName(String device);
+
+  /// Standard, a device page: the card while no device of that type is connected; device is the type
+  ///
+  /// In en, this message translates to:
+  /// **'{device, select, camera{No camera connected.} mount{No mount connected.} focuser{No focuser connected.} filterWheel{No filter wheel connected.} rotator{No rotator connected.} flatPanel{No flat panel connected.} dome{No dome connected.} weather{No weather station connected.} safetyMonitor{No safety monitor connected.} other{No device connected.}}'**
+  String equipmentNone(String device);
+
+  /// Standard, a device page: the rig could not read the connected device; device is the type
+  ///
+  /// In en, this message translates to:
+  /// **'{device, select, camera{Camera read failed} mount{Mount read failed} focuser{Focuser read failed} filterWheel{Filter wheel read failed} rotator{Rotator read failed} flatPanel{Flat panel read failed} other{Device read failed}} — check the device.'**
+  String equipmentReadFailed(String device);
+
+  /// Standard, a device page: switch, the rig connects the device when it starts
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-connect on boot'**
+  String get equipmentAutoConnect;
+
+  /// Standard, a device page: under a value that is changed on another page. The names of the pages are the ones on the screen
+  ///
+  /// In en, this message translates to:
+  /// **'Edit in Settings → Unattended running → When to stop'**
+  String get equipmentEditStopRules;
+
+  /// Standard, the flat panel page: under a value that is changed on another page. The names of the pages are the ones on the screen
+  ///
+  /// In en, this message translates to:
+  /// **'Edit in Settings → Your night → Calibration'**
+  String get equipmentEditCalibration;
+
+  /// Standard, the weather page: when the station was read, in UTC
+  ///
+  /// In en, this message translates to:
+  /// **'Updated: {time}'**
+  String equipmentUpdatedAt(String time);
+
+  /// Standard, the focuser and rotator pages: button beside the position to go to
+  ///
+  /// In en, this message translates to:
+  /// **'Move'**
+  String get equipmentMove;
 
   /// Standard, Switch page: the question before a switch is dropped
   ///
@@ -8783,6 +9791,102 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tracking speed'**
   String get deviceTrackingSpeed;
+
+  /// Standard, the mount page: header over the fields of a go-to
+  ///
+  /// In en, this message translates to:
+  /// **'Manual control'**
+  String get mountPanelManualControl;
+
+  /// Standard, the mount page: row
+  ///
+  /// In en, this message translates to:
+  /// **'RA (Right Ascension)'**
+  String get mountPanelRa;
+
+  /// Standard, the mount page: row
+  ///
+  /// In en, this message translates to:
+  /// **'Dec (Declination)'**
+  String get mountPanelDec;
+
+  /// Standard, the mount page: row, where the last go-to was aimed; RA is right ascension
+  ///
+  /// In en, this message translates to:
+  /// **'Target RA'**
+  String get mountPanelTargetRa;
+
+  /// Standard, the mount page: row, where the last go-to was aimed; Dec is declination
+  ///
+  /// In en, this message translates to:
+  /// **'Target Dec'**
+  String get mountPanelTargetDec;
+
+  /// Standard, the mount page: the mount is on its way
+  ///
+  /// In en, this message translates to:
+  /// **'Slewing…'**
+  String get mountPanelSlewing;
+
+  /// Standard, the mount page: field, right ascension in hours
+  ///
+  /// In en, this message translates to:
+  /// **'RA (h)'**
+  String get mountPanelRaField;
+
+  /// Standard, the mount page: field, declination in degrees
+  ///
+  /// In en, this message translates to:
+  /// **'Dec (°)'**
+  String get mountPanelDecField;
+
+  /// Standard, the mount page: button, the mount goes to the numbers in the fields
+  ///
+  /// In en, this message translates to:
+  /// **'GoTo'**
+  String get mountPanelGoTo;
+
+  /// Standard, the mount page: GoTo with no such numbers in the fields
+  ///
+  /// In en, this message translates to:
+  /// **'Enter RA 0–24 h and Dec −90 to 90°.'**
+  String get mountPanelEnterRaDec;
+
+  /// Standard, the mount page: title of the question before a go-to that stops a run
+  ///
+  /// In en, this message translates to:
+  /// **'A run is in progress'**
+  String get mountPanelRunTitle;
+
+  /// Standard, the mount page: the question under mountPanelRunTitle
+  ///
+  /// In en, this message translates to:
+  /// **'Slewing now stops guiding and pauses the run; it waits for you to resume it afterwards.'**
+  String get mountPanelRunBody;
+
+  /// Standard, the mount page: button that keeps the run as it is, no go-to
+  ///
+  /// In en, this message translates to:
+  /// **'Leave the run'**
+  String get mountPanelLeaveRun;
+
+  /// Standard, the mount page: button that goes there and pauses the run
+  ///
+  /// In en, this message translates to:
+  /// **'Slew anyway'**
+  String get mountPanelSlewAnyway;
+
+  /// Standard, the mount page: in place of the speeds
+  ///
+  /// In en, this message translates to:
+  /// **'This mount reports no manual slew rates.'**
+  String get mountPanelNoRates;
+
+  /// Standard, the mount page: under the arrows
+  ///
+  /// In en, this message translates to:
+  /// **'Hold a direction to move; release to stop. Center stops all motion.'**
+  String get mountPanelPadHint;
 
   /// Tracking speed segment: the stars' rate
   ///
@@ -9990,11 +11094,101 @@ abstract class AppLocalizations {
   /// **'resume the sequence'**
   String get actionResumeSequence;
 
+  /// Error message tail after \"Couldn't \" (friendlyError action); lower-case verb phrase, no period
+  ///
+  /// In en, this message translates to:
+  /// **'change the running plan'**
+  String get actionChangeRunningPlan;
+
   /// Error message tail after "Couldn't " (friendlyError action); lower-case verb phrase, no period
   ///
   /// In en, this message translates to:
   /// **'save that'**
   String get actionSave;
+
+  /// Error message tail after "Couldn't " (friendlyError action); lower-case verb phrase, no period
+  ///
+  /// In en, this message translates to:
+  /// **'change that'**
+  String get actionChangeThat;
+
+  /// A device page: error message tail after "Couldn't "; lower-case verb, no period
+  ///
+  /// In en, this message translates to:
+  /// **'move'**
+  String get actionMoveIt;
+
+  /// A device page: error message tail after "Couldn't "; lower-case verb, no period
+  ///
+  /// In en, this message translates to:
+  /// **'sync'**
+  String get actionSyncIt;
+
+  /// A device page: error message tail after "Couldn't "; lower-case verb, no period
+  ///
+  /// In en, this message translates to:
+  /// **'stop'**
+  String get actionStopIt;
+
+  /// The mount page: error message tail after "Couldn't "; lower-case verb, no period
+  ///
+  /// In en, this message translates to:
+  /// **'park'**
+  String get actionParkIt;
+
+  /// The mount page: error message tail after "Couldn't "; lower-case verb, no period
+  ///
+  /// In en, this message translates to:
+  /// **'unpark'**
+  String get actionUnparkIt;
+
+  /// The mount page: error message tail after "Couldn't "; lower-case verb, no period
+  ///
+  /// In en, this message translates to:
+  /// **'home'**
+  String get actionHomeIt;
+
+  /// The mount page: error message tail after "Couldn't "; lower-case verb, no period
+  ///
+  /// In en, this message translates to:
+  /// **'slew'**
+  String get actionSlewIt;
+
+  /// The mount page, an arrow held: error message tail after "Couldn't "; lower-case verb phrase, no period
+  ///
+  /// In en, this message translates to:
+  /// **'nudge the mount'**
+  String get actionNudgeMount;
+
+  /// The mount page: error message tail after "Couldn't "; lower-case verb phrase, no period
+  ///
+  /// In en, this message translates to:
+  /// **'set tracking'**
+  String get actionSetTracking;
+
+  /// The mount page: error message tail after "Couldn't "; lower-case verb phrase, no period
+  ///
+  /// In en, this message translates to:
+  /// **'set the tracking speed'**
+  String get actionSetTrackingSpeed;
+
+  /// The dome page: error message tail after "Couldn't "; lower-case verb phrase, no period
+  ///
+  /// In en, this message translates to:
+  /// **'set park position'**
+  String get actionSetParkPosition;
+
+  /// The rotator page: error message tail after "Couldn't "; lower-case verb phrase, no period
+  ///
+  /// In en, this message translates to:
+  /// **'set reverse'**
+  String get actionSetReverse;
+
+  /// The camera page: error message tail after "Couldn't "; lower-case verb phrase, no period
+  ///
+  /// In en, this message translates to:
+  /// **'set the fan'**
+  String get actionSetFan;
 
   /// Error message tail after "Couldn't " (friendlyError action); lower-case verb phrase, no period
   ///
@@ -11490,6 +12684,66 @@ abstract class AppLocalizations {
   /// **'Connect equipment'**
   String get checklistConnect;
 
+  /// Standard, the Checklist: under the title checklistConnect
+  ///
+  /// In en, this message translates to:
+  /// **'A session needs at least the mount and the main camera. Use the equipment chips along the top bar to connect; each row below jumps to that device\'s settings.'**
+  String get checklistConnectAbout;
+
+  /// Standard, the Checklist: over checklistGuiderSetUp
+  ///
+  /// In en, this message translates to:
+  /// **'The guider hasn\'t been set up yet — polar alignment and guiding both need it. The wizard walks through camera, optics, mount and darks in a couple of minutes.'**
+  String get checklistGuiderNotSetUp;
+
+  /// Standard, the Checklist: over checklistGuiderAgain
+  ///
+  /// In en, this message translates to:
+  /// **'Polar alignment also needs the guide camera (through the guider).'**
+  String get checklistGuiderNeeded;
+
+  /// Standard, the Checklist: button that opens the wizard of the guider
+  ///
+  /// In en, this message translates to:
+  /// **'Set up the guider…'**
+  String get checklistGuiderSetUp;
+
+  /// Standard, the Checklist: button that opens the wizard of the guider once more
+  ///
+  /// In en, this message translates to:
+  /// **'Re-run guider wizard…'**
+  String get checklistGuiderAgain;
+
+  /// Standard, the Checklist: button that opens the settings page of the guider
+  ///
+  /// In en, this message translates to:
+  /// **'All guider settings…'**
+  String get checklistGuiderSettings;
+
+  /// Standard, the Checklist: beside a device
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting…'**
+  String get checklistConnecting;
+
+  /// Standard, the Checklist: button beside a device that opens its settings page
+  ///
+  /// In en, this message translates to:
+  /// **'Configure…'**
+  String get checklistConfigure;
+
+  /// Standard, the Checklist: under the title checklistCalibration
+  ///
+  /// In en, this message translates to:
+  /// **'Darks, flats and the dark library live in the calibration screen. A good library is reusable across nights — capture when your optical train or camera settings change.'**
+  String get checklistCalibrationPane;
+
+  /// Standard, the Checklist: button that opens the calibration screen
+  ///
+  /// In en, this message translates to:
+  /// **'Open Calibration'**
+  String get checklistOpenCalibration;
+
   /// Standard, Checklist: status line under Connect equipment
   ///
   /// In en, this message translates to:
@@ -12381,7 +13635,7 @@ abstract class AppLocalizations {
   /// Wizard step 1: how to get a GPS fix
   ///
   /// In en, this message translates to:
-  /// **'Tip: plug a USB GPS dongle into this computer and turn on Settings → Site → GPS on this computer. No mount GPS needed.'**
+  /// **'Tip: plug a USB GPS dongle into this computer and turn on Settings → Where you observe → GPS on this computer. No mount GPS needed.'**
   String get wizardBasicsGpsTip;
 
   /// Wizard step 1: GPS result discarded because the user typed meanwhile
@@ -12395,6 +13649,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Filled from {source}.'**
   String wizardBasicsGpsFilled(String source);
+
+  /// Fill from GPS: where the position came from, after wizardBasicsGpsFilled or shellSiteFrom; device is thisDeviceMac or its like
+  ///
+  /// In en, this message translates to:
+  /// **'the GPS dongle on {device}'**
+  String gpsFillDongle(String device);
+
+  /// Fill from GPS: as gpsFillDongle, and the switch for that receiver was turned on. The names of the pages are the ones on the screen
+  ///
+  /// In en, this message translates to:
+  /// **'the GPS dongle on {device} (now enabled in Settings → Where you observe → Time sync)'**
+  String gpsFillDongleEnabled(String device);
+
+  /// Fill from GPS: where the position came from; source is the rig's own word
+  ///
+  /// In en, this message translates to:
+  /// **'the rig\'s last known position (source: {source})'**
+  String gpsFillRigPosition(String source);
+
+  /// Fill from GPS: where the position came from; device is thisDeviceMac or its like
+  ///
+  /// In en, this message translates to:
+  /// **'{device}\'s own location'**
+  String gpsFillOwnLocation(String device);
+
+  /// Fill from GPS failed: the app has no rig; what is gpsFillNoLocation or its like
+  ///
+  /// In en, this message translates to:
+  /// **'No server connected, {what}'**
+  String gpsFillNoServer(String what);
+
+  /// Fill from GPS failed: the rig did not answer; what is gpsFillNoLocation or its like
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read the rig\'s position, {what}'**
+  String gpsFillRigUnread(String what);
+
+  /// Fill from GPS failed: the rig knows no position; what is gpsFillNoLocation or its like
+  ///
+  /// In en, this message translates to:
+  /// **'The rig has no position yet, {what}'**
+  String gpsFillRigNone(String what);
+
+  /// Fill from GPS failed, second half of the sentence; device is thisDeviceMac or its like
+  ///
+  /// In en, this message translates to:
+  /// **'{device} couldn\'t provide a location.'**
+  String gpsFillNoLocation(String device);
+
+  /// Fill from GPS failed, second half of the sentence; device is thisDeviceMac or its like
+  ///
+  /// In en, this message translates to:
+  /// **'{device}\'s location permission is blocked.'**
+  String gpsFillBlocked(String device);
+
+  /// Fill from GPS failed, second half of the sentence; minutes is 11 or more
+  ///
+  /// In en, this message translates to:
+  /// **'{device}\'s location is stale ({minutes} min old), so it was not filled.'**
+  String gpsFillStale(String device, int minutes);
+
+  /// Fill from GPS failed, second half of the sentence; device is thisDeviceMac or its like
+  ///
+  /// In en, this message translates to:
+  /// **'{device} couldn\'t fix a position in time.'**
+  String gpsFillTooSlow(String device);
+
+  /// Fill from GPS failed on a Mac: what to do. The quoted button is wizardBasicsFillGps
+  ///
+  /// In en, this message translates to:
+  /// **'Open System Settings → Privacy & Security → Location Services and allow OpenAstro Ara, then click Fill from GPS again.'**
+  String get gpsFillAllowMac;
+
+  /// Fill from GPS failed on Windows: what to do. The quoted button is wizardBasicsFillGps
+  ///
+  /// In en, this message translates to:
+  /// **'Open Settings → Privacy & security → Location and allow desktop apps to access your location, then click Fill from GPS again.'**
+  String get gpsFillAllowWindows;
+
+  /// Fill from GPS failed on Linux: what to do. The names of the pages are the ones on the screen
+  ///
+  /// In en, this message translates to:
+  /// **'On Linux there is no system location service to fall back on — plug a USB GPS dongle into this computer (Settings → Where you observe → GPS on this computer).'**
+  String get gpsFillAllowLinux;
+
+  /// Fill from GPS failed on Android: what to do. The quoted button is wizardBasicsFillGps
+  ///
+  /// In en, this message translates to:
+  /// **'Open Settings → Apps → OpenAstro Ara → Permissions → Location and allow it while using the app, then tap Fill from GPS again.'**
+  String get gpsFillAllowAndroid;
+
+  /// Fill from GPS failed on an iPhone or iPad: what to do. The quoted button is wizardBasicsFillGps
+  ///
+  /// In en, this message translates to:
+  /// **'Open Settings → Privacy & Security → Location Services → OpenAstro Ara and allow While Using the App, then tap Fill from GPS again.'**
+  String get gpsFillAllowApple;
+
+  /// Fill from GPS failed on a phone or tablet: what to do
+  ///
+  /// In en, this message translates to:
+  /// **'Make sure Location is on and try again with a clear view of the sky.'**
+  String get gpsFillNoFixPhone;
+
+  /// Fill from GPS failed on a computer: what to do. The names of the pages are the ones on the screen
+  ///
+  /// In en, this message translates to:
+  /// **'Desktop location needs a network connection — connect to one, or plug a USB GPS dongle into this computer (Settings → Where you observe → GPS on this computer).'**
+  String get gpsFillNoFixDesktop;
+
+  /// Standard, the page Where you observe, after wizardBasicsGpsFilled: the position is in the fields, not yet on the rig
+  ///
+  /// In en, this message translates to:
+  /// **'Press Save to persist.'**
+  String get gpsFillSave;
 
   /// Wizard step 1: field label
   ///
@@ -16653,7 +18021,7 @@ abstract class AppLocalizations {
   /// Notifications list: how long ago
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, =1{1 minute ago} other{{count} minutes ago}}'**
+  /// **'{count, plural, =0{less than 1 minute ago} =1{1 minute ago} other{{count} minutes ago}}'**
   String noticesMinutesAgo(int count);
 
   /// Notifications list: how long ago
@@ -18113,6 +19481,36 @@ abstract class AppLocalizations {
   /// **'LAST FRAME'**
   String get solveFrameLastFrame;
 
+  /// Standard, Imaging tab, the Solve panel
+  ///
+  /// In en, this message translates to:
+  /// **'Solving with ASTAP…'**
+  String get solvePanelSolving;
+
+  /// Standard, Imaging tab, the Solve panel: a frame is there, not solved yet
+  ///
+  /// In en, this message translates to:
+  /// **'Solve the captured frame for its sky coordinates.'**
+  String get solvePanelReady;
+
+  /// Standard, Imaging tab, the Solve panel: no frame yet
+  ///
+  /// In en, this message translates to:
+  /// **'Capture a frame, then solve it.'**
+  String get solvePanelNoFrame;
+
+  /// Standard, Imaging tab, the Solve panel
+  ///
+  /// In en, this message translates to:
+  /// **'No solution — too few stars or wrong field. Try a longer exposure.'**
+  String get solvePanelNoSolution;
+
+  /// Standard, Imaging tab, the Solve panel: where the frame points, one line
+  ///
+  /// In en, this message translates to:
+  /// **'RA {ra} Dec {dec} Rot {angle} Scale {scale}'**
+  String solvePanelResult(String ra, String dec, String angle, String scale);
+
   /// Simple Mode: screen-reader name of the Guider strip along the bottom; a tap opens the bigger guiding graph
   ///
   /// In en, this message translates to:
@@ -18712,6 +20110,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Undo'**
   String get stepUndo;
+
+  /// Standard, Run tab: message after Delete, with an Undo button; label is the name of the item
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted {label}'**
+  String sequencerDeleted(String label);
+
+  /// Editing a plan that runs, Standard, Run tab: the item, or the place for it, is not after the current one
+  ///
+  /// In en, this message translates to:
+  /// **'Items at or before the running one are locked while it runs.'**
+  String get liveEditLocked;
+
+  /// Editing a plan that runs, Standard, Run tab: the change went to the rig
+  ///
+  /// In en, this message translates to:
+  /// **'Saved. Frames that start now use the new settings.'**
+  String get liveEditSaved;
+
+  /// Editing a plan that runs, Standard, Run tab: keys is one or more names of settings, as the plan file has them
+  ///
+  /// In en, this message translates to:
+  /// **'The plan changed on the rig and an item you edited is gone, so your change to {keys} was not kept.'**
+  String liveEditItemGone(String keys);
+
+  /// Editing a plan that runs, Standard, Run tab: a second change too soon
+  ///
+  /// In en, this message translates to:
+  /// **'Hold on — the previous change is still being applied.'**
+  String get liveEditBusy;
+
+  /// Editing a plan that runs, Standard, Run tab: key is the name of a setting, as the plan file has it
+  ///
+  /// In en, this message translates to:
+  /// **'{key} can\'t be changed while the run is going. Stop the run to change it.'**
+  String liveEditFixedValue(String key);
+
+  /// Editing a plan that runs, Standard, Run tab: edits from before the run started
+  ///
+  /// In en, this message translates to:
+  /// **'Your unsaved changes add, remove or move items, and the running plan can\'t take them. Undo them, then try again.'**
+  String get liveEditUnsavedLayout;
+
+  /// Editing a plan that runs, Standard, Run tab: a change of the structure is refused
+  ///
+  /// In en, this message translates to:
+  /// **'While the run is going you can change settings and add, remove or reorder upcoming items. Adding or removing a loop rule or trigger needs the run to finish.'**
+  String get liveEditStructure;
+
+  /// Editing a plan that runs, Standard, Run tab: the place for a new item is in the past
+  ///
+  /// In en, this message translates to:
+  /// **'That spot has already run — add after the current item.'**
+  String get liveEditSpotPassed;
+
+  /// Editing a plan that runs, Standard, Run tab: the item cannot be removed. Skip is the name of the button on the screen, in English
+  ///
+  /// In en, this message translates to:
+  /// **'That item has already started — use Skip to drop the current one, or wait for it to finish.'**
+  String get liveEditItemStarted;
+
+  /// Editing a plan that runs, Standard, Run tab: an item was dragged to another group
+  ///
+  /// In en, this message translates to:
+  /// **'While running, items can be reordered within their group — moving into a different group needs the run to finish.'**
+  String get liveEditOtherGroup;
 
   /// Checklist Guiding step: what it set on its own, and what it found
   ///

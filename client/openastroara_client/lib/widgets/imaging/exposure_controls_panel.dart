@@ -51,12 +51,12 @@ class ExposureControlsPanel extends ConsumerWidget {
         EquipmentConnectionState.connected;
     final frameType = DropdownButtonFormField<FrameKind>(
       initialValue: params.frameKind,
-      decoration: const InputDecoration(labelText: 'Frame type'),
-      items: const [
-        DropdownMenuItem(value: FrameKind.light, child: Text('Light')),
-        DropdownMenuItem(value: FrameKind.dark, child: Text('Dark')),
-        DropdownMenuItem(value: FrameKind.bias, child: Text('Bias')),
-        DropdownMenuItem(value: FrameKind.flat, child: Text('Flat')),
+      decoration: InputDecoration(labelText: context.l10n.wizardReviewRowFrameType),
+      items: [
+        DropdownMenuItem(value: FrameKind.light, child: Text(context.l10n.wizardReviewFrameLight)),
+        DropdownMenuItem(value: FrameKind.dark, child: Text(context.l10n.wizardReviewFrameDark)),
+        DropdownMenuItem(value: FrameKind.bias, child: Text(context.l10n.wizardReviewFrameBias)),
+        DropdownMenuItem(value: FrameKind.flat, child: Text(context.l10n.wizardReviewFrameFlat)),
       ],
       onChanged: (k) {
         if (k != null) ctrl.setFrameKind(k);
@@ -81,14 +81,14 @@ class ExposureControlsPanel extends ConsumerWidget {
         children: [
           pair(
             DurationSecondsField(
-              label: 'Exposure (s)',
+              label: context.l10n.exposureSeconds,
               value: params.exposure,
               minSeconds: exposureCaps?.minExposureSec ?? 0,
               maxSeconds: exposureCaps?.maxExposureSec ?? 0,
               onChanged: ctrl.setExposure,
             ),
             IntField(
-              label: 'Gain',
+              label: context.l10n.deviceGain,
               value: params.gain,
               min: 0,
               max: 1000,
@@ -98,7 +98,7 @@ class ExposureControlsPanel extends ConsumerWidget {
           const SizedBox(height: 6),
           pair(
             IntField(
-              label: 'Offset',
+              label: context.l10n.previewOffset,
               value: params.offset,
               min: 0,
               max: 200,
@@ -131,11 +131,11 @@ class ExposureControlsPanel extends ConsumerWidget {
                 child: FilledButton.icon(
                   onPressed: onTakeOne,
                   icon: const Icon(Icons.camera_alt),
-                  label: const Text('Take One'),
+                  label: Text(context.l10n.captureTakeOne),
                 ),
               ),
               const SizedBox(width: 10),
-              Text('Live', style: Theme.of(context).textTheme.bodySmall),
+              Text(context.l10n.appShellTabLive, style: Theme.of(context).textTheme.bodySmall),
               const SizedBox(width: 2),
               Switch(value: liveViewOn, onChanged: onLiveViewToggle),
             ],
@@ -373,10 +373,10 @@ class _BinDropdown extends ConsumerWidget {
       // new items list (the exactly-one-item-per-value crash).
       key: ValueKey('bin-$lo-$hi'),
       initialValue: shown,
-      decoration: const InputDecoration(labelText: 'Bin'),
+      decoration: InputDecoration(labelText: context.l10n.captureBin),
       items: [
         for (var b = lo; b <= hi; b++)
-          DropdownMenuItem(value: b, child: Text('${b}x$b')),
+          DropdownMenuItem(value: b, child: Text('${b}x$b')), // l10n-ok
       ],
       onChanged: (v) {
         if (v != null) onChanged(v);

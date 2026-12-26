@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import '../../util/friendly_error.dart';
 import '../../l10n/l10n.dart';
 
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -38,25 +39,8 @@ import '../../widgets/adaptive_dialog.dart';
 import '../../widgets/adaptive_controls.dart';
 import '../../widgets/page_with_stop.dart';
 
-const _monthNames = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
-String _friendlyDate(DateTime utc) {
-  final d = utc.toLocal();
-  return '${_monthNames[d.month - 1]} ${d.day}, ${d.year}';
-}
+String _friendlyDate(AppLocalizations l, DateTime utc) =>
+    DateFormat.yMMMd(l.localeName).format(utc.toLocal());
 
 /// The sessions that show every frame on a phone held sideways; the others
 /// show their first row.
@@ -167,7 +151,7 @@ class ImageLibraryScreen extends ConsumerWidget {
             );
           }
           final sideways = phonePageSideways(context);
-          final groups = _groupSessions(visible, grouping);
+          final groups = _groupSessions(context.l10n, visible, grouping);
           return Column(
             children: [
               Expanded(
@@ -236,6 +220,7 @@ class ImageLibraryScreen extends ConsumerWidget {
   /// Apply the active grouping. Each group's sessions sort newest-first
   /// (matches NINA's UX).
   List<_SessionGroup> _groupSessions(
+    AppLocalizations l,
     List<LibrarySession> sessions,
     LibraryGrouping grouping,
   ) {
@@ -254,10 +239,11 @@ class ImageLibraryScreen extends ConsumerWidget {
             .toList();
       case LibraryGrouping.byDate:
         final byMonth = <String, List<LibrarySession>>{};
+        final months = DateFormat.yMMM(l.localeName);
         for (final s in sorted) {
           final d = s.sessionStartUtc.toLocal();
           byMonth
-              .putIfAbsent('${_monthNames[d.month - 1]} ${d.year}', () => [])
+              .putIfAbsent(months.format(d), () => [])
               .add(s);
         }
         return byMonth.entries
@@ -779,7 +765,7 @@ class _SessionHeader extends ConsumerWidget {
     final filters = session.filtersUsed.join(' · ');
     final sideways = across != null;
     final facts = [
-      _friendlyDate(session.sessionStartUtc),
+      _friendlyDate(context.l10n, session.sessionStartUtc),
       // Sideways the button beside it says how many.
       if (!sideways) '${session.lightFrames} lights',
       if (session.calibrationFrames > 0)
@@ -978,7 +964,7 @@ class _SessionHeader extends ConsumerWidget {
         title: Text(l.libraryDeleteAllTitle(ids.length, name)),
         content: Text(
           [
-            l.libraryDeleteAllStarted(_friendlyDate(session.sessionStartUtc)),
+            l.libraryDeleteAllStarted(_friendlyDate(context.l10n, session.sessionStartUtc)),
             if (several)
               l.libraryDeleteAllTargets(
                 targets.where((t) => t.isNotEmpty).join(', '),

@@ -1885,7 +1885,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                 label: l10n.planSeconds,
                 options: [
                   for (final s in sideSeconds(lengths.single))
-                    (s, sideSecondsText(s), sideSecondsText(s)),
+                    (s, sideSecondsText(l10n, s), sideSecondsText(l10n, s)),
                 ],
                 selected: lengths.single,
                 onPick: (s) {
@@ -1896,7 +1896,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
               )
             else
               unlike(l10n.planSeconds, [
-                for (final s in steps) sideSecondsText(s.exposureSeconds),
+                for (final s in steps) sideSecondsText(l10n, s.exposureSeconds),
               ]),
             if (counts.length == 1)
               Padding(
@@ -2077,7 +2077,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                                 selHours <= 0
                                     ? l10n.planNotAbove30
                                     : l10n.bestHoursLeft(
-                                        selHours.toStringAsFixed(1),
+                                        l10n.decimal(selHours, 1),
                                       ),
                             ].join(' · '),
                             style: kSimpleUnit.copyWith(
@@ -2832,7 +2832,7 @@ class _TargetCard extends StatelessWidget {
       if (hours != null)
         hours <= 0
             ? l.planNotAbove30
-            : l.planHoursLeft(hours.toStringAsFixed(1)),
+            : l.planHoursLeft(l.decimal(hours, 1)),
     ].join(' · ');
     return KeyedSubtree(
       key: const Key('simple-run-target-card'),
@@ -2907,7 +2907,7 @@ class _QueueList extends ConsumerWidget {
           : t.steps.length == 1
           ? l10n.nightPlanFrames(
               total,
-              '${sideSecondsText(t.steps.single.exposureSeconds)} s',
+              '${sideSecondsText(l10n, t.steps.single.exposureSeconds)} s',
             )
           : l10n.planFrameCount(total),
       if (filters.isNotEmpty) filters,
@@ -3919,7 +3919,7 @@ class _SideRunState extends ConsumerState<_SideRun> {
                         if (step != null && step.filterName.isNotEmpty)
                           step.filterName,
                         if (step != null)
-                          '${sideSecondsText(step.exposureSeconds)} s',
+                          '${sideSecondsText(l10n, step.exposureSeconds)} s',
                       ].join(' · '),
                       key: const Key('simple-run-progress'),
                       style: kSimpleText,
@@ -4158,7 +4158,7 @@ class SimplePlanAbout extends ConsumerWidget {
       return Text(
         rms == null || state.isEmpty
             ? state
-            : l10n.planRunningGuiding(state, '${rms.toStringAsFixed(2)}″'),
+            : l10n.planRunningGuiding(state, '${l10n.decimal(rms, 2)}″'),
       );
     }
     // The full UI asks before Run; here it only warns (a permanent pier or a
@@ -4410,7 +4410,7 @@ class SimpleSuggestion extends StatelessWidget {
     final o = hit.dso;
     final detail = [
       if (o.magnitude != null)
-        context.l10n.planMagnitude(o.magnitude!.toStringAsFixed(1)),
+        context.l10n.planMagnitude(context.l10n.decimal(o.magnitude!, 1)),
     ].join(' · ');
     return InkWell(
       borderRadius: BorderRadius.circular(AraRadius.container),

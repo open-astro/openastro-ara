@@ -42,3 +42,11 @@ extension L10nNumbers on AppLocalizations {
   String decimalSign(String number) =>
       number.replaceFirst('.', NumberFormat.decimalPattern(localeName).symbols.DECIMAL_SEP);
 }
+
+extension L10nMoon on AppLocalizations {
+  /// The words for a phase of `moonPhase`, such as 'waxing crescent'.
+  String moonPhaseWords(String phaseName) {
+    final [first, last] = phaseName.split(' ');
+    return deviceMoonPhase('$first${last[0].toUpperCase()}${last.substring(1)}');
+  }
+}

@@ -8461,8 +8461,8 @@ void main() {
     expect(simpleFree(en, 412 * 1073741824), '412 GB free');
     expect(simpleFree(en, 1536 * 1048576), '1.5 GB free');
     expect(simpleFree(en, null), 'Unplugged');
-    expect(simpleMemory(512 * 1048576), '512 MB');
-    expect(simpleMemory(1536 * 1048576), '1.5 GB');
+    expect(simpleMemory(_en, 512 * 1048576), '512 MB');
+    expect(simpleMemory(_en, 1536 * 1048576), '1.5 GB');
   });
 
   test('Simple search finds Stop before meridian in the Mount section, only when a mount is there (#1589)', () {

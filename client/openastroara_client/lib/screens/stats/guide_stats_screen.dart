@@ -767,9 +767,10 @@ class _Figures {
 
   GuideLogStats get _s => view.stats;
 
-  static String _two(double v, bool sign) {
-    final text = v.abs().toStringAsFixed(2);
-    if (double.parse(text) == 0 || !sign && v >= 0) return text;
+  String _two(double v, bool sign) {
+    final plain = v.abs().toStringAsFixed(2); // l10n-ok
+    final text = l10n.decimalSign(plain);
+    if (double.parse(plain) == 0 || !sign && v >= 0) return text;
     return '${v < 0 ? '−' : '+'}$text';
   }
 
@@ -813,7 +814,10 @@ class _Figures {
         key: const Key('guide-stats-drift'),
       ),
       PhoneStat(
-        _s.raOscIndex?.toStringAsFixed(2) ?? '–',
+        switch (_s.raOscIndex) {
+          final i? => l10n.decimal(i, 2),
+          null => '–',
+        },
         [
           l10n.guideStatsRaOscillation,
           if (_swings case final swings?)
@@ -866,7 +870,7 @@ class _Figures {
         l10n.guideStatsOscIndex,
         [
           if (_s.raOscIndex case final i?)
-            (i.toStringAsFixed(2), null)
+            (l10n.decimal(i, 2), null)
           else
             null,
           null,

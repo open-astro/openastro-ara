@@ -21,6 +21,8 @@ import 'package:openastroara/widgets/focus/focusing_pane.dart';
 import 'package:openastroara/widgets/imaging/polar_align_panel.dart';
 
 import '../../support/phd2_section.dart';
+import '../../support/real_fonts.dart';
+import '../../support/screen_words.dart';
 import '../../support/settings_values.dart';
 
 /// Overridable live-state stub — same shape the polar align panel tests use.
@@ -126,7 +128,64 @@ class _Facts extends Notifier<RigSetupFacts?> {
 
 final _facts = NotifierProvider<_Facts, RigSetupFacts?>(_Facts.new);
 
+/// The right-hand side of the Checklist at [step].
+Future<void> _open(WidgetTester t, SetupStep step) async {
+  ProviderScope.containerOf(t.element(find.byType(SetupTab))).read(setupStepProvider.notifier).select(step);
+  await t.pump();
+  await t.pump(const Duration(seconds: 1));
+}
+
 void main() {
+  testWidgets('no line of the Checklist stays English in Brazilian Portuguese (#1751)', (t) async {
+    t.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1400, 1000);
+    addTearDown(t.view.reset);
+    final left = <String, Set<String>>{};
+    for (final configured in [false, true]) {
+      final lines = <Locale, Map<SetupStep, Set<String>>>{};
+      for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
+        await t.pumpWidget(const SizedBox());
+        await t.pumpWidget(_harness(locale: locale, guiderConfigured: configured));
+        for (final step in SetupStep.values) {
+          await _open(t, step);
+          (lines[locale] ??= {})[step] = linesIn(find.byType(SetupTab));
+        }
+      }
+      for (final step in SetupStep.values) {
+        final still = leftEnglish(lines[const Locale('en')]![step]!, lines[const Locale('pt', 'BR')]![step]!,
+            shared: {'Smart Focus'});
+        if (still.isNotEmpty) left['$step, configured: $configured'] = still;
+      }
+    }
+    expect(left, isEmpty);
+  });
+
+  group('the Checklist fits a narrow window', () {
+    setUpAll(loadRealFonts);
+    for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
+      for (final text in [1.0, 2.0]) {
+        testWidgets('$locale, text x$text (#1751)', (t) async {
+          t.view
+            ..devicePixelRatio = 1
+            ..physicalSize = const Size(360, 800);
+          t.platformDispatcher.textScaleFactorTestValue = text;
+          addTearDown(t.view.reset);
+          addTearDown(t.platformDispatcher.clearAllTestValues);
+          await t.pumpWidget(_harness(locale: locale));
+          await _open(t, SetupStep.connect);
+          // A row that does not fit fails the test by itself.
+          final l10n = lookupAppLocalizations(locale);
+          final button = find.widgetWithText(TextButton, l10n.checklistConfigure).first;
+          await t.ensureVisible(button);
+          await t.pump();
+          expect(button.hitTestable(), findsOneWidget);
+          expect(find.text(l10n.checklistConnect).hitTestable(), findsWidgets, reason: 'the list keeps its place');
+        });
+      }
+    }
+  });
+
   testWidgets('Standard: the Checklist heads with what the rig still needs, until all is done', (t) async {
     await t.pumpWidget(_harness(more: [
       rigSetupFactsProvider.overrideWith((ref) => ref.watch(_facts)),

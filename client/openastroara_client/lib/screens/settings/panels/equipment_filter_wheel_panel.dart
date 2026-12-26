@@ -65,12 +65,12 @@ class EquipmentFilterWheelPanel extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const SettingsSectionHeader('Connection'),
+        SettingsSectionHeader(context.l10n.wizardReviewSecConnection),
         EquipmentConnectionCard<FilterWheelStatus>(
           status: status,
           deviceType: EquipmentDeviceType.filterWheel,
-          deviceTypeLabel: 'filter wheel',
-          emptyLabel: 'No filter wheel connected.',
+          deviceTypeLabel: context.l10n.equipmentTypeWord('filterWheel'),
+          emptyLabel: context.l10n.equipmentNone('filterWheel'),
           onConnect: notifier.connect,
           onDisconnect: notifier.disconnect,
           onReconnect: notifier.reconnect,
@@ -96,14 +96,14 @@ class EquipmentFilterWheelPanel extends ConsumerWidget {
           // Nothing to park on a wheel you turn by hand.
           if (!manual)
             SettingsSwitchRow(
-              label: 'Park on slot 0 on first connect',
+              label: context.l10n.wheelPanelHomeOnConnect,
               helpKey: 'eq.filterwheel.home_on_first_connect',
               value: policy.homeOnFirstConnect,
               onChanged: (v) =>
                   _autoSave(context, () => policyN.setHomeOnFirstConnect(v)),
             ),
           SettingsSwitchRow(
-            label: 'Move the focuser by each filter\'s offset',
+            label: context.l10n.wheelPanelUseOffsets,
             helpKey: 'eq.filterwheel.use_focus_offsets',
             value: policy.useFilterWheelOffsets,
             onChanged: (v) =>
@@ -121,8 +121,8 @@ class EquipmentFilterWheelPanel extends ConsumerWidget {
         if (showSlotLabels) ...[
           SettingsSectionHeader(
             manual
-                ? 'Filters (manual filter wheel)'
-                : 'Slot labels (for sequences)',
+                ? context.l10n.wheelPanelManualFilters
+                : context.l10n.wheelPanelSlotLabels,
           ),
           if (labels == null)
             SectionNotLoaded(
@@ -138,7 +138,7 @@ class EquipmentFilterWheelPanel extends ConsumerWidget {
               ),
             for (var slot = 1; slot <= labels.slotCount; slot++)
               EditableTextRow(
-                label: 'Slot $slot',
+                label: context.l10n.deviceSlot(slot),
                 helpKey: slot == 1
                     ? (manual
                           ? 'eq.filterwheel.manual_filters'
@@ -154,7 +154,7 @@ class EquipmentFilterWheelPanel extends ConsumerWidget {
                   labelsN.setLabel(slot, s);
                   unawaited(_persistLabels(context, ref));
                 },
-                hint: 'Empty = unused',
+                hint: context.l10n.wheelPanelEmptyUnused,
               ),
           ],
         ],
@@ -220,18 +220,19 @@ class _FilterWheelBodyState extends ConsumerState<_FilterWheelBody> {
   Widget build(BuildContext context) {
     ref.listen(filterWheelCommandProvider, _onCommand);
     final command = ref.watch(filterWheelCommandProvider);
+    final l10n = context.l10n;
 
     final status = widget.status;
-    if (status.isConnecting) return const Text('Reading…');
+    if (status.isConnecting) return Text(context.l10n.domePanelReadingSettings);
     if (status.manual && status.isConnected) {
       return ManualFilterWheelBody(status: status);
     }
     if (status.connectionState == EquipmentConnectionState.error) {
-      return const Row(
+      return Row(
         children: [
-          Icon(Icons.error_outline, color: AraColors.accentError, size: 20),
-          SizedBox(width: 8),
-          Expanded(child: Text('Filter wheel read failed — check the device.')),
+          const Icon(Icons.error_outline, color: AraColors.accentError, size: 20),
+          const SizedBox(width: 8),
+          Expanded(child: Text(context.l10n.equipmentReadFailed('filterWheel'))),
         ],
       );
     }
@@ -241,17 +242,21 @@ class _FilterWheelBodyState extends ConsumerState<_FilterWheelBody> {
         : null;
     final busy = status.isMoving || pending != null;
     final currentText = pending != null
-        ? 'Changing…'
+        ? l10n.wheelPanelChanging
         : (current != null
-            ? '${current.name.isEmpty ? 'Slot ${current.position}' : current.name} '
-                  '(slot ${current.position})'
-            : (status.isMoving ? 'Changing…' : '—'));
+            ? l10n.wheelPanelCurrentSlot(
+                current.name.isEmpty
+                    ? l10n.deviceSlot(current.position)
+                    : current.name,
+                current.position,
+              )
+            : (status.isMoving ? l10n.wheelPanelChanging : '—'));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            const Expanded(child: Text('Current filter')),
+            Expanded(child: Text(l10n.wheelPanelCurrentFilter)),
             if (pending != null || status.isMoving)
               const Padding(
                 padding: EdgeInsets.only(right: 6),
@@ -266,7 +271,7 @@ class _FilterWheelBodyState extends ConsumerState<_FilterWheelBody> {
         ),
         const Divider(height: 20, color: AraColors.border),
         if (status.slots.isEmpty)
-          const Text('This filter wheel reports no slots.')
+          Text(l10n.wheelPanelNoSlots)
         else
           // Focus offsets are only meaningful when the driver actually reports
           // them; most wheels (e.g. ZWO EFW) report 0 for every slot, so hide the
@@ -314,7 +319,9 @@ class _SlotRow extends StatelessWidget {
     ).textTheme.bodySmall?.copyWith(color: AraColors.textSecondary);
     // Same empty-name fallback the "Current filter" header uses, so an unnamed
     // slot reads consistently in both places.
-    final name = slot.name.isEmpty ? 'Slot ${slot.position}' : slot.name;
+    final name = slot.name.isEmpty
+        ? context.l10n.deviceSlot(slot.position)
+        : slot.name;
     final selectable = !busy && !isCurrent;
     // transparent (not null): Material's canvas default would paint the
     // theme's canvasColor (#1A1A1A) instead of blending into the card's
@@ -349,7 +356,7 @@ class _SlotRow extends StatelessWidget {
               if (showOffset)
                 Padding(
                   padding: const EdgeInsets.only(right: 12),
-                  child: Text('focus offset ${slot.focusOffset}',
+                  child: Text(context.l10n.wheelPanelFocusOffset(slot.focusOffset),
                       style: secondary),
                 ),
               // Trailing affordance: spinner on the pending row, green check
@@ -463,7 +470,7 @@ class _FocusOffsetsSection extends ConsumerWidget {
     final theme = Theme.of(context).textTheme;
     final dim = theme.bodySmall?.copyWith(color: AraColors.textSecondary);
     String rowValue(FilterOffsetRow r) => r.isMeasured
-        ? '${simpleSigned(r.offset!)} · ${l.focusFitR2} ${r.rSquared?.toStringAsFixed(2) ?? '–'}'
+        ? '${simpleSigned(r.offset!)} · ${l.focusFitR2} ${r.rSquared == null ? '–' : l.decimal(r.rSquared!, 2)}'
             ' · ${l.focusOffsetsColPrevious} ${simpleSigned(r.previousOffset)}'
         : r.isFailed
             ? '${l.focusOffsetsRowFailed}${r.failureReason == null ? '' : ': ${r.failureReason}'}'

@@ -6173,7 +6173,7 @@ class _ThisRig extends ConsumerWidget {
 
   /// A pixel size, or Not set.
   static String _micrometres(AppLocalizations l10n, double um) =>
-      um > 0 ? '${um.toStringAsFixed(2)} µm' : l10n.shellNotSet;
+      um > 0 ? '${l10n.decimal(um, 2)} µm' : l10n.shellNotSet;
 
   /// A sensor size in pixels, or null while the rig has none.
   static String? _sensor(OpticsSettings o) =>
@@ -6771,7 +6771,7 @@ class _ThisRig extends ConsumerWidget {
     final language = appLanguages
         .where((l) => l.$2 == ref.watch(appLocaleProvider))
         .firstOrNull;
-    String degrees(double v) => '${v.toStringAsFixed(1).replaceFirst('-', '−')}°';
+    String degrees(double v) => '${l10n.decimal(v, 1).replaceFirst('-', '−')}°';
     Widget row(String id, String label, String? value, List<Widget> inside) =>
         _InPlaceRow(
           id: id,
@@ -7047,7 +7047,7 @@ class _RigWheelRow extends StatefulWidget {
       id: id,
       label: label,
       text:
-          '${value.abs().toStringAsFixed(4)}° ${value < 0 ? hemi[1] : hemi[0]}',
+          '${l10n.decimal(value.abs(), 4)}° ${value < 0 ? hemi[1] : hemi[0]}',
       columns: [hemi, ...List.filled(degDigits + 4, _kDigits)],
       initial: [
         value < 0 ? 1 : 0,

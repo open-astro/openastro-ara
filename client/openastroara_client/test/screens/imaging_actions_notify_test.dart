@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/screens/imaging_actions.dart';
 import 'package:openastroara/services/simple_mode_prefs_service.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
@@ -16,7 +18,7 @@ class _Prefs extends SimpleModePrefsService {
   Future<void> save(bool enabled) async {}
 }
 
-Future<ProviderContainer> _pump(WidgetTester tester, {required bool simple}) async {
+Future<ProviderContainer> _pump(WidgetTester tester, {required bool simple, Locale? locale}) async {
   final c = ProviderContainer(overrides: [
     simpleModePrefsProvider.overrideWithValue(_Prefs(simple)),
     // Simple Mode shows only with the Experimental switch on too.
@@ -28,6 +30,9 @@ Future<ProviderContainer> _pump(WidgetTester tester, {required bool simple}) asy
   await tester.pumpWidget(UncontrolledProviderScope(
     container: c,
     child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
         body: Consumer(
           builder: (context, ref, _) => TextButton(
@@ -42,6 +47,21 @@ Future<ProviderContainer> _pump(WidgetTester tester, {required bool simple}) asy
 }
 
 void main() {
+  for (final simple in [true, false]) {
+    testWidgets('Take One with no rig answers in Brazilian Portuguese, ${simple ? 'Simple' : 'Standard'} (#1751)',
+        (tester) async {
+      final c = await _pump(tester, simple: simple, locale: const Locale('pt', 'BR'));
+      await tester.tap(find.text('Take One'));
+      await tester.pump(const Duration(milliseconds: 10));
+      const says = 'Sem conexão com um servidor.';
+      if (simple) {
+        expect(c.read(simpleMessagesProvider).single.title, says);
+      } else {
+        expect(find.text(says), findsOneWidget);
+      }
+    });
+  }
+
   // No server saved in a test: Take One can't go anywhere.
   testWidgets('Take One with no rig: an error pill in Simple Mode', (tester) async {
     final c = await _pump(tester, simple: true);

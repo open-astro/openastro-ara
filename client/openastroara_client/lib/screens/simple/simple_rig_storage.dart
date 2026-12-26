@@ -118,11 +118,11 @@ class _SimpleStorageBlockState extends ConsumerState<SimpleStorageBlock> {
     }
   }
 
-  static String _size(int bytes) {
+  static String _size(AppLocalizations l10n, int bytes) {
     final gb = bytes / (1000 * 1000 * 1000);
     return gb >= 1000
-        ? '${(gb / 1000).toStringAsFixed(2)} TB'
-        : '${gb.toStringAsFixed(gb >= 10 ? 0 : 1)} GB';
+        ? '${l10n.decimal(gb / 1000, 2)} TB'
+        : '${l10n.decimal(gb, gb >= 10 ? 0 : 1)} GB';
   }
 
   @override
@@ -191,7 +191,7 @@ class _SimpleStorageBlockState extends ConsumerState<SimpleStorageBlock> {
             ),
           ),
           Text(
-            l10n.shellStorageFreeOf(_size(free), _size(total)),
+            l10n.shellStorageFreeOf(_size(l10n, free), _size(l10n, total)),
             style: kSimpleText,
           ),
         ],

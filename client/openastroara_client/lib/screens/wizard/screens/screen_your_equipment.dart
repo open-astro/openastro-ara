@@ -1100,7 +1100,7 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
     final t = widget.draft.telescope;
     final fl = t.effectiveFocalLengthMm;
     if (fl == null || fl <= 0) {
-      return l.wizardReducerNote(formatReducer(_quickPicks.first));
+      return l.wizardReducerNote(l.decimalSign(formatReducer(_quickPicks.first)));
     }
     final c = widget.draft.camera;
     final h = fieldOfViewHeightDeg(
@@ -1131,9 +1131,9 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
     _report(false);
     if (v != null && v > 0 && (v < _minFactor || v > _maxFactor)) {
       setState(() => _rangeError = context.l10n.wizardReducerRange(
-          formatReducer(_minFactor),
-          formatReducer(_maxFactor),
-          formatReducer(widget.draft.telescope.reducerFactor ?? 1)));
+          context.l10n.decimalSign(formatReducer(_minFactor)),
+          context.l10n.decimalSign(formatReducer(_maxFactor)),
+          context.l10n.decimalSign(formatReducer(widget.draft.telescope.reducerFactor ?? 1))));
       return;
     }
     setState(() {
@@ -1173,7 +1173,7 @@ class _ReducerFieldState extends ConsumerState<_ReducerField> {
             for (final f in _quickPicks)
               ChoiceChip(
                 key: ValueKey('details-mount-reducer-$f'),
-                label: Text('${formatReducer(f)}×'),
+                label: Text('${context.l10n.decimalSign(formatReducer(f))}×'),
                 selected: current != null && (current - f).abs() < 1e-9,
                 onSelected: (_) {
                   _ctl.text = formatReducer(f);

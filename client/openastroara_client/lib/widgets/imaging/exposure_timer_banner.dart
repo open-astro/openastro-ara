@@ -5,6 +5,7 @@ import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../state/imaging/exposure_activity_state.dart';
 import '../../theme/ara_colors.dart';
 import '../adaptive_controls.dart';
@@ -51,10 +52,11 @@ class _ExposureTimerBannerState extends ConsumerState<ExposureTimerBanner> {
     _syncTick(activity != null);
     if (activity == null) return const SizedBox.shrink();
     final now = clock.now();
+    final l10n = context.l10n;
     final downloading = activity.isDownloading(now);
     final subject = activity.filterName == null
-        ? activity.kindLabel
-        : '${activity.kindLabel} · ${activity.filterName}';
+        ? activity.kindLabel(l10n)
+        : '${activity.kindLabel(l10n)} · ${activity.filterName}';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
@@ -83,8 +85,8 @@ class _ExposureTimerBannerState extends ConsumerState<ExposureTimerBanner> {
               Expanded(
                 child: Text(
                   downloading
-                      ? 'Downloading · $subject'
-                      : 'Exposing · $subject',
+                      ? l10n.exposureDownloading(subject)
+                      : l10n.exposureExposing(subject),
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -94,7 +96,7 @@ class _ExposureTimerBannerState extends ConsumerState<ExposureTimerBanner> {
               ),
               const SizedBox(width: 12),
               Text(
-                formatExposureClock(activity.elapsed(now), activity.exposure),
+                formatExposureClock(l10n, activity.elapsed(now), activity.exposure),
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
@@ -110,8 +112,10 @@ class _ExposureTimerBannerState extends ConsumerState<ExposureTimerBanner> {
             padding: const EdgeInsets.only(top: 2),
             child: Text(
               downloading
-                  ? 'Reading out the sensor…'
-                  : '${formatRemaining(activity.remaining(now))} left',
+                  ? l10n.exposureReadingOut
+                  : l10n.guideAssistantLeft(
+                      formatRemaining(l10n, activity.remaining(now)),
+                    ),
               style: const TextStyle(
                 fontSize: 12,
                 color: AraColors.textSecondary,
@@ -140,23 +144,23 @@ class _ExposureTimerBannerState extends ConsumerState<ExposureTimerBanner> {
 /// `m:ss / m:ss`; shorter ones as seconds with a decimal (`4.2 / 10 s`) so a
 /// 3 s focus probe still visibly moves. Elapsed is clamped to the total — the
 /// download phase keeps showing the full exposure, never `12 / 10 s`.
-String formatExposureClock(Duration elapsed, Duration total) {
+String formatExposureClock(AppLocalizations l10n, Duration elapsed, Duration total) {
   final e = elapsed > total ? total : elapsed;
   if (total.inSeconds >= 60) {
     return '${_mmss(e)} / ${_mmss(total)}';
   }
   final totalSec = total.inMilliseconds / 1000.0;
   final totalText = totalSec == totalSec.roundToDouble()
-      ? totalSec.toStringAsFixed(0)
-      : totalSec.toStringAsFixed(1);
-  return '${(e.inMilliseconds / 1000.0).toStringAsFixed(1)} / $totalText s';
+      ? l10n.decimal(totalSec, 0)
+      : l10n.decimal(totalSec, 1);
+  return '${l10n.decimal(e.inMilliseconds / 1000.0, 1)} / $totalText s';
 }
 
 /// Time left in the exposure: `m:ss` from a minute up, else seconds with a
 /// decimal — the countdown a user watches during a sub.
-String formatRemaining(Duration remaining) {
+String formatRemaining(AppLocalizations l10n, Duration remaining) {
   if (remaining.inSeconds >= 60) return _mmss(remaining);
-  return '${(remaining.inMilliseconds / 1000.0).toStringAsFixed(1)} s';
+  return '${l10n.decimal(remaining.inMilliseconds / 1000.0, 1)} s';
 }
 
 String _mmss(Duration d) {

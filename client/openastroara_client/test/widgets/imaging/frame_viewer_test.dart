@@ -4,12 +4,22 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/state/imaging/last_frame_state.dart';
+import 'package:openastroara/state/imaging/live_view_frame_state.dart';
 import 'package:openastroara/widgets/imaging/frame_viewer.dart';
+
+import '../../support/screen_words.dart';
 
 class _LastFrame extends LastCapturedFrameId {
   @override
   String? build() => 'frame-1';
+}
+
+class _NoFrame extends LastCapturedFrameId {
+  @override
+  String? build() => null;
 }
 
 /// An 800×600 PNG, the size of the simulator camera's frames.
@@ -24,7 +34,42 @@ Future<Uint8List> _png(WidgetTester t) async => (await t.runAsync(() async {
 double _scale(WidgetTester t) =>
     t.widget<InteractiveViewer>(find.byType(InteractiveViewer)).transformationController!.value.entry(0, 0);
 
+class _Live extends LiveViewFrameNotifier {
+  _Live(this.shown);
+  final LiveFrameState shown;
+  @override
+  LiveFrameState build() => shown;
+}
+
 void main() {
+  testWidgets('the viewer says in Brazilian Portuguese what it waits for (#1751)', (t) async {
+    final bytes = await _png(t);
+    for (final (live, says) in [
+      (
+        const LiveFrameState(),
+        ['Nenhum quadro ainda', 'Use Fazer um quadro para capturar ou inicie uma sequência na aba Sequência'],
+      ),
+      (const LiveFrameState(active: true), ['Iniciando o Live View…', 'AO VIVO']),
+      (LiveFrameState(active: true, jpeg: bytes, error: 'x'), ['AO VIVO', 'Live View: x']),
+    ]) {
+      await t.pumpWidget(ProviderScope(
+        overrides: [
+          liveViewFrameProvider.overrideWith(() => _Live(live)),
+          lastCapturedFrameIdProvider.overrideWith(_NoFrame.new),
+        ],
+        child: MaterialApp(
+          locale: const Locale('pt', 'BR'),
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: FrameViewer()),
+        ),
+      ));
+      await t.pump();
+      expect(wordsIn(t, find.byType(FrameViewer)), says);
+      await t.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('a frame at fit re-fits when the window grows or shrinks', (t) async {
     final bytes = await _png(t);
     final size = ValueNotifier(const Size(400, 300));

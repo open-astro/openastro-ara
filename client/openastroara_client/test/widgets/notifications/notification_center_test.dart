@@ -205,6 +205,13 @@ void main() {
     expect(find.text('YESTERDAY'), findsOneWidget);
   });
 
+  test('45 to 59 seconds ago is less than 1 minute ago (#1751)', () {
+    final en = l10nFor(const Locale('en'));
+    final now = DateTime(2026, 8, 2, 22);
+    String ago(int seconds) => relativeTime(en, now.subtract(Duration(seconds: seconds)), now: now);
+    expect([ago(44), ago(45), ago(59), ago(60)], ['just now', 'less than 1 minute ago', 'less than 1 minute ago', '1 minute ago']);
+  });
+
   test('45 to 59 seconds ago is not a whole minute in Brazilian Portuguese (#1751)', () {
     final pt = l10nFor(const Locale('pt', 'BR'));
     final now = DateTime(2026, 8, 2, 22);

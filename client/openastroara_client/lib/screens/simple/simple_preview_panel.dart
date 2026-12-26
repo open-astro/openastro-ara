@@ -236,16 +236,16 @@ String simpleCountdown(int seconds) {
 String simpleFree(AppLocalizations l10n, int? bytes) {
   if (bytes == null) return l10n.previewUnplugged;
   final gb = bytes / 1073741824;
-  return l10n.previewFree(gb.toStringAsFixed(gb >= 100 ? 0 : 1));
+  return l10n.previewFree(l10n.decimal(gb, gb >= 100 ? 0 : 1));
 }
 
 /// "512 MB" under 1 GB, "1.5 GB" from there: memory in use. Pure —
 /// unit-tested.
-String simpleMemory(int bytes) {
+String simpleMemory(AppLocalizations l10n, int bytes) {
   const mb = 1048576;
   return bytes < 1024 * mb
       ? '${(bytes / mb).round()} MB'
-      : '${(bytes / (1024 * mb)).toStringAsFixed(1)} GB';
+      : '${l10n.decimal(bytes / (1024 * mb), 1)} GB';
 }
 
 /// The server's figures as tiles in Settings › Rig: storage free, CPU, memory
@@ -290,7 +290,7 @@ class _SimpleSystemPanelState extends ConsumerState<SimpleSystemPanel> {
       (l10n.previewCpu, cpu == null ? '—' : '${cpu.round()} %'),
       (
         l10n.previewMemory,
-        state == null ? '—' : simpleMemory(state.workingSetBytes),
+        state == null ? '—' : simpleMemory(context.l10n, state.workingSetBytes),
       ),
       (l10n.previewUp, state == null ? '—' : simpleUptime(state.uptimeSeconds)),
     ];
@@ -2679,7 +2679,7 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
           SimpleStatusOrigin.guide,
           l10n.shellGuiding,
           switch (guider!.rmsTotalArcsec) {
-            final r? => '${r.toStringAsFixed(2)}″',
+            final r? => '${l10n.decimal(r, 2)}″',
             null => null,
           },
           simpleGuiderColour(guider),

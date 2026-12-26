@@ -135,7 +135,7 @@ void main() {
   test('a full disk says how much is free, and not that the disk is missing', () {
     for (final l in [_en, _pt]) {
       final words = failureReason(l, _known(RefusalCause.storageFull));
-      expect(words, contains('0.4 GB'));
+      expect(words, contains(l == _en ? '0.4 GB' : '0,4 GB'));
       expect(words, isNot(l.refusalStorageUnavailable));
     }
     expect(failureReason(_en, _known(RefusalCause.storageFull)), isNot(contains('missing')));
@@ -261,8 +261,8 @@ void main() {
   test('the clearance sentence names the altitude and the limit, in both languages (#1589)', () {
     for (final l in [_en, _pt]) {
       final words = failureReason(l, _known(RefusalCause.aboveClearanceLimit));
-      expect(words, contains('84.6'));
-      expect(words, contains('80.0'));
+      expect(words, contains(l == _en ? '84.6°' : '84,6°'));
+      expect(words, contains(l == _en ? '80.0°' : '80,0°'));
     }
   });
 
@@ -338,7 +338,7 @@ void main() {
     () {
       for (final l in [_en, _pt]) {
         final words = failureReason(l, _known(RefusalCause.counterweightLimit));
-        expect(words, contains('-11.1'));
+        expect(words, contains(l == _en ? '-11.1' : '-11,1'));
         expect(words, contains('77'));
         expect(words, contains('60'));
       }

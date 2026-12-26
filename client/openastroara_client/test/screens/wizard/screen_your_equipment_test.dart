@@ -900,9 +900,9 @@ void main() {
       await tester.ensureVisible(find.text('Detalhes'));
       await tester.tap(find.text('Detalhes'));
       await tester.pumpAndSettle();
-      // The field takes a point, so the example has one.
+      // The field takes a comma, so the example has one.
       expect(
-        find.text('Multiplica a distância focal: 0.63 para um redutor Celestron, 2 para uma Barlow 2×. 1 = nenhum.'),
+        find.text('Multiplica a distância focal: 0,63 para um redutor Celestron, 2 para uma Barlow 2×. 1 = nenhum.'),
         findsOneWidget,
       );
       final draft = container.read(wizardControllerProvider).draft
@@ -921,7 +921,7 @@ void main() {
       await type('1');
       expect(find.text('Distância focal efetiva de 2032 mm · campo de 0,66° × 0,44°.'), findsOneWidget);
       await type('9');
-      expect(find.text('Digite um fator entre 0.1 e 5× (mantido 1×).'), findsOneWidget);
+      expect(find.text('Digite um fator entre 0,1 e 5× (mantido 1×).'), findsOneWidget);
     });
 
     for (final size in const [Size(360, 740), Size(390, 844)]) {
