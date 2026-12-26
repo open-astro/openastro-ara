@@ -369,8 +369,8 @@ void main() {
         'Três decisões: como você guia, sua faixa de exposição e se quer capturar a biblioteca de darks agora (o telescópio já está tampado — clima perfeito para darks). O resto já tem valores padrão em Avançado.',
         'host:porta do OpenAstro Guider', 'Testar conexão', //
         'Câmera de guiagem', 'Escolha uma câmera de guiagem',
-        'Nenhuma câmera de guiagem escolhida. Um guiador novo não tem câmera própria; por isso, a guiagem, o foco da câmera de guiagem e o alinhamento polar falham até você escolher uma. Escolha "Nenhuma" ("None") se este setup não tem câmera de guiagem.',
-        'Nenhuma', '(manter o atual do guiador)', //
+        'Nenhuma câmera de guiagem escolhida. Um guia novo não tem câmera própria; por isso, a guiagem, o foco da câmera de guiagem e o alinhamento polar falham até você escolher uma. Escolha "Nenhuma" ("None") se este setup não tem câmera de guiagem.',
+        'Nenhuma', '(manter o atual do guia)', //
         'Montagem (recebe os pulsos)', 'Montagem auxiliar (opcional)',
         'Rotador (opcional)', 'Atualizar opções', //
         'Tipo de guiagem', 'Luneta de guiagem', 'Guia fora do eixo (OAG)',

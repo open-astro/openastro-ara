@@ -4,7 +4,7 @@ import 'dart:developer' as developer;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'l10n/app_localizations.dart';
+import 'l10n/l10n.dart';
 import 'l10n_delegates.dart';
 import 'state/app_locale_state.dart';
 
@@ -100,6 +100,7 @@ class OpenAstroAraApp extends StatelessWidget {
       // The device's language where Ara has it (lib/l10n), English otherwise.
       localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
+      localeListResolutionCallback: appLocaleFor,
       // The diagonal DEBUG ribbon overlaps top-right app-bar actions (e.g. the
       // first-run Rescan button); it adds nothing for users, so hide it.
       debugShowCheckedModeBanner: false,

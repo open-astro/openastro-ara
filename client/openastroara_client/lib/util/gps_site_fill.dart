@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show Locale, visibleForTesting;
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../l10n/l10n.dart';
 import '../state/client_gps_state.dart';
 import '../state/time_sync_state.dart';
 
@@ -70,15 +71,16 @@ bool isTouchPlatform(ClientPlatform p) =>
 /// What to call the machine running the client, in user-facing copy. The app
 /// ships on macOS, Windows, Linux, Android and iOS, so "this Mac" is wrong
 /// most of the time. Shared with friendly_error.dart's "same network as …".
-String thisDeviceLabel(ClientPlatform p) => switch (p) {
-  ClientPlatform.macOS => 'this Mac',
-  ClientPlatform.windows => 'this PC',
-  ClientPlatform.linux => 'this computer',
-  ClientPlatform.android => 'this Android device',
-  ClientPlatform.iOS => 'this iPhone or iPad',
+String thisDeviceLabel(AppLocalizations l, ClientPlatform p) => switch (p) {
+  ClientPlatform.macOS => l.thisDeviceMac,
+  ClientPlatform.windows => l.thisDevicePc,
+  ClientPlatform.linux => l.thisDeviceComputer,
+  ClientPlatform.android => l.thisDeviceAndroid,
+  ClientPlatform.iOS => l.thisDeviceApple,
 };
 
-String get _thisDevice => thisDeviceLabel(clientPlatform);
+/// For this file's own messages, which are still in English only.
+String get _thisDevice => thisDeviceLabel(lookupAppLocalizations(const Locale('en')), clientPlatform);
 
 /// Where the user goes to grant location access, per platform. On Linux
 /// geolocator 14 resolves to `geolocator_linux`, a Dart-only plugin that talks

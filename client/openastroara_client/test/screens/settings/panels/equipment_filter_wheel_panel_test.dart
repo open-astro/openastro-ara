@@ -466,8 +466,8 @@ void main() {
     final byHand = await _pump(tester, _manual(currentSlot: 0, pendingSlot: 1), locale: locale);
     byHand.refuse = 'not-manual-filter-wheel';
     for (final (answer, failure) in [
-      (find.widgetWithText(FilledButton, 'Hα is in'), l.filterSwapCouldntConfirm),
-      (find.text('Cancel swap'), l.filterSwapCouldntCancel),
+      (find.widgetWithText(FilledButton, l.filterSwapIsIn('Hα')), l.filterSwapCouldntConfirm),
+      (find.text(l.filterSwapCancel), l.filterSwapCouldntCancel),
       (find.byKey(const ValueKey('manual-slot-1')), l.filterSwapCouldntConfirm),
     ]) {
       await tester.tap(answer);

@@ -224,7 +224,7 @@ String? _why(AppLocalizations l, Object error) {
     return switch (error.type) {
       DioExceptionType.connectionTimeout ||
       DioExceptionType.connectionError =>
-        l.errorNoAnswer(thisDeviceLabel(clientPlatform)),
+        l.errorNoAnswer(thisDeviceLabel(l, clientPlatform)),
       DioExceptionType.sendTimeout ||
       DioExceptionType.receiveTimeout =>
         l.errorTooSlow,
@@ -245,7 +245,7 @@ String? _why(AppLocalizations l, Object error) {
     return error.status == 409 ? l.errorBusy : l.errorRefusedValues;
   }
   if (error is SocketException) {
-    return l.errorNoAnswer(thisDeviceLabel(clientPlatform));
+    return l.errorNoAnswer(thisDeviceLabel(l, clientPlatform));
   }
   if (error is FileSystemException) {
     final reason = error.osError?.message;

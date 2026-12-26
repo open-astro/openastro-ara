@@ -1179,7 +1179,7 @@ void main() {
       await _press(tester, 'shutdown-go');
       expect(tester.takeException(), isNull);
       final window = tester.getRect(find.byKey(const Key('shutdown-window')));
-      final word = _row('warm_cooler', locale.languageCode == 'pt' ? 'agora −18.4 °C, cerca de 28 min' : 'now −18.4 °C, about 28 min');
+      final word = _row('warm_cooler', locale.languageCode == 'pt' ? 'agora −18,4 °C, cerca de 28 min' : 'now −18.4 °C, about 28 min');
       await tester.ensureVisible(word);
       await tester.pump();
       final at = tester.getRect(word);

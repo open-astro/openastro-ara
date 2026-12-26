@@ -480,13 +480,13 @@ class _WizardShellState extends ConsumerState<WizardShell> {
         );
         return;
       }
-      error = 'Couldn\'t save the profile: ${e.message ?? 'network error'} '
-          '(${e.response!.statusCode}).';
+      debugPrint('[wizard] profile save refused: $e');
+      error = friendlyError(l, e, action: l.wizardActionSaveProfile);
     } catch (e) {
       // Keep the raw detail in the logs; show the user a clean message (no
       // "Exception:" prefix / internal section text) — Save is retryable.
       debugPrint('[wizard] profile save failed: $e');
-      error = 'Couldn\'t save the profile. Please try again.';
+      error = l.wizardSaveFailed;
     }
 
     // Screen 17 — on a successful save, queue the user's chosen sky-data
@@ -664,7 +664,7 @@ class _WizardShellState extends ConsumerState<WizardShell> {
       ));
     } catch (e) {
       debugPrint('[wizard] local profile save failed: $e');
-      _showError(messenger, 'Couldn\'t save the profile on this device. Please try again.');
+      _showError(messenger, l.wizardSaveLocallyFailed);
       return;
     }
     if (nav.mounted) nav.pop(); // exit the wizard
