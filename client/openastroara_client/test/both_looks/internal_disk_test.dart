@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart';
+import 'package:openastroara/services/storage_devices_api.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
@@ -42,6 +43,8 @@ final _usbStore = _partition(
   format: 'exfat',
   mount: '/media/openastroara',
 );
+
+final _usbSpare = _partition('/dev/sdb1', 'USB2-0002', label: 'SPARE', format: 'exfat');
 
 final _root = _partition(
   '/dev/mmcblk0p7',
@@ -269,4 +272,33 @@ void main() {
       await closeLook(tester, container);
     },
   );
+
+  // The list is read again when the copy ends: a slow rig has not answered yet.
+  for (final (disk, name, unplug) in [
+    (_data('emmc'), 'userdata', false),
+    (_usbSpare, 'SPARE', true),
+  ]) {
+    testWidgets(
+      'the end of a copy to $name knows that disk while the list cannot be read',
+      (tester) async {
+        final rig = _rig([_usbStore, _root, disk]);
+        rig.answers[_copy] = {'state': 'idle'};
+        final container = await showLook(tester, Look.full, rig);
+        expect(await follow(tester, Look.full, _storage(Look.full)), isNull);
+        await _press(tester, find.text('Copy to another disk…'));
+        await _press(tester, find.text(name));
+        final job = {'target_uuid': disk['uuid'], 'files_copied': 3, 'bytes_copied': 2600000000};
+        rig.answers[_copy] = {...job, 'state': 'copying', 'files_to_copy': 3, 'bytes_to_copy': 2600000000};
+        await _press(tester, find.widgetWithText(FilledButton, 'Copy'));
+        rig.answers.remove(_devices);
+        container.invalidate(storageDevicesProvider);
+        rig.answers[_copy] = {...job, 'state': 'done', 'target_released': true};
+        await tester.pump(const Duration(seconds: 1));
+        await settle(tester);
+        expect(find.text('Copied 3 files (2.6 GB).'), findsOneWidget);
+        expect(find.text('Safe to unplug the drive.'), unplug ? findsOneWidget : findsNothing);
+        await closeLook(tester, container);
+      },
+    );
+  }
 }
