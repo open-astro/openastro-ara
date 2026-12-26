@@ -852,9 +852,10 @@ Future<void> runSequenceLifecycle(
   try {
     try {
       await op(api, id);
-    } catch (e) {
+    } on Exception catch (e) {
       // One helper words every failure: a refusal, a rig too old for the
-      // command, no answer, or an answer without an operation_id.
+      // command, no answer, or an answer without an operation_id. An Error is
+      // a fault in the app and stays one.
       final why = friendlyError(l, e, action: l.actionSequenceAction);
       if ((Refusal.of(e)?.nowhereToSave ?? false) && context.mounted) {
         // No disk, no run: a dialog the user must answer, not a toast that

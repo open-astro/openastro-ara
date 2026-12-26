@@ -442,7 +442,7 @@ void main() {
         ),
       );
       (container.read(sequenceApiProvider) as _FakeClient).skipRefusal = const {
-        'title': 'no_target_in_hand',
+        'title': 'The plan is not on a target',
         'reason': 'no-target-in-hand',
         'detail': 'THE DAEMON SENTENCE',
       };
@@ -647,7 +647,7 @@ void main() {
       return container;
     }
 
-    // What a rig of today answers: the reason, and the title of before it.
+    // What a rig of today answers: the reason, and a title that nothing reads.
     for (final (reason, said, body) in [
       ('storage-unavailable', lookupAppLocalizations(const Locale('en')).refusalStorageUnavailable, const <String, dynamic>{}),
       ('storage-full', lookupAppLocalizations(const Locale('en')).refusalStorageFull('0.4'), const <String, dynamic>{'free_gb': 0.4}),
@@ -655,7 +655,7 @@ void main() {
       testWidgets('$reason: a dialog with the words of the app opens Storage', (tester) async {
         await wideSurface(tester);
         final container = await pumpRefusing(tester, {
-          'title': 'store_unavailable',
+          'title': 'A human title',
           'reason': reason,
           'detail': 'THE DAEMON SENTENCE',
           ...body,
@@ -696,7 +696,7 @@ void main() {
       await wideSurface(tester);
       const locale = Locale('pt', 'BR');
       await pumpRefusing(tester, const {
-        'title': 'bahtinov_focus_active',
+        'title': 'The Bahtinov focus readout is running',
         'reason': 'bahtinov-focus-active',
         'detail': 'THE DAEMON SENTENCE',
       }, locale: locale);
@@ -704,6 +704,19 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400)); // SnackBar entrance
       expect(find.text(lookupAppLocalizations(locale).refusalBahtinovFocusActive), findsOneWidget);
+    });
+
+    testWidgets('a fault in the app is not worded as a refused command, and the buttons come back', (tester) async {
+      await wideSurface(tester);
+      final container = await pumpRefusing(tester, null);
+      final context = tester.element(find.byType(SequencerToolbar));
+      await expectLater(
+        runSequenceLifecycle(context, container.read, (api, id) async => throw StateError('a fault')),
+        throwsStateError,
+      );
+      await tester.pump();
+      expect(find.byType(SnackBar), findsNothing);
+      expect(container.read(sequenceCommandBusyProvider), isFalse);
     });
 
     testWidgets("any other refusal shows the daemon's words", (tester) async {
