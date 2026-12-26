@@ -2083,6 +2083,85 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planUseAll => 'Use all';
 
   @override
+  String subNoteFor(String filters, String note) {
+    return '$filters: $note';
+  }
+
+  @override
+  String subNoteShortest(String sub) {
+    return '$sub is Ara\'s shortest sub, and your sky needs less.';
+  }
+
+  @override
+  String subNoteLongest(String sub) {
+    return '$sub is Ara\'s longest sub, and a longer one would have less noise.';
+  }
+
+  @override
+  String subNoteBrightSky(String sub) {
+    return '$sub, because longer subs overexpose under your bright sky.';
+  }
+
+  @override
+  String subNoteDefaultOptics(String sub) {
+    return '$sub is your default exposure. Set your telescope and camera in Settings to get a recommended length.';
+  }
+
+  @override
+  String subNoteDefaultNotLoaded(String sub) {
+    return '$sub is your default exposure: the settings are not loaded from the rig.';
+  }
+
+  @override
+  String subNoteDefaultFilter(int count, String sub) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'these filters are',
+      one: 'this filter is',
+    );
+    return '$sub is your default exposure: $_temp0 not in your filter set.';
+  }
+
+  @override
+  String subNoteShort(String sub) {
+    return '$sub is short for this sky and adds noise.';
+  }
+
+  @override
+  String subNoteLong(String sub) {
+    return '$sub is long for this sky and can overexpose.';
+  }
+
+  @override
+  String get subFootShort => 'Subs too short';
+
+  @override
+  String get subFootLong => 'Subs too long';
+
+  @override
+  String get subFootDefaultOptics => 'Default exposure: optics not set';
+
+  @override
+  String get subFootDefaultNotLoaded => 'Default exposure: settings not loaded';
+
+  @override
+  String get subFootDefaultFilter => 'Default exposure: unknown filter';
+
+  @override
+  String get subFootLimit => 'Sub length limited';
+
+  @override
+  String get subNoteTypicalCamera =>
+      'Suggested lengths are for a typical camera. Set your camera\'s read noise in Settings for better ones.';
+
+  @override
+  String get subFootTypical => 'Typical camera: read noise not set';
+
+  @override
+  String get subNoteShow => 'Show';
+
+  @override
   String planFrameCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -11135,6 +11214,180 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get skyHeightNow => 'now';
+
+  @override
+  String get guideStatsTitle => 'Guide Stats';
+
+  @override
+  String get guideStatsRunning => 'running';
+
+  @override
+  String get guideStatsLogs => 'Guide logs';
+
+  @override
+  String get guideStatsLog => 'Guide log';
+
+  @override
+  String get guideStatsSession => 'Session';
+
+  @override
+  String guideStatsFrames(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count frames',
+      one: '1 frame',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get guideStatsRmsTotal => 'RMS total';
+
+  @override
+  String guideStatsRaDrift(String drift) {
+    return 'RA $drift';
+  }
+
+  @override
+  String get guideStatsDecDrift => 'Dec drift';
+
+  @override
+  String get guideStatsRaOscillation => 'RA oscillation';
+
+  @override
+  String get guideStatsOscHigh => 'high';
+
+  @override
+  String get guideStatsOscLow => 'low';
+
+  @override
+  String get guideStatsOscUsual => 'in range';
+
+  @override
+  String get guideStatsWeakerRa => 'RA is the weaker axis.';
+
+  @override
+  String get guideStatsWeakerDec => 'Dec is the weaker axis.';
+
+  @override
+  String get guideStatsEven => 'RA and Dec are about even.';
+
+  @override
+  String get guideStatsSteadyDec =>
+      'Dec drifts steadily, which usually points at polar alignment.';
+
+  @override
+  String get guideStatsSteadyRa => 'RA drifts steadily.';
+
+  @override
+  String get guideStatsNoDrift => 'No steady drift.';
+
+  @override
+  String get guideStatsOscHighWhy =>
+      'RA swings from side to side: its corrections may be too strong.';
+
+  @override
+  String get guideStatsOscLowWhy =>
+      'RA is slow to come back: its corrections may be too weak.';
+
+  @override
+  String get guideStatsTimeline => 'Timeline';
+
+  @override
+  String get guideStatsTimelineLabel =>
+      'The RA and Dec errors over the session';
+
+  @override
+  String get guideStatsWhole => 'Whole session';
+
+  @override
+  String guideStatsSpan(String from, String to) {
+    return '$from to $to';
+  }
+
+  @override
+  String get guideStatsDragHint =>
+      'Drag across the graph for the numbers of a part of the session.';
+
+  @override
+  String get guideStatsFrom => 'From';
+
+  @override
+  String get guideStatsTo => 'To';
+
+  @override
+  String get guideStatsDither => 'Dither';
+
+  @override
+  String get guideStatsIncludeSettling => 'Include settling';
+
+  @override
+  String get guideStatsIncludeSettlingWhat =>
+      'Frames while the mount settles after a dither';
+
+  @override
+  String get guideStatsScatter => 'RA against Dec';
+
+  @override
+  String get guideStatsScatterLabel =>
+      'A dot for each guide frame: its RA error across and its Dec error up';
+
+  @override
+  String get guideStatsRings => 'Rings at 1″ and 2″';
+
+  @override
+  String get guideStatsRingPx => 'Ring at 0.5 px';
+
+  @override
+  String get guideStatsNumbers => 'Numbers';
+
+  @override
+  String get guideStatsPeak => 'Peak';
+
+  @override
+  String get guideStatsDriftPerMin => 'Drift per minute';
+
+  @override
+  String get guideStatsOscIndex => 'Oscillation index';
+
+  @override
+  String get guideStatsTotal => 'Total';
+
+  @override
+  String guideStatsUsed(String used, String total) {
+    return '$used of $total frames used';
+  }
+
+  @override
+  String get guideStatsHow =>
+      'RMS is the spread around the average error, as PHD2 has it. The guiding strip counts from zero, so the two can differ a little. Drift is a straight line fitted to each axis. The oscillation index is the share of RA errors that change sides from one frame to the next: 0.5 is random. Dithers and frames with a lost star never count. The times are your rig\'s.';
+
+  @override
+  String get guideStatsNoScale =>
+      'This log has no pixel scale, so the numbers are in pixels.';
+
+  @override
+  String get guideStatsNone =>
+      'No guide logs on your rig yet. The guider writes one as it guides.';
+
+  @override
+  String get guideStatsNoSessions =>
+      'No guiding session in your guide logs yet.';
+
+  @override
+  String get guideStatsNoSession => 'The guider did not guide in this log.';
+
+  @override
+  String get guideStatsNoFrames =>
+      'No guide frames count in this part of the session.';
+
+  @override
+  String get guideStatsActionRead => 'read the guide logs';
+
+  @override
+  String get guideLogsUnreadable =>
+      'Ara on your rig is not allowed to read the guider\'s logs.';
 
   @override
   String boxFound(String name) {

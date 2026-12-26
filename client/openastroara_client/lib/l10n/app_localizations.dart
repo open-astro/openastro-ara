@@ -3660,6 +3660,114 @@ abstract class AppLocalizations {
   /// **'Use all'**
   String get planUseAll;
 
+  /// A line about sub lengths on a plan, with the filters it is about in front, e.g. "L, R, G: 30 s is Ara's shortest sub, and your sky needs less."
+  ///
+  /// In en, this message translates to:
+  /// **'{filters}: {note}'**
+  String subNoteFor(String filters, String note);
+
+  /// On a plan: the recommended exposure of one frame was under Ara's own lower limit (30 s), so the limit is used. A sub is one exposure of many.
+  ///
+  /// In en, this message translates to:
+  /// **'{sub} is Ara\'s shortest sub, and your sky needs less.'**
+  String subNoteShortest(String sub);
+
+  /// On a plan: the recommended exposure of one frame was over Ara's own upper limit (10 min), so the limit is used
+  ///
+  /// In en, this message translates to:
+  /// **'{sub} is Ara\'s longest sub, and a longer one would have less noise.'**
+  String subNoteLongest(String sub);
+
+  /// On a plan: the sky is so bright that a frame of Ara's shortest usual length would be overexposed, so a shorter one is used
+  ///
+  /// In en, this message translates to:
+  /// **'{sub}, because longer subs overexpose under your bright sky.'**
+  String subNoteBrightSky(String sub);
+
+  /// On a plan: no exposure length can be recommended because the aperture, the focal length or the pixel size is not set
+  ///
+  /// In en, this message translates to:
+  /// **'{sub} is your default exposure. Set your telescope and camera in Settings to get a recommended length.'**
+  String subNoteDefaultOptics(String sub);
+
+  /// On a plan: no exposure length can be recommended because the site or the telescope and camera settings have not come from the rig
+  ///
+  /// In en, this message translates to:
+  /// **'{sub} is your default exposure: the settings are not loaded from the rig.'**
+  String subNoteDefaultNotLoaded(String sub);
+
+  /// On a plan: no exposure length can be recommended for the filters named in front of this line, because the filter set in Settings does not have them
+  ///
+  /// In en, this message translates to:
+  /// **'{sub} is your default exposure: {count, plural, =1{this filter is} other{these filters are}} not in your filter set.'**
+  String subNoteDefaultFilter(int count, String sub);
+
+  /// On a plan: the exposure of one frame is under the useful range for this filter and sky
+  ///
+  /// In en, this message translates to:
+  /// **'{sub} is short for this sky and adds noise.'**
+  String subNoteShort(String sub);
+
+  /// On a plan: the exposure of one frame is over the useful range for this filter and sky
+  ///
+  /// In en, this message translates to:
+  /// **'{sub} is long for this sky and can overexpose.'**
+  String subNoteLong(String sub);
+
+  /// Plan on a phone held sideways, a warning in the foot where there is no room for subNoteShort
+  ///
+  /// In en, this message translates to:
+  /// **'Subs too short'**
+  String get subFootShort;
+
+  /// Plan on a phone held sideways, a warning in the foot where there is no room for subNoteLong
+  ///
+  /// In en, this message translates to:
+  /// **'Subs too long'**
+  String get subFootLong;
+
+  /// Plan held sideways, in the foot where there is no room for subNoteDefaultOptics: the default exposure is used, because the telescope's numbers or the pixel size are not set
+  ///
+  /// In en, this message translates to:
+  /// **'Default exposure: optics not set'**
+  String get subFootDefaultOptics;
+
+  /// Plan held sideways, in the foot where there is no room for subNoteDefaultNotLoaded
+  ///
+  /// In en, this message translates to:
+  /// **'Default exposure: settings not loaded'**
+  String get subFootDefaultNotLoaded;
+
+  /// Plan held sideways, in the foot where there is no room for subNoteDefaultFilter
+  ///
+  /// In en, this message translates to:
+  /// **'Default exposure: unknown filter'**
+  String get subFootDefaultFilter;
+
+  /// Plan held sideways, in the foot where there is no room for subNoteShortest, subNoteLongest or subNoteBrightSky: a limit changed the recommended exposure of one frame
+  ///
+  /// In en, this message translates to:
+  /// **'Sub length limited'**
+  String get subFootLimit;
+
+  /// On a plan: the exposure lengths Ara suggests are worked out with the read noise of a typical camera, because the user has not entered that of their own
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested lengths are for a typical camera. Set your camera\'s read noise in Settings for better ones.'**
+  String get subNoteTypicalCamera;
+
+  /// Plan held sideways, in the foot where there is no room for subNoteTypicalCamera
+  ///
+  /// In en, this message translates to:
+  /// **'Typical camera: read noise not set'**
+  String get subFootTypical;
+
+  /// Full UI, Run tab: button beside a line about a sub outside the useful range; selects that step in the sequence
+  ///
+  /// In en, this message translates to:
+  /// **'Show'**
+  String get subNoteShow;
+
   /// Plan sheet: total frames in the plan; progress panel frame count
   ///
   /// In en, this message translates to:
@@ -18209,6 +18317,300 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'now'**
   String get skyHeightNow;
+
+  /// The page with the numbers and graphs of a guiding session, and the buttons in the guiding graph and on the Stats page that open it
+  ///
+  /// In en, this message translates to:
+  /// **'Guide Stats'**
+  String get guideStatsTitle;
+
+  /// After a guiding session's day and start time: it runs now
+  ///
+  /// In en, this message translates to:
+  /// **'running'**
+  String get guideStatsRunning;
+
+  /// Heads the list of the guider's logs on the rig, one for each start of the guider
+  ///
+  /// In en, this message translates to:
+  /// **'Guide logs'**
+  String get guideStatsLogs;
+
+  /// Names the menu that picks one of the guider's logs
+  ///
+  /// In en, this message translates to:
+  /// **'Guide log'**
+  String get guideStatsLog;
+
+  /// Names the menu that picks one guiding session of the log
+  ///
+  /// In en, this message translates to:
+  /// **'Session'**
+  String get guideStatsSession;
+
+  /// How many guide frames a session has
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 frame} other{{count} frames}}'**
+  String guideStatsFrames(int count);
+
+  /// The guiding error of both axes together
+  ///
+  /// In en, this message translates to:
+  /// **'RMS total'**
+  String get guideStatsRmsTotal;
+
+  /// Under the Dec drift: RA's drift for each minute
+  ///
+  /// In en, this message translates to:
+  /// **'RA {drift}'**
+  String guideStatsRaDrift(String drift);
+
+  /// How far Dec moves away in a minute, on average
+  ///
+  /// In en, this message translates to:
+  /// **'Dec drift'**
+  String get guideStatsDecDrift;
+
+  /// The share of RA errors that change sides from one guide frame to the next
+  ///
+  /// In en, this message translates to:
+  /// **'RA oscillation'**
+  String get guideStatsRaOscillation;
+
+  /// Under RA oscillation: more than usual
+  ///
+  /// In en, this message translates to:
+  /// **'high'**
+  String get guideStatsOscHigh;
+
+  /// Under RA oscillation: less than usual
+  ///
+  /// In en, this message translates to:
+  /// **'low'**
+  String get guideStatsOscLow;
+
+  /// Under RA oscillation: as it should be
+  ///
+  /// In en, this message translates to:
+  /// **'in range'**
+  String get guideStatsOscUsual;
+
+  /// The verdict on a session: RA's error is clearly larger than Dec's
+  ///
+  /// In en, this message translates to:
+  /// **'RA is the weaker axis.'**
+  String get guideStatsWeakerRa;
+
+  /// The verdict on a session: Dec's error is clearly larger than RA's
+  ///
+  /// In en, this message translates to:
+  /// **'Dec is the weaker axis.'**
+  String get guideStatsWeakerDec;
+
+  /// The verdict on a session: neither axis is clearly worse
+  ///
+  /// In en, this message translates to:
+  /// **'RA and Dec are about even.'**
+  String get guideStatsEven;
+
+  /// The verdict on a session
+  ///
+  /// In en, this message translates to:
+  /// **'Dec drifts steadily, which usually points at polar alignment.'**
+  String get guideStatsSteadyDec;
+
+  /// The verdict on a session
+  ///
+  /// In en, this message translates to:
+  /// **'RA drifts steadily.'**
+  String get guideStatsSteadyRa;
+
+  /// The verdict on a session
+  ///
+  /// In en, this message translates to:
+  /// **'No steady drift.'**
+  String get guideStatsNoDrift;
+
+  /// The verdict on a session: the RA oscillation is high
+  ///
+  /// In en, this message translates to:
+  /// **'RA swings from side to side: its corrections may be too strong.'**
+  String get guideStatsOscHighWhy;
+
+  /// The verdict on a session: the RA oscillation is low
+  ///
+  /// In en, this message translates to:
+  /// **'RA is slow to come back: its corrections may be too weak.'**
+  String get guideStatsOscLowWhy;
+
+  /// Heads the graph of a whole guiding session
+  ///
+  /// In en, this message translates to:
+  /// **'Timeline'**
+  String get guideStatsTimeline;
+
+  /// What a screen reader says for the graph of a session
+  ///
+  /// In en, this message translates to:
+  /// **'The RA and Dec errors over the session'**
+  String get guideStatsTimelineLabel;
+
+  /// Shows the numbers of the whole session again, not of a part of it
+  ///
+  /// In en, this message translates to:
+  /// **'Whole session'**
+  String get guideStatsWhole;
+
+  /// From one time of the night to another
+  ///
+  /// In en, this message translates to:
+  /// **'{from} to {to}'**
+  String guideStatsSpan(String from, String to);
+
+  /// Under the graph of a session
+  ///
+  /// In en, this message translates to:
+  /// **'Drag across the graph for the numbers of a part of the session.'**
+  String get guideStatsDragHint;
+
+  /// Where the part of the session begins; before a time
+  ///
+  /// In en, this message translates to:
+  /// **'From'**
+  String get guideStatsFrom;
+
+  /// Where the part of the session ends; before a time
+  ///
+  /// In en, this message translates to:
+  /// **'To'**
+  String get guideStatsTo;
+
+  /// Names the line in the graph where the guider moved the star on purpose
+  ///
+  /// In en, this message translates to:
+  /// **'Dither'**
+  String get guideStatsDither;
+
+  /// Switch: the frames after a dither, while the mount settles, count in the numbers too
+  ///
+  /// In en, this message translates to:
+  /// **'Include settling'**
+  String get guideStatsIncludeSettling;
+
+  /// Under Include settling
+  ///
+  /// In en, this message translates to:
+  /// **'Frames while the mount settles after a dither'**
+  String get guideStatsIncludeSettlingWhat;
+
+  /// Heads the graph with a dot for each guide frame
+  ///
+  /// In en, this message translates to:
+  /// **'RA against Dec'**
+  String get guideStatsScatter;
+
+  /// What a screen reader says for the graph with the dots
+  ///
+  /// In en, this message translates to:
+  /// **'A dot for each guide frame: its RA error across and its Dec error up'**
+  String get guideStatsScatterLabel;
+
+  /// Under the graph with the dots
+  ///
+  /// In en, this message translates to:
+  /// **'Rings at 1″ and 2″'**
+  String get guideStatsRings;
+
+  /// Under the graph with the dots, when the log has no pixel scale
+  ///
+  /// In en, this message translates to:
+  /// **'Ring at 0.5 px'**
+  String get guideStatsRingPx;
+
+  /// Heads the table of a session's numbers
+  ///
+  /// In en, this message translates to:
+  /// **'Numbers'**
+  String get guideStatsNumbers;
+
+  /// The largest error of an axis
+  ///
+  /// In en, this message translates to:
+  /// **'Peak'**
+  String get guideStatsPeak;
+
+  /// How far an axis moves away in a minute, on average
+  ///
+  /// In en, this message translates to:
+  /// **'Drift per minute'**
+  String get guideStatsDriftPerMin;
+
+  /// The share of RA errors that change sides from one guide frame to the next, from 0 to 1
+  ///
+  /// In en, this message translates to:
+  /// **'Oscillation index'**
+  String get guideStatsOscIndex;
+
+  /// The table's column for both axes together
+  ///
+  /// In en, this message translates to:
+  /// **'Total'**
+  String get guideStatsTotal;
+
+  /// How many guide frames the numbers are from
+  ///
+  /// In en, this message translates to:
+  /// **'{used} of {total} frames used'**
+  String guideStatsUsed(String used, String total);
+
+  /// How the numbers of the Guide Stats page are worked out
+  ///
+  /// In en, this message translates to:
+  /// **'RMS is the spread around the average error, as PHD2 has it. The guiding strip counts from zero, so the two can differ a little. Drift is a straight line fitted to each axis. The oscillation index is the share of RA errors that change sides from one frame to the next: 0.5 is random. Dithers and frames with a lost star never count. The times are your rig\'s.'**
+  String get guideStatsHow;
+
+  /// The guider did not know the guide scope's focal length
+  ///
+  /// In en, this message translates to:
+  /// **'This log has no pixel scale, so the numbers are in pixels.'**
+  String get guideStatsNoScale;
+
+  /// The Guide Stats page before the rig has guided
+  ///
+  /// In en, this message translates to:
+  /// **'No guide logs on your rig yet. The guider writes one as it guides.'**
+  String get guideStatsNone;
+
+  /// The Guide Stats page when the rig has guide logs, but only of calibrations so far
+  ///
+  /// In en, this message translates to:
+  /// **'No guiding session in your guide logs yet.'**
+  String get guideStatsNoSessions;
+
+  /// The picked log has no guiding session in it
+  ///
+  /// In en, this message translates to:
+  /// **'The guider did not guide in this log.'**
+  String get guideStatsNoSession;
+
+  /// In place of the verdict: the picked part has only dithers, settling or lost stars
+  ///
+  /// In en, this message translates to:
+  /// **'No guide frames count in this part of the session.'**
+  String get guideStatsNoFrames;
+
+  /// Completes "Couldn't {action}"
+  ///
+  /// In en, this message translates to:
+  /// **'read the guide logs'**
+  String get guideStatsActionRead;
+
+  /// The rig refused to read the guider's log folder
+  ///
+  /// In en, this message translates to:
+  /// **'Ara on your rig is not allowed to read the guider\'s logs.'**
+  String get guideLogsUnreadable;
 
   /// Where a rig is picked: an SBC (the small computer on the telescope) that has no Ara Server yet, by the name of its own Wi-Fi or its address
   ///

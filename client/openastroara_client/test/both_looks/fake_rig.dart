@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import '../helpers/fake_box.dart' show suiteSample;
 import '../support/fake_section_rig.dart' show rigDefaults, rigStorage;
+import '../support/guide_log_text.dart';
 
 /// A whole rig for a widget test, at the HTTP level: every device connected,
 /// a guider guiding, one night in the library and one saved sequence. Both
@@ -56,6 +57,8 @@ final onePixel = base64Decode(
 );
 
 const _connected = {'device_id': 'd', 'state': 'connected'};
+
+const _guideLog = 'PHD2_GuideLog_2026-10-03_205800.txt';
 
 Map<String, Object?> rigAnswers() {
   final now = DateTime.now().toUtc();
@@ -259,6 +262,22 @@ Map<String, Object?> rigAnswers() {
       'runtime': {'state': 'guiding', 'rms_total_arcsec': 0.62},
     },
     // The Checklist's Guiding step: not ready tonight, a spot to move to.
+    // One guide log, of a session that runs since half an hour ago (#1874).
+    '/api/v1/equipment/guider/logs': [
+      {
+        'name': _guideLog,
+        'size_bytes': 9000,
+        'modified_utc': stamp,
+      },
+    ],
+    '/api/v1/equipment/guider/logs/$_guideLog': utf8.encode(
+      guideLogHead +
+          guideLogSession(
+            now.toLocal().subtract(const Duration(minutes: 30)),
+            minutes: 30,
+            ended: false,
+          ),
+    ),
     '/api/v1/equipment/guider/tuning': {
       'state': 'idle',
       'spot': {

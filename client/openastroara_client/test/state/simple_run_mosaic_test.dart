@@ -157,6 +157,17 @@ void main() {
     }
   });
 
+  test('two taps add the panels of a mosaic once', () async {
+    final run = c.read(simpleRunProvider.notifier);
+    final m = SimpleMosaic.fromEvent(_event)!;
+    expect(await Future.wait([run.addMosaic(m), run.addMosaic(m)]), [
+      true,
+      false,
+    ]);
+    expect(seq.bodies, hasLength(1));
+    expect(c.read(simpleRunProvider).targets, hasLength(4));
+  });
+
   test(
     'the same mosaic twice is refused with the reason, and the plan keeps one',
     () async {

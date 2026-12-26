@@ -12,8 +12,9 @@ bool _isDawn(Map<String, dynamic> condition) => dawnLabel(condition) != null;
 
 bool _isExposure(Map<String, dynamic> step) => isType(step, takeExposureType);
 
-/// The rig takes an exposure with no image type as a light frame.
-bool _isLight(Map<String, dynamic> step) =>
+/// Whether [step] takes a light frame; the rig takes an exposure with no image
+/// type as one.
+bool isLightExposure(Map<String, dynamic> step) =>
     _isExposure(step) &&
     const {'', 'LIGHT'}.contains('${step['ImageType'] ?? ''}'.trim().toUpperCase());
 
@@ -28,14 +29,14 @@ bool _isEndOfNight(Map<String, dynamic> step) =>
       closeFlatPanelCoverType,
     ].any((type) => isType(step, type)) ||
     '${step[r'$type']}'.contains('.SequenceItem.Dome.') ||
-    (_isExposure(step) && !_isLight(step));
+    (_isExposure(step) && !isLightExposure(step));
 
 bool _any(Map<String, dynamic> node, bool Function(Map<String, dynamic>) test) =>
     childrenOf(node).any((c) => test(c) || _any(c, test));
 
 /// Whether [root] takes light frames: without, there is nothing to stop at
 /// dawn.
-bool takesLights(Map<String, dynamic> root) => _any(root, _isLight);
+bool takesLights(Map<String, dynamic> root) => _any(root, isLightExposure);
 
 /// The dawn labels of the dawn stops in [root].
 Set<String> dawnStopsIn(Map<String, dynamic> root) => {
@@ -47,7 +48,7 @@ Set<String> dawnStopsIn(Map<String, dynamic> root) => {
 bool _lightsPastDawn(Map<String, dynamic> node) =>
     dawnOf(node) == null &&
     childrenOf(node).any(
-      (c) => _isLight(c) || (isContainer(c) && _lightsPastDawn(c)),
+      (c) => isLightExposure(c) || (isContainer(c) && _lightsPastDawn(c)),
     );
 
 /// [root] with its light frames ending at the dawn named [label], and whether
@@ -104,7 +105,7 @@ Map<String, dynamic> withoutDawnStops(Map<String, dynamic> node) {
 bool waitsForTheNight(Map<String, dynamic> root) {
   bool? walk(Map<String, dynamic> node) {
     for (final c in childrenOf(node)) {
-      if (_isLight(c)) return false;
+      if (isLightExposure(c)) return false;
       if (isType(c, _waitForSunType) || isType(c, waitForTimeType)) return true;
       if (walk(c) case final found?) return found;
     }
