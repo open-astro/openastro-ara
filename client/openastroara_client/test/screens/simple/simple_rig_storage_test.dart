@@ -266,6 +266,7 @@ void main() {
       );
       expect(find.text('Internal storage'), findsNothing);
       expect(find.text('Checking the disk…'), findsOneWidget);
+      expect(find.textContaining('wears out SD cards'), findsNothing);
     },
   );
 
@@ -278,6 +279,7 @@ void main() {
       );
       expect(find.text('Internal storage'), findsNothing);
       expect(find.text('Unknown disk'), findsOneWidget);
+      expect(find.textContaining('wears out SD cards'), findsNothing);
     },
   );
 
@@ -287,6 +289,23 @@ void main() {
     await _pump(tester, devices: const [_ntfs]);
     expect(find.text('Internal storage'), findsOneWidget);
   });
+
+  testWidgets(
+    'a disk that is not plugged in is not taken for the internal SD card',
+    (tester) async {
+      await _pump(
+        tester,
+        devices: const [_ntfs],
+        space: () async =>
+            const StorageSpace(saveDirectory: '/mnt/store', isFallback: false),
+      );
+      expect(
+        find.text("No disk is plugged in. Frames can't be saved."),
+        findsOneWidget,
+      );
+      expect(find.textContaining('wears out SD cards'), findsNothing);
+    },
+  );
 
   testWidgets('Eject and Check disk results are in Brazilian Portuguese', (
     tester,
