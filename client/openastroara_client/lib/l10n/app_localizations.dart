@@ -2700,6 +2700,144 @@ abstract class AppLocalizations {
   /// **'OK'**
   String get shellOk;
 
+  /// Morning summary (the full UI's card and Simple Mode's message): title after a run that went through to its end with no errors
+  ///
+  /// In en, this message translates to:
+  /// **'Session finished overnight'**
+  String get morningTitleFinished;
+
+  /// Morning summary: title after a run with a failed step
+  ///
+  /// In en, this message translates to:
+  /// **'Session ended with errors'**
+  String get morningTitleErrors;
+
+  /// Morning summary: title for a run that paused itself and waits for somebody
+  ///
+  /// In en, this message translates to:
+  /// **'Session paused — the rig needs you'**
+  String get morningTitleNeedsYou;
+
+  /// Morning summary: title after a run that was stopped or failed
+  ///
+  /// In en, this message translates to:
+  /// **'Session ended overnight'**
+  String get morningTitleEnded;
+
+  /// Morning summary: stands for {name} in the sentences below when the sequence has no name
+  ///
+  /// In en, this message translates to:
+  /// **'Your sequence'**
+  String get morningUnnamed;
+
+  /// Morning summary: name is the sequence and its target, e.g. M81 night (M81); time is e.g. 03:24
+  ///
+  /// In en, this message translates to:
+  /// **'{name} ran to completion at {time}.'**
+  String morningCompletedAt(String name, String time);
+
+  /// Morning summary, end time not known
+  ///
+  /// In en, this message translates to:
+  /// **'{name} ran to completion.'**
+  String morningCompleted(String name);
+
+  /// Morning summary: a step failed; the rig's own reason follows as a sentence of its own
+  ///
+  /// In en, this message translates to:
+  /// **'{name} ended with errors at {time}.'**
+  String morningErrorsAt(String name, String time);
+
+  /// Morning summary, end time not known
+  ///
+  /// In en, this message translates to:
+  /// **'{name} ended with errors.'**
+  String morningErrors(String name);
+
+  /// Morning summary: the run stopped on an error; the rig's own reason follows as a sentence of its own
+  ///
+  /// In en, this message translates to:
+  /// **'{name} failed at {time}.'**
+  String morningFailedAt(String name, String time);
+
+  /// Morning summary, end time not known
+  ///
+  /// In en, this message translates to:
+  /// **'{name} failed.'**
+  String morningFailed(String name);
+
+  /// Morning summary: somebody or a rule stopped the run
+  ///
+  /// In en, this message translates to:
+  /// **'{name} was stopped at {time}.'**
+  String morningStoppedAt(String name, String time);
+
+  /// Morning summary, end time not known
+  ///
+  /// In en, this message translates to:
+  /// **'{name} was stopped.'**
+  String morningStopped(String name);
+
+  /// Morning summary: the run paused itself; at that time Ara put the rig in a safe state (parked, cooler warmed)
+  ///
+  /// In en, this message translates to:
+  /// **'{name} paused and is waiting for you; the rig was dealt with at {time}. Resume it or stop it.'**
+  String morningPausedAt(String name, String time);
+
+  /// Morning summary: the run paused itself
+  ///
+  /// In en, this message translates to:
+  /// **'{name} paused and is waiting for you — resume it or stop it.'**
+  String morningPaused(String name);
+
+  /// Morning summary, any other end of a run
+  ///
+  /// In en, this message translates to:
+  /// **'{name} ended at {time}.'**
+  String morningEndedAt(String name, String time);
+
+  /// Morning summary, any other end of a run, end time not known
+  ///
+  /// In en, this message translates to:
+  /// **'{name} ended.'**
+  String morningEnded(String name);
+
+  /// Morning summary: frames the run took
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 frame captured} other{{count} frames captured}}'**
+  String morningFrames(int count);
+
+  /// Morning card (full UI): heading over the rig's warnings of that night
+  ///
+  /// In en, this message translates to:
+  /// **'What happened'**
+  String get morningWhatHappened;
+
+  /// Morning card (full UI) with no warnings to list
+  ///
+  /// In en, this message translates to:
+  /// **'No warnings were raised during the run.'**
+  String get morningNoWarnings;
+
+  /// Morning card (full UI): button that opens the list of the rig's notifications
+  ///
+  /// In en, this message translates to:
+  /// **'Review details'**
+  String get morningReview;
+
+  /// Morning card (full UI): button that opens the run on the Run tab
+  ///
+  /// In en, this message translates to:
+  /// **'Open the run'**
+  String get morningOpenRun;
+
+  /// Morning card (full UI): button that closes it
+  ///
+  /// In en, this message translates to:
+  /// **'Got it'**
+  String get morningGotIt;
+
   /// Simple Mode message pill: the once-a-night pre-sleep checklist
   ///
   /// In en, this message translates to:
@@ -4073,6 +4211,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Taking a 2 s picture…'**
   String get planVerifyingPosition;
+
+  /// Position check after a mount stop (both looks): where the picture says the telescope points, e.g. RA 9.93h, Dec +69.07°
+  ///
+  /// In en, this message translates to:
+  /// **'Image solved: {position}'**
+  String verifySolved(String position);
+
+  /// Position check after a mount stop: the plate solve failed
+  ///
+  /// In en, this message translates to:
+  /// **'Image did not solve.'**
+  String get verifyNotSolved;
+
+  /// Position check after a mount stop: where the mount says it points
+  ///
+  /// In en, this message translates to:
+  /// **'Mount reports: {position}'**
+  String verifyMountReports(String position);
+
+  /// Position check after a mount stop: where the interrupted slew was going
+  ///
+  /// In en, this message translates to:
+  /// **'Slew was aimed at: {position}'**
+  String verifyAimedAt(String position);
+
+  /// Position check after a mount stop: a position and how far the picture is from it, e.g. 30.0′
+  ///
+  /// In en, this message translates to:
+  /// **'{position} ({amount} off)'**
+  String verifyOffset(String position, String amount);
+
+  /// Position check after a mount stop: stands for a position the rig did not give
+  ///
+  /// In en, this message translates to:
+  /// **'unknown'**
+  String get verifyUnknown;
 
   /// Plan's panel: answers the stop question with no stop
   ///
@@ -7421,6 +7595,96 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{reason} Try Stop Mount again.'**
   String stopMountFailed(String reason);
+
+  /// Full UI: banner over the Stop Mount button while the mount moves, target not known
+  ///
+  /// In en, this message translates to:
+  /// **'Mount is slewing'**
+  String get stopMountSlewing;
+
+  /// Full UI: banner over the Stop Mount button while the mount moves; position is e.g. RA 9.92h, Dec +69.1°
+  ///
+  /// In en, this message translates to:
+  /// **'Mount is slewing to {position}'**
+  String stopMountSlewingTo(String position);
+
+  /// Full UI: the big red button while the mount moves; one press stops it
+  ///
+  /// In en, this message translates to:
+  /// **'⛔ STOP MOUNT'**
+  String get stopMountButton;
+
+  /// Full UI: the big red button after the press, until the mount says it stopped
+  ///
+  /// In en, this message translates to:
+  /// **'STOPPING…'**
+  String get stopMountStopping;
+
+  /// Full UI: Resume, Skip or End pressed in the mount-stopped window with no paused run
+  ///
+  /// In en, this message translates to:
+  /// **'No paused run to act on — nothing was running, or the pause has not landed yet. Use the Sequence tab for sequence control.'**
+  String get stopMountNoPausedRun;
+
+  /// Mount-stopped window (full UI, after Stop Mount): title
+  ///
+  /// In en, this message translates to:
+  /// **'Mount stopped at user request'**
+  String get stopMountTitle;
+
+  /// Mount-stopped window: where the mount halted, e.g. RA 9.57h, Dec +61.0°
+  ///
+  /// In en, this message translates to:
+  /// **'Current position: {position}'**
+  String stopMountPosition(String position);
+
+  /// Mount-stopped window: the mount did not say where it halted
+  ///
+  /// In en, this message translates to:
+  /// **'Current position: unknown'**
+  String get stopMountPositionUnknown;
+
+  /// Mount-stopped window: what goes on and what to check
+  ///
+  /// In en, this message translates to:
+  /// **'Any running sequence pauses; a frame or flat set in progress finishes first. Cooler, guider, and other equipment are still running. Verify the mount is in a safe position before resuming.'**
+  String get stopMountBody;
+
+  /// Mount-stopped window: button that takes one 2 s picture and solves it. Nothing moves
+  ///
+  /// In en, this message translates to:
+  /// **'Verify Position — show me an image'**
+  String get stopMountVerify;
+
+  /// Mount-stopped window: the Verify Position button while it works
+  ///
+  /// In en, this message translates to:
+  /// **'Taking a 2 s image and solving…'**
+  String get stopMountVerifying;
+
+  /// Mount-stopped window: Verify Position with no rig connected
+  ///
+  /// In en, this message translates to:
+  /// **'No server connection — cannot take a verification image.'**
+  String get stopMountVerifyNoServer;
+
+  /// Mount-stopped window: button
+  ///
+  /// In en, this message translates to:
+  /// **'Resume sequence'**
+  String get stopMountResume;
+
+  /// Mount-stopped window: button that stops the paused run
+  ///
+  /// In en, this message translates to:
+  /// **'End session'**
+  String get stopMountEndSession;
+
+  /// Mount-stopped window: button that closes it; the run stays paused
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get stopMountClose;
 
   /// V-curve chart: autofocus is running, no probe yet
   ///
@@ -13939,7 +14203,7 @@ abstract class AppLocalizations {
   /// **'guide camera'**
   String get poseCheckCameraGuide;
 
-  /// Mount window (#2173): one position in the plate-solve result; {ra} and {dec} are formatted coordinates
+  /// One position on the sky: in the Mount window's plate-solve result (#2173), and while and after Stop Mount; {ra} and {dec} are formatted coordinates
   ///
   /// In en, this message translates to:
   /// **'RA {ra}, Dec {dec}'**
@@ -14765,6 +15029,101 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'All good for tonight'**
   String get preSleepAllGood;
+
+  /// Pre-flight check: heading over its lines
+  ///
+  /// In en, this message translates to:
+  /// **'Tonight\'s sequence — pre-flight check'**
+  String get preSleepCardTitle;
+
+  /// Pre-flight check: heading over the flips
+  ///
+  /// In en, this message translates to:
+  /// **'Planned meridian flips tonight:'**
+  String get preSleepFlips;
+
+  /// Pre-flight check: no flip tonight, and later targets are not forecast
+  ///
+  /// In en, this message translates to:
+  /// **'None for the active target before dawn.'**
+  String get preSleepFlipsNoneActive;
+
+  /// Pre-flight check: no flip tonight
+  ///
+  /// In en, this message translates to:
+  /// **'None forecast — nothing is running, or the active target has already crossed.'**
+  String get preSleepFlipsNone;
+
+  /// Pre-flight check: one flip. standing is the rig's own word for its altitude: below the hard floor Ara refuses the flip, below the soft warning it only warns
+  ///
+  /// In en, this message translates to:
+  /// **'• {time} — {target} (alt {altitude}° at flip, {standing, select, below_floor{BELOW the hard floor — the flip will be refused} soft_warning{below the soft warning, above the hard floor} other{OK}})'**
+  String preSleepFlip(
+    String time,
+    String target,
+    int altitude,
+    String standing,
+  );
+
+  /// Pre-flight check, under the flips: targets whose flip is not worked out
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 more target in the sequence is not forecast (only the active target is).} other{{count} more targets in the sequence are not forecast (only the active target is).}}'**
+  String preSleepUnforecast(int count);
+
+  /// Pre-flight check: the hours the user set, e.g. 23:00 — 06:30
+  ///
+  /// In en, this message translates to:
+  /// **'Unattended hours: {start} — {end}'**
+  String preSleepHours(String start, String end);
+
+  /// Pre-flight check: no hours set, so they follow the sun
+  ///
+  /// In en, this message translates to:
+  /// **'Unattended hours: astronomical darkness (the sun decides)'**
+  String get preSleepHoursSun;
+
+  /// Pre-flight check: the phone or computer that will sound the alarm; none is connected
+  ///
+  /// In en, this message translates to:
+  /// **'Alarm device: no client connected'**
+  String get preSleepAlarmNone;
+
+  /// Pre-flight check: the phone or computer that will sound the alarm
+  ///
+  /// In en, this message translates to:
+  /// **'Alarm device: {device} (alarm sound on)'**
+  String preSleepAlarmOn(String device);
+
+  /// Pre-flight check: the phone or computer that would sound the alarm, with its sound off
+  ///
+  /// In en, this message translates to:
+  /// **'Alarm device: {device} — alarm sound is OFF'**
+  String preSleepAlarmOff(String device);
+
+  /// Pre-flight check: when it was made and what it does not cover
+  ///
+  /// In en, this message translates to:
+  /// **'Checked at {time}. The solver is checked for presence, not test-solved; the slew rate is not verified.'**
+  String preSleepCheckedAt(String time);
+
+  /// Bedtime window (full UI): button that opens the check on the Checklist tab
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust'**
+  String get preSleepAdjust;
+
+  /// Bedtime window (full UI): button that answers the check for the night
+  ///
+  /// In en, this message translates to:
+  /// **'All good — let me go to bed'**
+  String get preSleepBed;
+
+  /// Bedtime window (full UI): the same button when something failed the check
+  ///
+  /// In en, this message translates to:
+  /// **'I know — let me go to bed'**
+  String get preSleepBedAnyway;
 
   /// Title of the help window and of Simple Mode's help page, and the link to it
   ///
