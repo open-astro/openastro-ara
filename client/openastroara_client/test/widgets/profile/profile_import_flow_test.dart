@@ -5,6 +5,9 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
+import 'package:openastroara/models/profile_share_import_preview.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/services/profile_api.dart';
 import 'package:openastroara/state/profile_management_state.dart';
@@ -35,6 +38,19 @@ final class _File extends PlatformFile {
 
 class _NoopApi extends ProfileApi {
   _NoopApi() : super(const AraServer(hostname: 'test', port: 1));
+}
+
+/// A rig that takes every share.
+class _ShareApi extends _NoopApi {
+  @override
+  Future<ProfileShareImportPreview> importPreview(Map<String, dynamic> manifest) async => ProfileShareImportPreview(
+    importToken: 't',
+    profileName: 'Setup B',
+    droppedFields: [if (manifest['short'] != true) 'site'],
+    expiresUtc: manifest['short'] == true ? null : DateTime.utc(2000),
+  );
+  @override
+  Future<String> importCommit(String importToken) async => 'id';
 }
 
 void main() {
@@ -108,15 +124,21 @@ void main() {
   group('runProfileImportFlow picker seam', () {
     Future<void> pump(
       WidgetTester tester,
-      Future<PlatformFile?> Function() picker,
-    ) async {
+      Future<PlatformFile?> Function(String title) picker, {
+      ProfileApi? api,
+      bool noRig = false,
+      Locale? locale,
+    }) async {
       final original = profileSharePicker;
       profileSharePicker = picker;
       addTearDown(() => profileSharePicker = original);
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [profileApiProvider.overrideWithValue(_NoopApi())],
+          overrides: [profileApiProvider.overrideWithValue(noRig ? null : api ?? _NoopApi())],
           child: MaterialApp(
+            locale: locale,
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             home: Scaffold(
               body: Consumer(
                 builder: (context, ref, _) => ElevatedButton(
@@ -134,14 +156,14 @@ void main() {
     }
 
     testWidgets('cancelling the picker does nothing', (tester) async {
-      await pump(tester, () async => null);
+      await pump(tester, (_) async => null);
       expect(find.byType(SnackBar), findsNothing);
     });
 
     testWidgets('a picker failure is a snackbar, not an unhandled error', (
       tester,
     ) async {
-      await pump(tester, () async => throw Exception('sandbox denied'));
+      await pump(tester, (_) async => throw Exception('sandbox denied'));
       expect(
         find.textContaining("Couldn't open the file picker"),
         findsOneWidget,
@@ -153,7 +175,7 @@ void main() {
     ) async {
       await pump(
         tester,
-        () async => _File(
+        (_) async => _File(
           uri: Uri.file('/tmp/big'),
           reportedLength: maxProfileShareBytes + 1,
         ),
@@ -164,10 +186,66 @@ void main() {
       );
     });
 
+    testWidgets('the import is in Brazilian Portuguese, from the file picker to the end (#1751)', (tester) async {
+      const pt = Locale('pt', 'BR');
+      final dir = Directory.systemTemp.createTempSync('share');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      _File share(String text) {
+        final file = File('${dir.path}/share.json')..writeAsStringSync(text);
+        return _File(uri: file.uri, reportedLength: text.length);
+      }
+
+      Future<void> said(
+        String words,
+        Future<PlatformFile?> Function(String title) picker, {
+        bool noRig = false,
+        ProfileApi? api,
+      }) async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.runAsync(() async {
+          await pump(tester, picker, noRig: noRig, api: api, locale: pt);
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.textContaining(words), findsOneWidget);
+      }
+
+      String? title;
+      await said('Conecte-se ao seu setup primeiro para importar um perfil.', (_) async => null, noRig: true);
+      await said('Não foi possível abrir o seletor de arquivos', (t) async {
+        title = t;
+        throw Exception('sandbox denied');
+      });
+      expect(title, 'Escolha um arquivo de perfil compartilhado');
+      await said(
+        'Esse arquivo é grande demais para ser um perfil compartilhado.',
+        (_) async => _File(uri: Uri.file('/tmp/big'), reportedLength: maxProfileShareBytes + 1),
+      );
+      await said(
+        'Não foi possível ler o arquivo escolhido.',
+        (_) async => _File(uri: Uri.file('/tmp/x'), reportedLength: null),
+      );
+      await said('Esse arquivo não é um perfil compartilhado.', (_) async => share('not json'));
+
+      await said('Importar este perfil compartilhado como um novo modelo?', (_) async => share('{"short": true}'),
+          api: _ShareApi());
+      await said('Esta prévia expirou', (_) async => share('{}'), api: _ShareApi());
+      expect(find.text('Importar "Setup B"?'), findsOneWidget);
+      expect(find.text('Você configura estes itens depois de importar:'), findsOneWidget);
+      expect(find.text('Cancelar'), findsOneWidget);
+      await tester.tap(find.text('Importar'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('"Setup B" importado — ative-o e depois configure seus dispositivos no assistente.'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('an unreadable pick says so', (tester) async {
       await pump(
         tester,
-        () async => _File(uri: Uri.file('/tmp/x'), reportedLength: null),
+        (_) async => _File(uri: Uri.file('/tmp/x'), reportedLength: null),
       );
       expect(find.text("Couldn't read the selected file."), findsOneWidget);
     });

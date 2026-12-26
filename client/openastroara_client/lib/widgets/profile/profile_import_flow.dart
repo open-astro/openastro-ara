@@ -18,10 +18,8 @@ import '../adaptive_controls.dart';
 /// (the real FilePicker plugin isn't available there) — the same seam shape as
 /// `frameExportSaver` (#1150).
 @visibleForTesting
-Future<PlatformFile?> Function() profileSharePicker = () => FilePicker.pickFile(
-      type: FileType.any,
-      dialogTitle: 'Choose a shared profile file',
-    );
+Future<PlatformFile?> Function(String title) profileSharePicker =
+    (title) => FilePicker.pickFile(type: FileType.any, dialogTitle: title);
 
 /// 1 MB ceiling — shares are a few KB of JSON, so anything large is a mis-pick
 /// and is refused rather than slurped into memory.
@@ -81,10 +79,11 @@ Future<ProfileShareRead> readProfileShare(
 /// box, which both offer [Import Profile] against the same daemon flow.
 Future<void> runProfileImportFlow(BuildContext context, WidgetRef ref) async {
   final messenger = ScaffoldMessenger.of(context);
+  final l10n = context.l10n;
   final api = ref.read(profileApiProvider);
   if (api == null) {
-    messenger.showSnackBar(const SnackBar(
-        content: Text('Connect to your rig first to import a profile.')));
+    messenger.showSnackBar(SnackBar(
+        content: Text(l10n.profileImportNoRig)));
     return;
   }
 
@@ -96,11 +95,11 @@ Future<void> runProfileImportFlow(BuildContext context, WidgetRef ref) async {
   // under unawaited().
   final PlatformFile? picked;
   try {
-    picked = await profileSharePicker();
+    picked = await profileSharePicker(l10n.profileImportPick);
   } catch (e) {
     messenger.showSnackBar(SnackBar(
         content:
-            Text(friendlyDaemonError(e, fallback: "Couldn't open the file picker")),
+            Text(friendlyError(l10n, e, action: l10n.profileImportActionPick)),
         backgroundColor: AraColors.accentError));
     return;
   }
@@ -114,29 +113,34 @@ Future<void> runProfileImportFlow(BuildContext context, WidgetRef ref) async {
       bytes = read;
     case ProfileShareUnreadable():
       messenger.showSnackBar(
-          const SnackBar(content: Text("Couldn't read the selected file.")));
+          SnackBar(content: Text(l10n.profileImportUnreadable)));
       return;
     case ProfileShareTooLarge():
-      messenger.showSnackBar(const SnackBar(
-          content: Text("That file is too large to be a profile share."),
+      messenger.showSnackBar(SnackBar(
+          content: Text(l10n.profileImportTooLarge),
           backgroundColor: AraColors.accentError));
       return;
   }
 
   if (!context.mounted) return;
+  final Map<String, dynamic> manifest;
+  try {
+    manifest = parseShareManifest(bytes);
+  } on FormatException {
+    messenger.showSnackBar(SnackBar(
+        content: Text(l10n.profileImportNotShare),
+        backgroundColor: AraColors.accentError));
+    return;
+  }
   ProfileShareImportPreview preview;
   try {
     // Spinner over the preview RPC so a slow daemon doesn't look like a no-op.
     preview = await runWithBlockingSpinner(
-        context, () => api.importPreview(parseShareManifest(bytes)));
-  } on FormatException catch (e) {
-    messenger.showSnackBar(SnackBar(
-        content: Text(e.message), backgroundColor: AraColors.accentError));
-    return;
+        context, () => api.importPreview(manifest));
   } catch (e) {
     messenger.showSnackBar(SnackBar(
         content:
-            Text(friendlyDaemonError(e, fallback: "Couldn't read that share file")),
+            Text(friendlyError(l10n, e, action: l10n.profileImportActionRead)),
         backgroundColor: AraColors.accentError));
     return;
   }
@@ -156,15 +160,14 @@ Future<void> runProfileImportFlow(BuildContext context, WidgetRef ref) async {
   } catch (e) {
     messenger.showSnackBar(SnackBar(
         content:
-            Text(friendlyDaemonError(e, fallback: "Couldn't import that profile")),
+            Text(friendlyError(l10n, e, action: l10n.profileImportActionImport)),
         backgroundColor: AraColors.accentError));
     return;
   }
   // The profile now exists on the daemon — confirm success regardless of the
   // refresh outcome (messenger is pre-captured, so safe even if unmounted).
   messenger.showSnackBar(SnackBar(
-      content: Text('Imported "${preview.profileName}" — make it active, '
-          'then set up your equipment in the wizard.')));
+      content: Text(l10n.profileImportDone(preview.profileName))));
   // Best-effort reconcile of the list; only if still mounted (the commit was
   // another async gap), and a refresh failure is non-critical here.
   if (context.mounted) {
@@ -213,7 +216,7 @@ Future<bool> _confirmImport(
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: Text('Import "${preview.profileName}"?'),
+      title: Text(ctx.l10n.profileImportTitle(preview.profileName)),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -222,14 +225,14 @@ Future<bool> _confirmImport(
             // Fallback so the dialog is never blank (the daemon normally sends at
             // least one warning, but a sparse preview shouldn't show an empty box).
             if (preview.warnings.isEmpty && preview.droppedFields.isEmpty)
-              const Text('Import this shared profile as a new template?'),
+              Text(ctx.l10n.profileImportAsk),
             for (final w in preview.warnings) ...[
               Text(w),
               const SizedBox(height: 8),
             ],
             if (preview.droppedFields.isNotEmpty) ...[
-              const Text("You'll set these up yourself after importing:",
-                  style: TextStyle(fontWeight: FontWeight.bold)),
+              Text(ctx.l10n.profileImportYouSetUp,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
               const SizedBox(height: 4),
               for (final d in preview.droppedFields)
                 Padding(
@@ -238,7 +241,7 @@ Future<bool> _confirmImport(
                       style: const TextStyle(color: AraColors.textSecondary)),
                 ),
             ],
-            if (shareExpiryNote(preview.expiresUtc) case final note?) ...[
+            if (shareExpiryNote(ctx.l10n, preview.expiresUtc) case final note?) ...[
               const SizedBox(height: 12),
               Text(note,
                   style: const TextStyle(
@@ -252,10 +255,10 @@ Future<bool> _confirmImport(
       actions: [
         TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel')),
+            child: Text(ctx.l10n.deviceCancel)),
         FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Import')),
+            child: Text(ctx.l10n.profilesImport)),
       ],
     ),
   );

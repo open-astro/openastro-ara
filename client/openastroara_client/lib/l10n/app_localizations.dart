@@ -19541,6 +19541,90 @@ abstract class AppLocalizations {
   /// **'Import'**
   String get profilesImport;
 
+  /// Profiles: Import was tapped without a rig
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to your rig first to import a profile.'**
+  String get profileImportNoRig;
+
+  /// Profiles: title of the file picker that Import opens
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a shared profile file'**
+  String get profileImportPick;
+
+  /// Follows errorCouldnt: Couldn't open the file picker
+  ///
+  /// In en, this message translates to:
+  /// **'open the file picker'**
+  String get profileImportActionPick;
+
+  /// Profiles: the file picked for Import
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read the selected file.'**
+  String get profileImportUnreadable;
+
+  /// Profiles: the file picked for Import
+  ///
+  /// In en, this message translates to:
+  /// **'That file is too large to be a profile share.'**
+  String get profileImportTooLarge;
+
+  /// Profiles: the file picked for Import
+  ///
+  /// In en, this message translates to:
+  /// **'That file isn\'t a profile share.'**
+  String get profileImportNotShare;
+
+  /// Follows errorCouldnt: Couldn't read that share file
+  ///
+  /// In en, this message translates to:
+  /// **'read that share file'**
+  String get profileImportActionRead;
+
+  /// Follows errorCouldnt: Couldn't import that profile
+  ///
+  /// In en, this message translates to:
+  /// **'import that profile'**
+  String get profileImportActionImport;
+
+  /// Profiles: message after an import
+  ///
+  /// In en, this message translates to:
+  /// **'Imported \"{name}\" — make it active, then set up your equipment in the wizard.'**
+  String profileImportDone(String name);
+
+  /// Profiles: title of the question before an import
+  ///
+  /// In en, this message translates to:
+  /// **'Import \"{name}\"?'**
+  String profileImportTitle(String name);
+
+  /// Profiles: the question before an import, when the rig has nothing to warn about
+  ///
+  /// In en, this message translates to:
+  /// **'Import this shared profile as a new template?'**
+  String get profileImportAsk;
+
+  /// Profiles: over the list of what a shared profile leaves out
+  ///
+  /// In en, this message translates to:
+  /// **'You\'ll set these up yourself after importing:'**
+  String get profileImportYouSetUp;
+
+  /// Profiles: under the question before an import
+  ///
+  /// In en, this message translates to:
+  /// **'This preview has expired — pick the file again to import.'**
+  String get profileImportExpired;
+
+  /// Profiles: under the question before an import
+  ///
+  /// In en, this message translates to:
+  /// **'Import within {minutes, plural, =0{less than a minute} =1{about a minute} other{about {minutes} minutes}} — this preview expires after that.'**
+  String profileImportExpires(int minutes);
+
   /// Profile list page: button that starts the setup of a new profile
   ///
   /// In en, this message translates to:

@@ -12040,6 +12040,66 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profilesImport => 'Import';
 
   @override
+  String get profileImportNoRig =>
+      'Connect to your rig first to import a profile.';
+
+  @override
+  String get profileImportPick => 'Choose a shared profile file';
+
+  @override
+  String get profileImportActionPick => 'open the file picker';
+
+  @override
+  String get profileImportUnreadable => 'Couldn\'t read the selected file.';
+
+  @override
+  String get profileImportTooLarge =>
+      'That file is too large to be a profile share.';
+
+  @override
+  String get profileImportNotShare => 'That file isn\'t a profile share.';
+
+  @override
+  String get profileImportActionRead => 'read that share file';
+
+  @override
+  String get profileImportActionImport => 'import that profile';
+
+  @override
+  String profileImportDone(String name) {
+    return 'Imported \"$name\" — make it active, then set up your equipment in the wizard.';
+  }
+
+  @override
+  String profileImportTitle(String name) {
+    return 'Import \"$name\"?';
+  }
+
+  @override
+  String get profileImportAsk =>
+      'Import this shared profile as a new template?';
+
+  @override
+  String get profileImportYouSetUp =>
+      'You\'ll set these up yourself after importing:';
+
+  @override
+  String get profileImportExpired =>
+      'This preview has expired — pick the file again to import.';
+
+  @override
+  String profileImportExpires(int minutes) {
+    String _temp0 = intl.Intl.pluralLogic(
+      minutes,
+      locale: localeName,
+      other: 'about $minutes minutes',
+      one: 'about a minute',
+      zero: 'less than a minute',
+    );
+    return 'Import within $_temp0 — this preview expires after that.';
+  }
+
+  @override
   String get profilesAdd => 'Add profile';
 
   @override

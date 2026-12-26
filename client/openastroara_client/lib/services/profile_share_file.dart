@@ -1,11 +1,12 @@
 import 'dart:convert';
 
+import '../l10n/l10n.dart';
+
 /// Decode the bytes of a user-picked profile-share file into the manifest map
 /// the daemon's §70 import-preview endpoint expects.
 ///
-/// Throws a [FormatException] carrying a user-facing message when the bytes
-/// aren't a JSON object, so the picker flow can surface "that doesn't look like
-/// a profile share file" instead of a raw decode error. (Schema validation —
+/// Throws a [FormatException] when the bytes aren't a JSON object, so the picker
+/// flow can say "that file isn't a profile share" instead of a raw decode error. (Schema validation —
 /// is this actually a `profile-share-v1`? — stays server-side: the daemon
 /// answers 422, the single source of truth.)
 Map<String, dynamic> parseShareManifest(List<int> bytes) {
@@ -56,18 +57,12 @@ final RegExp _windowsReserved =
 /// rather than a wall-clock time, so it sidesteps date / timezone ambiguity and
 /// reads naturally for the daemon's short (15-min) TTL tokens. [now] is injectable
 /// for tests; both sides are normalized to UTC before comparing.
-String? shareExpiryNote(DateTime? expiresUtc, {DateTime? now}) {
+String? shareExpiryNote(AppLocalizations l, DateTime? expiresUtc, {DateTime? now}) {
   if (expiresUtc == null) return null;
   final remaining =
       expiresUtc.toUtc().difference((now ?? DateTime.now()).toUtc());
   if (remaining.inSeconds <= 0) {
-    return 'This preview has expired — pick the file again to import.';
+    return l.profileImportExpired;
   }
-  final mins = remaining.inMinutes;
-  final label = mins < 1
-      ? 'less than a minute'
-      : mins == 1
-          ? 'about a minute'
-          : 'about $mins minutes';
-  return 'Import within $label — this preview expires after that.';
+  return l.profileImportExpires(remaining.inMinutes);
 }
