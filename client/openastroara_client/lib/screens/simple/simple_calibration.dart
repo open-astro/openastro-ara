@@ -24,6 +24,7 @@ import 'phone_pick.dart';
 import 'phone_sheet.dart';
 import 'simple_preview_panel.dart' show SimpleShutterButton, formatExposure;
 import 'simple_device_windows.dart' show SimpleWindowButton;
+import 'simple_plan_sideways.dart' show SideFoot;
 import 'simple_shell.dart' show SimpleSegments, simpleRailScale;
 import '../../util/reduce_motion.dart';
 
@@ -42,10 +43,94 @@ List<String> _noFlats(CalibrationSession session) => [
 String _skyNote(AppLocalizations l, WidgetRef ref) =>
     '${l.calibrationLightSkyNote} ${skyFlatsMove(l, ref.watch(safetyPoliciesProvider).value)}';
 
-/// Night done's calibration rows (#1563, round 2): flats every night, and
-/// darks only when the camera's library lacks tonight's; each with its own
-/// button, then the run's progress. Nothing when the rig has no calibration
-/// session for the run.
+/// The state of the calibration run Simple Mode started for the plan that
+/// ended at [endUtc]; null: none, or the rig has not told of it yet. One that
+/// started before then was for an earlier plan: the app keeps it as long as it
+/// is open.
+SequenceRunStateInfo? _ownRun(WidgetRef ref, DateTime endUtc) {
+  final run = ref.watch(simpleCalibrationProvider);
+  final info = ref.watch(simpleCalibrationRunStateProvider).value;
+  if (run == null || info?.sequenceId != run.sequenceId) return null;
+  return info?.startedUtc?.isBefore(endUtc) ?? false ? null : info;
+}
+
+/// The calibration session of the run from [startUtc] to [endUtc].
+CalibrationSession? _nightSession(
+  WidgetRef ref,
+  DateTime startUtc,
+  DateTime endUtc,
+) {
+  final sessions = ref.watch(simpleCalibrationSessionsProvider);
+  return sessions == null
+      ? null
+      : calibrationSessionWithin(sessions, startUtc, endUtc);
+}
+
+/// Night done's buttons: New plan and, while the night's flats are missing,
+/// Take flats. That is the main one then, as flats can't wait until the
+/// telescope is packed away (#1826).
+class SimpleNightFoot extends ConsumerWidget {
+  const SimpleNightFoot({
+    super.key,
+    required this.startUtc,
+    required this.endUtc,
+  });
+
+  /// The run's start and end, as [SimpleNightCalibration]'s.
+  final DateTime? startUtc;
+  final DateTime? endUtc;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    // Until the rig has said what is missing, or while it can't be read, Take
+    // flats is off in its place. Put there later, it would push New plan away
+    // from under a finger, and the tap would start the flats.
+    var place = false;
+    VoidCallback? takeFlats;
+    if ((startUtc, endUtc) case (final from?, final to?)) {
+      place = ref.watch(simpleCalibrationSessionsProvider) == null;
+      final session = _nightSession(ref, from, to);
+      final run = _ownRun(ref, to)?.state;
+      if (session != null &&
+          calibrationNeed(session).flats &&
+          !(run?.isActive ?? false) &&
+          run != SequenceRunState.completed) {
+        final calibration = ref.read(simpleCalibrationProvider.notifier);
+        takeFlats = () => calibration.shoot(session, (
+          flats: true,
+          darks: false,
+          bias: false,
+        ));
+      }
+    }
+    final sideways = PhoneLook.sidewaysOf(context);
+    final (main, quiet) = sideways
+        ? (SideFoot.main, SideFoot.quiet)
+        : (PhoneFoot.main, PhoneFoot.quiet);
+    final buttons = [
+      FilledButton(
+        key: const Key('simple-run-new-plan'),
+        style: takeFlats == null ? main : quiet,
+        onPressed: ref.read(simpleRunProvider.notifier).newPlan,
+        child: Text(l.planNewPlan),
+      ),
+      if (place || takeFlats != null)
+        FilledButton(
+          key: const Key('simple-calibration-take-flats'),
+          style: main,
+          onPressed: takeFlats,
+          child: Text(l.calibrationTakeFlats),
+        ),
+    ];
+    return sideways ? SideFoot(buttons: buttons) : PhoneFoot(children: buttons);
+  }
+}
+
+/// Night done's calibration rows (#1563, round 2): flats every night (Take
+/// flats is in [SimpleNightFoot]), and darks with their button only when the
+/// camera's library lacks tonight's, then the run's progress. Nothing when the
+/// rig has no calibration session for the run.
 class SimpleNightCalibration extends ConsumerWidget {
   const SimpleNightCalibration({
     super.key,
@@ -60,15 +145,12 @@ class SimpleNightCalibration extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
-    final sessions = ref.watch(simpleCalibrationSessionsProvider);
-    final session = sessions == null
-        ? null
-        : calibrationSessionWithin(sessions, startUtc, endUtc);
+    final session = _nightSession(ref, startUtc, endUtc);
     if (session == null) return const SizedBox.shrink();
     final calibration = ref.read(simpleCalibrationProvider.notifier);
     final run = ref.watch(simpleCalibrationProvider);
-    final info = ref.watch(simpleCalibrationRunStateProvider).value;
-    final ours = run != null && info?.sequenceId == run.sequenceId;
+    final info = _ownRun(ref, endUtc);
+    final ours = run != null && info != null;
     final need = calibrationNeed(session);
 
     Widget row(String line, String? sub, Widget? action, {Key? key}) => Row(
@@ -88,9 +170,9 @@ class SimpleNightCalibration extends ConsumerWidget {
       ],
     );
 
-    if (ours && (info?.state?.isActive ?? false)) {
+    if (ours && (info.state?.isActive ?? false)) {
       return row(
-        l.calibrationTaking(info!.framesCaptured, run.total),
+        l.calibrationTaking(info.framesCaptured, run.total),
         null,
         OutlinedButton(
           key: const Key('simple-calibration-stop'),
@@ -100,7 +182,7 @@ class SimpleNightCalibration extends ConsumerWidget {
         key: const Key('simple-calibration'),
       );
     }
-    if (ours && info?.state == SequenceRunState.completed) {
+    if (ours && info.state == SequenceRunState.completed) {
       return row(
         l.calibrationDone,
         null,
@@ -116,23 +198,11 @@ class SimpleNightCalibration extends ConsumerWidget {
       children: [
         if (ours)
           Text(
-            l.calibrationStopped(info?.framesCaptured ?? 0, run.total),
+            l.calibrationStopped(info.framesCaptured, run.total),
             style: _dim,
           ),
         if (need.flats) ...[
-          row(
-            l.calibrationFlatsMissing,
-            _noFlats(session).join(', '),
-            FilledButton.tonal(
-              key: const Key('simple-calibration-take-flats'),
-              onPressed: () => calibration.shoot(session, (
-                flats: true,
-                darks: false,
-                bias: false,
-              )),
-              child: Text(l.calibrationTakeFlats),
-            ),
-          ),
+          row(l.calibrationFlatsMissing, _noFlats(session).join(', '), null),
           // The light picked in Calibration › Flats holds here too, unseen.
           if (ref.watch(simpleFlatLightProvider) == SimpleFlatLight.sky)
             Text(_skyNote(l, ref), style: _dim),
@@ -1598,6 +1668,7 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
       body: Text(l.calibrationGuideDeleteBody),
       confirmLabel: l.calibrationGuideDelete,
       cancelLabel: l.planCancel,
+      deletes: true,
       style: kSimpleText,
       onConfirm: () {
         setState(() => _deleteAsk = null);
