@@ -73,6 +73,9 @@ public sealed class RigOccupancy {
     private sealed record Routine(string Name, RigHolding Holds, Func<bool> IsRunning,
         Func<string, CancellationToken, Task>? Stop, string FailedRung, string BusyReason, string Token);
 
+    /// <summary>What a stop's bound is measured on (tests; the system clock otherwise).</summary>
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
     // Filled once in the composition root, then only read; Register replaces the array whole.
     private volatile Routine[] _routines = [];
 
@@ -260,13 +263,13 @@ public sealed class RigOccupancy {
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A stop ladder must reach every routine: a fault is returned in the routine's entry, never thrown.")]
-    private static async Task<Exception?> StopQuietlyAsync(Routine routine, string by, TimeSpan bound) {
+    private async Task<Exception?> StopQuietlyAsync(Routine routine, string by, TimeSpan bound) {
         using var cts = new CancellationTokenSource(bound);
         try {
             // A dedicated thread (as Emergency Stop's rungs, #1985): a stop that blocks before its first await does not
             // hold the ladder past the bound, and a starved pool does not delay its start.
             await Task.Factory.StartNew(() => routine.Stop!(by, cts.Token), CancellationToken.None,
-                TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap().WaitAsync(bound).ConfigureAwait(false);
+                TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap().WaitAsync(bound, Clock).ConfigureAwait(false);
             return null;
         } catch (Exception ex) {
             return ex;

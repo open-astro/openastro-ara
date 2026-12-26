@@ -368,6 +368,7 @@ namespace OpenAstroAra.Test {
             var ws = new WsRecorder();
             var log = new RecordingLog();
             using var svc = NewHomeService(mount, ws, log);
+            svc.StopResendAfter = TimeSpan.FromSeconds(10); // the one stop is confirmed long before: a second would be a fault
             await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
             mount.FindHomeRefused = true;
             var mark = ws.Events.Count;

@@ -100,6 +100,8 @@ namespace OpenAstroAra.Server.Services {
         internal TimeSpan AlignerMoveTimeout { get; set; } = TimeSpan.FromSeconds(60);
         /// <summary>#2069 — how long a verified stop waits for both axes to read still (<see cref="PolarAlignerVerifiedStop"/>).</summary>
         internal TimeSpan AlignerStopWindow { get; set; } = PolarAlignerVerifiedStop.DefaultWindow;
+        /// <summary>The clock of one verified stop of the Polar Aligner; each stop asks for its own.</summary>
+        internal Func<TimeProvider> AlignerStopClock { get; set; } = static () => TimeProvider.System;
 
         // #2069 (ARA-19) — the run's bounds. Net travel per axis (the signed sum of the moves sent) stays within
         // max(3 × that axis's first measured offset + 30′, 10′); a run sends 40 moves at most; a device that cannot
@@ -716,7 +718,7 @@ namespace OpenAstroAra.Server.Services {
         /// Not confirmed: the Stop is owed (sent again at each measurement and at the end of the run) and recorded with
         /// the source, so the Stop route and the next run know it too. True when confirmed.</summary>
         private async Task<bool> StopDeviceVerifiedAsync(AlignerRun run, IPolarAligner device) {
-            var outcome = await PolarAlignerVerifiedStop.StopAsync(device, AlignerStopWindow, AlignerPoll, _logger).ConfigureAwait(false);
+            var outcome = await PolarAlignerVerifiedStop.StopAsync(device, AlignerStopWindow, AlignerPoll, _logger, AlignerStopClock()).ConfigureAwait(false);
             lock (_gate) {
                 run.StopOwed = !outcome.Confirmed;
             }

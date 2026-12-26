@@ -17,6 +17,7 @@ using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -57,6 +58,25 @@ namespace OpenAstroAra.Test {
                 await Task.Delay(20);
             }
             Assert.That(await svc.ActiveRunIdsAsync(CancellationToken.None), Is.Empty);
+        }
+
+        [Test]
+        public async Task An_abort_that_comes_before_the_worker_has_begun_still_ends_the_run_as_stopped() {
+            var svc = new PlaceholderSequencerService();
+            for (var i = 0; i < 200; i++) { // which of the two is first changes from round to round
+                var id = Guid.NewGuid();
+                await svc.StartAsync(id,
+                    new SequenceStartRequestDto(DryRun: false, StartFromInstructionIndex: null, ContinueOnRecoverableErrors: false),
+                    idempotencyKey: null, CancellationToken.None);
+                await svc.AbortAsync(id, idempotencyKey: null, CancellationToken.None);
+
+                var state = SequenceRunState.Aborting;
+                for (var waited = Stopwatch.StartNew(); !SequencerService.IsTerminal(state) && waited.Elapsed < TimeSpan.FromSeconds(30);) {
+                    state = (await svc.GetRunStateAsync(id, CancellationToken.None))!.State;
+                    await Task.Yield();
+                }
+                Assert.That(state, Is.EqualTo(SequenceRunState.Stopped), $"round {i}");
+            }
         }
 
         [Test]

@@ -216,7 +216,8 @@ namespace OpenAstroAra.Test {
             using var s = await ConnectedAsync(device, faults);
 
             s.Current.Answers = false;
-            await WaitForAsync(() => s.State() == EquipmentConnectionState.Error, "the §42.3 trip");
+            // The state says so first, the fault follows.
+            await WaitForAsync(() => s.State() == EquipmentConnectionState.Error && faults.Faults.Count > 0, "the §42.3 trip");
 
             Assert.That(s.Recoverable.DesiredConnection, Is.EqualTo(DesiredConnection.Faulted));
             var fault = faults.Faults.Single();

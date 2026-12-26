@@ -125,6 +125,18 @@ namespace OpenAstroAra.Test {
             });
         }
 
+        /// <summary>Hands everything on to the hub and says when a fault has arrived there.</summary>
+        private sealed class TellingSink(IEquipmentFaultSink hub) : IEquipmentFaultSink {
+            private int _arrived;
+            public bool FaultArrived => Volatile.Read(ref _arrived) > 0;
+            public void Publish(EquipmentFaultEvent fault) {
+                hub.Publish(fault);
+                Interlocked.Increment(ref _arrived);
+            }
+            public void Recovered(EquipmentFaultEvent fault) => hub.Recovered(fault);
+            public void LossIsOver(DeviceType type, string? deviceId) => hub.LossIsOver(type, deviceId);
+        }
+
         // A replay would start the reaction to a loss that is over: with the abort and park policy, a park out of nowhere.
         [TestCase("connects it again")]
         [TestCase("connects another mount")]
@@ -133,7 +145,8 @@ namespace OpenAstroAra.Test {
             using var host = new HostGoingDown();
             var (hub, events, _, heard) = BuildHub(host);
             var devices = new List<FakeTelescopeDevice>();
-            using var mount = new TelescopeService(faults: hub) {
+            var sink = new TellingSink(hub);
+            using var mount = new TelescopeService(faults: sink) {
                 DeviceFactory = _ => { var device = new FakeTelescopeDevice(); devices.Add(device); return device; },
                 RefreshPeriod = TimeSpan.FromMilliseconds(5),
             };
@@ -144,7 +157,8 @@ namespace OpenAstroAra.Test {
 
             host.Commit();
             devices[0].Answers = false;
-            await UntilAsync(() => State() == EquipmentConnectionState.Error, "the loss");
+            // The state says so first, the fault follows: what the person does comes after both.
+            await UntilAsync(() => State() == EquipmentConnectionState.Error && sink.FaultArrived, "the loss");
             switch (what) {
                 case "connects it again":
                     await mount.ConnectAsync(new ConnectRequestDto(record), null, CancellationToken.None);

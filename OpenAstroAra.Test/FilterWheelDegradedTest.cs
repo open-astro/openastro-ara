@@ -61,10 +61,22 @@ namespace OpenAstroAra.Test {
             Assert.Fail(failure);
         }
 
+        private static int PositionReads(ScriptedAlpacaDevice box) =>
+            box.Gets.Count(p => p.EndsWith("/position", StringComparison.Ordinal));
+
+        // The device answers this many more position reads: that many refresh ticks have looked at the wheel.
+        private static Task MoreReadsAsync(ScriptedAlpacaDevice box, int count) {
+            var goal = PositionReads(box) + count;
+            return WaitForAsync(() => PositionReads(box) >= goal, $"the wheel was not read {count} more times");
+        }
+
         [Test]
         public async Task Position_reads_failing_while_the_probe_answers_raise_degraded_and_their_return_recovers() {
             var position = "2";
-            await using var box = ScriptedAlpacaDevice.Start(Wheel(() => Volatile.Read(ref position)));
+            // A streak lasts one Tick a read here, however unevenly this machine lets the ticks through: a fault needs
+            // three failed reads and the time that three ticks take.
+            var clock = new DeviceHealthTrackerTest.ManualClock();
+            await using var box = ScriptedAlpacaDevice.Start(Wheel(() => { clock.Advance(Tick); return Volatile.Read(ref position); }));
             var ws = new Mock<IWsBroadcaster>();
             var actions = new List<JsonElement>();
             ws.Setup(w => w.PublishAsync(It.IsAny<OpenAstroAra.Server.Contracts.WsEvents.WsEvent>(), It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
@@ -75,7 +87,7 @@ namespace OpenAstroAra.Test {
             var hub = new EquipmentFaultHub(ws.Object);
             var faults = new List<EquipmentFaultEvent>();
             hub.Subscribe(f => { lock (faults) { faults.Add(f); } });
-            using var svc = new FilterWheelService(faults: hub) { RefreshPeriod = Tick };
+            using var svc = new FilterWheelService(faults: hub, clock: clock) { RefreshPeriod = Tick };
             await svc.ConnectAsync(new ConnectRequestDto(Device(box)), null, CancellationToken.None);
             await WaitForAsync(() => svc.GetAsync(CancellationToken.None).Result?.State == EquipmentConnectionState.Connected, "never connected");
             await WaitForAsync(() => svc.GetAsync(CancellationToken.None).Result?.Runtime.CurrentSlot == 2, "the position never read");
@@ -91,7 +103,7 @@ namespace OpenAstroAra.Test {
             }
             Assert.That((await svc.GetAsync(CancellationToken.None))!.State, Is.EqualTo(EquipmentConnectionState.Connected),
                 "the probe still answers: not a disconnect, a degraded device");
-            await Task.Delay(Tick * 4);
+            await MoreReadsAsync(box, 4);
             lock (faults) { Assert.That(faults, Has.Count.EqualTo(1), "still one fault while the episode continues"); }
 
             // The reads come back: the device's own recovery clears the standing fault.
@@ -143,8 +155,8 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_single_failed_read_is_a_blip_not_a_fault() {
-            var position = "1";
-            await using var box = ScriptedAlpacaDevice.Start(Wheel(() => Volatile.Read(ref position)));
+            var failures = 0; // reads that fail from now on; the device itself makes it exactly one
+            await using var box = ScriptedAlpacaDevice.Start(Wheel(() => Interlocked.Exchange(ref failures, 0) == 1 ? ScriptedAlpacaDevice.Error(Removed) : "1"));
             var hub = new EquipmentFaultHub(Mock.Of<IWsBroadcaster>());
             var faults = new List<EquipmentFaultEvent>();
             hub.Subscribe(f => { lock (faults) { faults.Add(f); } });
@@ -152,11 +164,9 @@ namespace OpenAstroAra.Test {
             await svc.ConnectAsync(new ConnectRequestDto(Device(box)), null, CancellationToken.None);
             await WaitForAsync(() => svc.GetAsync(CancellationToken.None).Result?.Runtime.CurrentSlot == 1, "the position never read");
 
-            var reads = box.Gets.Count(p => p.EndsWith("/position", StringComparison.Ordinal));
-            Volatile.Write(ref position, ScriptedAlpacaDevice.Error(Removed));
-            await WaitForAsync(() => box.Gets.Count(p => p.EndsWith("/position", StringComparison.Ordinal)) >= reads + 1, "no position read");
-            Volatile.Write(ref position, "1");
-            await Task.Delay(Tick * 6);
+            Volatile.Write(ref failures, 1);
+            await WaitForAsync(() => Volatile.Read(ref failures) == 0, "no position read");
+            await MoreReadsAsync(box, 6);
 
             lock (faults) { Assert.That(faults, Is.Empty, "one failed tick must not raise a fault"); }
         }
