@@ -350,7 +350,7 @@ void main() {
     Future<void> show(WidgetTester tester, Locale locale) async {
       await _pump(
         tester,
-        equipment: _FreshGuiderEquipment(),
+        equipment: _FreshGuiderEquipment(pixelSize: 2.9),
         profile: _BaseProfileApi(''),
         locale: locale,
       );
@@ -374,11 +374,11 @@ void main() {
         'Montagem (recebe os pulsos)', 'Montagem auxiliar (opcional)',
         'Rotador (opcional)', 'Atualizar opções', //
         'Tipo de guiagem', 'Luneta de guiagem', 'Guia fora do eixo (OAG)',
-        'Distância focal da luneta guia (mm)',
+        'Focal da luneta guia (mm)',
         'Faixa de exposição da guiagem', 'Mais curta', 'Mais longa', //
         '0,05 s', '15,0 s',
         'Uma escolha, dois usos: a biblioteca de darks cobre exatamente esta faixa e a guiagem fica dentro dela — as duas nunca divergem. Montagens rápidas (classe iOptron) costumam guiar melhor com exposições curtas (0,5–2 s); montagens mais lentas podem pedir 2–4 s.',
-        'Avançado', 'Pixel da câmera de guiagem (µm)',
+        'Avançado', 'Pixel da guiagem (µm)',
         'Normalmente lido do driver da câmera — só é necessário para uma câmera de guiagem sem Alpaca.',
         'Dithering (pixels da câmera principal)',
         'Tolerância de estabilização (arcsec)', 'Tempo de estabilização (s)',
@@ -444,24 +444,33 @@ void main() {
       addTearDown(tester.view.reset);
     }
 
+    Future<void> pickCamera(WidgetTester tester) async {
+      tester
+          .widget<DropdownMenu<String>>(find.byType(DropdownMenu<String>).first)
+          .onSelected!('Alpaca Camera [localhost:6800/0]');
+      await tester.pumpAndSettle();
+    }
+
+    // No label, note or button is cut with "…"; the closed menus do not count.
+    void expectNothingCut(WidgetTester tester) {
+      final menus = find
+          .descendant(of: find.byType(MenuItemButton), matching: find.byType(RichText))
+          .evaluate();
+      for (final e in find.byType(RichText).evaluate().toSet().difference(menus.toSet())) {
+        final text = e.renderObject! as RenderParagraph;
+        expect(text.didExceedMaxLines, isFalse, reason: text.text.toPlainText());
+      }
+    }
+
     for (final size in const [Size(360, 740), Size(390, 844)]) {
       testWidgets('the guiding page fits a ${size.width.round()} px phone in Brazilian Portuguese', (tester) async {
         screen(tester, size);
         await show(tester, pt);
-        // With the pixel size beside its button.
-        tester
-            .widget<DropdownMenu<String>>(find.byType(DropdownMenu<String>).first)
-            .onSelected!('Alpaca Camera [localhost:6800/0]');
-        await tester.pumpAndSettle();
+        // With the line that says the pixel size.
+        await pickCamera(tester);
+        expect(find.textContaining('Tamanho do pixel: 2,9'), findsOneWidget);
         expect(tester.takeException(), isNull);
-        // No label, note or button is cut with "…"; the closed menus do not count.
-        final menus = find
-            .descendant(of: find.byType(MenuItemButton), matching: find.byType(RichText))
-            .evaluate();
-        for (final e in find.byType(RichText).evaluate().toSet().difference(menus.toSet())) {
-          final text = e.renderObject! as RenderParagraph;
-          expect(text.didExceedMaxLines, isFalse, reason: text.text.toPlainText());
-        }
+        expectNothingCut(tester);
       });
     }
 
@@ -472,6 +481,26 @@ void main() {
       await show(tester, pt);
       expect(fieldNotes(tester), isNotEmpty);
       expect(cutNotes(tester), isEmpty);
+    });
+
+    testWidgets('large letters break no word of the guide pixel size in Brazilian Portuguese', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      screen(tester, const Size(360, 740));
+      await show(tester, pt);
+      await pickCamera(tester);
+      final line = tester.renderObject<RenderParagraph>(
+          find.text('Tamanho do pixel: 2,9 µm — lido do driver da câmera.'));
+      final longestWord = line.getMinIntrinsicWidth(double.infinity);
+      expect(line.constraints.maxWidth, greaterThanOrEqualTo(longestWord));
+    });
+
+    testWidgets('large letters cut no label of the guiding page on a phone on its side in Brazilian Portuguese', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      screen(tester, const Size(844, 390));
+      await show(tester, pt);
+      expectNothingCut(tester);
     });
   });
 }

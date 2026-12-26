@@ -19467,7 +19467,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
-  String get wizardGuidingScopeFocal => 'Distância focal da luneta guia (mm)';
+  String get wizardGuidingScopeFocal => 'Focal da luneta guia (mm)';
 
   @override
   String get wizardGuidingRange => 'Faixa de exposição da guiagem';
@@ -19487,7 +19487,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Uma escolha, dois usos: a biblioteca de darks cobre exatamente esta faixa e a guiagem fica dentro dela — as duas nunca divergem. Montagens rápidas (classe iOptron) costumam guiar melhor com exposições curtas (0,5–2 s); montagens mais lentas podem pedir 2–4 s.';
 
   @override
-  String get wizardGuidingPixelSize => 'Pixel da câmera de guiagem (µm)';
+  String get wizardGuidingPixelSize => 'Pixel da guiagem (µm)';
 
   @override
   String get wizardGuidingPixelSizeNote =>

@@ -558,30 +558,33 @@ class _ScreenGuiderState extends ConsumerState<ScreenGuider> {
               ),
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: Row(children: [
-                  OutlinedButton.icon(
-                    onPressed: equipment.isLoading || _sweeping
-                        ? null
-                        : () => unawaited(_refreshAll()),
-                    icon: _sweeping
-                        ? const SizedBox(
-                            width: 16, height: 16,
-                            child: AdaptiveProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.refresh, size: 18),
-                    label: Text(l.wizardGuidingRefresh),
-                  ),
-                  if (_pixelSizeFromDriver) ...[
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
+                // The pixel size goes under the button when it does not fit
+                // beside it.
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: equipment.isLoading || _sweeping
+                          ? null
+                          : () => unawaited(_refreshAll()),
+                      icon: _sweeping
+                          ? const SizedBox(
+                              width: 16, height: 16,
+                              child: AdaptiveProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.refresh, size: 18),
+                      label: Text(l.wizardGuidingRefresh),
+                    ),
+                    if (_pixelSizeFromDriver)
+                      Text(
                         l.wizardGuidingPixelSizeRead(
                             l.decimalSign('${_g.guidePixelSizeUm}')),
                         style: const TextStyle(
                             fontSize: 12, color: AraColors.accentConnected),
                       ),
-                    ),
                   ],
-                ]),
+                ),
               ),
             ],
           );
