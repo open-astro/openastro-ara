@@ -29,8 +29,12 @@ import '../../models/guider_status.dart';
 import '../../models/mount_status.dart';
 import '../../state/equipment/filter_wheel_state.dart';
 import '../../state/equipment/filter_wheel_command_state.dart';
+import '../../state/equipment/device_command_state.dart'
+    show DeviceCommandNotifier;
+import '../../state/equipment/dome_command_state.dart';
 import '../../state/equipment/dome_state.dart';
 import '../../state/equipment/dome_shutter_state.dart';
+import '../../state/equipment/flat_panel_command_state.dart';
 import '../../state/equipment/flat_panel_state.dart';
 import '../../state/equipment/focuser_state.dart';
 import '../../state/equipment/rotator_command_state.dart';
@@ -5167,19 +5171,9 @@ class SimpleFlatPanelWindow extends ConsumerStatefulWidget {
 }
 
 class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
-  /// The light asked for, while its command is on its way, so the segment
-  /// moves under the finger (the light has no moving state to poll).
-  bool? _pendingLight;
-
-  /// The brightness under the finger, then sent, until the command lands.
+  /// The brightness under the finger; once let go, the shared command holds it
+  /// until the panel shows it.
   int? _level;
-
-  /// A command is on its way: a second ask says busy and leaves
-  /// [_pendingLight] and [_level] to the first.
-  bool _applying = false;
-
-  /// A change asked for while a plan runs: the window asks first.
-  ({bool? openCover, bool? lightOn, int? brightness})? _asking;
 
   /// The panel face's size beside the rows, at most.
   static const double _face = 140;
@@ -5199,26 +5193,19 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
         SimpleNotConnected(EquipmentDeviceType.flatPanel, s?.connectionState),
       );
     } else {
-      // Listened to, so it's known by the time a control is used.
-      ref.listen(planOnRigProvider, (_, _) {});
-      final asking = _asking != null;
-      void send({bool? openCover, bool? lightOn, int? brightness}) =>
-          ref.read(planOnRigProvider) ?? true
-          ? setState(
-              () => _asking = (
-                openCover: openCover,
-                lightOn: lightOn,
-                brightness: brightness,
-              ),
-            )
-          : _apply(
-              openCover: openCover,
-              lightOn: lightOn,
-              brightness: brightness,
-            );
-      final lightOn = _pendingLight ?? s.lightOn;
+      final cover = ref.watch(flatCoverCommandProvider);
+      final light = ref.watch(flatLightCommandProvider);
+      final asking = cover.asks(this) || light.asks(this);
+      final coverMoving = s.isMoving || cover.inFlight != null;
+      // On its way: the segment moves under the finger (the light has no
+      // moving state to poll).
+      final lightTo = light.inFlight;
+      final lightOn = lightTo == null
+          ? s.lightOn
+          : FlatLightCommandNotifier.turnsOn(lightTo);
       final max = s.maxBrightness;
-      final level = (_level ?? s.brightness).clamp(0, max);
+      final asked = light.asks(this) ? light.target : lightTo;
+      final level = (_level ?? asked?.brightness ?? s.brightness).clamp(0, max);
       final sideways = PhoneLook.sidewaysOf(context);
       // Each row's label over its segments, a state beside the label (blinking
       // green Moving…, blue Warming up…) while the segments stay, locked, so
@@ -5245,7 +5232,7 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
             l10n.deviceCover,
             // Moving is working: blinking green (DESIGN.md status rule). The
             // cover is one motor, so neither segment takes a tap meanwhile.
-            s.isMoving
+            coverMoving
                 ? StatusBlink(
                     on: true,
                     child: Text(
@@ -5262,9 +5249,11 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
               ids: ('open', 'closed'),
               labels: (l10n.deviceOpen, l10n.deviceClosed),
               on: s.coverOpen,
-              enabled: !asking && !s.isMoving,
+              enabled: !asking && !coverMoving,
               fill: true,
-              onChanged: (open) => send(openCover: open),
+              onChanged: (open) => ref
+                  .read(flatCoverCommandProvider.notifier)
+                  .request(open, by: this, onRefused: _refused()),
             ),
           ),
         if (s.hasCalibrator)
@@ -5281,9 +5270,9 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
             _OnOff(
               id: 'simple-flat-light',
               on: lightOn,
-              enabled: !asking && !_applying && !s.lightWarming,
+              enabled: !asking && lightTo == null && !s.lightWarming,
               fill: true,
-              onChanged: (on) => send(lightOn: on),
+              onChanged: (on) => _light((on: on, brightness: null)),
             ),
           ),
       ];
@@ -5351,26 +5340,20 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
           ),
         );
       }
-      if (_asking != null) {
-        final ask = _asking!;
+      if (asking) {
         final (question, anyway) = GearMove.changeFlatPanel.words(l10n);
+        final DeviceCommandNotifier<Object, Object?> command = ref.read(
+          cover.asks(this)
+              ? flatCoverCommandProvider.notifier
+              : flatLightCommandProvider.notifier,
+        );
         children.insert(
           sideways ? 1 : children.length,
           simpleWindowConfirm(
             question: question,
             confirm: anyway,
-            onCancel: () => setState(() {
-              _asking = null;
-              _level = null;
-            }),
-            onConfirm: () {
-              setState(() => _asking = null);
-              _apply(
-                openCover: ask.openCover,
-                lightOn: ask.lightOn,
-                brightness: ask.brightness,
-              );
-            },
+            onCancel: command.cancel,
+            onConfirm: command.confirm,
           ),
         );
       }
@@ -5383,14 +5366,17 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
           max: (max > 0 ? max : 1).toDouble(),
           semanticFormatterCallback: (v) =>
               max == 0 ? '—' : _percent(v.round(), max),
-          onChanged: max == 0 || asking || _applying
+          onChanged: max == 0 || asking || lightTo != null
               ? null
               : (v) => setState(() => _level = v.round()),
           // Sent on release only: each change is a blocking round trip to the
           // panel.
-          onChangeEnd: max == 0 || asking || _applying
+          onChangeEnd: max == 0 || asking || lightTo != null
               ? null
-              : (v) => send(brightness: v.round()),
+              : (v) {
+                  setState(() => _level = null);
+                  _light((on: null, brightness: v.round()));
+                },
         );
         final word = max == 0 ? '—' : _percent(level, max);
         children.addAll(
@@ -5440,49 +5426,27 @@ class _SimpleFlatPanelWindowState extends ConsumerState<SimpleFlatPanelWindow> {
     return '${level == 0 ? 0 : math.max(1, (level * 100 / max).round())} %';
   }
 
-  Future<void> _apply({bool? openCover, bool? lightOn, int? brightness}) async {
+  void _light(FlatLight to) => ref
+      .read(flatLightCommandProvider.notifier)
+      .request(to, by: this, onRefused: _refused());
+
+  /// Says why a change came to nothing, also after the window closed.
+  void Function(DeviceCommandRefusal, Object?) _refused() {
     final notify = userNotifier(context, origin: SimpleStatusOrigin.flatPanel);
     final l10n = context.l10n;
-    if (_applying) return _sayBusy(ref, l10n);
-    _applying = true;
-    // A level alone sets the light too: above 0 on, 0 off (as the daemon does).
-    final light = lightOn ?? (brightness == null ? null : brightness > 0);
-    setState(() {
-      _pendingLight = light;
-      if (brightness != null) _level = brightness;
-    });
-    try {
-      final notifier = ref.read(flatPanelProvider.notifier);
-      final performed = await notifier.apply(
-        openCover: openCover,
-        lightOn: lightOn,
-        brightness: brightness,
-      );
-      if (!performed) {
-        _sayBusy(ref, l10n);
-      } else if (!notifier.lastApplyConfirmed) {
-        notify(
-          l10n.deviceFlatPanelUnconfirmed,
-          detail: l10n.deviceFlatPanelUnconfirmedDetail,
-          error: true,
-        );
-      }
-    } catch (e) {
-      notify(
+    return (refusal, error) => switch (refusal) {
+      DeviceCommandRefusal.busy => mounted ? _sayBusy(ref, l10n) : null,
+      DeviceCommandRefusal.failed => notify(
         l10n.deviceCouldntChangeFlatPanel,
-        detail: failureReason(l10n, e),
+        detail: failureReason(l10n, error!),
         error: true,
-      );
-    } finally {
-      // The panel's own reading takes over again, landed or not.
-      _applying = false;
-      if (mounted) {
-        setState(() {
-          _pendingLight = null;
-          _level = null;
-        });
-      }
-    }
+      ),
+      DeviceCommandRefusal.didntMove => notify(
+        l10n.deviceFlatPanelUnconfirmed,
+        detail: l10n.deviceFlatPanelUnconfirmedDetail,
+        error: true,
+      ),
+    };
   }
 }
 
@@ -6170,75 +6134,19 @@ String simpleWeatherBreachText(
 String simpleClockTime(DateTime t) =>
     '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
-/// A dome move that would disturb a running plan, so it asks first.
-enum _DomeMove { open, close, park, home, turn }
-
-/// A dome move Simple Mode asked for, and a turn's target.
-typedef SimpleDomeAsk = ({SimpleDomeAskKind kind, int? target});
-
-enum SimpleDomeAskKind { park, home, turn, open, close }
-
-/// A dome move Simple Mode asked for, until the dome is done: the Dome
-/// window's moving line and the status pill say what was asked ("Parking…",
-/// "Turning to 245°…") from the tap, as Mount's Park does. A fast dome, or
-/// one already there, moves between two reads and would show nothing
-/// otherwise. Null when none is under way.
-class SimpleDomeAskNotifier extends Notifier<SimpleDomeAsk?> {
-  /// The dome was seen moving since the ask: still again means done.
-  bool _moved = false;
-
-  /// Nothing moved this long after the ask: it was already there.
-  Timer? _still;
-
-  @override
-  SimpleDomeAsk? build() {
-    ref.onDispose(() => _still?.cancel());
-    ref.listen(domeProvider.select((s) => s.value), (_, d) {
-      if (state == null) return;
-      if (d == null || !d.isConnected || d.runtimeState == 'error') {
-        return clear();
-      }
-      if (d.isBusy) {
-        _moved = true;
-        _still?.cancel();
-        _still = null;
-      } else if (_moved) {
-        clear();
-      }
-    });
-    return null;
-  }
-
-  void ask(SimpleDomeAsk a) {
-    state = a;
-    _moved = false;
-    _still?.cancel();
-    _still = Timer(const Duration(seconds: 3), () {
-      if (!_moved) clear();
-    });
-  }
-
-  void clear() {
-    _still?.cancel();
-    _still = null;
-    state = null;
-  }
-}
-
-final simpleDomeAskProvider =
-    NotifierProvider<SimpleDomeAskNotifier, SimpleDomeAsk?>(
-      SimpleDomeAskNotifier.new,
-    );
-
-/// What a dome ask reads while under way, and whether it is a change between
-/// two states (the shutter: blue) rather than working (a move: green).
-(String, bool) simpleDomeAskLabel(AppLocalizations l10n, SimpleDomeAsk a) =>
-    switch (a.kind) {
-      SimpleDomeAskKind.park => (l10n.deviceParking, false),
-      SimpleDomeAskKind.home => (l10n.deviceFindingHome, false),
-      SimpleDomeAskKind.turn => (l10n.deviceTurningTo('${a.target}°'), false),
-      SimpleDomeAskKind.open => (l10n.deviceOpening, true),
-      SimpleDomeAskKind.close => (l10n.deviceClosing, true),
+/// What a dome move asked for reads while under way ("Parking…", from the tap),
+/// and whether it is a change between two states (the shutter: blue) rather
+/// than working (a move: green).
+(String, bool) simpleDomeMoveLabel(AppLocalizations l10n, DomeTarget to) =>
+    switch (to.move) {
+      DomeMove.park => (l10n.deviceParking, false),
+      DomeMove.home => (l10n.deviceFindingHome, false),
+      DomeMove.turn => (
+        l10n.deviceTurningTo(simpleDegrees(to.azimuthDeg!)),
+        false,
+      ),
+      DomeMove.open => (l10n.deviceOpening, true),
+      DomeMove.close => (l10n.deviceClosing, true),
     };
 
 /// The dome's window: the azimuth with its compass point (and a turn's
@@ -6262,14 +6170,11 @@ class SimpleDomeWindow extends ConsumerStatefulWidget {
 }
 
 class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
-  /// A move asked for while a plan runs: the window asks first.
-  _DomeMove? _asking;
-
   /// The dial's target, waiting for its play; whole degrees.
   int? _target;
 
-  /// The target a Turn asked about while a plan runs.
-  int? _askingTarget;
+  /// A move said, since the last Stop, that following is off.
+  bool _saidUnfollowed = false;
 
   /// The drawing and the dial, each at most.
   static const double _art = 150;
@@ -6278,6 +6183,11 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final s = ref.watch(domeProvider).value;
+    ref.listen(domeCommandProvider, (_, next) {
+      if (next.by == this && next.inFlight?.move == DomeMove.turn) {
+        setState(() => _target = null); // spent, as the rotator's Start
+      }
+    });
     final children = <Widget>[
       const _WindowTop(),
     ];
@@ -6293,30 +6203,23 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
         SimpleNotConnected(EquipmentDeviceType.dome, s?.connectionState),
       );
     } else {
-      // Listened to, so it's known by the time a control is used.
-      ref.listen(planOnRigProvider, (_, _) {});
-      bool planRunning() => ref.read(planOnRigProvider) ?? true;
+      final command = ref.watch(domeCommandProvider);
       final shutter = ref.watch(domeShutterProvider);
       final caps = s.capabilities;
-      final locked = _asking != null || s.isBusy;
-      void send(_DomeMove move) =>
-          planRunning() ? setState(() => _asking = move) : _run(move);
+      // From the tap, before the dome reads as moving.
+      final moves = s.isBusy || command.inFlight != null;
+      final locked = command.asks(this) || moves;
       final turning = s.runtimeState == 'slewing';
       // Turning is working: blinking green; the shutter on its way between
       // open and closed is a change: blue (DESIGN.md status rule). Which way
       // it goes is Ara's, from the shutter's state before it moved.
       // The line keeps its room while still, so the window keeps its size
       // as the dome starts and stops (user, 2026-11-08).
-      final ask = ref.watch(simpleDomeAskProvider);
-      final asked = ask == null ? null : simpleDomeAskLabel(l10n, ask);
-      final Widget moving = s.runtimeState == 'error'
-          // The daemon reads the shutter as faulted: in the moving line's
-          // place, so the window keeps its size.
-          ? Text(
-              l10n.deviceShutterFault,
-              style: kSimpleText.copyWith(color: AraColors.errorText),
-            )
-          : asked != null
+      final asked = switch (command.inFlight) {
+        final to? => simpleDomeMoveLabel(l10n, to),
+        null => null,
+      };
+      final Widget moving = asked != null
           ? (asked.$2
                 ? Text(
                     asked.$1,
@@ -6331,6 +6234,13 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
                       ),
                     ),
                   ))
+          : s.runtimeState == 'error'
+          // The daemon reads the shutter as faulted: in the moving line's
+          // place, so the window keeps its size.
+          ? Text(
+              l10n.deviceShutterFault,
+              style: kSimpleText.copyWith(color: AraColors.errorText),
+            )
           : !s.isBusy
           ? Visibility(
               visible: false,
@@ -6371,22 +6281,17 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
         onTarget: (t) => setState(() => _target = t),
         hub: _RotatorHub(
           inkKey: const Key('simple-dome-hub'),
-          moving: s.isBusy,
-          label: s.isBusy
+          moving: moves,
+          label: moves
               ? l10n.deviceStopDome
               : _target == null
               ? l10n.deviceTurn
               : l10n.deviceTurnTo('${_target!}°'),
           // Stop never locks and never asks.
-          onTap: s.isBusy
+          onTap: moves
               ? _stop
               : !locked && _target != null
-              ? () => planRunning()
-                    ? setState(() {
-                        _asking = _DomeMove.turn;
-                        _askingTarget = _target;
-                      })
-                    : _turn(_target!)
+              ? () => _send(DomeTarget.turn(_target!.toDouble()))
               : null,
         ),
       );
@@ -6397,8 +6302,8 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
           moving: moving,
           where: where,
           dialOf: rotates ? dialOf : null,
+          moves: moves,
           locked: locked,
-          send: send,
         );
       }
       if (rotates) {
@@ -6522,7 +6427,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
               known: s.runtimeState != 'error',
               enabled: !locked,
               onChanged: (open) =>
-                  send(open ? _DomeMove.open : _DomeMove.close),
+                  _send(open ? DomeTarget.open : DomeTarget.close),
             ),
             id: 'dome-shutter',
           ),
@@ -6534,7 +6439,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
             child: SimpleWindowButton(
               key: const Key('simple-dome-park'),
               label: l10n.devicePark,
-              onTap: locked ? null : () => send(_DomeMove.park),
+              onTap: locked ? null : () => _send(DomeTarget.park),
             ),
           ),
         if (caps?.canFindHome ?? false)
@@ -6542,7 +6447,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
             child: SimpleWindowButton(
               key: const Key('simple-dome-home'),
               label: l10n.deviceHome,
-              onTap: locked ? null : () => send(_DomeMove.home),
+              onTap: locked ? null : () => _send(DomeTarget.home),
             ),
           ),
       ];
@@ -6561,7 +6466,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
           SimpleWindowButton(
             key: const Key('simple-dome-stop'),
             label: l10n.deviceStop,
-            onTap: s.isBusy ? _stop : null,
+            onTap: moves ? _stop : null,
           ),
         );
       }
@@ -6597,8 +6502,8 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
     required Widget moving,
     required String? where,
     required Widget Function(double size)? dialOf,
+    required bool moves,
     required bool locked,
-    required void Function(_DomeMove) send,
   }) {
     final l10n = context.l10n;
     final caps = s.capabilities;
@@ -6612,7 +6517,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
           child: SimpleWindowButton(
             key: const Key('simple-dome-park'),
             label: l10n.devicePark,
-            onTap: locked ? null : () => send(_DomeMove.park),
+            onTap: locked ? null : () => _send(DomeTarget.park),
           ),
         ),
       if (caps?.canFindHome ?? false)
@@ -6620,7 +6525,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
           child: SimpleWindowButton(
             key: const Key('simple-dome-home'),
             label: l10n.deviceHome,
-            onTap: locked ? null : () => send(_DomeMove.home),
+            onTap: locked ? null : () => _send(DomeTarget.home),
           ),
         ),
       // Without the dial's middle, Stop stands with them, dimmed while still.
@@ -6629,7 +6534,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
           child: SimpleWindowButton(
             key: const Key('simple-dome-stop'),
             label: l10n.deviceStop,
-            onTap: s.isBusy ? _stop : null,
+            onTap: moves ? _stop : null,
           ),
         ),
     ];
@@ -6646,7 +6551,8 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
             // Faulted: neither reads as selected, so either clears it.
             known: s.runtimeState != 'error',
             enabled: !locked,
-            onChanged: (open) => send(open ? _DomeMove.open : _DomeMove.close),
+            onChanged: (open) =>
+                _send(open ? DomeTarget.open : DomeTarget.close),
           ),
           id: 'dome-shutter',
         ),
@@ -6696,10 +6602,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
           ),
         if (where != null)
           WholeWords(child: Text(where, style: AraText.caption)),
-        if (s.isBusy ||
-            s.runtimeState == 'error' ||
-            ref.watch(simpleDomeAskProvider) != null)
-          WholeWords(child: moving),
+        if (moves || s.runtimeState == 'error') WholeWords(child: moving),
       ],
     );
     return _SideBody(
@@ -6787,7 +6690,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
                   if (dialOf != null)
                     _StopBelow(
                       key: const Key('simple-dome-stop-below'),
-                      onStop: s.isBusy ? _stop : null,
+                      onStop: moves ? _stop : null,
                     ),
                 ],
               ),
@@ -6803,97 +6706,48 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
 
   /// The question a move asks while a plan runs; null without one.
   Widget? _ask(BuildContext context) {
-    final move = _asking;
-    if (move == null) return null;
-    final target = _askingTarget;
+    if (!ref.watch(domeCommandProvider).asks(this)) return null;
     final (question, anyway) = GearMove.changeDome.words(context.l10n);
-    void done() => setState(() {
-      _asking = null;
-      _askingTarget = null;
-    });
+    final command = ref.read(domeCommandProvider.notifier);
     return simpleWindowConfirm(
       question: question,
       confirm: anyway,
-      onCancel: done,
-      onConfirm: () {
-        done();
-        move == _DomeMove.turn ? _turn(target!) : _run(move);
-      },
+      onCancel: command.cancel,
+      onConfirm: command.confirm,
     );
   }
 
-  Future<void> _turn(int target) async {
-    setState(() => _target = null); // spent, as the rotator's Start
+  /// Every move goes through the shared command (ADR 0013): it asks first while
+  /// a plan runs, and says so when the dome does not move, also after the
+  /// window closed.
+  void _send(DomeTarget target) {
     final notify = userNotifier(context, origin: SimpleStatusOrigin.dome);
     final l10n = context.l10n;
-    final asks = ref.read(simpleDomeAskProvider.notifier)
-      ..ask((kind: SimpleDomeAskKind.turn, target: target));
     final wasFollowing = ref.read(domeProvider).value?.following ?? false;
-    try {
-      final performed = await ref
-          .read(domeProvider.notifier)
-          .slew(target.toDouble());
-      if (!performed) {
-        asks.clear();
-        _sayBusy(ref, l10n);
-      } else if (wasFollowing) {
-        // The daemon turned following off with the move: say so once.
-        notify(l10n.deviceStoppedFollowingMount);
-      }
-    } catch (e) {
-      asks.clear();
-      notify(
-        l10n.deviceCouldntMoveDome,
-        detail: failureReason(l10n, e),
-        error: true,
-      );
-    }
-  }
-
-  Future<void> _run(_DomeMove move) async {
-    final notify = userNotifier(context, origin: SimpleStatusOrigin.dome);
-    final l10n = context.l10n;
-    final n = ref.read(domeProvider.notifier);
-    final wasFollowing = ref.read(domeProvider).value?.following ?? false;
-    if (move == _DomeMove.open || move == _DomeMove.close) {
-      ref.read(domeShutterProvider.notifier).asked();
-    }
-    final asks = ref.read(simpleDomeAskProvider.notifier)
-      ..ask((
-        kind: switch (move) {
-          _DomeMove.open => SimpleDomeAskKind.open,
-          _DomeMove.close => SimpleDomeAskKind.close,
-          _DomeMove.park => SimpleDomeAskKind.park,
-          _ => SimpleDomeAskKind.home,
-        },
-        target: null,
-      ));
-    try {
-      final performed = await switch (move) {
-        _DomeMove.open => n.openShutter(),
-        _DomeMove.close => n.closeShutter(),
-        _DomeMove.park => n.park(),
-        _DomeMove.home => n.findHome(),
-        _DomeMove.turn => throw StateError('a turn goes through _turn'),
-      };
-      if (!performed) {
-        asks.clear();
-        ref.read(domeShutterProvider.notifier).cancelAsk();
-        _sayBusy(ref, l10n);
-      } else if (wasFollowing &&
-          (move == _DomeMove.park || move == _DomeMove.home)) {
-        // The daemon turned following off with the move: say so once.
-        notify(l10n.deviceStoppedFollowingMount);
-      }
-    } catch (e) {
-      asks.clear();
-      ref.read(domeShutterProvider.notifier).cancelAsk();
-      notify(
-        l10n.deviceCouldntMoveDome,
-        detail: failureReason(l10n, e),
-        error: true,
-      );
-    }
+    ref
+        .read(domeCommandProvider.notifier)
+        .request(
+          target,
+          by: this,
+          onSent: () {
+            // The daemon turned following off with the move: say so once.
+            if (wasFollowing && !target.isShutter) {
+              _saidUnfollowed = true;
+              notify(l10n.deviceStoppedFollowingMount);
+            }
+          },
+          onRefused: (refusal, error) {
+            if (refusal == DeviceCommandRefusal.busy) {
+              if (mounted) _sayBusy(ref, l10n);
+              return;
+            }
+            notify(
+              l10n.deviceCouldntMoveDome,
+              detail: error == null ? null : failureReason(l10n, error),
+              error: true,
+            );
+          },
+        );
   }
 
   /// The Follows the mount segments: the daemon says why when it can't.
@@ -6915,14 +6769,15 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
   Future<void> _stop() async {
     final notify = userNotifier(context, origin: SimpleStatusOrigin.dome);
     final l10n = context.l10n;
-    ref.read(simpleDomeAskProvider.notifier).clear();
+    final command = ref.read(domeCommandProvider.notifier);
     final wasFollowing = ref.read(domeProvider).value?.following ?? false;
+    _saidUnfollowed = false;
     try {
-      final performed = await ref.read(domeProvider.notifier).abortSlew();
-      if (!performed) {
-        _sayBusy(ref, l10n);
-      } else if (wasFollowing) {
-        // The daemon turned following off with the stop: say so once.
+      await ref.read(domeProvider.notifier).abortSlew();
+      command.stopped();
+      // The daemon turned following off with the stop: say so once. The move it
+      // stops can have said so while the stop was on its way.
+      if (wasFollowing && !_saidUnfollowed) {
         notify(l10n.deviceStoppedFollowingMount);
       }
     } catch (e) {
