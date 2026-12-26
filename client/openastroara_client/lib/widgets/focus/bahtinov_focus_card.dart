@@ -56,7 +56,7 @@ class BahtinovFocusCard extends ConsumerStatefulWidget {
     if (status.active) {
       if (latest == null) return (l.bahtinovWaitingFirst, AraColors.textPrimary);
       if (!latest.detected) return (bahtinovHint(l, status).title, AraColors.accentWarning);
-      final px = formatOffset(latest.offsetPx!.abs());
+      final px = formatOffset(l, latest.offsetPx!.abs());
       if (latest.withinZone) return (l.bahtinovInFocusPx(px), AraColors.accentConnected);
       final hint = bahtinovHint(l, status);
       return (
@@ -65,7 +65,7 @@ class BahtinovFocusCard extends ConsumerStatefulWidget {
       );
     }
     if (status.lastSteady case final last?) {
-      return (l.bahtinovStoppedLast(formatOffset(last.offsetPx!.abs())), AraColors.textPrimary);
+      return (l.bahtinovStoppedLast(formatOffset(l, last.offsetPx!.abs())), AraColors.textPrimary);
     }
     return (l.bahtinovFitMask, AraColors.textPrimary);
   }
@@ -85,6 +85,7 @@ class _BahtinovFocusCardState extends ConsumerState<BahtinovFocusCard> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final live = ref.watch(bahtinovFocusProvider);
     final focuser = ref.watch(focuserProvider).asData?.value;
     final focuserConnected = focuser?.connectionState == EquipmentConnectionState.connected;
@@ -96,16 +97,20 @@ class _BahtinovFocusCardState extends ConsumerState<BahtinovFocusCard> {
     final latest = status.steady;
     final hasData = live.frame != null || latest != null;
     final measured = status.hasMeasurement;
-    final (headline, headlineColor) = BahtinovFocusCard.headlineFor(context.l10n, live);
+    final (headline, headlineColor) = BahtinovFocusCard.headlineFor(l10n, live);
 
     // Null until the profile's copy is in from the rig: the line leaves it out.
     final exposure = active && status.exposureSec > 0
         ? status.exposureSec
         : _exposureSec ?? ref.watch(autofocusSettingsProvider.select((s) => s.value?.exposureSeconds))?.toDouble();
     final subhead = [
-      if (focuserConnected && focuser != null) 'Focuser at ${focuser.position ?? '—'} · ${focuser.name}' else 'Manual focuser',
-      'Bahtinov mask',
-      if (exposure != null) '${_seconds(exposure)} frames',
+      if (focuserConnected && focuser != null) ...[
+        l10n.focusFocuserAt('${focuser.position ?? '—'}'),
+        focuser.name,
+      ] else
+        l10n.bahtinovManualFocuser,
+      l10n.focusMethodBahtinov,
+      if (exposure != null) l10n.bahtinovFrameLength(_seconds(l10n, exposure)),
     ].join(' · ');
 
     final busySpinner = const SizedBox(
@@ -114,14 +119,14 @@ class _BahtinovFocusCardState extends ConsumerState<BahtinovFocusCard> {
         ? FilledButton.tonalIcon(
             onPressed: live.busy ? null : () => ref.read(bahtinovFocusProvider.notifier).stop(),
             icon: live.busy ? busySpinner : const Icon(Icons.stop_rounded, size: 18),
-            label: const Text('Stop'),
+            label: Text(l10n.focusNudgeStop),
           )
         : FilledButton.icon(
             onPressed: live.busy || autofocusRunning
                 ? null
                 : () => ref.read(bahtinovFocusProvider.notifier).start(exposureSec: _exposureSec),
             icon: live.busy ? busySpinner : const Icon(Icons.play_arrow_rounded, size: 18),
-            label: Text(hasData ? 'Start again' : 'Start'),
+            label: Text(hasData ? l10n.focusStartAgain : l10n.gsStart),
           );
     final canFinish = measured && !live.finished;
     final within = active && latest?.withinZone == true;
@@ -135,16 +140,16 @@ class _BahtinovFocusCardState extends ConsumerState<BahtinovFocusCard> {
                   foregroundColor: AraColors.onBrightFill,
                 ),
                 icon: const Icon(Icons.check_rounded, size: 18),
-                label: const Text('Finish'),
+                label: Text(l10n.bahtinovFinish),
               )
             : OutlinedButton.icon(
                 onPressed: live.busy ? null : () => _finish(context),
                 icon: const Icon(Icons.check_rounded, size: 18),
-                label: const Text('Finish'),
+                label: Text(l10n.bahtinovFinish),
               );
 
     return FocusSection(
-      title: 'Main telescope',
+      title: l10n.focusMainTelescope,
       helpKey: 'setup.focusing.bahtinov',
       titleTrailing: widget.methodSelector,
       headline: headline,
@@ -157,7 +162,7 @@ class _BahtinovFocusCardState extends ConsumerState<BahtinovFocusCard> {
       ),
       secondaryAction: SegmentedButton<double>(
         segments: [
-          for (final e in _exposures) ButtonSegment(value: e, label: Text(_seconds(e))),
+          for (final e in _exposures) ButtonSegment(value: e, label: Text(_seconds(l10n, e))),
         ],
         selected: {?_exposureSec},
         emptySelectionAllowed: true,
@@ -174,30 +179,29 @@ class _BahtinovFocusCardState extends ConsumerState<BahtinovFocusCard> {
           ],
           if (live.error != null || status.error != null) ...[
             InlineNotice.error(
-                live.error == null ? status.error! : failureReason(context.l10n, live.error!)),
+                live.error == null ? status.error! : failureReason(l10n, live.error!)),
             const SizedBox(height: 16),
           ],
           if (autofocusRunning && !active) ...[
-            const InlineNotice.info('An autofocus run has the camera. Wait for it to finish, or cancel it on the Autofocus side.'),
+            InlineNotice.info(l10n.bahtinovAutofocusRunning),
             const SizedBox(height: 16),
           ],
           if (live.finished) ...[
             InlineNotice.info(status.lastSteady?.withinZone == true
-                ? 'Focused with the Bahtinov mask, and the mask is off. Lock the focuser.'
-                : 'The mask is off. The readout never reached the focus zone — start again to check focus.'),
+                ? l10n.bahtinovFinishedInFocus
+                : l10n.bahtinovFinishedNotInFocus),
             const SizedBox(height: 16),
           ] else if (measured && !status.zoneFromOptics) ...[
             InlineNotice.info(
                 // One line on a laptop screen, so the readout keeps its height.
-                'Until the optics are set (Settings → Imaging → Optics), in focus means within ${formatOffset(status.zonePx)} px.'),
+                l10n.bahtinovZoneNoOptics(formatOffset(l10n, status.zonePx))),
             const SizedBox(height: 16),
           ],
           if (!hasData)
-            const FitFill(child: EmptyState(
+            FitFill(child: EmptyState(
               icon: Icons.flare,
-              title: 'Fit the mask, then Start',
-              message: 'Put the Bahtinov mask over the front of the telescope and point at a bright star. '
-                  'Ara uses the brightest star in the frame and shows how far the middle spike sits from the centre of the X.',
+              title: l10n.bahtinovFitMask,
+              message: l10n.bahtinovStartDetail,
             ))
           else ...[
             FitFill(child: FitBand(builder: (context, width, height) {
@@ -222,8 +226,8 @@ class _BahtinovFocusCardState extends ConsumerState<BahtinovFocusCard> {
                 caption: latest == null
                     ? null
                     : [
-                        'frame ${latest.seq}',
-                        if (latest.peakAdu > 0) 'peak ${(latest.peakAdu / 1000).toStringAsFixed(1)}k',
+                        l10n.focusFrameNumber('${latest.seq}'),
+                        if (latest.peakAdu > 0) l10n.bahtinovPeakAdu('${l10n.decimal(latest.peakAdu / 1000, 1)}k'),
                       ].join(' · '),
                 height: h,
               );
@@ -307,22 +311,20 @@ Future<bool> confirmMaskRemoved(BuildContext context) async {
     context: context,
     builder: (context) => adaptiveAlertDialog(
       icon: const Icon(Icons.flare, color: AraColors.accentWarning),
-      title: const Text('Remove the Bahtinov mask'),
-      content: const Text(
-          'Take the mask off the front of the telescope before you image. '
-          'Left on, it puts spikes on every star and costs light.'),
+      title: Text(context.l10n.bahtinovRemoveMask),
+      content: Text(context.l10n.bahtinovMaskQuestionDetail),
       actions: [
         adaptiveDialogAction(
           context,
           onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Not yet'),
+          child: Text(context.l10n.bahtinovNotYet),
         ),
         adaptiveDialogAction(
           context,
           filled: true,
           isDefault: true,
           onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Mask removed'),
+          child: Text(context.l10n.bahtinovMaskRemoved),
         ),
       ],
     ),
@@ -343,14 +345,27 @@ class MainFocusMethodSelector extends ConsumerWidget {
     final bahtinov = ref.watch(bahtinovFocusProvider);
     final locked = autofocusRunning || bahtinov.status.active || bahtinov.busy;
     return Tooltip(
-      message: locked ? 'Stop the running focus first' : '',
+      message: locked ? context.l10n.focusMethodLocked : '',
       child: SegmentedButton<MainFocusMethod>(
-        segments: const [
-          ButtonSegment(value: MainFocusMethod.autofocus, label: Text('Autofocus')),
-          ButtonSegment(value: MainFocusMethod.bahtinov, label: Text('Bahtinov mask')),
+        segments: [
+          // Each label stays on one line: on a narrow card it shrinks, and is not cut.
+          for (final (value, label) in [
+            (MainFocusMethod.autofocus, context.l10n.focusAutofocus),
+            (MainFocusMethod.bahtinov, context.l10n.focusMethodBahtinov),
+          ])
+            ButtonSegment(value: value, label: FittedBox(fit: BoxFit.scaleDown, child: Text(label, softWrap: false))),
         ],
         selected: {method},
-        style: const ButtonStyle(visualDensity: VisualDensity.compact),
+        // The check mark would take the room of the picked label.
+        showSelectedIcon: false,
+        style: ButtonStyle(
+          visualDensity: VisualDensity.compact,
+          // Material gives a locked pick no fill, and then nothing says which method runs.
+          backgroundColor: WidgetStateProperty.resolveWith((states) =>
+              states.containsAll(const {WidgetState.selected, WidgetState.disabled})
+                  ? AraColors.textSecondary.withValues(alpha: 0.24)
+                  : null),
+        ),
         onSelectionChanged: locked
             ? null
             : (s) async {
@@ -378,13 +393,13 @@ double _niceCeil(double v) {
 }
 
 /// The offset with a true minus sign and two decimals ("−1.80").
-String formatOffset(double px, {bool signed = false}) {
-  final text = px.abs().toStringAsFixed(2);
+String formatOffset(AppLocalizations l, double px, {bool signed = false}) {
+  final text = l.decimal(px.abs(), 2);
   if (!signed || px.abs() < 0.005) return text;
   return px < 0 ? '−$text' : '+$text';
 }
 
-String _seconds(double s) => s == s.roundToDouble() ? '${s.round()} s' : '$s s';
+String _seconds(AppLocalizations l, double s) => s == s.roundToDouble() ? '${s.round()} s' : '${l.decimalSign('$s')} s';
 
 /// What to do with the focuser next. The offset's sign says which side of
 /// focus the star is on, but which way that is on the focuser depends on how
@@ -487,18 +502,17 @@ class _Hero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final latest = status.steady;
     final offset = latest?.detected == true ? latest!.offsetPx : null;
     final within = latest?.withinZone == true;
-    final zone = formatOffset(status.zonePx);
+    final zone = formatOffset(l10n, status.zonePx);
     final defocus = latest?.defocusUm;
-    final sub = offset == null
-        ? 'px · in focus ≤ $zone'
-        : [
-            'px',
-            if (defocus != null) '≈ ${defocus.abs().toStringAsFixed(0)} µm from focus',
-            'in focus ≤ $zone',
-          ].join(' · ');
+    final sub = [
+      'px',
+      if (offset != null && defocus != null) l10n.bahtinovUmFromFocus(defocus.abs().toStringAsFixed(0)),
+      l10n.focusInFocusWithin(zone),
+    ].join(' · ');
     final best = status.bestOffsetPx;
     // A short window tightens the spacing so the facts row stays in view.
     final short = AraBreakpoints.isShort(context);
@@ -516,13 +530,13 @@ class _Hero extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Text('SPIKE OFFSET', textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: _textFont, color: AraColors.textSecondary, letterSpacing: 1.1)),
+                Text(l10n.bahtinovSpikeOffset, textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: _textFont, color: AraColors.textSecondary, letterSpacing: 1.1)),
                 const SizedBox(height: 2),
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    offset == null ? '—' : formatOffset(offset, signed: true),
+                    offset == null ? '—' : formatOffset(l10n, offset, signed: true),
                     style: TextStyle(
                       fontSize: short ? _heroFontShort : _heroFont,
                       fontWeight: FontWeight.w300,
@@ -537,21 +551,21 @@ class _Hero extends StatelessWidget {
                     style: TextStyle(fontSize: short ? 14 : 16, color: AraColors.textSecondary, fontFeatures: _tabular)),
                 if (status.active) ...[
                   SizedBox(height: short ? 8 : 14),
-                  TurnHint(hint: bahtinovHint(context.l10n, status)),
+                  TurnHint(hint: bahtinovHint(l10n, status)),
                 ],
                 SizedBox(height: short ? 10 : 18),
                 const Divider(height: 1, color: AraColors.frameDivider),
                 SizedBox(height: short ? 8 : 14),
                 Row(
                   children: [
-                    Expanded(child: _Fact(label: 'Best', value: best == null ? '—' : formatOffset(best, signed: true))),
+                    Expanded(child: _Fact(label: l10n.bahtinovBest, value: best == null ? '—' : formatOffset(l10n, best, signed: true))),
                     Expanded(child: _Fact(
-                        label: 'Zone',
+                        label: l10n.bahtinovZone,
                         value: status.zoneUm != null ? '±${status.zoneUm!.toStringAsFixed(0)}µm' : '≤${zone}px')),
                     Expanded(child: _Fact(
-                        label: 'Peak',
-                        value: latest == null || latest.peakAdu <= 0 ? '—' : '${(latest.peakAdu / 1000).toStringAsFixed(1)}k')),
-                    Expanded(child: _Fact(label: 'Frames', value: '${status.seq}')),
+                        label: l10n.focusPeak,
+                        value: latest == null || latest.peakAdu <= 0 ? '—' : '${l10n.decimal(latest.peakAdu / 1000, 1)}k')),
+                    Expanded(child: _Fact(label: l10n.focusFrames, value: '${status.seq}')),
                   ],
                 ),
               ],
@@ -668,6 +682,13 @@ class BahtinovFrameView extends StatelessWidget {
     final jpeg = frame;
     final small = Theme.of(context).textTheme.bodySmall;
     final tappable = jpeg != null && onPick != null && frameWidth > 0 && frameHeight > 0;
+    // The short picture of a laptop window has no height for large text: its
+    // labels stay at their normal size, and its frame number takes the place of
+    // the legend when there is none.
+    final short = height < 200;
+    final maxTextScale = short ? 1.0 : double.infinity;
+    final note = caption != null && jpeg != null ? _note(caption!) : null;
+    final noteOnTop = short && overlay == null;
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: Container(
@@ -679,7 +700,7 @@ class BahtinovFrameView extends StatelessWidget {
             Positioned.fill(
               child: jpeg == null
                   ? Center(
-                      child: Text('Waiting for the first frame…',
+                      child: Text(context.l10n.bahtinovFrameWaiting,
                           style: small?.copyWith(color: AraColors.textSecondary)),
                     )
                   : BahtinovPicture(
@@ -693,133 +714,147 @@ class BahtinovFrameView extends StatelessWidget {
                       zoom: zoom,
                     ),
             ),
-            if (tappable && overlay == null && crop == null)
-              Positioned(
-                bottom: 12,
-                right: 12,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AraColors.onImageChip,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(context.l10n.bahtinovTapStar,
-                      style: const TextStyle(fontSize: 12, color: AraColors.onFrameText)),
-                ),
-              ),
-            if (jpeg != null && (crop != null || picked))
-              Positioned(
-                bottom: 8,
-                right: 8,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (crop != null && onZoom != null)
-                      Container(
-                        decoration: BoxDecoration(
-                          color: AraColors.onImageChip,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (final z in zooms)
-                              TextButton(
-                                onPressed: () => onZoom!(z),
-                                style: TextButton.styleFrom(
-                                  foregroundColor: z == zoom ? AraColors.onImageText : AraColors.onFrameTextQuiet,
-                                  visualDensity: VisualDensity.compact,
-                                  minimumSize: const Size(36, 32),
-                                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                                ),
-                                child: Text('$z×',
-                                    style: TextStyle(
-                                        fontSize: 12, fontWeight: z == zoom ? FontWeight.w700 : FontWeight.w400)),
-                              ),
-                          ],
-                        ),
-                      ),
-                    if (picked && onClearPick != null) ...[
-                      const SizedBox(width: 6),
-                      TextButton.icon(
-                        onPressed: onClearPick,
-                        style: TextButton.styleFrom(
-                          backgroundColor: AraColors.onImageChip,
-                          foregroundColor: AraColors.onFrameText,
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        icon: const Icon(Icons.zoom_out_map, size: 16),
-                        label: Text(context.l10n.bahtinovWholeFrame, style: const TextStyle(fontSize: 12)),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            if (jpeg != null)
-              Positioned(
-                top: 12,
-                left: 12,
+            Positioned(
+              top: 12,
+              left: 12,
+              right: 12,
+              child: _PictureLabels(maxTextScale: maxTextScale, [
                 // LIVE is the camera working: blinking green (DESIGN.md status rule).
-                child: StatusBlink(
-                  on: live,
-                  child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: (live ? AraColors.accentConnected : AraColors.textSecondary).withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(6),
+                if (jpeg != null)
+                  StatusBlink(
+                    on: live,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: (live ? AraColors.accentConnected : AraColors.textSecondary).withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(live ? context.l10n.focusBadgeLive : context.l10n.focusBadgeLast,
+                          style: TextStyle(
+                            color: live ? AraColors.accentConnected : AraColors.textSecondary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1,
+                          )),
+                    ),
                   ),
-                  child: Text(live ? 'LIVE' : 'LAST',
-                      style: TextStyle(
-                        color: live ? AraColors.accentConnected : AraColors.textSecondary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1,
-                      )),
-                ),
-                ),
-              ),
-            if (overlay != null)
-              Positioned(
-                top: 12,
-                right: 12,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: AraColors.onImageChip,
-                    borderRadius: BorderRadius.circular(8),
+                if (overlay != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: AraColors.onImageChip,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const _LegendSwatch(color: AraColors.accentBusy, dashed: true),
+                        const SizedBox(width: 6),
+                        Text(context.l10n.bahtinovXSpikes, style: const TextStyle(fontSize: 12, color: AraColors.onFrameText)),
+                        const SizedBox(width: 12),
+                        const _LegendSwatch(color: AraColors.accentInfo),
+                        const SizedBox(width: 6),
+                        Text(context.l10n.bahtinovCenterSpike, style: const TextStyle(fontSize: 12, color: AraColors.onFrameText)),
+                      ],
+                    ),
                   ),
-                  child: const Row(
+                if (noteOnTop) ?note,
+              ]),
+            ),
+            Positioned(
+              bottom: 8,
+              left: 12,
+              right: 8,
+              child: _PictureLabels(maxTextScale: maxTextScale, align: WrapCrossAlignment.end, noteFirst: note != null && !noteOnTop, [
+                if (!noteOnTop) ?note,
+                if (tappable && overlay == null && crop == null) _note(context.l10n.bahtinovTapStar),
+                if (jpeg != null && (crop != null || picked))
+                  Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      _LegendSwatch(color: AraColors.accentBusy, dashed: true),
-                      SizedBox(width: 6),
-                      Text('X spikes', style: TextStyle(fontSize: 12, color: AraColors.onFrameText)),
-                      SizedBox(width: 12),
-                      _LegendSwatch(color: AraColors.accentInfo),
-                      SizedBox(width: 6),
-                      Text('Centre spike', style: TextStyle(fontSize: 12, color: AraColors.onFrameText)),
+                      if (crop != null && onZoom != null)
+                        Container(
+                          decoration: BoxDecoration(
+                            color: AraColors.onImageChip,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final z in zooms)
+                                TextButton(
+                                  onPressed: () => onZoom!(z),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: z == zoom ? AraColors.onImageText : AraColors.onFrameTextQuiet,
+                                    visualDensity: VisualDensity.compact,
+                                    minimumSize: const Size(36, 32),
+                                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                                  ),
+                                  child: Text('$z×',
+                                      style: TextStyle(
+                                          fontSize: 12, fontWeight: z == zoom ? FontWeight.w700 : FontWeight.w400)),
+                                ),
+                            ],
+                          ),
+                        ),
+                      if (picked && onClearPick != null) ...[
+                        const SizedBox(width: 6),
+                        TextButton.icon(
+                          onPressed: onClearPick,
+                          style: TextButton.styleFrom(
+                            backgroundColor: AraColors.onImageChip,
+                            foregroundColor: AraColors.onFrameText,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(Icons.zoom_out_map, size: 16),
+                          label: Text(context.l10n.bahtinovWholeFrame, style: const TextStyle(fontSize: 12)),
+                        ),
+                      ],
                     ],
                   ),
-                ),
-              ),
-            if (caption != null && jpeg != null)
-              Positioned(
-                bottom: 12,
-                left: 12,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AraColors.onImageChip,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(caption!, style: const TextStyle(fontSize: 12, color: AraColors.onFrameText)),
-                ),
-              ),
+              ]),
+            ),
           ],
         ),
       ),
     );
   }
+
+  Widget _note(String text) => Container(
+        // The room a button beside it keeps around itself for a finger.
+        margin: const EdgeInsets.fromLTRB(0, 4, 4, 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: AraColors.onImageChip,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(text, style: const TextStyle(fontSize: 12, color: AraColors.onFrameText)),
+      );
+}
+
+/// Labels along one edge of the picture: spread over it, or one under the other
+/// when it has no room for all, so none covers another. One wider than the
+/// picture gets smaller. A hint or button alone, with no note before it, keeps
+/// its place at the right.
+class _PictureLabels extends StatelessWidget {
+  final List<Widget> labels;
+  final WrapCrossAlignment align;
+  final double maxTextScale;
+  final bool noteFirst;
+  const _PictureLabels(this.labels,
+      {this.align = WrapCrossAlignment.start, required this.maxTextScale, this.noteFirst = true});
+
+  @override
+  Widget build(BuildContext context) => MediaQuery.withClampedTextScaling(
+        maxScaleFactor: maxTextScale,
+        child: Wrap(
+          alignment: labels.length == 1 && !noteFirst ? WrapAlignment.end : WrapAlignment.spaceBetween,
+          crossAxisAlignment: align,
+          spacing: 8,
+          runSpacing: 4,
+          children: [for (final label in labels) FittedBox(fit: BoxFit.scaleDown, child: label)],
+        ),
+      );
 }
 
 /// The picture itself: the frame with the fitted spikes over it, and a tap on it
@@ -879,7 +914,9 @@ class BahtinovPicture extends StatelessWidget {
           // Drawn only: a CustomPaint is hit everywhere by default, and on top of
           // the tap layer it swallowed every tap once a pattern fitted (review of
           // #1365).
-          IgnorePointer(child: magnified(CustomPaint(painter: _SpikePainter(overlay!, offsetPx)))),
+          IgnorePointer(child: magnified(CustomPaint(
+            painter: _SpikePainter(overlay!, offsetPx == null ? null : '${formatOffset(context.l10n, offsetPx!)} px'),
+          ))),
       ],
     );
   }
@@ -908,8 +945,9 @@ class _LegendSwatch extends StatelessWidget {
 
 class _SpikePainter extends CustomPainter {
   final BahtinovOverlay overlay;
-  final double? offsetPx;
-  _SpikePainter(this.overlay, this.offsetPx);
+  /// Beside the bracket: how far the central spike is off.
+  final String? offset;
+  _SpikePainter(this.overlay, this.offset);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -955,10 +993,10 @@ class _SpikePainter extends CustomPainter {
           ..color = AraColors.textPrimary
           ..strokeWidth = 1.2;
         canvas.drawLine(cross, foot, bracket);
-        if (offsetPx != null) {
+        if (offset != null) {
           final tp = TextPainter(
             text: TextSpan(
-              text: '${formatOffset(offsetPx!)} px',
+              text: offset,
               style: const TextStyle(color: AraColors.textPrimary, fontSize: 13, fontWeight: FontWeight.w600),
             ),
             textDirection: TextDirection.ltr,
@@ -981,7 +1019,7 @@ class _SpikePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SpikePainter old) => old.overlay != overlay || old.offsetPx != offsetPx;
+  bool shouldRepaint(_SpikePainter old) => old.overlay != overlay || old.offset != offset;
 }
 
 /// The offset per frame (newest right) around zero, with the focus zone as a
@@ -992,6 +1030,7 @@ class BahtinovTrendChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final samples = status.recent;
     final spots = <FlSpot>[
       for (var i = 0; i < samples.length; i++)
@@ -1002,7 +1041,7 @@ class BahtinovTrendChart extends StatelessWidget {
         decoration: BoxDecoration(color: AraColors.bgPanelAlt, borderRadius: BorderRadius.circular(10)),
         alignment: Alignment.center,
         child: Text(
-          'The offset trend appears after the first measured frames.',
+          l10n.bahtinovTrendEmpty,
           style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AraColors.textSecondary),
         ),
       );
@@ -1033,7 +1072,7 @@ class BahtinovTrendChart extends StatelessWidget {
           ]),
           titlesData: FlTitlesData(
             leftTitles: AxisTitles(
-              axisNameWidget: const Text('offset (px)', style: TextStyle(fontSize: 11)),
+              axisNameWidget: Text(l10n.bahtinovTrendOffset, style: const TextStyle(fontSize: 11)),
               sideTitles: SideTitles(
                 showTitles: true,
                 reservedSize: 40,
@@ -1041,14 +1080,14 @@ class BahtinovTrendChart extends StatelessWidget {
                 getTitlesWidget: (value, meta) => SideTitleWidget(
                   meta: meta,
                   child: Text(
-                    value == 0 ? '0' : formatOffset(value, signed: true).replaceFirst(RegExp(r'\.?0+$'), ''),
+                    value == 0 ? '0' : formatOffset(l10n, value, signed: true).replaceFirst(RegExp(r'[.,]?0+$'), ''),
                     style: const TextStyle(fontSize: 11, color: AraColors.textSecondary),
                   ),
                 ),
               ),
             ),
-            bottomTitles: const AxisTitles(
-              axisNameWidget: Text('frames · green band = critical focus zone', style: TextStyle(fontSize: 11)),
+            bottomTitles: AxisTitles(
+              axisNameWidget: Text(l10n.bahtinovTrendFrames, style: const TextStyle(fontSize: 11)),
             ),
             topTitles: const AxisTitles(),
             rightTitles: const AxisTitles(),

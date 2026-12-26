@@ -21,6 +21,12 @@ void main() {
     }
   });
 
+  test('a number has the decimal sign of the language', () {
+    final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
+    expect([en.decimal(1.425, 2), en.decimal(-0.4, 1), en.decimal(12, 0), en.decimalSign('1.5K')], ['1.43', '-0.4', '12', '1.5K']);
+    expect([pt.decimal(1.425, 2), pt.decimal(-0.4, 1), pt.decimal(12, 0), pt.decimalSign('1.5K')], ['1,43', '-0,4', '12', '1,5K']);
+  });
+
   test('one hidden message is one message to a screen reader', () {
     expect(en.pillsMoreSemantics(1), '1 more message');
     expect(en.pillsMoreSemantics(3), '3 more messages');

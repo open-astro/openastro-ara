@@ -43,10 +43,10 @@ class GuideFocusCard extends ConsumerStatefulWidget {
       final inFocus = status.hfrInFocus(hfr);
       return (
         inFocus
-            ? l.guideFocusLiveInFocus(hfr.toStringAsFixed(2))
+            ? l.guideFocusLiveInFocus(l.decimal(hfr, 2))
             : atBest
-            ? l.guideFocusLiveBest(hfr.toStringAsFixed(2))
-            : l.guideFocusLive(hfr.toStringAsFixed(2)),
+            ? l.guideFocusLiveBest(l.decimal(hfr, 2))
+            : l.guideFocusLive(l.decimal(hfr, 2)),
         inFocus || atBest ? AraColors.accentConnected : AraColors.accentBusy,
       );
     }
@@ -54,12 +54,12 @@ class GuideFocusCard extends ConsumerStatefulWidget {
     if (latest != null) {
       final best = status.bestHfr;
       if (status.stopReason == GuideFocusStates.stopReasonInFocus) {
-        return (best != null ? l.guideFocusHeldBest(best.toStringAsFixed(2)) : l.guideFocusHeld, AraColors.accentConnected);
+        return (best != null ? l.guideFocusHeldBest(l.decimal(best, 2)) : l.guideFocusHeld, AraColors.accentConnected);
       }
       if (status.focusedThisSession) {
-        return (l.guideFocusInFocusBest(best!.toStringAsFixed(2)), AraColors.accentConnected);
+        return (l.guideFocusInFocusBest(l.decimal(best!, 2)), AraColors.accentConnected);
       }
-      return (best != null ? l.guideFocusStoppedBest(best.toStringAsFixed(2)) : l.guideFocusStopped, null);
+      return (best != null ? l.guideFocusStoppedBest(l.decimal(best, 2)) : l.guideFocusStopped, null);
     }
     if (gated) return (l.guideFocusWaitingMain, null);
     if (blocked) return (l.guideFocusNotReady, null);
@@ -75,6 +75,7 @@ class _GuideFocusCardState extends ConsumerState<GuideFocusCard> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final live = ref.watch(guideFocusProvider);
     final guider = ref.watch(guiderStatusProvider).asData?.value;
     final isOag = ref.watch(phd2SettingsProvider).value?.guiderSetupType == 'oag';
@@ -84,13 +85,12 @@ class _GuideFocusCardState extends ConsumerState<GuideFocusCard> {
     final active = status.active;
     final guiderConnected =
         guider?.connectionState == GuiderConnectionState.connected;
-    final blocker = guideFocusBlocker(context.l10n, guider, active: active);
+    final blocker = guideFocusBlocker(l10n, guider, active: active);
     final gated = isOag && !mainFocused;
-
 
     final latest = status.latest;
     final hasData = latest != null || live.frame != null;
-    final (headline, color) = GuideFocusCard.headlineFor(context.l10n, status, gated: gated, blocked: blocker != null);
+    final (headline, color) = GuideFocusCard.headlineFor(l10n, status, gated: gated, blocked: blocker != null);
 
     final action = active
         ? FilledButton.tonalIcon(
@@ -98,7 +98,7 @@ class _GuideFocusCardState extends ConsumerState<GuideFocusCard> {
             icon: live.busy
                 ? const SizedBox(width: 14, height: 14, child: AdaptiveProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.stop_rounded, size: 18),
-            label: const Text('Stop'),
+            label: Text(l10n.focusNudgeStop),
           )
         : FilledButton.icon(
             onPressed: live.busy || gated || blocker != null
@@ -107,22 +107,20 @@ class _GuideFocusCardState extends ConsumerState<GuideFocusCard> {
             icon: live.busy
                 ? const SizedBox(width: 14, height: 14, child: AdaptiveProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.play_arrow_rounded, size: 18),
-            label: Text(hasData ? 'Start again' : 'Start live focus'),
+            label: Text(hasData ? l10n.focusStartAgain : l10n.guideFocusStart),
           );
 
     return FocusSection(
-      title: 'Guide camera',
+      title: l10n.focusGuideCamera,
       helpKey: 'setup.focusing.guide',
       headline: headline,
       headlineColor: color,
-      subhead: isOag
-          ? 'Off-axis guider — it shares the main scope\'s focus. Turn the OAG\'s helical focuser in small moves and watch the number fall.'
-          : 'Guide scope — slide the camera in its draw tube, or turn the focuser, in small moves and watch the number fall.',
+      subhead: isOag ? l10n.guideFocusOag : l10n.guideFocusScope,
       action: action,
       secondaryAction: SegmentedButton<double>(
         segments: [
           for (final e in _exposures)
-            ButtonSegment(value: e, label: Text('${e.round()} s')),
+            ButtonSegment(value: e, label: Text('${e.round()} s')), // l10n-ok
         ],
         selected: {?_exposureSec},
         emptySelectionAllowed: true,
@@ -134,10 +132,10 @@ class _GuideFocusCardState extends ConsumerState<GuideFocusCard> {
         children: [
           if (gated) ...[
             InlineNotice.warning(
-              'Focus the main telescope first — an off-axis guider sees the same focal plane, so its HFR only means something once the main scope is in focus.',
+              l10n.guideFocusMainFirst,
               action: TextButton(
                 onPressed: () => ref.read(autofocusLiveProvider.notifier).markFocusedManually(),
-                child: const Text('Already in focus'),
+                child: Text(l10n.focusAlreadyInFocus),
               ),
             ),
             const SizedBox(height: 16),
@@ -155,19 +153,19 @@ class _GuideFocusCardState extends ConsumerState<GuideFocusCard> {
                 key: const Key('guide-focus-assistant'),
                 onPressed: () => showGuidingAssistantDialog(context),
                 icon: const Icon(Icons.insights, size: 16),
-                label: const Text('Guiding Assistant…'),
+                label: Text(l10n.guideFocusAssistant),
               ),
             ),
           if (live.error != null || status.error != null) ...[
             InlineNotice.error(
-                live.error == null ? status.error! : failureReason(context.l10n, live.error!)),
+                live.error == null ? status.error! : failureReason(l10n, live.error!)),
             const SizedBox(height: 16),
           ],
           if (!hasData)
-            const FitFill(child: EmptyState(
+            FitFill(child: EmptyState(
               icon: Icons.filter_center_focus,
-              title: 'No live focus yet',
-              message: 'Start live focus to see the guide camera, its HFR and the trend while you turn the focuser.',
+              title: l10n.guideFocusNoneYet,
+              message: l10n.guideFocusNoneYetDetail,
             ))
           else ...[
             FitFill(child: FitBand(builder: (context, width, height) {
@@ -178,10 +176,11 @@ class _GuideFocusCardState extends ConsumerState<GuideFocusCard> {
               final trend = SizedBox(height: trendHeight, child: HfrTrendChart(samples: status.recent, bestHfr: status.bestHfr));
               Widget frame(double h) => FocusFrameView(
                 frame: live.frame,
-                badge: active ? 'LIVE' : 'LAST',
+                live: active,
+                badge: active ? l10n.focusBadgeLive : l10n.focusBadgeLast,
                 badgeColor: active ? AraColors.accentConnected : AraColors.textSecondary,
-                caption: latest == null ? null : 'frame ${latest.seq}',
-                emptyText: 'Waiting for the first guide frame…',
+                caption: latest == null ? null : l10n.focusFrameNumber('${latest.seq}'),
+                emptyText: l10n.guideFocusFrameWaiting,
                 height: h,
               );
               final hero = _Hero(status: status);
@@ -272,15 +271,16 @@ class _Hero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final latest = status.latest;
     final best = status.bestHfr;
     final hfr = status.smoothedHfr ?? latest?.hfr ?? 0.0;
     final atBest = status.atBest;
-    final hint = guideFocusHint(context.l10n, status);
+    final hint = guideFocusHint(l10n, status);
     final color = atBest || status.hfrInFocus(hfr) ? AraColors.accentConnected : AraColors.textPrimary;
-    String f(double v, [int d = 2]) => v > 0 ? v.toStringAsFixed(d) : '—';
+    String f(double v, [int d = 2]) => v > 0 ? l10n.decimal(v, d) : '—';
     final target = status.expectedHfr;
-    final bestLine = best == null ? 'px · best so far —' : 'px · best so far ${f(best)}';
+    final bestLine = l10n.guideFocusBestSoFar(best == null ? '—' : f(best));
     // Centred when it fits, scrolls when the frame beside it is shorter than the
     // facts need (the stats row overflowed the panel by 18 px on a laptop window).
     // A short window tightens the spacing so the facts row stays in view.
@@ -299,7 +299,7 @@ class _Hero extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Text('HFR', textAlign: TextAlign.center,
+          const Text('HFR', textAlign: TextAlign.center, // l10n-ok
               style: TextStyle(fontSize: _textFont, color: AraColors.textSecondary, letterSpacing: 1.1)),
           const SizedBox(height: 2),
           FittedBox(
@@ -317,7 +317,7 @@ class _Hero extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            target == null ? bestLine : '$bestLine · in focus ≤ ${f(target)}',
+            target == null ? bestLine : '$bestLine · ${l10n.focusInFocusWithin(f(target))}',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: short ? 14 : 16, color: AraColors.textSecondary, fontFeatures: _tabular),
           ),
@@ -330,10 +330,10 @@ class _Hero extends StatelessWidget {
           SizedBox(height: short ? 8 : 14),
           Row(
             children: [
-              Expanded(child: _Fact(label: 'Stars', value: latest == null ? '—' : '${latest.stars}')),
-              Expanded(child: _Fact(label: 'Peak', value: latest == null || latest.peakAdu <= 0 ? '—' : '${(latest.peakAdu / 1000).toStringAsFixed(1)}k')),
-              Expanded(child: _Fact(label: 'FWHM', value: latest == null ? '—' : f(latest.fwhm, 1))),
-              Expanded(child: _Fact(label: 'Frames', value: '${status.seq}')),
+              Expanded(child: _Fact(label: l10n.focusStars, value: latest == null ? '—' : '${latest.stars}')),
+              Expanded(child: _Fact(label: l10n.focusPeak, value: latest == null || latest.peakAdu <= 0 ? '—' : '${l10n.decimal(latest.peakAdu / 1000, 1)}k')),
+              Expanded(child: _Fact(label: 'FWHM', value: latest == null ? '—' : f(latest.fwhm, 1))), // l10n-ok
+              Expanded(child: _Fact(label: l10n.focusFrames, value: '${status.seq}')),
             ],
           ),
         ],
@@ -430,7 +430,7 @@ GuideFocusHint guideFocusHint(AppLocalizations l, GuideFocusStatus status, {int 
   final far = best != null && hfr > best * 1.5;
   final size = far ? l.guideFocusBigMoves : l.guideFocusSmallMoves;
   if (target != null && status.hfrInFocus(hfr)) {
-    return GuideFocusHint(TurnAdvice.atBest, l.bahtinovInFocus, l.guideFocusInFocusDetail(target.toStringAsFixed(2)));
+    return GuideFocusHint(TurnAdvice.atBest, l.bahtinovInFocus, l.guideFocusInFocusDetail(l.decimal(target, 2)));
   }
   if (status.atBest) {
     return GuideFocusHint(TurnAdvice.atBest, l.guideFocusSharpest, l.guideFocusSharpestDetail);
