@@ -76,6 +76,25 @@ namespace OpenAstroAra.Test {
 
             Assert.That(Read(answer, quiet: false), Is.False);
             Assert.That(_sink.Seen, Has.Count.EqualTo(1), "every other caller still says so");
+            Assert.That(_sink.Seen[0], Does.StartWith("warning: "), "a photo that does not match the sky is no equipment error");
+            Assert.That(_sink.Seen[0], Does.Contain("could not be matched to the sky").And.Not.Contain("ASTAP").And.Not.Contain("!!"));
+        }
+
+        // The night's message list read "ASTAP - Plate solve failed. Warning, increase downsampling!!" as an equipment error.
+        [Test]
+        public void ASTAPs_own_advice_stays_out_of_a_failure_that_is_shown() {
+            Assert.That(Read("PLTSOLVD=F\nERROR=No star database found.\nWARNING=Warning, increase downsampling!! \n", quiet: false), Is.False);
+
+            Assert.That(_sink.Seen, Is.EqualTo(new[] { "error: ASTAP - Plate solve failed." + "\n" + "No star database found." }));
+        }
+
+        // ASTAP adds the same advice to a picture that does match: nothing is wrong, and Ara sets the downsampling itself.
+        [Test]
+        public void ASTAPs_own_advice_about_a_solved_picture_stays_out_of_the_messages() {
+            Assert.That(Read("PLTSOLVD=T\nCRPIX1=4\nCRPIX2=4\nCRVAL1=79\nCRVAL2=34\nCD1_1=-0.001\nCD1_2=0\nCD2_1=0\nCD2_2=0.001\nWARNING=Warning, increase downsampling!! \n",
+                quiet: false), Is.True);
+
+            Assert.That(_sink.Seen, Is.Empty);
         }
 
         [TestCase("PLTSOLVD=F\nERROR=No star database found.\n", "No star database found.")]

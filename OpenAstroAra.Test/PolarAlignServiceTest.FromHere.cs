@@ -29,15 +29,13 @@ namespace OpenAstroAra.Test {
     /// <summary>
     /// Polar Align from here: a start wherever the user pointed the mount (no view of the pole). It is not refused for being
     /// away from Home, checks its planned turn first, never goes Home, turns back the way it came, and its first solve checks
-    /// an unverified mount position before anything turns. Run on the fake GEM mount in real time, its sky at the daemon's
-    /// own sidereal time so the refraction and the pier-side check read the same sky.
+    /// an unverified mount position before anything turns. Run on the fake GEM mount, its sky at the daemon's own sidereal
+    /// time so the refraction and the pier-side check read the same sky. A run that turns has a clock of its own: in real
+    /// time a busy machine stops the motor late and the turn goes too far.
     /// </summary>
     public partial class PolarAlignServiceTest {
 
         private static readonly double[] TwoTurnsEastThenBackHere = { -10.0, -10.0, 10.0, 10.0 };
-        /// <summary>These runs turn in real time (the daemon's sky time is the wall clock): a turn's end can land a few
-        /// milliseconds late under a loaded test run, a few hundredths of a degree at 30°/s.</summary>
-        private const double RealTimeTurnToleranceDeg = 0.25;
 
         private static readonly double[] ThreeRepeatsAndBack = { -10.0, -10.0, 10.0, 10.0, -10.0, -10.0, 10.0, 10.0 };
 
@@ -74,7 +72,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_start_from_here_away_from_Home_never_goes_Home_and_its_verify_turns_back_the_way_it_came() {
-            var mount = GemHere(-2.0, 30.0);
+            var mount = GemHere(-2.0, 30.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
             var ws = new WsRecorder();
             var store = TenDegreeStore();
             using var svc = NewHereService(mount, ws, store);
@@ -89,7 +87,7 @@ namespace OpenAstroAra.Test {
             Assert.That(status.State, Is.EqualTo("checked"), mount.Describe());
             Assert.That(status.StartMode, Is.EqualTo(PolarAlignStartModes.Here));
             Assert.That(mount.Motions.Select(m => m.Kind), Has.All.EqualTo(MotionKind.RaMotor), "no Find Home, no GoTo. " + mount.Describe());
-            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(TwoTurnsEastThenBackHere).Within(RealTimeTurnToleranceDeg), mount.Describe());
+            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(TwoTurnsEastThenBackHere).Within(TrueTurnToleranceDeg), mount.Describe());
             Assert.That(ws.Events.Skip(mark).Where(e => e.Type == WsEventCatalog.PolarAlignStage).Select(e => e.Payload.GetProperty("state").GetString()),
                 Is.EqualTo(CheckingOnly), "never homing");
             Assert.That(mount.TruePose.DecAxisDeg, Is.EqualTo(start.DecAxisDeg).Within(1e-6), "the Dec axis never moves");
@@ -98,7 +96,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_named_start_mode_is_remembered_and_a_start_that_names_none_uses_it() {
-            var mount = GemHere(-2.0, 30.0);
+            var mount = GemHere(-2.0, 30.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
             var ws = new WsRecorder();
             var store = TenDegreeStore();
             using var svc = NewHereService(mount, ws, store);
@@ -151,7 +149,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task From_here_an_unverified_position_is_checked_by_the_first_solve_and_trusted_before_any_turn() {
-            var mount = GemHere(-2.0, 30.0);
+            var mount = GemHere(-2.0, 30.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
             mount.PositionUnverifiedReason = MountPoseTrust.StopUnconfirmed;
             var ws = new WsRecorder();
             var store = TenDegreeStore();
@@ -189,7 +187,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task From_here_a_first_solve_a_few_degrees_from_a_trusted_mount_reading_still_turns() {
             // 2026-12-18 rig: the first solve was 2.0° from the mount's reading, which a mount off the pole points off by
-            var mount = GemHere(-2.0, 30.0);
+            var mount = GemHere(-2.0, 30.0, new ManualMountClock { AutoAdvance = true }); // no real time: a busy machine stops a motor late
             var ws = new WsRecorder();
             using var svc = NewHereService(mount, ws, TenDegreeStore(), solver: new OffSkySolver(mount, 3.0));
 

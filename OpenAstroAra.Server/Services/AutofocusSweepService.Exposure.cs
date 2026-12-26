@@ -45,7 +45,9 @@ public sealed partial class AutofocusSweepService {
     private double _longestExposure;
     private int _mostStars;
 
-    private readonly record struct Shot(AnalysisFrame Frame, StarDetectionResult Result);
+    /// <summary>One frame and its two measurements. <c>Binned</c> is NaN when the run has no binned metric;
+    /// <c>FarOut</c> is what it says of the focus, never true in a crowded field.</summary>
+    private readonly record struct Shot(AnalysisFrame Frame, StarDetectionResult Result, double Binned, bool FarOut);
 
     /// <summary>HFR up to which a frame counts as near focus: twice the stored in-focus HFR, else
     /// <see cref="CoarseDefocusedHfr"/>. Further out few stars means big discs, not a short exposure.</summary>
@@ -59,8 +61,10 @@ public sealed partial class AutofocusSweepService {
     private static bool LooksSharp(StarDetectionResult read, double nearFocusHfr) =>
         Measurable(read) && FocusFeatureExtractor.Extract(read).MedianHFR is > 0 and var hfr && hfr <= nearFocusHfr;
 
-    private static bool TooFewNearFocus(StarDetectionResult read, double nearFocusHfr) =>
-        read.DetectedStars < SmartMinStars && LooksSharp(read, nearFocusHfr);
+    // Far out, full resolution reads a few small blobs on the blurred stars. A longer frame finds more of them and
+    // would pass the star count (2026-12-25), so the binned reading has the last word.
+    private static bool TooFewNearFocus(StarDetectionResult read, bool farOut, double nearFocusHfr) =>
+        read.DetectedStars < SmartMinStars && LooksSharp(read, nearFocusHfr) && !farOut;
 
     private async Task<Shot> ShootAsync(AutofocusSettingsDto settings, CancellationToken token) {
         var frame = await _frames.CaptureForAnalysisAsync(_exposure, settings.Binning, token).ConfigureAwait(false);
@@ -69,15 +73,16 @@ public sealed partial class AutofocusSweepService {
         if (!result.NoiseFlooded) {
             _mostStars = Math.Max(_mostStars, result.DetectedStars);
         }
-        return new Shot(frame, result);
+        var binned = _coarseMetric?.Invoke(frame, token) ?? double.NaN;
+        return new Shot(frame, result, binned, FarOut(binned, result.DetectedStars, frame));
     }
 
-    /// <summary>One frame, taken again at a longer exposure while it has too few stars and reads no wider than
-    /// <paramref name="nearFocusHfr"/>.</summary>
+    /// <summary>One frame, taken again at a longer exposure while it has too few stars, reads no wider than
+    /// <paramref name="nearFocusHfr"/> and is not far out of focus on the binned frame.</summary>
     private async Task<Shot> ShootEnoughStarsAsync(AutofocusSettingsDto settings, int position, double nearFocusHfr,
             IProgress<ApplicationStatus> progress, CancellationToken token) {
         var shot = await ShootAsync(settings, token).ConfigureAwait(false);
-        while (TooFewNearFocus(shot.Result, nearFocusHfr)
+        while (TooFewNearFocus(shot.Result, shot.FarOut, nearFocusHfr)
                 && await ShootLongerAsync(settings, position, shot.Result.DetectedStars, progress, token).ConfigureAwait(false) is { } longer) {
             shot = longer;
         }
@@ -85,7 +90,8 @@ public sealed partial class AutofocusSweepService {
     }
 
     /// <summary>The same frame at twice the exposure, which the run then keeps. Null, with the exposure unchanged,
-    /// when that is too long, the frame failed or it did not find clearly more stars; the run then stops trying.</summary>
+    /// when that is too long, the frame failed, it did not find clearly more stars or it shows that they are far out of
+    /// focus; the run then stops trying.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "The longer frame is an extra: when the camera refuses it, the run goes on with the frame it has. A real device fault shows on the next frame.")]
     private async Task<Shot?> ShootLongerAsync(AutofocusSettingsDto settings, int position, int stars,
@@ -99,11 +105,11 @@ public sealed partial class AutofocusSweepService {
         Report(progress, $"Autofocus: few stars at {position}, taking a {_exposure:0.#} s frame");
         try {
             var longer = await ShootAsync(settings, token).ConfigureAwait(false);
-            if (Measurable(longer.Result) && longer.Result.DetectedStars >= stars * ClimbGainFactor) {
+            if (Measurable(longer.Result) && longer.Result.DetectedStars >= stars * ClimbGainFactor && !longer.FarOut) {
                 LogExposureKept(_exposure, longer.Result.DetectedStars);
                 return longer;
             }
-            LogExposureNoGain(_exposure, longer.Result.DetectedStars, shorter);
+            LogExposureNoGain(_exposure, longer.Result.DetectedStars, longer.Binned, shorter);
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             LogExposureFailed(ex, _exposure, shorter);
         }
@@ -118,8 +124,8 @@ public sealed partial class AutofocusSweepService {
     [LoggerMessage(Level = LogLevel.Information, Message = "Autofocus: {Exposure:0.#} s found {Stars} stars — keeping that exposure for this autofocus")]
     private partial void LogExposureKept(double exposure, int stars);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Autofocus: {Exposure:0.#} s found {Stars} stars, no real gain — staying at {Shorter:0.#} s")]
-    private partial void LogExposureNoGain(double exposure, int stars, double shorter);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Autofocus: {Exposure:0.#} s found {Stars} stars (binned HFR {Binned:0.##}), no real gain — staying at {Shorter:0.#} s")]
+    private partial void LogExposureNoGain(double exposure, int stars, double binned, double shorter);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Autofocus: the {Exposure:0.#} s frame failed — staying at {Shorter:0.#} s")]
     private partial void LogExposureFailed(Exception ex, double exposure, double shorter);

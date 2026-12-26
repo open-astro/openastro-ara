@@ -19,6 +19,7 @@ not attach one.
 The user may pass a version or a mode (`/bump-release beta`, `/bump-release 1.0.0-beta.2`,
 `/bump-release 1.0.0`, `/bump-release hotfix`). Without one, the version is what
 `python3 scripts/changelog-fragments.py --bump --version "$(tr -d '[:space:]' < VERSION)"` proposes.
+The first release is `0.9.0-beta.1` (`docs/RELEASES.md`), which no tool proposes: it must be named.
 
 Spellings (one version, four forms; `docs/RELEASES.md` has the table):
 
@@ -39,10 +40,11 @@ Pick the mode from the argument and the branch. Ask when unclear.
 - **Beta** (`/bump-release beta` or `X.Y.0-beta.N`). First beta of a line: cut `stable/X.Y` from an
   up-to-date `master` (`git fetch origin master && git push origin origin/master:refs/heads/stable/X.Y`;
   creating the branch is the maintainer's call, so ask first). Then add the branch's merge queue,
-  since GitHub allows no queue on a wildcard: a ruleset "stable/X.Y merge queue" on
-  `refs/heads/stable/X.Y` with one `merge_queue` rule, `merge_method` `MERGE` (copy
-  "stable/1.0 merge queue" with `gh api repos/open-astro/openastro-ara/rulesets`). Later betas: on
-  `stable/X.Y`. The
+  since GitHub allows no queue on a wildcard: an active ruleset "stable/X.Y merge queue" on
+  `refs/heads/stable/X.Y` alone, which the admin role can always bypass, with one `merge_queue` rule:
+  `merge_method` `MERGE`, `grouping_strategy` `ALLGREEN`, `max_entries_to_build` 5,
+  `max_entries_to_merge` 5, `min_entries_to_merge` 1, `min_entries_to_merge_wait_minutes` 1,
+  `check_response_timeout_minutes` 360. Later betas: on `stable/X.Y`. The
   fragments are **not** used up and `CHANGELOG.md` is not touched. The notes cover everything since
   the last stable release.
 - **Stable / promotion** (`/bump-release X.Y.0` on `stable/X.Y`). Check the promotion criteria first
@@ -64,7 +66,8 @@ git branch --show-current
 git status --porcelain
 git fetch origin --tags --quiet
 git branch -r --list 'origin/stable/*'
-git tag --list 'v*' --sort=-v:refname | head -5
+# Ara's own release tags, newest first; no output before the first release.
+for t in $(git tag --list 'v*' --sort=-creatordate); do git cat-file -e "${t}:VERSION" 2>/dev/null && echo "${t}"; done | head -5
 cat VERSION
 ls changelog.d | grep -v '^README.md$' | wc -l
 python3 scripts/changelog-fragments.py --check
@@ -78,9 +81,11 @@ python3 scripts/version.py --check
 - `changelog.d/` must hold at least one fragment besides `README.md`. If none is left and the
   newest `CHANGELOG.md` heading is already dated, the release was cut: go to Step 5 if its tag does
   not exist, otherwise report and stop.
-- The version must be above the newest `v*` tag. Use the `--bump` proposal unless the user names a
-  higher one. `--bump` rules: `Breaking changes` means major, an unqualified `Added` means minor,
-  anything else patch; the current `VERSION` is a floor and a beta counts as its base version.
+- The version must be above the newest Ara release tag. The tags from NINA (`v1.10.1` and older) do
+  not count: their commits have no `VERSION` file, so the loop above leaves them out. Use the `--bump`
+  proposal unless the user names a higher one. `--bump` rules: `Breaking changes` means major (before
+  1.0 it means minor, so `1.0.0` must be named), an unqualified `Added` means minor, anything else
+  patch; the current `VERSION` is a floor and a beta counts as its base version.
 
 **Milestones** (`docs/agents/issue-tracker.md`, "Milestones"):
 
@@ -120,8 +125,10 @@ Today's date in `YYYY-MM-DD`. Then:
 1. `printf '%s\n' '<VERSION form>' > VERSION` (beta `X.Y.0~betaN`, stable `X.Y.Z`).
 2. README badge line, exactly this form, with the display spelling:
    `#### [<display>] - YYYY-MM-DD · [Changelog](CHANGELOG.md)`.
-3. `client/openastroara_client/pubspec.yaml`: `version: <display>+<build>`, where `<build>` is the
-   current build number plus one. Do not edit any other line of the file.
+3. `client/openastroara_client/pubspec.yaml`: `version: <display>+<build>`, where `<build>` is one
+   more than the highest build number used so far. Builds made by hand for a phone
+   (`--build-number`) can be above the number in the file, and Android does not install a lower one
+   over them, so ask the maintainer. Do not edit any other line of the file.
 4. `client/openastroara_client/lib/version/ara_version.dart`: `const String kAraAppVersion = '<display>';`.
    The app shows this constant, not the platform's version (Apple platforms can drop `-beta.N`).
    Do not edit any other line of the file.
@@ -141,9 +148,20 @@ section list, the style, and the "Installing this release" section with the real
   From the second beta on, add the `## New since X.Y.0-beta.(N-1)` section
   (`git diff --name-only vX.Y.0-beta.(N-1) -- changelog.d/` lists its fragments).
 - Stable and hotfix: start from `python3 scripts/changelog-section.py X.Y.Z`.
-- First release only: take the "no release yet" sentences out of `README.md` (the **Pre-release**
-  paragraph) and `docs/DEPLOY.md` (Quick start). Keep "There is no Ara release on apt yet" in
-  `docs/RELEASES.md` until the apt repository has really published one.
+- First release only (`0.9.0-beta.1`):
+  - `docs/releases/1.0.0-beta.1.md` is an old draft of these notes, from when 1.0 was to be the first
+    release. `git mv` it to `docs/releases/0.9.0-beta.1.md`, correct every version in it, and bring it
+    up to date with the preview. Do not leave the old file: a later `v1.0.0-beta.1` tag would publish
+    it.
+  - In its install section, use the steps of `docs/DEPLOY.md` (Betas), not `trixie main beta`. Add that
+    a test package somebody built before, named `1.0.0~~nightly...` or `1.1.0~~nightly...`, counts as
+    newer, so that rig needs this once:
+    `sudo apt install --allow-downgrades openastroara-server=0.9.0~beta1`.
+  - In `README.md` (the **Pre-release** paragraph) and `docs/DEPLOY.md` (Quick start), replace the "no
+    release yet" sentences: the first release is a beta and is only in the beta area (Betas). Take
+    that out again at the first stable release. Keep "There is no Ara release on apt yet" in
+    `docs/RELEASES.md` until the apt repository has really published one.
+  - Take `v0.0.1` out of `docs/USER_GUIDE.md` (the title and the LAN-only note).
 
 Show the user the notes and get an OK. The wording is their call.
 
@@ -168,8 +186,8 @@ Show the user the notes and get an OK. The wording is their call.
    changes of its own" under **Both looks**; `None` under **Decision records**; the checks this command
    ran under **Verification**. Check it first: `python3 scripts/check-pr-template.py --body-file <file>`.
 3. Run `/pr-checker` on the PR for the review loop. A release PR changes no code, so one round is
-   normal; the bot's notes on wording are the user's call, not defects. `stable/**` has no merge
-   queue and allows only merge commits, so the merge is `gh pr merge <N> --merge`.
+   normal; the bot's notes on wording are the user's call, not defects. `stable/X.Y` has its own merge
+   queue, which makes the merge commit, so the merge is `gh pr merge <N>` with no method flag.
 
 ## Step 5 — Tag and verify the Release
 
@@ -329,8 +347,7 @@ gh pr merge <N> -R open-astro/openastro-ara --merge --admin
 ```
 
 Never squash it, never put it in the queue, never cherry-pick instead. A merge down into
-`stable/X.Z` uses `gh pr merge <N> --merge` (no queue there). The head is deleted on merge;
-`stable/X.Y` is untouched.
+`stable/X.Z` is merged with the same command. The head is deleted on merge; `stable/X.Y` is untouched.
 
 After the final merge down of a promotion, the previous `stable/` branch retires (no more tags).
 

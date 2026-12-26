@@ -53,6 +53,9 @@ public sealed class RigOccupancy {
     /// <summary>The Session's name in a busy reason ("a sequence is running").</summary>
     public const string Session = "a sequence";
 
+    /// <summary>Center's name.</summary>
+    public const string Center = "centering";
+
     /// <summary>End Night's name: its own shutdown ladder stops every routine but this one (#2143).</summary>
     public const string EndNight = "End Night";
 
@@ -100,7 +103,7 @@ public sealed class RigOccupancy {
 
     /// <summary>Center: a centering is under way. Its stop cancels it and waits for its end.</summary>
     public RigOccupancy RegisterCenter(Func<ICenteringService?> centering) =>
-        Register("centering", RigHolding.Mount | RigHolding.MainCamera,
+        Register(Center, RigHolding.Mount | RigHolding.MainCamera,
             () => centering()?.IsCentering == true,
             (_, ct) => centering()?.StopAsync(ct) ?? Task.CompletedTask, busyReason: RigBusyReasons.Slew);
 

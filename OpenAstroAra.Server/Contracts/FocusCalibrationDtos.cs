@@ -105,6 +105,11 @@ public sealed record FocusCalibrationSampleDto(
 /// down from above, and <see cref="BacklashUpSteps"/> only sizes that overshoot (1.5×, never less than one sweep step;
 /// <c>AutofocusSweepService.ApproachOvershoot</c>), so an under-measured value (#1385: 0 on a ZWO EAF that landed
 /// ≈ 40 steps short) still leaves the one-step floor.</param>
+/// <param name="InFocusBinnedHfr">The best HFR the calibrating sweep read on its 8× software-binned frames, in native
+/// pixels. A frame that reads over twice this is far out of focus, whatever full resolution says of it (2026-12-25),
+/// unless the field is so dense that its stars run together in the bins.
+/// Null when binning lost the stars of a probe next to focus (the lowest reading left is then taken out of focus) or on a
+/// calibration recorded before this field existed.</param>
 public sealed record FocusCalibrationDto(
     IReadOnlyList<FocusCalibrationSampleDto> Samples,
     DateTimeOffset CalibratedUtc,
@@ -113,7 +118,8 @@ public sealed record FocusCalibrationDto(
     double? CurveHalfWidthSteps = null,
     double? InFocusHfr = null,
     double? BacklashUpSteps = null,
-    bool? BacklashVerified = null);
+    bool? BacklashVerified = null,
+    double? InFocusBinnedHfr = null);
 
 /// <summary>The step size the next autofocus sweep would use and where it comes from (<c>GET
 /// /api/v1/autofocus/step-size</c>). <c>Source</c> is <c>manual</c> (automatic sizing is off: the stored

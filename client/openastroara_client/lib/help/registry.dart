@@ -850,9 +850,12 @@ const Map<String, Help> helpRegistry = {
     key: 'session.notifications.on_disk_space_low',
     title: 'Disk space low',
     body:
-        'Fires when free space on the save directory drops below ~10 GB — about one hour of LRGB capture at 4096x4096 16-bit FITS.'
-        'Threshold is fixed in v0.0.1; making it configurable is a v0.1.0 enhancement.',
-    relatedSettings: ['session.storage.save_directory'],
+        'Fires when free space on the save directory drops below your limit. The default is 10 GB — about one hour of LRGB capture at 4096x4096 16-bit FITS.\n\n'
+        'Change the limit in Settings → Your night → Storage, under **Warn below (GB free)**.',
+    relatedSettings: [
+      'session.storage.min_free_disk_warn_gb',
+      'session.storage.save_directory',
+    ],
   ),
 
   // §37.12 Site — help on the genuinely non-obvious controls. Site name,

@@ -389,8 +389,8 @@ namespace OpenAstroAra.Test {
 
             Assert.That(string.Join(" ", rig.Exposures), Is.EqualTo("2 2 4 4 4 4"),
                 "centre, − side twice, + side, centre again, confirmation");
-            Assert.That(rig.Moves, Is.EqualTo(new[] { StartPosition - 200, StartPosition + 400, StartPosition + 200,
-                StartPosition + 100, StartPosition, StartPosition + 100, StartPosition }));
+            Assert.That(rig.Moves, Is.EqualTo(new[] { StartPosition - 200, StartPosition + 200 + Overshoot, StartPosition + 200,
+                StartPosition + Overshoot, StartPosition, StartPosition + Overshoot, StartPosition }));
             AssertSmartRunRecorded(rig.Tracker, rig.Events, StartPosition);
         }
 
@@ -457,8 +457,8 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.CaptureCount(), Is.EqualTo(4), "the in-focus shot, one bracket shot each side (a symmetric V puts the vertex at the centre, so no vertex shot), one confirmation at the centre");
             // No half-width in this calibration → half the classic span: 100 × 4 / 2. The − side first
             // (moving down like every calibration sample), the + side entered from above through an
-            // overshoot of one bracket (moving down too, so backlash cannot shorten it), then the centre
-            // from above through the sweep's overshoot (one step size).
+            // overshoot (moving down too, so backlash cannot shorten it), then the centre from above through
+            // the same one.
             Assert.That(rig.Moves, Is.EqualTo(ThreeShotMoves));
             AssertSmartRunRecorded(rig.Tracker, rig.Events, StartPosition);
             var record = rig.Tracker.Snapshot();
@@ -469,8 +469,10 @@ namespace OpenAstroAra.Test {
             Assert.That(record.Fit.PredictedHfr, Is.EqualTo(1.5).Within(0.05), "the curve bottoms on the measured dots");
         }
 
-        private static readonly int[] LopsidedMoves = { StartPosition - 200, StartPosition + 400, StartPosition + 200, StartPosition + 38 + 100, StartPosition + 38 };
-        private static readonly int[] ThreeShotMoves = { StartPosition - 200, StartPosition + 400, StartPosition + 200, StartPosition + 100, StartPosition };
+        /// <summary>No verified backlash in these calibrations: every landing comes down through the half-width of the sweep, 4 × 100.</summary>
+        private const int Overshoot = 400;
+        private static readonly int[] LopsidedMoves = { StartPosition - 200, StartPosition + 200 + Overshoot, StartPosition + 200, StartPosition + 38 + Overshoot, StartPosition + 38 };
+        private static readonly int[] ThreeShotMoves = { StartPosition - 200, StartPosition + 200 + Overshoot, StartPosition + 200, StartPosition + Overshoot, StartPosition };
 
         [Test]
         public async Task The_bracket_plus_side_is_entered_from_above_so_backlash_cannot_shorten_it() {
@@ -500,7 +502,7 @@ namespace OpenAstroAra.Test {
             var ok = await rig.Service.RunAutofocusAsync(NoProgress, CancellationToken.None);
 
             Assert.That(ok, Is.True);
-            Assert.That(rig.Moves, Is.EqualTo(new[] { StartPosition - 200, StartPosition + 250, StartPosition + 150, StartPosition + 100, StartPosition }));
+            Assert.That(rig.Moves, Is.EqualTo(new[] { StartPosition - 200, StartPosition + 250, StartPosition + 150, StartPosition + 250, StartPosition }));
             Assert.That(rig.Moves.Max(), Is.LessThanOrEqualTo(StartPosition + 250), "never past the travel");
         }
 
@@ -529,7 +531,7 @@ namespace OpenAstroAra.Test {
             // play stops 150 short (HFR 1.95 against a 1.65 target). Landed from above through 1.5× the
             // calibration's measured backlash (225 steps), the downward move takes the slack up and the optics
             // sit where the counter says.
-            var rig = Build(calibration: Calibration() with { BacklashUpSteps = 150 }, upwardBacklash: 150, start: CalibratedBest - 300);
+            var rig = Build(calibration: Calibration() with { BacklashUpSteps = 150, BacklashVerified = true }, upwardBacklash: 150, start: CalibratedBest - 300);
             using var svc = rig.Service;
 
             Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
@@ -542,7 +544,7 @@ namespace OpenAstroAra.Test {
         public async Task An_upward_reversal_lands_from_above() {
             // The wrong-direction ladder: shot 2 goes DOWN (wrong side), the half-magnitude reversal goes UP
             // from there, so it comes down onto its target from the measured backlash's overshoot.
-            var rig = Build(calibration: Calibration() with { BacklashUpSteps = 150 }, realBest: StartPosition + 150, upwardBacklash: 150);
+            var rig = Build(calibration: Calibration() with { BacklashUpSteps = 150, BacklashVerified = true }, realBest: StartPosition + 150, upwardBacklash: 150);
             using var _ = rig.Service;
 
             Assert.That(await rig.Service.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
@@ -556,7 +558,7 @@ namespace OpenAstroAra.Test {
         public async Task An_upward_trim_lands_from_above_and_the_return_to_shot_two_is_direct() {
             // Start below best: shot 2 and the +20% trim both go UP (each through the overshoot); the trim reads
             // worse, so the return to shot 2 goes DOWN, directly.
-            var rig = Build(calibration: Calibration() with { BacklashUpSteps = 150 }, upwardBacklash: 150, start: CalibratedBest - 300,
+            var rig = Build(calibration: Calibration() with { BacklashUpSteps = 150, BacklashVerified = true }, upwardBacklash: 150, start: CalibratedBest - 300,
                 skyHfr: (capture, _) => capture switch { 1 => 3.3, 2 => 1.7, _ => 1.9 });
             using var _ = rig.Service;
 
@@ -574,7 +576,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_landing_at_the_top_of_the_travel_never_overshoots_past_it() {
-            var rig = Build(calibration: Calibration() with { BacklashUpSteps = 150 }, upwardBacklash: 150, start: CalibratedBest - 300,
+            var rig = Build(calibration: Calibration() with { BacklashUpSteps = 150, BacklashVerified = true }, upwardBacklash: 150, start: CalibratedBest - 300,
                 travel: (0, CalibratedBest + 100));
             using var _ = rig.Service;
 
@@ -725,7 +727,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(ok, Is.True);
             Assert.That(rig.CaptureCount(), Is.EqualTo(5));
-            Assert.That(rig.Moves[^2..], Is.EqualTo(new[] { StartPosition + 100, StartPosition }), "back to the centre from above");
+            Assert.That(rig.Moves[^2..], Is.EqualTo(new[] { StartPosition + Overshoot, StartPosition }), "back to the centre from above");
             Assert.That(rig.Tracker.Snapshot().FinalPosition, Is.EqualTo(StartPosition));
         }
 

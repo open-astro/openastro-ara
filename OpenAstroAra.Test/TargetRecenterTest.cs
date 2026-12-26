@@ -35,8 +35,8 @@ namespace OpenAstroAra.Test {
 
         private static Mock<ICenteringService> Centering(Func<CancellationToken, Task<PlateSolveResult>> behaviour) {
             var centering = new Mock<ICenteringService>();
-            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<IProgress<PlateSolveProgress>?>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
-                .Returns((Coordinates _, IProgress<PlateSolveProgress>? _, IProgress<ApplicationStatus>? _, CancellationToken ct) => behaviour(ct));
+            centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
+                .Returns((Coordinates _, CenterOptions _, IProgress<PlateSolveProgress>? _, IProgress<ApplicationStatus>? _, CancellationToken ct) => behaviour(ct));
             return centering;
         }
 
@@ -110,7 +110,7 @@ namespace OpenAstroAra.Test {
             var result = await recenter.RecenterActiveTargetAsync(sequencer.Object, new List<Guid> { none, withTarget }, TimeSpan.FromSeconds(5), CancellationToken.None);
 
             Assert.That(result.Outcome, Is.EqualTo(TargetRecenterOutcome.Recentered));
-            centering.Verify(c => c.CenterOnTarget(It.Is<Coordinates>(x => x.RADegrees == Target.RADegrees), It.IsAny<IProgress<PlateSolveProgress>?>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()), Times.Once);
+            centering.Verify(c => c.CenterOnTarget(It.Is<Coordinates>(x => x.RADegrees == Target.RADegrees), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()), Times.Once);
 
             Assert.That((await recenter.RecenterActiveTargetAsync(sequencer.Object, new List<Guid> { none }, TimeSpan.FromSeconds(5), CancellationToken.None)).Outcome,
                 Is.EqualTo(TargetRecenterOutcome.NotAttempted), "a plan without a coordinate target has nothing to center on");

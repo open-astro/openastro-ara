@@ -13,6 +13,7 @@ import '../../state/server_state.dart';
 import '../../state/ws/ws_providers.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
+import '../../widgets/new_box_rows.dart';
 import 'companion_portrait_shell.dart' show simpleSideways;
 import 'phone_sheet.dart';
 import 'simple_shell.dart' show SimplePanel, simpleRailScale;
@@ -232,6 +233,12 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
     // for rigs…" says it when nothing is found.
     Widget heading(String text) => Semantics(header: true, child: Text(text.toUpperCase(), style: AraText.section));
 
+    final addAddress = TextButton(
+      key: const Key('simple-rig-card-address-open'),
+      onPressed: () => setState(() => _addressOpen = _addressAsked = true),
+      child: Text(l10n.simpleRigAddByAddress),
+    );
+
     final failed = _failed;
     final rows = [
       if (session != null) row(session, isSession: true),
@@ -304,6 +311,12 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
               else
                 for (final s in others) row(s, isSession: false),
               ],
+              // Sideways the two quiet buttons share a line: the card is as
+              // high as the phone allows.
+              NewBoxRows(
+                overShell: true,
+                beside: side && !_addressOpen ? addAddress : null,
+              ),
               if (failed != null)
                 // Announced as it appears, as the message pills are.
                 Semantics(
@@ -314,16 +327,10 @@ class _SimpleRigCardState extends ConsumerState<SimpleRigCard> {
                     style: kSimpleText.copyWith(color: AraColors.errorText),
                   ),
                 ),
-              if (!_addressOpen)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    key: const Key('simple-rig-card-address-open'),
-                    onPressed: () => setState(() => _addressOpen = _addressAsked = true),
-                    child: Text(l10n.simpleRigAddByAddress),
-                  ),
-                )
-              else
+              if (!_addressOpen) ...[
+                if (!side)
+                  Align(alignment: Alignment.centerLeft, child: addAddress),
+              ] else
                 Row(
                   spacing: AraSpace.s8,
                   children: [

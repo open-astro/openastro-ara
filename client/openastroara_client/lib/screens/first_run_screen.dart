@@ -18,6 +18,7 @@ import '../l10n/l10n.dart';
 import '../widgets/adaptive_refresh.dart';
 import '../widgets/plan_offline_button.dart';
 import '../widgets/adaptive_controls.dart';
+import '../widgets/new_box_rows.dart';
 import '../widgets/version_mismatch_warning.dart';
 
 /// Phase 11 first-run screen — server discovery + selection + handshake.
@@ -183,6 +184,12 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
                         )
                         .toList(),
                   ),
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: NewBoxRows(),
+                  ),
+                ),
                 // The rest sits at the bottom while there is room, and scrolls
                 // with the list when there is not.
                 SliverFillRemaining(
