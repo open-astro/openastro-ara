@@ -938,7 +938,8 @@ namespace OpenAstroAra.Test {
             Assert.That(bench.Sent, Is.EqualTo(expectedSent));
             Assert.That(bench.Mount.AtPark || !bench.Mount.TrackingEnabled, Is.True, "the mount is at rest again");
             Assert.That(bench.Centred, Is.Zero, "nothing was plate-solved");
-            Assert.That(bench.Events.TakeLast(2), Is.EqualTo(ResumedThenPausedAgain), "the client is told the run paused again");
+            // The run's progress can be told between the two.
+            Assert.That(bench.Events.Where(e => e != "sequence.progress").TakeLast(2), Is.EqualTo(ResumedThenPausedAgain), "the client is told the run paused again");
             Assert.That(bench.Shutdown.IsCountingDown, Is.True, "the unattended clock runs again");
             const string start = "Resume could not bring the mount back to the target: ";
             const string end = ". Check the mount, then press Resume";
