@@ -313,7 +313,7 @@ void main() {
     expect(returnedId, 'imp-1');
   });
 
-  testWidgets('the warnings are in the app\'s language, and one names the block that will not run', (
+  testWidgets("the warnings are in the app's language, and one names the block that will not run", (
     tester,
   ) async {
     const type = 'NINA.Plugin.Example.LoopWhileExample, NINA.Plugin.Example';
