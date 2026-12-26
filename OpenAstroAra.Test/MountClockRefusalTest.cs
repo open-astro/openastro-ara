@@ -322,12 +322,13 @@ namespace OpenAstroAra.Test {
             var step = TimeSpan.Zero;
             var time = new TimeSyncService(NullLogger<TimeSyncService>.Instance, Mock.Of<ISystemClockSetter>());
             var clock = new FollowingMountClock();
+            var pushes = new System.Collections.Concurrent.ConcurrentQueue<Task>();
             using var device = new FakeTelescopeDevice();
             using var svc = new TelescopeService(timeSyncResolver: () => time) {
                 RefreshPeriod = TimeSpan.FromHours(1),
                 DeviceFactory = _ => device,
                 MountClockSource = () => clock,
-                RunSitePush = push => push(),
+                RunSitePush = push => { var run = push(); pushes.Enqueue(run); return run; },
                 UtcNow = () => DateTimeOffset.UtcNow + step,
                 MountClockPushWait = TimeSpan.FromSeconds(10),
             };
@@ -336,6 +337,9 @@ namespace OpenAstroAra.Test {
             await WaitForAsync(() => svc.MountClockMotionRefusal()?.Contains("not been synced", StringComparison.Ordinal) == true,
                 "the connect's clock check never ran");
             await time.PushAsync(new TimeSyncPushRequestDto("client", DateTimeOffset.UtcNow), CancellationToken.None);
+            // The verdict of the connect's push shows before that push is over, and the sync's push waits for its end.
+            await WaitForAsync(() => pushes.Count == 2, "the sync never started its clock push");
+            await Task.WhenAll(pushes).WaitAsync(TimeSpan.FromSeconds(10));
             Assert.That(svc.MountClockMotionRefusal(), Is.Null, "precondition: the sync set and verified the mount's clock");
 
             step = TimeSpan.FromMinutes(1); // the wall clock jumps; the monotonic clock does not
