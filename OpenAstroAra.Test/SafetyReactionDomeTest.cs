@@ -361,7 +361,7 @@ namespace OpenAstroAra.Test {
         public async Task A_rig_with_no_dome_to_close_goes_on_by_itself_as_before(string how) {
             rig.DomeConnected = how == "no shutter";
             rig.DomeHasShutter = false;
-            rig.Shutter = how == "no shutter" ? ShutterState.ShutterError : ShutterState.ShutterClosed; // what a shutterless dome reads today
+            rig.Shutter = how == "no shutter" ? ShutterState.ShutterNone : ShutterState.ShutterClosed; // what a shutterless dome reads
             if (how == "no dome") {
                 rig.Restart(dome: () => null);
             }
