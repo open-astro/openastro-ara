@@ -1,3 +1,5 @@
+import '../l10n/l10n.dart';
+
 /// §58.14 / #1138 — the pre-sleep checklist the daemon builds on
 /// `GET /api/v1/preflight/today`: graded facts (equipment, storage, solver,
 /// cooler, mount, the running sequence), the running target's meridian
@@ -129,20 +131,19 @@ class PreflightChecklist {
       flips.any((f) => f.standing == 'soft_warning');
 
   /// The unattended line as the card prints it.
-  String get unattendedLine =>
+  String unattendedLine(AppLocalizations l) =>
       unattendedWindowSource == 'clock' &&
           unattendedWindowStart != null &&
           unattendedWindowEnd != null
-      ? 'Unattended hours: $unattendedWindowStart — $unattendedWindowEnd'
-      : 'Unattended hours: astronomical darkness (the sun decides)';
+      ? l.preSleepHours(unattendedWindowStart!, unattendedWindowEnd!)
+      : l.preSleepHoursSun;
 
   /// The alarm line: the controlling client is the device that sounds it.
-  String get alarmLine {
-    if (alarmDevice == null) return 'Alarm device: no client connected';
-    return alarmSoundEnabled
-        ? 'Alarm device: $alarmDevice (alarm sound on)'
-        : 'Alarm device: $alarmDevice — alarm sound is OFF';
-  }
+  String alarmLine(AppLocalizations l) => switch (alarmDevice) {
+    null => l.preSleepAlarmNone,
+    final device when alarmSoundEnabled => l.preSleepAlarmOn(device),
+    final device => l.preSleepAlarmOff(device),
+  };
 }
 
 /// The night a local wall-clock instant belongs to, as `yyyy-mm-dd` of the

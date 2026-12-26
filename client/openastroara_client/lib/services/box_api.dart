@@ -5,7 +5,8 @@ import 'package:dio/dio.dart';
 import 'server_discovery_service.dart' show ServerDiscoveryService;
 
 /// Why an SBC does not install, or did not finish. The words are in the arb
-/// files; only [unknown] shows the box's own ([BoxTrouble.words]).
+/// files; [unknown], [aptRefused] and [internal] show the box's own, when it
+/// gives some ([BoxTrouble.words]): only it knows which package or setting it is.
 enum BoxProblem {
   // The box's own codes, as `suite/*` sends them.
   busy('busy'),
@@ -37,15 +38,20 @@ enum BoxProblem {
 
   /// Everything is installed, but Ara Server does not answer.
   araSilent(null),
+
+  /// Ara Server is there and does not say clearly whether the rig is in use.
+  rigUnclear(null),
+
+  /// The SBC never heard the press.
+  notStarted(null),
   unknown(null);
 
   const BoxProblem(this.code);
   final String? code;
 }
 
-/// A [problem] that stops a set-up. [words] are the box's own, for
-/// [BoxProblem.unknown]. [failed]: it broke off; otherwise the box said no
-/// before it changed anything.
+/// A [problem] that stops a set-up. [words] are the box's own. [failed]: it
+/// broke off; otherwise the box said no before it changed anything.
 class BoxTrouble implements Exception {
   const BoxTrouble(this.problem, {this.words, this.failed = false});
 
@@ -59,7 +65,11 @@ class BoxTrouble implements Exception {
     final known = BoxProblem.values.where((p) => p.code == code).firstOrNull;
     return BoxTrouble(
       known ?? BoxProblem.unknown,
-      words: words is String && words.isNotEmpty ? words : code,
+      words: words is String && words.isNotEmpty
+          ? words
+          : known == null
+          ? code
+          : null,
       failed: failed,
     );
   }
@@ -71,6 +81,10 @@ class BoxTrouble implements Exception {
   @override
   String toString() => 'BoxTrouble($problem, $words)';
 }
+
+/// Whether the old versions went back after an update that did not work:
+/// `Installer.PutBack`.
+enum PutBack { running, done, failed }
 
 /// How far a root unit on the box is: `Installer.State` of `update/status` and
 /// `suite/status`.
@@ -93,24 +107,63 @@ List<Object?> _list(Object? value) => value is List ? value : const [];
 String? _text(Object? value) =>
     value is String && value.isNotEmpty ? value : null;
 
+DateTime? _time(Object? seconds) => seconds is num
+    ? DateTime.fromMillisecondsSinceEpoch(seconds.toInt() * 1000, isUtc: true)
+    : null;
+
+/// One package on the box. [latest] is what the download server has, null until
+/// a check found it. AlpacaBridge alone compares the two ([newer]).
+class SuitePart {
+  const SuitePart({
+    this.title,
+    this.installed,
+    this.latest,
+    this.newer = false,
+  });
+
+  /// Its name where the box writes sentences.
+  final String? title;
+  final String? installed;
+  final String? latest;
+
+  /// The download server has a newer one than is installed.
+  final bool newer;
+
+  /// Newer than the released one: somebody built it by hand. It stays.
+  bool get ahead =>
+      installed != null && latest != null && latest != installed && !newer;
+}
+
 /// What `suite/status` says: which parts of Ara the box has, whether the rest
-/// can be installed, and how far that is. A missing or odd field reads as
-/// "don't know", never as an error.
+/// or something newer can be installed, and how far that is. A missing or odd
+/// field reads as "don't know", never as an error.
 class SuiteStatus {
   SuiteStatus(Map<String, dynamic> value)
-    : installed = {
-        for (final p in _list(value['Packages']))
-          if (_text(_map(p)['InstalledVersion']) != null) '${_map(p)['Name']}',
+    : contract = switch (value['ContractVersion']) {
+        final int version => version,
+        _ => 1,
       },
-      latest = {
+      parts = {
         for (final p in _list(value['Packages']))
-          '${_map(p)['Name']}': ?_text(_map(p)['LatestVersion']),
+          '${_map(p)['Name']}': SuitePart(
+            title: _text(_map(p)['Title']),
+            installed: _text(_map(p)['InstalledVersion']),
+            latest: _text(_map(p)['LatestVersion']),
+            newer: _map(p)['UpdateAvailable'] == true,
+          ),
       },
       missing = {
         for (final name in _list(value['Missing'])) '$name',
       },
+      newer = value['UpdateAvailable'] == true,
+      checkedAt = _time(value['CheckedAt']),
       checking = value['CheckInProgress'] == true,
-      checkError = _text(value['CheckError']),
+      // The words are technical: only a known code says more than "failed".
+      checkTrouble =
+          BoxTrouble.fromCode(value['CheckErrorCode']) ??
+          (_text(value['CheckError']) == null
+              ? null
+              : const BoxTrouble(BoxProblem.serverUnreachable)),
       canInstall = value['CanInstall'] == true,
       blocked = BoxTrouble.fromCode(
         value['BlockedCode'],
@@ -120,54 +173,131 @@ class SuiteStatus {
       step = SuiteStep.values
           .where((s) => s.name == _map(value['Installer'])['Step'])
           .firstOrNull,
+      startedAt = _time(_map(value['Installer'])['StartedAt']),
+      putBack = PutBack.values
+          .where((p) => p.name == _map(value['Installer'])['PutBack'])
+          .firstOrNull,
       failure = BoxTrouble.fromCode(
         _map(value['Installer'])['FailureCode'],
-        words: _map(value['Installer'])['Detail'],
+        // After the way back they are about that too, which [putBack] says.
+        words: _map(value['Installer'])['PutBack'] == null
+            ? _map(value['Installer'])['Detail']
+            : null,
         failed: true,
       );
 
+  static const bridge = 'alpacabridge';
   static const server = 'openastroara-server';
   static const guider = 'openastro-guider';
 
-  /// Package names; [latest] is what the download server has, by name.
-  final Set<String> installed;
-  final Map<String, String> latest;
+  /// 1 only installs what is missing; from 2 on it also updates what is there.
+  final int contract;
+
+  /// By package name.
+  final Map<String, SuitePart> parts;
   final Set<String> missing;
 
+  /// The download server has something newer for an installed part.
+  final bool newer;
+
+  /// The last look at the download server, also one that failed
+  /// ([checkTrouble]). Null after a restart of AlpacaBridge, and after a check
+  /// without a trouble when checks are switched off on this SBC.
+  final DateTime? checkedAt;
   final bool checking;
-  final String? checkError;
+  final BoxTrouble? checkTrouble;
   final bool canInstall;
   final BoxTrouble? blocked;
 
   final BoxInstallerState state;
   final SuiteStep? step;
+
+  /// Names the run: another time is another run.
+  final DateTime? startedAt;
+  final PutBack? putBack;
   final BoxTrouble? failure;
 
   bool get running => state == BoxInstallerState.running;
 
-  /// Whether Ara Server is still to come: it is not on this box, or an install
-  /// runs. Null when the box can't say: it has Ara Server after an install that
-  /// broke off, and may be a working rig by now.
-  bool? get wantsSetUp => !installed.contains(server) || running
-      ? true
-      : state == BoxInstallerState.failed
-      ? null
-      : false;
+  /// The part that does not answer after a run that changed it, or left it as it
+  /// was: the box's words for `start_failed` begin with its name.
+  String? get silentPart {
+    if (failure case BoxTrouble(
+      problem: BoxProblem.startFailed,
+      :final words?,
+    )) {
+      for (final MapEntry(:key, :value) in parts.entries) {
+        if (value.title case final title? when words.startsWith(title)) {
+          return key;
+        }
+      }
+    }
+    return null;
+  }
+
+  Set<String> get installed => {
+    for (final MapEntry(:key, :value) in parts.entries)
+      if (value.installed != null) key,
+  };
+
+  /// What the download server has, by name.
+  Map<String, String> get latest => {
+    for (final MapEntry(:key, :value) in parts.entries) key: ?value.latest,
+  };
+
+  /// There is something to install: a newer part, or one that is not there.
+  bool get wantsUpdate => newer || missing.isNotEmpty;
+
+  /// A good check found nothing newer. Anything less is "don't know".
+  bool get upToDate =>
+      contract >= 2 &&
+      _checked &&
+      !wantsUpdate &&
+      parts.values.every((p) => p.latest != null);
+
+  /// The parts that the download server does not have, after a good check.
+  Set<String> get notOnServer => {
+    if (_checked)
+      for (final MapEntry(:key, :value) in parts.entries)
+        if (value.latest == null) key,
+  };
+
+  bool get _checked => checkedAt != null && checkTrouble == null && !checking;
+
+  /// Whether Ara Server is still to come. Null when the box can't say: an
+  /// install or an update goes on, or broke off, and this may be a working rig
+  /// whose Ara Server is only half unpacked.
+  bool? get wantsSetUp => switch (state) {
+    BoxInstallerState.running || BoxInstallerState.failed => null,
+    _ => !installed.contains(server),
+  };
 }
 
 /// What `update/status` says about AlpacaBridge itself.
 class BridgeUpdate {
   BridgeUpdate(Map<String, dynamic> value)
-    : available = value['UpdateAvailable'] == true,
+    : part = SuitePart(
+        installed: _text(value['InstalledVersion']),
+        latest: _text(value['LatestVersion']),
+        newer: value['UpdateAvailable'] == true,
+      ),
+      checkedAt = _time(value['CheckedAt']),
       checking = value['CheckInProgress'] == true,
       checkError = _text(value['CheckError']),
+      rigBusy = _text(value['RigBusy']),
       state = _state(_map(value['Installer']));
 
-  final bool available;
+  final SuitePart part;
+  final DateTime? checkedAt;
   final bool checking;
   final String? checkError;
+
+  /// Why its own cameras and mounts allow no update now, in its own words; one
+  /// from before it could tell says nothing.
+  final String? rigBusy;
   final BoxInstallerState state;
 
+  bool get available => part.newer;
   bool get running => state == BoxInstallerState.running;
 }
 
@@ -182,6 +312,10 @@ abstract class BoxClient {
   /// from the next; null when it has none.
   Future<String?> name();
 
+  /// Whether this is OpenAstro's own AlpacaBridge, and not another Alpaca
+  /// server at the address of a rig.
+  Future<bool> ours();
+
   /// Whether the internet keeps the box's clock right.
   Future<bool> clockKept();
 
@@ -195,8 +329,9 @@ abstract class BoxClient {
   /// Asks the download server what it has, then answers as [suite].
   Future<SuiteStatus?> checkSuite();
 
-  /// Starts the install, or joins one that already runs.
-  Future<void> installSuite();
+  /// Starts an install or an update, or joins one that already runs, and answers
+  /// as [suite].
+  Future<SuiteStatus> installSuite();
 
   Future<BridgeUpdate> bridge();
   Future<BridgeUpdate> checkBridge();
@@ -209,7 +344,7 @@ abstract class BoxClient {
 Uri boxPage(String host) =>
     Uri.parse('http://$host:${ServerDiscoveryService.bridgePort}/');
 
-/// [BoxClient] over `/management/v1/` (contract v1; a sample answer is in
+/// [BoxClient] over `/management/v1/` (contract v2; its sample answers are in
 /// `test/fixtures/suite_status.json`).
 class BoxApi implements BoxClient {
   BoxApi(String host, {Dio? dio, int port = ServerDiscoveryService.bridgePort})
@@ -288,6 +423,15 @@ class BoxApi implements BoxClient {
   }
 
   @override
+  Future<bool> ours() async {
+    try {
+      return ServerDiscoveryService.isOurBridge(await _ask('description'));
+    } on _Refused {
+      return false;
+    }
+  }
+
+  @override
   Future<bool> clockKept() async =>
       _map(await _ask('description'))['ClockSynchronized'] == true;
 
@@ -335,12 +479,14 @@ class BoxApi implements BoxClient {
   }
 
   @override
-  Future<void> installSuite() async {
+  Future<SuiteStatus> installSuite() async {
     try {
-      await _ask('suite/install', write: true, wait: _checkTime);
+      return SuiteStatus(
+        _map(await _ask('suite/install', write: true, wait: _checkTime)),
+      );
     } on _Refused catch (no) {
       final now = await suite();
-      if (now != null && now.running) return; // another app was first
+      if (now != null && now.running) return now; // another app was first
       throw now?.blocked ?? no.asTrouble();
     }
   }

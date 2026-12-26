@@ -37,7 +37,9 @@ namespace OpenAstroAra.Server.Services;
 ///     polymorphic graph.</item>
 ///   <item><b>Target</b>: any object whose <c>$type</c> ends with
 ///     <c>"DeepSkyObjectContainer, NINA.Sequencer"</c> or its
-///     <c>OpenAstroAra.Sequencer</c> equivalent.</item>
+///     <c>OpenAstroAra.Sequencer</c> equivalent, and outside of one any
+///     container that itself holds a go-to (a slew to RA/Dec, or Center and
+///     Rotate).</item>
 /// </list>
 /// </summary>
 /// <summary>Instruction/target counts produced by <see cref="SequenceBodyInspector.Inspect"/>.</summary>
@@ -49,25 +51,30 @@ public static class SequenceBodyInspector {
         if (body.ValueKind != JsonValueKind.Object) return new SequenceBodyStats(0, 0);
         var instructions = 0;
         var targets = 0;
-        Walk(body, ref instructions, ref targets);
+        Walk(body, false, ref instructions, ref targets);
         return new SequenceBodyStats(instructions, targets);
     }
 
-    private static void Walk(JsonElement node, ref int instructions, ref int targets) {
+    private static void Walk(JsonElement node, bool insideTarget, ref int instructions, ref int targets) {
         switch (node.ValueKind) {
             case JsonValueKind.Object:
                 if (node.TryGetProperty("$type", out var typeProp) && typeProp.ValueKind == JsonValueKind.String) {
                     var typeName = typeProp.GetString() ?? string.Empty;
                     if (LooksLikeInstruction(typeName)) instructions++;
-                    if (LooksLikeTarget(typeName) || IsSlewTargetContainer(typeName, node)) targets++;
+                    if (LooksLikeTarget(typeName)) {
+                        targets++;
+                        insideTarget = true;
+                    } else if (!insideTarget && IsGoToTargetContainer(typeName, node)) {
+                        targets++;
+                    }
                 }
                 foreach (var prop in node.EnumerateObject()) {
-                    Walk(prop.Value, ref instructions, ref targets);
+                    Walk(prop.Value, insideTarget, ref instructions, ref targets);
                 }
                 break;
             case JsonValueKind.Array:
                 foreach (var item in node.EnumerateArray()) {
-                    Walk(item, ref instructions, ref targets);
+                    Walk(item, insideTarget, ref instructions, ref targets);
                 }
                 break;
         }
@@ -81,12 +88,13 @@ public static class SequenceBodyInspector {
         typeName.Contains("DeepSkyObjectContainer", System.StringComparison.Ordinal);
 
     /// <summary>The client's §36 multi-target night plans emit target blocks as plain
-    /// SequentialContainers each holding that target's own slew — count a container with a
-    /// DIRECT SlewScopeToRaDec child as a target so those plans don't list as "0 target(s)".
-    /// Direct children only: the session root holds no slew itself (its target blocks do),
-    /// so it is not double-counted; a DeepSkyObjectContainer that also carries a slew is
-    /// counted once via the short-circuit OR at the call site.</summary>
-    private static bool IsSlewTargetContainer(string typeName, JsonElement node) {
+    /// SequentialContainers each holding that target's own go-to: SlewScopeToRaDec, or
+    /// CenterAndRotate for a target with a framing angle, or both. Count a container with a DIRECT
+    /// go-to child as a target, once, so those plans don't list as "0 target(s)". Direct children
+    /// only: the session root holds no go-to itself (its target blocks do), so it is not
+    /// double-counted. A container inside a DeepSkyObjectContainer is part of that target and is
+    /// not asked.</summary>
+    private static bool IsGoToTargetContainer(string typeName, JsonElement node) {
         if (!typeName.Contains(".Container.", System.StringComparison.Ordinal)) return false;
         if (!node.TryGetProperty("Items", out var items)) return false;
         var values = items;
@@ -97,10 +105,14 @@ public static class SequenceBodyInspector {
         foreach (var child in values.EnumerateArray()) {
             if (child.ValueKind == JsonValueKind.Object &&
                 child.TryGetProperty("$type", out var t) && t.ValueKind == JsonValueKind.String &&
-                (t.GetString() ?? string.Empty).Contains(".SequenceItem.Telescope.SlewScopeToRaDec", System.StringComparison.Ordinal)) {
+                IsGoTo(t.GetString() ?? string.Empty)) {
                 return true;
             }
         }
         return false;
     }
+
+    private static bool IsGoTo(string typeName) =>
+        typeName.Contains(".SequenceItem.Telescope.SlewScopeToRaDec", System.StringComparison.Ordinal) ||
+        typeName.Contains(".SequenceItem.Platesolving.CenterAndRotate", System.StringComparison.Ordinal);
 }
