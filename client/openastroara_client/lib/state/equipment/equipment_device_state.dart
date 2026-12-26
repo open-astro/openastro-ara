@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/discovered_device.dart';
 import '../../models/equipment_device_status.dart';
+import '../../models/ws_event.dart';
 import '../../services/equipment_device_api.dart';
 import '../settings/equipment_connection_state.dart';
 import '../sky_atlas/tonight_sky_state.dart' show clockProvider;
@@ -101,6 +102,13 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
   /// notifier to react (the events carry the lowercase `device_type` token).
   EquipmentDeviceType get deviceType;
 
+  /// Whether [event] says that this device has something new to read.
+  @protected
+  bool isPush(WsEvent event) =>
+      event.type == 'equipment.state_changed' &&
+      DiscoveredDevice.tryParseDeviceType(event.payload['device_type']) ==
+          deviceType;
+
   @override
   Future<T?> build() async {
     // Reset the in-flight guards on a server change: a stale guard from the old
@@ -144,11 +152,7 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
     // moved — and both polls stay as fallback for daemons predating the events.
     ref.listen(wsEventsProvider, (previous, next) {
       final event = next.asData?.value;
-      if (event == null || event.type != 'equipment.state_changed') return;
-      final eventType = DiscoveredDevice.tryParseDeviceType(
-        event.payload['device_type'],
-      );
-      if (eventType == deviceType) _onPush();
+      if (event != null && isPush(event)) _onPush();
     });
     // What changed while the link was lost was pushed to nobody (#1901: a restart
     // of the rig's computer, after which it connects its devices by itself).

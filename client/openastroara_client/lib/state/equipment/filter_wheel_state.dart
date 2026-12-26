@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/filter_wheel_status.dart';
 import '../settings/equipment_connection_state.dart';
 import '../../models/server.dart';
+import '../../models/ws_event.dart';
+import '../../models/ws_event_types.dart';
 import '../../services/equipment_device_api.dart';
 import '../saved_server_state.dart';
 import 'equipment_device_state.dart';
@@ -43,6 +45,11 @@ class FilterWheelNotifier extends EquipmentDeviceNotifier<FilterWheelStatus> {
   @override
   EquipmentDeviceClient<FilterWheelStatus>? readClient() =>
       ref.read(filterWheelApiProvider);
+
+  /// #1298 — a hand swap asked for or over moves no other state of the wheel.
+  @override
+  bool isPush(WsEvent event) =>
+      event.type == WsEventTypes.filterWheelManualSwap || super.isPush(event);
 
   /// Select the filter at [position]. 202-accepted; the device reports `moving`
   /// and the busy poll tracks it to the new slot.
