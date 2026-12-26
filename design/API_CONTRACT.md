@@ -3198,9 +3198,10 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - The parameters are `running_sequence_id`, `running_sequence_name` (null when it cannot be read) and `running_state` (as in the run state: `aborting` means that the plan was stopped already, so the answer is to wait).
 - The look at the other runs and the reservation of this one are one step. Of two plans started at the same moment, one starts and the other gets the refusal.
 - A start of the plan that runs is still answered 202 and starts nothing. A plan whose run is over starts again, also right after a restart of the daemon.
-- The matching flats at the end of a night start through the same check. Their own plan is over by then. When another plan was started in between, a notification says that the flats did not start, and that their plan is saved.
+- The matching flats at the end of a night start through the same check. Their own plan is over by then. When a plan was started in between, a notification says that the flats did not start, and that their plan is saved.
 - This refusal comes before `mount-position-unverified`: "press Home" would move the mount under the plan that runs.
-- An aborted run whose last step does not end is over after 5 minutes (`SequenceAborted` is sent, and a notification says to check the mount and the camera). Before, that state had no limit.
+- An aborted run whose last step does not end is over after 5 minutes (`SequenceAborted` is sent, and a notification says to check the mount and the camera). It then holds nothing in Rig Occupancy, so a Home, a park and `GET /server/busy` no longer meet it. Before, that state had no limit.
+- `POST /api/v1/sequences/{id}/stop` ends a run at once, as before, and does not wait for its last step (an abort does). A start in that short time is not refused.
 
 **Reasoning:** both plans used the same mount, camera, filter wheel and guider. Nothing asks "stop the other one and start this one?": the person stops it first.
 
