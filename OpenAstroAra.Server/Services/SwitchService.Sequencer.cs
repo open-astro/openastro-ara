@@ -74,12 +74,7 @@ public sealed partial class SwitchService : ISwitchRole {
         // §25.5.6 / #1076 — the sequencer's write goes through the same fan-off interlock as the
         // REST write: a write that would stop the designated fan while the camera cools (or its state
         // is unknown) fails the step with the refusal instead of the fan silently stopping mid-cooling.
-        string? refusal;
-        try {
-            refusal = await FanOffRefusalForSequencerAsync(deviceId, portId, value, ct).ConfigureAwait(false);
-        } catch (ObjectDisposedException) {
-            throw NotConnected(name); // the daemon began to stop in between
-        }
+        var refusal = await FanOffRefusalForSequencerAsync(deviceId, portId, value, ct).ConfigureAwait(false);
         if (refusal is not null) {
             throw new EquipmentRefusedException(EquipmentRefusalCause.Busy, refusal);
         }
