@@ -94,7 +94,8 @@ namespace OpenAstroAra.Test {
             Assert.That(launched, Is.EqualTo(new[] { RestartArgs }));
         }
 
-        // The first one is what systemd 257 on Debian 13 says to a user without the polkit rule: exit 1, not 4.
+        // systemd 257 on Debian 13 gave a user without the polkit rule two answers: exit 1 with "Interactive
+        // authentication required", and exit 4 with "Access denied". So the text and the exit code each count alone.
         [TestCase(1, "Failed to restart openastro-guider.service: Interactive authentication required.\nSee system logs and 'systemctl status openastro-guider.service' for details.\n",
             GuiderUnitRefusal.NotAllowed, "Failed to restart openastro-guider.service: Interactive authentication required.")]
         [TestCase(1, "Failed to restart openastro-guider.service: Access denied\n",
