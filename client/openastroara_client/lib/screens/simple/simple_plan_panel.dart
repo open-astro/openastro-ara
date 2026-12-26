@@ -80,7 +80,8 @@ import '../../widgets/emergency_stop_button.dart' show EmergencyStopHold;
 import '../../widgets/sequencer/run_completion_sheet.dart'
     show runFramesPerFilter;
 import '../../state/simple_preflight_state.dart';
-import 'simple_calibration.dart' show SimpleNightCalibration;
+import 'simple_calibration.dart'
+    show SimpleNightCalibration, simpleNightNeedsFlats;
 import 'simple_device_windows.dart' show SimpleGainSlider;
 import 'simple_preview_panel.dart'
     show
@@ -3316,9 +3317,14 @@ class _NightDone extends ConsumerWidget {
         if (info.completedUtc case final to?)
           SimpleNightCalibration(startUtc: from, endUtc: to),
     ];
-    Widget again([ButtonStyle? style]) => FilledButton(
+    // One main button: Take flats in the rows above while it is there.
+    final flatsFirst = switch ((info.startedUtc, info.completedUtc)) {
+      (final from?, final to?) => simpleNightNeedsFlats(ref, from, to),
+      _ => false,
+    };
+    Widget again(ButtonStyle main, ButtonStyle quiet) => FilledButton(
       key: const Key('simple-run-new-plan'),
-      style: style,
+      style: flatsFirst ? quiet : main,
       onPressed: ref.read(simpleRunProvider.notifier).newPlan,
       child: Text(context.l10n.planNewPlan),
     );
@@ -3351,7 +3357,7 @@ class _NightDone extends ConsumerWidget {
             children: [card(frames), if (calibration.isNotEmpty) card(calibration)],
           ),
         ],
-        foot: SideFoot(buttons: [again(SideFoot.main)]),
+        foot: SideFoot(buttons: [again(SideFoot.main, SideFoot.quiet)]),
       );
     }
     return Column(
@@ -3362,7 +3368,10 @@ class _NightDone extends ConsumerWidget {
         ...said,
         ...frames,
         ...calibration,
-        SizedBox(width: double.infinity, child: again()),
+        SizedBox(
+          width: double.infinity,
+          child: again(PhoneFoot.main, PhoneFoot.quiet),
+        ),
       ],
     );
   }

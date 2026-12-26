@@ -35,6 +35,39 @@ List<String> _noFlats(CalibrationSession session) => [
     if (f.matchingFlatFrames == 0) f.filterName,
 ];
 
+/// The state of the calibration run Simple Mode started; null: none, or the
+/// rig has not told of it yet.
+SequenceRunStateInfo? _ownRun(WidgetRef ref) {
+  final run = ref.watch(simpleCalibrationProvider);
+  final info = ref.watch(simpleCalibrationRunStateProvider).value;
+  return run != null && info?.sequenceId == run.sequenceId ? info : null;
+}
+
+/// The calibration session of the run from [startUtc] to [endUtc].
+CalibrationSession? _nightSession(
+  WidgetRef ref,
+  DateTime startUtc,
+  DateTime endUtc,
+) {
+  final sessions = ref.watch(simpleCalibrationSessionsProvider);
+  return sessions == null
+      ? null
+      : calibrationSessionWithin(sessions, startUtc, endUtc);
+}
+
+/// Whether [SimpleNightCalibration] offers Take flats for the run from
+/// [startUtc] to [endUtc]: flats are missing, and no calibration run of ours
+/// is shooting or done. Take flats is then Night done's one main button, as
+/// flats can't wait until the telescope is packed away (#1826).
+bool simpleNightNeedsFlats(WidgetRef ref, DateTime startUtc, DateTime endUtc) {
+  final session = _nightSession(ref, startUtc, endUtc);
+  final run = _ownRun(ref)?.state;
+  return session != null &&
+      calibrationNeed(session).flats &&
+      !(run?.isActive ?? false) &&
+      run != SequenceRunState.completed;
+}
+
 /// Night done's calibration rows (#1563, round 2): flats every night, and
 /// darks only when the camera's library lacks tonight's; each with its own
 /// button, then the run's progress. Nothing when the rig has no calibration
@@ -53,15 +86,12 @@ class SimpleNightCalibration extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
-    final sessions = ref.watch(simpleCalibrationSessionsProvider);
-    final session = sessions == null
-        ? null
-        : calibrationSessionWithin(sessions, startUtc, endUtc);
+    final session = _nightSession(ref, startUtc, endUtc);
     if (session == null) return const SizedBox.shrink();
     final calibration = ref.read(simpleCalibrationProvider.notifier);
     final run = ref.watch(simpleCalibrationProvider);
-    final info = ref.watch(simpleCalibrationRunStateProvider).value;
-    final ours = run != null && info?.sequenceId == run.sequenceId;
+    final info = _ownRun(ref);
+    final ours = run != null && info != null;
     final need = calibrationNeed(session);
 
     Widget row(String line, String? sub, Widget? action, {Key? key}) => Row(
@@ -81,9 +111,9 @@ class SimpleNightCalibration extends ConsumerWidget {
       ],
     );
 
-    if (ours && (info?.state?.isActive ?? false)) {
+    if (ours && (info.state?.isActive ?? false)) {
       return row(
-        l.calibrationTaking(info!.framesCaptured, run.total),
+        l.calibrationTaking(info.framesCaptured, run.total),
         null,
         OutlinedButton(
           key: const Key('simple-calibration-stop'),
@@ -93,7 +123,7 @@ class SimpleNightCalibration extends ConsumerWidget {
         key: const Key('simple-calibration'),
       );
     }
-    if (ours && info?.state == SequenceRunState.completed) {
+    if (ours && info.state == SequenceRunState.completed) {
       return row(
         l.calibrationDone,
         null,
@@ -109,15 +139,16 @@ class SimpleNightCalibration extends ConsumerWidget {
       children: [
         if (ours)
           Text(
-            l.calibrationStopped(info?.framesCaptured ?? 0, run.total),
+            l.calibrationStopped(info.framesCaptured, run.total),
             style: _dim,
           ),
-        if (need.flats)
+        if (simpleNightNeedsFlats(ref, startUtc, endUtc))
           row(
             l.calibrationFlatsMissing,
             _noFlats(session).join(', '),
-            FilledButton.tonal(
+            FilledButton(
               key: const Key('simple-calibration-take-flats'),
+              style: phoneFootButton(),
               onPressed: () => calibration.shoot(session, (
                 flats: true,
                 darks: false,

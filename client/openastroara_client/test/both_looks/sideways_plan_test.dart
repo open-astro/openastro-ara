@@ -8,8 +8,10 @@ import 'package:openastroara/screens/simple/phone_sheet.dart';
 import 'package:openastroara/screens/simple/simple_plan_panel.dart';
 import 'package:openastroara/screens/simple/simple_plan_sideways.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+import 'package:openastroara/state/simple_calibration_state.dart';
 import 'package:openastroara/state/simple_preflight_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
+import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 
 import 'fake_rig.dart';
@@ -125,6 +127,71 @@ SequenceRunStateInfo _imaging(SequenceRunState state) => SequenceRunStateInfo(
   completedUtc: state.isActive ? null : DateTime.now().toUtc(),
 );
 
+/// The night of [_imaging] in the rig's library, with or without its flats.
+Map<String, Object?> _flats({required bool onFile}) {
+  final now = DateTime.now().toUtc();
+  final night = {
+    'id': 'night',
+    'target_name': 'Orion Nebula',
+    'session_start_utc': now
+        .subtract(const Duration(hours: 2))
+        .toIso8601String(),
+    'session_end_utc': now.subtract(const Duration(hours: 1)).toIso8601String(),
+    'light_frame_count': 43,
+    'matching_flats_available': onFile,
+    'filters_used': [
+      {
+        'filter_name': 'L',
+        'light_frame_count': 43,
+        'matching_flat_frames': onFile ? 25 : 0,
+      },
+    ],
+  };
+  return {
+    '/api/v1/calibration/sessions': {
+      'items': [night],
+      'has_more': false,
+    },
+  };
+}
+
+/// Simple's own calibration run, as Take flats leaves it.
+class _FlatsRun extends SimpleCalibrationNotifier {
+  @override
+  SimpleCalibrationRun? build() => (sequenceId: 'flats', total: 25);
+}
+
+class _FlatsRunState extends SimpleCalibrationRunStateNotifier {
+  @override
+  Future<SequenceRunStateInfo?> build() async => null;
+
+  void set(SequenceRunState run) => state = AsyncData(
+    SequenceRunStateInfo(sequenceId: 'flats', state: run, framesCaptured: 9),
+  );
+}
+
+/// The panel's buttons in the blue of a main button, by their keys.
+List<String> _mainButtons(WidgetTester tester) => [
+  for (final button in find
+      .descendant(
+        of: find.byType(PhoneSheet),
+        matching: find.byType(FilledButton),
+      )
+      .evaluate())
+    if (tester
+            .widget<Material>(
+              find
+                  .descendant(
+                    of: find.byWidget(button.widget),
+                    matching: find.byType(Material),
+                  )
+                  .first,
+            )
+            .color
+        case AraColors.selectionBg || AraColors.buttonPrimary)
+      (button.widget.key! as ValueKey<String>).value,
+];
+
 Finder _key(String key) => find.byKey(Key(key));
 
 Future<void> _tap(WidgetTester tester, String key) async {
@@ -143,17 +210,20 @@ Future<ProviderContainer> _open(
   PlanetariumSelection target = _orion,
   DateTime Function()? clock,
   String section = 'plan',
+  Map<String, Object?> rig = const {},
+  List<Object> overrides = const [],
 }) async {
   final shell = await showLook(
     tester,
     Look.phone,
-    FakeRig(_filters),
+    FakeRig({..._filters, ...rig}),
     size: size,
     clock: clock,
     overrides: [
       simpleRunProvider.overrideWith(() => _Run(queue ?? const SimpleRun())),
       if (run != null)
         sequenceRunStateProvider.overrideWith(() => _RunState(_imaging(run))),
+      ...overrides,
     ],
   );
   if (pick) shell.read(planetariumSelectionProvider.notifier).set(target);
@@ -395,6 +465,56 @@ void main() {
       findsOneWidget,
     );
     _expectWholeWords(tester);
+    await closeLook(tester, shell);
+  });
+
+  for (final (held, size) in const [
+    ('sideways', Size(844, 390)),
+    ('upright', Size(390, 844)),
+  ]) {
+    for (final (onFile, flats, main) in const [
+      (false, 'missing', 'simple-calibration-take-flats'),
+      (true, 'on file', 'simple-run-new-plan'),
+    ]) {
+      testWidgets('on a phone $held Night done with flats $flats has one main button', (tester) async {
+        final shell = await _open(
+          tester,
+          size: size,
+          queue: _queue(started: true),
+          run: SequenceRunState.completed,
+          pick: false,
+          rig: _flats(onFile: onFile),
+        );
+        expect(_key('simple-run-new-plan'), findsOneWidget);
+        expect(_key('simple-calibration'), findsOneWidget);
+        expect(_mainButtons(tester), [main]);
+        await closeLook(tester, shell);
+      });
+    }
+  }
+
+  testWidgets('Night done: New plan is the main button while the flats are shot and once they are done', (tester) async {
+    final flats = _FlatsRunState();
+    final shell = await _open(
+      tester,
+      queue: _queue(started: true),
+      run: SequenceRunState.completed,
+      pick: false,
+      rig: _flats(onFile: false),
+      overrides: [
+        simpleCalibrationProvider.overrideWith(_FlatsRun.new),
+        simpleCalibrationRunStateProvider.overrideWith(() => flats),
+      ],
+    );
+    for (final (run, main) in const [
+      (SequenceRunState.running, 'simple-run-new-plan'),
+      (SequenceRunState.stopped, 'simple-calibration-take-flats'),
+      (SequenceRunState.completed, 'simple-run-new-plan'),
+    ]) {
+      flats.set(run);
+      await settle(tester);
+      expect(_mainButtons(tester), [main], reason: run.name);
+    }
     await closeLook(tester, shell);
   });
 
