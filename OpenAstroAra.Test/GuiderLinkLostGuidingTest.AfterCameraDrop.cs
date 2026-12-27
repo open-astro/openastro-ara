@@ -300,8 +300,8 @@ namespace OpenAstroAra.Test {
 
         [TestCase(1, true)]
         [TestCase(9, false)]
-        [NonParallelizable] // Notifier.Use is process-global
         public async Task A_restart_of_the_live_view_that_is_refused_is_tried_again_and_told_only_when_ara_gives_up(int refusals, bool comesBack) {
+            using var turn = await NotifierTurn.TakeAsync().ConfigureAwait(false); // Notifier.Use is process-global
             using var rig = new Rig();
             rig.Service.LiveViewRestartWaits = [TimeSpan.Zero, TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(50)];
             var (guider, _) = await LiveViewAsync(rig).ConfigureAwait(false);

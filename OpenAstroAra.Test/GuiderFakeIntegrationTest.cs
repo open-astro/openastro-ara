@@ -2448,8 +2448,8 @@ namespace OpenAstroAra.Test {
 
         [TestCase(false)]
         [TestCase(true)]
-        [NonParallelizable] // Notifier.Use is process-global
         public async Task A_dither_asked_while_a_guide_start_still_settles_goes_out_once_that_is_over(bool stoppedMeanwhile) {
+            using var turn = await NotifierTurn.TakeAsync().ConfigureAwait(false); // Notifier.Use is process-global
             // #1871 — a dither by the API right after a guide start: the guider refuses it while the start's request is
             // open. That was a critical "Equipment error"; nothing is wrong, and the dither only has to wait.
             await using var fake = FakeGuider.Start();
