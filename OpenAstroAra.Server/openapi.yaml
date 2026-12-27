@@ -2102,6 +2102,7 @@ paths:
       tags:
         - Equipment
       summary: Drop the stored calibration; the next guide start calibrates again.
+      description: 'While the Checklist''s Guiding step runs, the 409 problem carries the `reason` `another-routine-running` with the `routine` `guiding_step` (ADR 0022).'
       operationId: ClearGuiderCalibration
       responses:
         '204':

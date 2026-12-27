@@ -405,6 +405,7 @@ namespace OpenAstroAra.Test {
             using var json = System.Text.Json.JsonDocument.Parse(body.ToArray());
             Assert.That(json.RootElement.GetProperty("server_uuid").GetString(), Is.EqualTo(saved));
             Assert.That(json.RootElement.GetProperty("server_uuid_saved").GetBoolean(), Is.True, "the app remembers the id only then");
+            Assert.That(json.RootElement.GetProperty("safety_loops").GetBoolean(), Is.True, "the app warns at import without it");
         }
 
         [Test]

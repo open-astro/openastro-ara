@@ -72,7 +72,7 @@ namespace OpenAstroAra.Test {
             Assert.That(SequenceKinds.All.Select(e => e.Kind), Is.Unique);
             Assert.That(SequenceKinds.All.Select(e => e.EngineClass), Is.Unique);
             Assert.That(SequenceKinds.All.Count(e => e.Role == SequenceNodeRole.Instruction), Is.EqualTo(47));
-            Assert.That(SequenceKinds.All.Count(e => e.Role == SequenceNodeRole.Condition), Is.EqualTo(5));
+            Assert.That(SequenceKinds.All.Count(e => e.Role == SequenceNodeRole.Condition), Is.EqualTo(7));
             Assert.That(SequenceKinds.All.Count(e => e.Role == SequenceNodeRole.Container), Is.EqualTo(5));
             Assert.That(SequenceKinds.All.Count(e => e.Role == SequenceNodeRole.Trigger), Is.EqualTo(10));
             Assert.That(SequenceKinds.ForKind("capture")?.EngineClass.Name, Is.EqualTo("TakeExposure"));
@@ -92,14 +92,17 @@ namespace OpenAstroAra.Test {
 
         // Characterization: the class set `WithDefaults` registers at master (7356fefa4938). Green before
         // the change and after it; building the registrations from the table must not add, drop or
-        // reorder one. A host without the astrometry natives skips the two astrometry conditions, so the
-        // condition list is the five of master or, without the natives, the three.
+        // reorder one. The two safety loops at the end came later. A host without the astrometry natives skips
+        // the two astrometry conditions, so the condition list is all seven or, without the natives, five.
         private static readonly string[] NativeKinds = { "loop-while-above-horizon", "loop-while-altitude" };
 
-        private static readonly string[] MasterConditions = { "LoopCondition", "TimeSpanCondition", "TimeCondition" };
+        private static readonly string[] ConditionsWithoutNatives = {
+            "LoopCondition", "TimeSpanCondition", "TimeCondition", "SafetyMonitorCondition", "LoopWhileUnsafe",
+        };
 
-        private static readonly string[] MasterFiveConditions = {
+        private static readonly string[] AllConditions = {
             "LoopCondition", "TimeSpanCondition", "AboveHorizonCondition", "AltitudeCondition", "TimeCondition",
+            "SafetyMonitorCondition", "LoopWhileUnsafe",
         };
 
         private static readonly string[] MasterContainers = {
@@ -130,10 +133,9 @@ namespace OpenAstroAra.Test {
             Assert.That(f.Containers.Select(x => x.GetType().Name), Is.EqualTo(MasterContainers));
             Assert.That(f.Items.Select(x => x.GetType().Name), Is.EqualTo(MasterItems));
             Assert.That(f.Triggers.Select(x => x.GetType().Name), Is.EqualTo(MasterTriggers));
-            // With the natives the list is the five of master in master's order (the astrometry pair
-            // sits between TimeSpanCondition and TimeCondition); without them, the three.
+            // The astrometry pair sits between TimeSpanCondition and TimeCondition.
             var conditions = f.Conditions.Select(x => x.GetType().Name).ToList();
-            Assert.That(conditions, Is.EqualTo(conditions.Count == 5 ? MasterFiveConditions : MasterConditions));
+            Assert.That(conditions, Is.EqualTo(conditions.Count == 7 ? AllConditions : ConditionsWithoutNatives));
         }
 
         // --- The table-driven build: the native-less skip is the factory's, tested through the build path ---

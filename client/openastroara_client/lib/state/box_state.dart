@@ -21,7 +21,7 @@ final boxClientProvider = Provider<BoxClient Function(String host)>(
   (ref) => BoxApi.new,
 );
 
-/// Asks a freshly installed Ara Server who it is. Overridable in tests.
+/// Asks an Ara Server who it is and what it can do. Overridable in tests.
 final newRigInfoProvider = Provider<Future<ServerInfo> Function(AraServer)>(
   (ref) => (server) => ServerApi(server).getInfo(),
 );

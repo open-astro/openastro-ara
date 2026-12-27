@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/guider_live.dart';
 import '../../state/guider/guider_live_state.dart';
+import '../../state/guider/guiding_tune_state.dart';
 import '../../state/imaging/main_camera_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../theme/ara_colors.dart';
@@ -64,6 +65,11 @@ class GuideCameraPanel extends ConsumerWidget {
         !state.busy &&
         (!live.isGuidingPhase || live.appState == 'LostLock');
     final guideWaits = canGuide && ref.watch(rigCameraTakingFramesProvider);
+    // The Guiding step makes a calibration of its own and guides on it; the
+    // rig refuses to clear it under the step.
+    final stepRuns = ref.watch(
+      guidingTuneProvider.select((s) => s.tune.isRunning),
+    );
     // The guider takes the flag only with its equipment disconnected, which
     // would end a guide session: no toggle while one runs, nor while a
     // sequence does (the guider sits stopped between targets).
@@ -169,9 +175,15 @@ class GuideCameraPanel extends ConsumerWidget {
                   width: 260,
                   child: GuideCalibrationPanel(
                     view: state.calibration,
+                    clearWaits: stepRuns
+                        ? context.l10n.refusalAnotherRoutineRunning(
+                            'guiding_step',
+                          )
+                        : null,
                     onClear:
                         live.connected &&
                             !state.busy &&
+                            !stepRuns &&
                             !state.calibration.isRunning
                         ? () => unawaited(notifier.clearCalibration())
                         : null,

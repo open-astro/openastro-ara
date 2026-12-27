@@ -1033,7 +1033,9 @@ class _GuideButtonState extends ConsumerState<_GuideButton> {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
           content: Text(e is GuideStartFailed
               ? friendlyError(context.l10n, e)
-              : '${guiding ? 'Stop guiding' : 'Guide'} failed: ${failureReason(context.l10n, e)}')));
+              : guiding
+                  ? context.l10n.guidingStripStopFailed(failureReason(context.l10n, e))
+                  : context.l10n.guidingStripGuideFailed(failureReason(context.l10n, e)))));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1056,7 +1058,7 @@ class _GuideButtonState extends ConsumerState<_GuideButton> {
       ),
       onPressed: _busy || waits ? null : () => _run(guiding),
       icon: Icon(guiding ? Icons.stop : Icons.play_arrow, size: 16),
-      label: Text(guiding ? 'Stop guiding' : 'Guide'),
+      label: Text(guiding ? context.l10n.guideStop : context.l10n.guidingStripGuide),
     );
     return waits
         ? Tooltip(message: context.l10n.shellMainCameraBusy, child: button)

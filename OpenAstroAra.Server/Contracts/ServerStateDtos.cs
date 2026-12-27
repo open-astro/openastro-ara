@@ -132,7 +132,9 @@ public sealed record ApiSurfaceVersionDto(
     DateTimeOffset? SunsetUtc);
 
 /// <summary>GET /api/v1/server/info — lightweight identity (already exists at Phase 4).
-/// <c>server_uuid_saved</c> says the id is the same after a restart; an older daemon does not send it.</summary>
+/// <c>server_uuid_saved</c> says the id is the same after a restart; an older daemon does not send it.
+/// <c>safety_loops</c> says that plans run Loop While Safe and Loop While Unsafe; an older daemon does not send it, and leaves
+/// out the block of such a loop.</summary>
 public sealed record ServerInfoDto(
     string ServerUuid,
     bool ServerUuidSaved,
@@ -140,7 +142,8 @@ public sealed record ServerInfoDto(
     string Version,
     string Api,
     string MdnsService,
-    string Tier);
+    string Tier,
+    bool SafetyLoops);
 
 /// <summary>GET /api/v1/server/release-notes (§54).</summary>
 public sealed record ReleaseNotesDto(

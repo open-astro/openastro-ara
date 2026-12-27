@@ -6462,6 +6462,24 @@ abstract class AppLocalizations {
   /// **'Dec aggressiveness'**
   String get guideDecAggressiveness;
 
+  /// Button on the guiding strip of Standard's Live tab that starts guiding
+  ///
+  /// In en, this message translates to:
+  /// **'Guide'**
+  String get guidingStripGuide;
+
+  /// The rig did not take the start of guiding from the guiding strip
+  ///
+  /// In en, this message translates to:
+  /// **'Guide failed: {reason}'**
+  String guidingStripGuideFailed(String reason);
+
+  /// The rig did not take the stop of guiding from the guiding strip
+  ///
+  /// In en, this message translates to:
+  /// **'Stop guiding failed: {reason}'**
+  String guidingStripStopFailed(String reason);
+
   /// No description provided for @guideTabGuide.
   ///
   /// In en, this message translates to:
@@ -16137,6 +16155,42 @@ abstract class AppLocalizations {
   /// **'Check these before you import:'**
   String get sequenceImportConfirmBody;
 
+  /// Sequencer, Import NINA: a warning; Ara has no step of the NINA type named
+  ///
+  /// In en, this message translates to:
+  /// **'\"{type}\" is not supported by OpenAstro Ara and was not imported. It stays in the sequence as a placeholder that is skipped when the sequence runs.'**
+  String sequenceImportStep(String type);
+
+  /// Sequencer, Import NINA: a warning; Ara has no loop condition of the NINA type named; set is the name of the instruction set that has it
+  ///
+  /// In en, this message translates to:
+  /// **'Ara does not know the loop condition \"{type}\", so \"{set}\" does not run: everything in it is skipped. Remove the condition in the editor, or use another one.'**
+  String sequenceImportLoop(String type, String set);
+
+  /// Sequencer, Import NINA: a warning; the instruction set named has a loop on the safety monitor, and the rig is older, not connected or does not answer
+  ///
+  /// In en, this message translates to:
+  /// **'\"{set}\" follows your safety monitor. If the rig\'s software is too old for that, it skips everything in \"{set}\". Update the rig\'s software before you run this sequence.'**
+  String sequenceImportSafetyLoop(String set);
+
+  /// Sequencer, Import NINA: a warning; a step names a device that is not on this rig
+  ///
+  /// In en, this message translates to:
+  /// **'The device \"{device}\" of \"{step}\" is not one of this rig\'s equipment roles. It was kept as found; assign it in the editor.'**
+  String sequenceImportDevice(String device, String step);
+
+  /// Sequencer editor, Conditions: the loop condition that repeats a set while the safety monitor reads safe
+  ///
+  /// In en, this message translates to:
+  /// **'Loop While Safe'**
+  String get sequenceLoopWhileSafe;
+
+  /// Sequencer editor, Conditions: the loop condition that repeats a set while the safety monitor reads unsafe
+  ///
+  /// In en, this message translates to:
+  /// **'Loop While Unsafe'**
+  String get sequenceLoopWhileUnsafe;
+
   /// Sequencer, Import NINA: the button that uploads after the warnings
   ///
   /// In en, this message translates to:
@@ -17578,6 +17632,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The camera warms up and its cooler goes off. This can take up to 30 minutes.'**
   String get shutdownWillWarm;
+
+  /// A step in the shutdown window's list, for a restart: the camera's cooler is on
+  ///
+  /// In en, this message translates to:
+  /// **'The camera is not warmed up before a restart.'**
+  String get shutdownWontWarm;
 
   /// A step in the shutdown window's list: Ara lost the camera, or is still connecting to it
   ///

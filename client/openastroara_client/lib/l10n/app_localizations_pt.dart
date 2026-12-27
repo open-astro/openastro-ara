@@ -3805,6 +3805,19 @@ class AppLocalizationsPt extends AppLocalizations {
   String get guideDecAggressiveness => 'Dec aggressiveness';
 
   @override
+  String get guidingStripGuide => 'Guide';
+
+  @override
+  String guidingStripGuideFailed(String reason) {
+    return 'Guide failed: $reason';
+  }
+
+  @override
+  String guidingStripStopFailed(String reason) {
+    return 'Stop guiding failed: $reason';
+  }
+
+  @override
   String get guideTabGuide => 'Guide';
 
   @override
@@ -9914,6 +9927,32 @@ class AppLocalizationsPt extends AppLocalizations {
   String get sequenceImportConfirmBody => 'Check these before you import:';
 
   @override
+  String sequenceImportStep(String type) {
+    return '\"$type\" is not supported by OpenAstro Ara and was not imported. It stays in the sequence as a placeholder that is skipped when the sequence runs.';
+  }
+
+  @override
+  String sequenceImportLoop(String type, String set) {
+    return 'Ara does not know the loop condition \"$type\", so \"$set\" does not run: everything in it is skipped. Remove the condition in the editor, or use another one.';
+  }
+
+  @override
+  String sequenceImportSafetyLoop(String set) {
+    return '\"$set\" follows your safety monitor. If the rig\'s software is too old for that, it skips everything in \"$set\". Update the rig\'s software before you run this sequence.';
+  }
+
+  @override
+  String sequenceImportDevice(String device, String step) {
+    return 'The device \"$device\" of \"$step\" is not one of this rig\'s equipment roles. It was kept as found; assign it in the editor.';
+  }
+
+  @override
+  String get sequenceLoopWhileSafe => 'Loop While Safe';
+
+  @override
+  String get sequenceLoopWhileUnsafe => 'Loop While Unsafe';
+
+  @override
   String get sequenceImportConfirm => 'Import';
 
   @override
@@ -10897,6 +10936,10 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get shutdownWillWarm =>
       'The camera warms up and its cooler goes off. This can take up to 30 minutes.';
+
+  @override
+  String get shutdownWontWarm =>
+      'The camera is not warmed up before a restart.';
 
   @override
   String get shutdownCameraLost =>
@@ -17486,6 +17529,19 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get guideDecAggressiveness => 'Agressividade em Dec';
 
   @override
+  String get guidingStripGuide => 'Guiar';
+
+  @override
+  String guidingStripGuideFailed(String reason) {
+    return 'Não foi possível iniciar a guiagem: $reason';
+  }
+
+  @override
+  String guidingStripStopFailed(String reason) {
+    return 'Não foi possível parar a guiagem: $reason';
+  }
+
+  @override
   String get guideTabGuide => 'Guiar';
 
   @override
@@ -23665,6 +23721,32 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Confira estes pontos antes de importar:';
 
   @override
+  String sequenceImportStep(String type) {
+    return 'O OpenAstro Ara não tem suporte a \"$type\", e isso não foi importado. Fica na sequência como um marcador, que é pulado quando a sequência roda.';
+  }
+
+  @override
+  String sequenceImportLoop(String type, String set) {
+    return 'O Ara não conhece a condição de repetição \"$type\", então \"$set\" não roda: tudo o que há ali é pulado. Remova a condição no editor ou use outra.';
+  }
+
+  @override
+  String sequenceImportSafetyLoop(String set) {
+    return '\"$set\" segue o seu monitor de segurança. Se o software do setup for antigo demais para isso, ele pula tudo o que há em \"$set\". Atualize o software do setup antes de rodar esta sequência.';
+  }
+
+  @override
+  String sequenceImportDevice(String device, String step) {
+    return 'O dispositivo \"$device\" de \"$step\" não é um dos deste setup. Ele ficou como estava; atribua-o no editor.';
+  }
+
+  @override
+  String get sequenceLoopWhileSafe => 'Repetir enquanto seguro';
+
+  @override
+  String get sequenceLoopWhileUnsafe => 'Repetir enquanto inseguro';
+
+  @override
   String get sequenceImportConfirm => 'Importar';
 
   @override
@@ -24674,6 +24756,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get shutdownWillWarm =>
       'A câmera aquece e o resfriador dela é desligado. Isso pode levar até 30 minutos.';
+
+  @override
+  String get shutdownWontWarm => 'A câmera não é aquecida antes de reiniciar.';
 
   @override
   String get shutdownCameraLost =>

@@ -216,6 +216,8 @@ const sequenceV2Kinds = <SequenceV2Kind>[
     'provider',
     'seconds',
   ]),
+  SequenceV2Kind('loop-while-safe', 'SafetyMonitorCondition', _k),
+  SequenceV2Kind('loop-while-unsafe', 'LoopWhileUnsafe', _k),
   SequenceV2Kind('meridian-flip', 'MeridianFlipTrigger', _t, [
     'recalibrateGuider',
     'run',

@@ -68,7 +68,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public void The_field_table_equals_the_engine_JsonProperty_set_for_every_kind() {
-            Assert.That(SequenceKinds.All, Has.Count.EqualTo(67), "the table covers every class WithDefaults registers");
+            Assert.That(SequenceKinds.All, Has.Count.EqualTo(69), "the table covers every class WithDefaults registers");
             foreach (var entry in SequenceKinds.All) {
                 Assert.That(SequenceV2Fields.For(entry).OrderBy(f => f, StringComparer.Ordinal),
                     Is.EqualTo(EngineFields(entry.EngineClass).OrderBy(f => f, StringComparer.Ordinal)),
@@ -99,7 +99,7 @@ namespace OpenAstroAra.Test {
             var common = new HashSet<string> { "kind", "name", "errorBehavior", "attempts", "items", "conditions", "triggers", "expanded", "run" };
             var rows = SequenceV2Spec.KindRows().ToDictionary(r => r.Kind);
             var missing = new List<string>();
-            Assert.That(SequenceKinds.All, Has.Count.EqualTo(67));
+            Assert.That(SequenceKinds.All, Has.Count.EqualTo(69));
             foreach (var entry in SequenceKinds.All) {
                 foreach (var field in SequenceV2Fields.For(entry).Where(f => !common.Contains(f))) {
                     if (!rows[entry.Kind].FieldsCell.Contains("`" + field + "`", StringComparison.Ordinal)) {
@@ -121,7 +121,7 @@ namespace OpenAstroAra.Test {
             // (`exposureTime` (double, ...)); values such as `Sidereal`, `LIGHT` and `-1` do not match.
             var token = new System.Text.RegularExpressions.Regex("`([a-z][A-Za-z0-9]*)` \\(");
             var stray = new List<string>();
-            Assert.That(SequenceKinds.All, Has.Count.EqualTo(67));
+            Assert.That(SequenceKinds.All, Has.Count.EqualTo(69));
             foreach (var row in SequenceV2Spec.KindRows()) {
                 var fields = SequenceV2Fields.For(SequenceKinds.ForKind(row.Kind)!);
                 foreach (System.Text.RegularExpressions.Match m in token.Matches(row.FieldsCell)) {

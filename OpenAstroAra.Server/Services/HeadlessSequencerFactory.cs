@@ -402,6 +402,8 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
             [typeof(AboveHorizonCondition)] = () => new AboveHorizonCondition(profileService),
             [typeof(AltitudeCondition)] = () => new AltitudeCondition(profileService),
             [typeof(TimeCondition)] = () => new TimeCondition(timeSources, clockTime),
+            [typeof(SafetyMonitorCondition)] = () => new SafetyMonitorCondition(safetyMonitor),
+            [typeof(LoopWhileUnsafe)] = () => new LoopWhileUnsafe(safetyMonitor),
             [typeof(SequenceRootContainer)] = () => new SequenceRootContainer(),
             [typeof(SequentialContainer)] = () => new SequentialContainer(),
             [typeof(ParallelContainer)] = () => new ParallelContainer(),
