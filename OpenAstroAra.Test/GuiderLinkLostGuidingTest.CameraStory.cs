@@ -142,6 +142,7 @@ namespace OpenAstroAra.Test {
         public async Task A_failed_reconnect_of_another_device_is_not_the_guide_cameras_fault(string device) {
             using var rig = new Rig();
             await using var fake = await ConnectedFakeAsync(rig, guiding: true).ConfigureAwait(false);
+            CheckFrames(fake, cameraOut: () => true); // else Ara's own check frame ends the drop before the last look
 
             await fake.BroadcastAsync(PhdEvents.EquipmentReconnectFailed(device)).ConfigureAwait(false);
             await fake.BroadcastAsync(PhdEvents.EquipmentDisconnected(reason: UnpluggedReason)).ConfigureAwait(false); // the camera's own, read after it

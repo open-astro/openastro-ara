@@ -63,7 +63,7 @@ internal interface IGuideCaptureLink {
     /// <summary>Subscribes until the returned handle is disposed.</summary>
     IDisposable OnFrameComplete(Action<SingleFrameCompleteEventArgs> handler);
     /// <summary>#1871 — goes on with the guider that is connected now, when the guider restarted while its camera was
-    /// gone. Only for a run that has taken the lease again there (<see cref="GuideCameraLoss.WaitOutAsync"/>): in any
+    /// gone. Only for a run that has asked for the lease again there (<see cref="GuideCameraLoss.WaitOutAsync"/>): in any
     /// other case a run stays on the client it started on.</summary>
     void MoveToConnectedGuider() { }
 }
