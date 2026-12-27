@@ -12,6 +12,7 @@
 
 #endregion "copyright"
 
+using Microsoft.Extensions.Logging;
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Core.Model;
@@ -37,10 +38,27 @@ namespace OpenAstroAra.Test {
         private InMemoryProfileStore _profile = null!;
         private Mock<IFrameRepository> _frames = null!;
         private ConcurrentQueue<Guid> _inserted = null!;
+        private readonly CameraLog _log = new();
         private static readonly Guid CatalogSession = Guid.NewGuid();
+
+        /// <summary>The camera's warnings: a light that could not be stacked is one, and says why a wait below ended in vain
+        /// (a machine without the system library that the picture of the stack needs, for one).</summary>
+        private sealed class CameraLog : ILogger<CameraService> {
+            private readonly ConcurrentQueue<string> _warnings = new();
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) {
+                if (IsEnabled(logLevel)) {
+                    _warnings.Enqueue($"{formatter(state, exception)} {exception?.GetBaseException().Message}");
+                }
+            }
+            public void Clear() => _warnings.Clear();
+            public override string ToString() => _warnings.IsEmpty ? "" : " — the camera logged: " + string.Join(" | ", _warnings);
+        }
 
         [SetUp]
         public void SetUp() {
+            _log.Clear();
             _root = Path.Combine(Path.GetTempPath(), $"oara-sls-{Guid.NewGuid():N}");
             Directory.CreateDirectory(_root);
             _profile = new InMemoryProfileStore();
@@ -61,7 +79,7 @@ namespace OpenAstroAra.Test {
             OscScene.W, OscScene.H, 3.8, false, true, false, 0, 100, 0, 100, 1, 4, 1, 4, 0.001, 600, BayerPattern: bayer);
 
         private CameraService NewCamera(string? bayer = "RGGB") {
-            var cam = new CameraService(frames: _frames.Object, profileStore: _profile, fallbackFramesDir: _root);
+            var cam = new CameraService(logger: _log, frames: _frames.Object, profileStore: _profile, fallbackFramesDir: _root);
             cam.WithCapabilitiesForTest(Caps(bayer));
             return cam;
         }
@@ -90,9 +108,9 @@ namespace OpenAstroAra.Test {
             };
         }
 
-        private static async Task Until(Func<bool> condition, string because) {
+        private async Task Until(Func<bool> condition, string because) {
             for (var i = 0; i < 400 && !condition(); i++) { await Task.Delay(20); }
-            Assert.That(condition(), Is.True, because);
+            Assert.That(condition(), Is.True, because + _log);
         }
 
         private static async Task Save(CameraService cam, params FrameSaveJob[] jobs) {
@@ -100,7 +118,7 @@ namespace OpenAstroAra.Test {
             Assert.That(await cam.FinishPendingSavesAsync(), Is.EqualTo(0));
         }
 
-        private static async Task Stacked(CameraService cam, int lights) =>
+        private async Task Stacked(CameraService cam, int lights) =>
             await Until(() => Control(cam).GetSessionLiveStackStatus().LightsStacked == lights, $"{lights} lights stacked");
 
         // Falsified by: removing the feed call from AfterFrameSaved leaves LightsStacked at 0; a status that reads the

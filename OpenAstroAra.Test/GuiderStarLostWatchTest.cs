@@ -431,6 +431,11 @@ namespace OpenAstroAra.Test {
             var fake = await GuidingFakeAsync(rig).ConfigureAwait(false);
             await LoseTheStarAsync(fake).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Paused() == 1).ConfigureAwait(false), Is.True, "the run was not paused after the grace");
+            // The reaction pauses the runs, then tells the guider which they are, and then says what it did: what a
+            // test does next comes after all of that.
+            var actionTaken = OpenAstroAra.Server.Contracts.WsEvents.WsEventCatalog.EquipmentFaultActionTaken.Token;
+            Assert.That(await WaitUntilAsync(() => { lock (rig.WsTopics) { return rig.WsTopics.Contains(actionTaken); } }).ConfigureAwait(false),
+                Is.True, "the reaction never said what it did");
             return fake;
         }
 
