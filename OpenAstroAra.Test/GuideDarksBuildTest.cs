@@ -222,6 +222,56 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        // A slow disk must not hold up the page and Stop.
+        [Test]
+        public async Task Looking_for_a_copy_left_behind_holds_up_nothing() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.Has(1, "old", AraLengths);
+                bool? answered = null;
+                rig.OnCopies = () => answered = Task.Run(() => svc.RunTask.IsCompleted).Wait(TimeSpan.FromSeconds(5));
+                await StateAsync(svc);
+                Assert.That(answered, Is.True);
+            }
+        }
+
+        [Test]
+        public async Task A_copy_that_went_back_while_Ara_looked_for_it_is_not_taken_up_again() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.Files[Before] = rig.Has(1, "old", AraLengths);
+                var loads = 0;
+                rig.OnLoad = () => loads++;
+                // Another page reads meanwhile, and that read puts the darks back.
+                rig.OnCopies = () => Task.Run(async () => {
+                    await StateAsync(svc);
+                    await UntilAsync(() => !rig.Files.ContainsKey(Before) && !svc.IsRunning, "the darks never came back");
+                }).Wait(TimeSpan.FromSeconds(15));
+                await StateAsync(svc);
+                await Task.Delay(200);
+                Assert.That(rig.Files.Keys, Is.EqualTo(List(GuideDarksRules.GuiderFile)));
+                Assert.That(loads, Is.EqualTo(1));
+            }
+        }
+
+        // Ara ended in the middle of a build, and the guider goes on with it. It says no to a test frame meanwhile.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_build_the_guider_still_runs_from_before_is_ended_or_named(bool knowsCancel) {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                (rig.KnowsCancel, rig.StillBuilds) = (knowsCancel, true);
+                await BuildAsync(svc).ConfigureAwait(false);
+                if (!knowsCancel) {
+                    Assert.That(((await StateAsync(svc)).State, (await StateAsync(svc)).MessageReason), Is.EqualTo((GuideDarksService.Failed, "earlier_build")));
+                    Assert.That(rig.Calls, Is.Empty, "nothing is asked of a guider that is in a build");
+                    rig.StillBuilds = false;
+                    await BuildAsync(svc).ConfigureAwait(false);
+                }
+                Assert.That((await StateAsync(svc)).State, Is.EqualTo(GuideDarksService.Done));
+            }
+        }
+
         // Every default build of two binnings takes 2×2 first, so a power cut often leaves the camera there.
         [TestCase(true)]
         [TestCase(false)]
@@ -390,7 +440,7 @@ namespace OpenAstroAra.Test {
                     Assert.That(rig.Files.ContainsKey(Before), Is.EqualTo(keepsCopies), "the copy stays until binning and darks are back");
                     var dto = await StateAsync(svc);
                     Assert.That(dto.Message ?? "", keepsCopies ? Does.Contain("Ara kept a copy") : Does.Not.Contain("kept a copy"));
-                    Assert.That(dto.Message ?? "", inLoading ? Does.Not.Contain("binning") : Does.Contain("puts it back when the guider is connected"));
+                    Assert.That(dto.Message ?? "", inLoading ? Does.Not.Contain("binning") : Does.Contain("puts it back when the guider and its camera are connected"));
                 }
 
                 (rig.OnExposure, rig.Connected) = (null, true);
@@ -425,6 +475,56 @@ namespace OpenAstroAra.Test {
                 await UntilAsync(() => StateAsync(svc).Result.Message?.Contains("kept a copy", StringComparison.Ordinal) != true, "the page still says that the darks are not back");
                 Assert.That((await StateAsync(svc)).Message, Does.EndWith("The guider did not put the guide camera's binning back to 1×1."));
             }
+        }
+
+        // The guider took the binning from before, and then its camera did not come back.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_camera_that_does_not_connect_again_did_not_refuse_the_binning(bool keepsCopies) {
+            var (svc, rig, _) = Make(focal: 2000);
+            using (svc) {
+                rig.KeepsCopies = keepsCopies;
+                var had = rig.Has(1, "old", AraLengths);
+                rig.OnBinning = () => {
+                    if (rig.Binning == 1) {
+                        return Task.CompletedTask;
+                    }
+                    (rig.Binning, rig.CameraOff, rig.InUse) = (1, true, null);
+                    throw new GuiderRpcException("set_connected", 1, "the guider's equipment did not reconnect after the change of binning.");
+                };
+                await StopInAsync(svc, rig, after: 2, new GuideDarksBuildRequestDto(Binnings: OnlyTwo)).ConfigureAwait(false);
+                rig.OnExposure = null;
+                Assert.That((await StateAsync(svc)).MessageReason, Is.EqualTo(keepsCopies ? "darks_not_back" : "binning_not_restored"));
+                Assert.That((await StateAsync(svc)).Message, Does.Contain("puts it back when the guider and its camera are connected"));
+                await Task.Delay(200);
+                Assert.That(rig.Calls.Count(c => c == "bin 1"), Is.EqualTo(1), "not every few seconds: each try takes the guider's equipment off");
+
+                rig.CameraOff = false;
+                await UntilAsync(() => rig.InUse is not null && !rig.Files.ContainsKey(Before) && !svc.IsRunning, "the darks never came back");
+                Assert.That((rig.File, rig.InUse), Is.EqualTo((had, had)));
+                Assert.That(rig.Calls.Count(c => c == "bin 1"), Is.EqualTo(1), "the binning is back already");
+                await UntilAsync(() => StateAsync(svc).Result.Message is null, "the page still says that something is not back");
+            }
+        }
+
+        [Test]
+        public async Task A_camera_that_stays_away_is_connected_again_from_time_to_time() {
+            var rig = new FakeGuideDarksRig();
+            using var svc = new GuideDarksService(rig, new InMemoryProfileStore(), () => Now) {
+                FactsAge = TimeSpan.Zero, PutBackRetry = TimeSpan.FromMilliseconds(20), CameraRetry = TimeSpan.FromMilliseconds(100),
+            };
+            var had = rig.Has(1, "old", AraLengths);
+            var tries = 0;
+            rig.OnBinning = () => {
+                if (rig.Binning == 1) {
+                    return Task.CompletedTask;
+                }
+                rig.CameraOff = ++tries < 3;
+                return rig.CameraOff ? throw new GuiderRpcException("set_connected", 1, "the guider's equipment did not reconnect.") : Task.CompletedTask;
+            };
+            await StopInAsync(svc, rig, after: 2, new GuideDarksBuildRequestDto(Binnings: OnlyTwo)).ConfigureAwait(false);
+            await UntilAsync(() => rig.Binning == 1 && !rig.Files.ContainsKey(Before) && !svc.IsRunning, "the binning never came back");
+            Assert.That((tries, rig.InUse), Is.EqualTo((3, had)));
         }
 
         [Test]

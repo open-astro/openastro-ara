@@ -39,6 +39,9 @@ public sealed class GuideDarksRig : IGuideDarksRig {
     private readonly IFlatDeviceService _flat;
     private readonly IProfileStore _store;
 
+    /// <summary>Where the last try said that Ara can keep copies (<see cref="CanKeepCopiesAsync"/>).</summary>
+    private volatile string? _keepsCopiesAt;
+
     public GuideDarksRig(GuiderService guider, IPolarAlignFrameFetcher fetcher, IGuideFrameDecoder decoder,
             IFlatDeviceService flat, IProfileStore store) {
         _guider = guider ?? throw new ArgumentNullException(nameof(guider));
@@ -155,6 +158,8 @@ public sealed class GuideDarksRig : IGuideDarksRig {
 
     public Task<bool> CanCancelBuildAsync(CancellationToken ct) => _guider.CanCancelDarkBuildAsync(ct);
 
+    public Task<bool> GuiderTakesDarksAsync(CancellationToken ct) => _guider.GuiderTakesDarksAsync(ct);
+
     public Task<bool> GuiderFreeAsync(CancellationToken ct) => _guider.NoDarkBuildOnGuiderAsync(ct);
 
     public Task<GuideDarksBuilt> BuildAsync(GuideDarksCall part, Action<GuideDarksFrame> onFrame, CancellationToken ct) =>
@@ -183,7 +188,8 @@ public sealed class GuideDarksRig : IGuideDarksRig {
     }
 
     /// <summary>Can Ara keep files beside the guider's dark file? Not when the guider runs on another computer, and not when
-    /// it runs as another user, as the packages set it up: its folder is then closed to Ara. Only trying says so.</summary>
+    /// it runs as another user, as the packages set it up: its folder is then closed to Ara. Only trying says so, and a yes
+    /// holds until a copy fails: this is asked at every read of the darks.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Any fault of the try says that Ara cannot.")]
     private async Task<bool> CanKeepCopiesAsync(string libraryPath, CancellationToken ct) {
@@ -191,13 +197,19 @@ public sealed class GuideDarksRig : IGuideDarksRig {
             return false;
         }
         try {
-            // The guider's own file is written in place when a copy goes back.
-            if (File.Exists(libraryPath)) {
+            // The guider's own file is written in place when a copy goes back: the try without one says nothing of it.
+            var hasOwn = File.Exists(libraryPath);
+            var place = (hasOwn ? "file " : "folder ") + libraryPath;
+            if (_keepsCopiesAt == place) {
+                return true;
+            }
+            if (hasOwn) {
                 await using var own = new FileStream(libraryPath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite).ConfigureAwait(false);
             }
             var tried = CopyPath(libraryPath, "try");
             await File.WriteAllBytesAsync(tried, [], ct).ConfigureAwait(false);
             File.Delete(tried);
+            _keepsCopiesAt = place;
             return true;
         } catch (Exception) {
             return false;
@@ -225,6 +237,7 @@ public sealed class GuideDarksRig : IGuideDarksRig {
             }
             return true;
         } catch (Exception) {
+            _keepsCopiesAt = null; // the next read tries again
             if (target != GuideDarksRules.GuiderFile) {
                 await RemoveCopyAsync(libraryPath, target).ConfigureAwait(false); // half a copy is no copy
             }

@@ -149,6 +149,10 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             await SetPixelScale().ConfigureAwait(false);
         }
 
+        /// <summary>The command that sets the binning: a refusal of it (<see cref="GuiderRpcException.RpcMethod"/>) is the guider's
+        /// answer to the change; one of <c>set_connected</c> says only that its equipment did not come back.</summary>
+        public const string ProfileSetupSetter = "set_profile_setup";
+
         /// <summary>The Guiding step: set the guide camera's binning (<c>set_profile_setup</c> camera_binning). The guider
         /// takes it only with its equipment disconnected, so it is refused (<see cref="GuiderBusyException"/>) while guiding;
         /// otherwise the equipment is released, the binning written and the equipment reconnected. The next calibration
@@ -175,7 +179,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             if (connectError != null && (response.error is null || connectError.code == NoAnswerCode)) {
                 throw new GuiderRpcException("set_connected", connectError.code, "the guider's equipment did not reconnect after the change of binning.");
             }
-            ThrowOnError("set_profile_setup", response);
+            ThrowOnError(ProfileSetupSetter, response);
             await SetPixelScale().ConfigureAwait(false);
             return await GetCameraBinningAsync(ct, noAnswerThrows: true).ConfigureAwait(false);
         }

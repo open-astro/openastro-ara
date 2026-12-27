@@ -17,6 +17,7 @@ using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -115,18 +116,25 @@ public sealed partial class GuiderService {
         try {
             var s = await guider.GetCalibrationFilesStatusAsync(ct).WaitAsync(DarkFactsTimeout, ct).ConfigureAwait(false);
             library = new GuideDarksLibrary(s.DarkLibraryPath, s.DarkLibraryExists, s.DarkLibraryCompatible, s.DarkLibraryLoaded, s.DefectMapLoaded,
-                s.DarkCountLoaded ?? 0, LoadedExposureMs(s.DarkMinExposureSecondsLoaded, s.DarkMaxExposureSecondsLoaded),
-                LoadedExposureMs(s.DarkMaxExposureSecondsLoaded, s.DarkMaxExposureSecondsLoaded));
+                s.DarkCountLoaded ?? 0, Ms(LoadedExposureSeconds(s.DarkMinExposureSecondsLoaded, s.DarkMaxExposureSecondsLoaded, guider.GuiderVersion)),
+                Ms(LoadedExposureSeconds(s.DarkMaxExposureSecondsLoaded, s.DarkMaxExposureSecondsLoaded, guider.GuiderVersion)));
         } catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) {
             // left out
         }
         return new GuideDarksFacts(binning, exposures, library, KeepsCopies: false);
     }
 
-    /// <summary>A loaded dark's exposure in ms. Guiders up to 2.2.0 put milliseconds in the seconds fields; a longest
-    /// dark of 100 or more is such a value.</summary>
-    internal static int LoadedExposureMs(double? value, double? longest) =>
-        value is not double v ? 0 : (int)Math.Round(longest >= 100 ? v : v * 1000);
+    private static int Ms(double? seconds) => (int)Math.Round((seconds ?? 0) * 1000);
+
+    /// <summary>A loaded dark's exposure in seconds. Guiders before 3.0.0, and PHD2, put milliseconds in the seconds fields. The
+    /// shortest exposure they offer is 10 ms, so a longest dark below 10 is in seconds: some test builds of 2.2.0 send that. Of a
+    /// guider that does not say its version, 100 or more is milliseconds.</summary>
+    internal static double? LoadedExposureSeconds(double? value, double? longest, string? guiderVersion) {
+        var fewestMs = !int.TryParse(guiderVersion?.Split('.')[0], NumberStyles.None, CultureInfo.InvariantCulture, out var major) ? 100
+            : major < 3 ? 10
+            : double.PositiveInfinity;
+        return longest >= fewestMs ? value / 1000 : value;
+    }
 
     /// <summary>Does the guider know <c>cancel_dark_build</c>? It is asked by sending it, so this may run only while the caller
     /// holds the calibration-build gate (<see cref="ClaimDarkBuild"/>) and has no call to the guider under way: no other dark
@@ -134,6 +142,18 @@ public sealed partial class GuiderService {
     /// it would end such a build.</summary>
     internal async Task<bool> CanCancelDarkBuildAsync(CancellationToken ct) =>
         await RequireConnectedGuider().CancelDarkBuildAsync(ct).ConfigureAwait(false) is not null;
+
+    /// <summary>The guider says that it takes darks now, whoever asked for them. False also when it does not say.</summary>
+    internal async Task<bool> GuiderTakesDarksAsync(CancellationToken ct) {
+        if (ConnectedGuiderOrNull() is not { } guider) {
+            return false;
+        }
+        try {
+            return (await guider.GetDarkBuildProgressAsync(ct, (int)DarkFactsTimeout.TotalMilliseconds).ConfigureAwait(false)).Active;
+        } catch (Exception ex) when (ex is GuiderRpcException or InvalidOperationException) {
+            return false;
+        }
+    }
 
     /// <summary>The guider answers and says that it takes no darks, and no setup activity has the guide camera. A build goes
     /// on when the link to it drops.</summary>

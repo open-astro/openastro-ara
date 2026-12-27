@@ -52,6 +52,7 @@ namespace OpenAstroAra.Test {
             public Task<bool> SetCoverAsync(bool open, CancellationToken ct) => real.SetCoverAsync(open, ct);
             public IDisposable ClaimBuild() => real.ClaimBuild();
             public Task<bool> CanCancelBuildAsync(CancellationToken ct) => real.CanCancelBuildAsync(ct);
+            public Task<bool> GuiderTakesDarksAsync(CancellationToken ct) => real.GuiderTakesDarksAsync(ct);
             public Task<bool> GuiderFreeAsync(CancellationToken ct) => real.GuiderFreeAsync(ct);
             public Task<GuideDarksBuilt> BuildAsync(GuideDarksCall part, Action<GuideDarksFrame> onFrame, CancellationToken ct) => real.BuildAsync(part, onFrame, ct);
             public Task SetLoadedAsync(bool darks, bool defectMap, CancellationToken ct) => real.SetLoadedAsync(darks, defectMap, ct);

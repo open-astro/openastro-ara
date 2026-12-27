@@ -63,8 +63,10 @@ public interface IGuideDarksRig {
     /// <summary>Hold the guider's one calibration build (dark library or defect map) until disposed. Throws
     /// <see cref="CalibrationBuildInProgressException"/> while another holds it.</summary>
     IDisposable ClaimBuild();
-    /// <summary>Does the guider know <c>cancel_dark_build</c>?</summary>
+    /// <summary>Does the guider know <c>cancel_dark_build</c>? Asking ends a build that it still runs.</summary>
     Task<bool> CanCancelBuildAsync(CancellationToken ct);
+    /// <summary>The guider says that it takes darks now, whoever asked for them.</summary>
+    Task<bool> GuiderTakesDarksAsync(CancellationToken ct);
     /// <summary>The guider answers, it is in no dark build and no setup activity has the guide camera. A guider whose link
     /// dropped in a build finishes it.</summary>
     Task<bool> GuiderFreeAsync(CancellationToken ct);
@@ -329,8 +331,15 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
     /// that an app waits for an answer.</summary>
     internal TimeSpan StopWait { get; init; } = TimeSpan.FromSeconds(1);
 
+    /// <summary>How long a guider that can end the darks of an earlier build gets to do so.</summary>
+    internal TimeSpan EndEarlierWait { get; init; } = TimeSpan.FromSeconds(15);
+
     /// <summary>How often Ara tries again to put back what a build could not.</summary>
     internal TimeSpan PutBackRetry { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How often it does so while the guide camera does not connect again. Each try takes the guider's equipment off and
+    /// on.</summary>
+    internal TimeSpan CameraRetry { get; init; } = TimeSpan.FromMinutes(1);
 
     /// <summary>The build in flight (completed when none); tests wait on it.</summary>
     internal Task RunTask {
@@ -779,6 +788,7 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
                 }
             }
             lock (_gate) {
+                _copiesSettled++;
                 _waiting.RemoveAll(w => here.Contains(w) && (!w.Found || paths.Contains(w.Changes.Path!)));
                 if (_messageOf is { } gone && !_waiting.Contains(gone)) {
                     (_message, _messageReason, _messageOf) = (gone.Message, gone.Reason, null);
