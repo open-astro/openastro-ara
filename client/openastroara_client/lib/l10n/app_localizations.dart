@@ -18084,6 +18084,30 @@ abstract class AppLocalizations {
   /// **'The mount did not go Home. Check the mount, send it Home, then start again.'**
   String get polarAlignErrorHomeFailed;
 
+  /// polar_align.error reason home_stalled: the mount took Find Home and then did not move
+  ///
+  /// In en, this message translates to:
+  /// **'The mount stood still on its way Home, so Ara stopped it. Check its power and that nothing blocks it. Send it Home, then start again.'**
+  String get polarAlignErrorHomeStalled;
+
+  /// polar_align.error reason turn_wrong_way: on a start from here, the photo after a turn shows it went the other way
+  ///
+  /// In en, this message translates to:
+  /// **'The mount turned the other way than Ara told it, so Ara stopped. Look where the scope points and point it back at open sky. Then start again: Ara now knows which way this mount turns.'**
+  String get polarAlignErrorTurnWrongWay;
+
+  /// polar_align.error reason turn_not_as_told: the photo after a turn shows a turn far shorter or longer than told
+  ///
+  /// In en, this message translates to:
+  /// **'The mount did not turn as far as Ara told it, or much too far, so Ara stopped. Check that the clutches are tight and nothing blocks the mount. Then start again.'**
+  String get polarAlignErrorTurnNotAsTold;
+
+  /// polar_align.error reason turn_off_axis: the photo after a turn shows that the Dec axis or the camera moved too
+  ///
+  /// In en, this message translates to:
+  /// **'The scope did not turn on the mount\'s RA axis alone, so Ara stopped. Check the Dec clutch and that the camera sits tight. Then start again.'**
+  String get polarAlignErrorTurnOffAxis;
+
   /// polar_align.error reason guide_camera_lost: the measurement ended because the guide camera stayed away for minutes, or dropped again and again
   ///
   /// In en, this message translates to:

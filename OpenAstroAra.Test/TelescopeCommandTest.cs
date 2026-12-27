@@ -264,6 +264,22 @@ namespace OpenAstroAra.Test {
             }, svc => svc.CommandPolicy = Mounted(hardTimeoutMs: 100), expectFault: true);
         }
 
+        // #2067 — the checks before the send can wait on the mount; who asked may have been stopped meanwhile.
+        [Test]
+        public async Task A_Find_Home_whose_asker_was_stopped_before_the_send_is_not_sent() {
+            var sent = 0;
+            using var mount = new FakeTelescopeDevice { OnCommand = () => Interlocked.Increment(ref sent) };
+            using var svc = await ConnectedAsync(mount);
+            using var stopped = new CancellationTokenSource();
+            await stopped.CancelAsync();
+
+            await Assert.CatchAsync<OperationCanceledException>(() => svc.FindHome(null!, MoveAsker.Session, stopped.Token));
+            await Task.Delay(200); // the call runs on its own thread
+
+            Assert.That(Volatile.Read(ref sent), Is.Zero);
+            Assert.That(_faults.Faults, Is.Empty);
+        }
+
         [Test]
         public async Task A_goto_call_that_never_returns_fails_with_one_StallTimeout_and_the_abandoned_call_is_observed() {
             await AssertAbandonedCallObservedAsync((m, blocked) => m.OnCommand = blocked, async svc => {

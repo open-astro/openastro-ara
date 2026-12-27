@@ -3442,6 +3442,29 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 ---
 
+## 2026-12-26 — Polar Align judges each turn by the photo after it, and notices a mount that stands still on its way Home (#2067)
+
+**Endpoint(s) or area:** the `reason` of `polar_align.error`. No route and no field changes.
+
+**Decision:**
+- Four new reasons. `turn_not_as_told`: the photo after a turn shows less than 0.3 or more than 3 times the turn the motor was told (and 20° over at least). `turn_off_axis`: the turn was not about an axis near the pole, so the Dec axis or the camera moved. `turn_wrong_way`: on a start from here, the mount turned the other way. `home_stalled`: the mount took Find Home and stood still. After each of them the mount is stopped as at every end of a run, and the motor does not start again.
+- `axis_fit_failed` stays for what only the fit can tell; it takes a turn of the same sizes as the photo after it does. A turn that used to reach the fit and fail there now ends the run one turn earlier, with its own reason.
+- From Home a turn the other way is still measured: ASCOM leaves the direction of a positive rate to the driver, and from Home both ways are safe.
+- The daemon remembers until it ends which way the mount turned, and turns it accordingly on the next start from here. While it does not know and a full first step the wrong way would not be safe, that start turns 5° first and takes one photo.
+- On a run from here a turn that ran long is taken off the turns after it, so the sweep ends where it was checked to be safe. When too little is left to measure and one more turn would break the counterweight, horizon or clearance limit, the run ends as `not_safe_here` (an older reason) with a sentence of its own; a check that has three points finishes with them (`check_solves_total` goes from 4 to 3). An overrun of the last turn itself cannot be prevented.
+- A Stop or an Emergency Stop while the mount is slow to answer the tracking command before Find Home no longer lets that Find Home go out.
+- Between the two turns back of Measure again, and of a repeat test with an odd count, one photo is taken and judged. Measure again also takes one photo before the first of them: the bolts may have been turned since the last live photo, and that is no part of the turn.
+
+**Reasoning:** the plan of a start from here checks one side only, and two turns ran before anything looked at the first. A Find Home that stood still was waited for for minutes. Each turn that ran long was added to a sweep whose limits were checked once, before the first turn.
+
+**Compatibility:** additive. An older app shows the daemon's English sentence, as for every reason it does not know.
+
+**Spec ref:** `Services/PolarAlignTurnJudge.cs`, `Services/PolarAlignService.TurnJudge.cs`, `Services/PolarAlignHomeWatch.cs`, `Services/PolarAlignService.HomeWatch.cs`; client `lib/util/polar_align_error_text.dart`; tests `PolarAlignTurnJudgeTest`, `PolarAlignHomeWatchTest`, `PolarAlignServiceTest.TurnJudge.cs`, `PolarAlignServiceTest.Overrun.cs`; playbook §45.18, §45.19.
+
+**Related:** ADR 0022, ADR 0024, #2067.
+
+---
+
 ## 2026-12-26 — A start of guiding is refused while the Checklist's Guiding step runs
 
 **Endpoint(s) or area:** the 409 of `POST /api/v1/equipment/guider/start`. No new route and no new cause.

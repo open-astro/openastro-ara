@@ -397,8 +397,8 @@ framing/focus loop when you need to point or focus by eye.
   first, because the assistant needs the star to drift uncorrected. Run it on a calm night after polar alignment, and again after you change the
   guide camera, scope or mount.
 - **Starting Polar Align.** Send the mount **Home** first (tube at the pole, counterweights down),
-  then start. Polar Align always starts from Home, where its two short RA turns are safe on any
-  equatorial mount. A mount that can find Home by itself and is not there is refused ("The mount is
+  then start. From Home its two short RA turns are safe on any equatorial mount. With no view of the
+  pole, point the scope at clear sky and start from there: Ara checks the whole turn first. A mount that can find Home by itself and is not there is refused ("The mount is
   not at Home"); a mount that cannot find Home is not asked: set it to its home position yourself.
   Polar Align never slews the mount and never moves its Dec axis with a motor command of its own, as
   NINA's three-point alignment; after **Done** it sends the mount Home with the mount's own Home
@@ -422,9 +422,13 @@ framing/focus loop when you need to point or focus by eye.
   during or after a turn, so a slow, stale or wrong reading cannot end a run. The plate solves say
   what the mount did. When the three frames show the same field (the mount did not turn, or the
   camera looks straight down the RA axis), or a turn the frames show is under 0.3 or over 3 times
-  the turn the motor was told (a slipping clutch, a stalled motor), the run ends and says so; check
-  the mount and start again. A turn that ran a few degrees long because the mount was slow to take
-  its stop still measures.
+  the turn the motor was told (a slipping clutch, a stalled motor), or the Dec axis moved too, the run
+  ends and says so; check the mount and start again. Each turn is judged by the frame after it, so a
+  mount that goes wrong turns once and no more. Started away from Home, a mount that turns the other way
+  is stopped too; start again, and Ara turns it the right way. A turn that ran a few degrees long because the mount was slow to take
+  its stop still measures; away from Home, Ara makes the turns after it shorter, so the scope ends where
+  Ara checked that it is safe. When there is no safe turn left, Ara stops and says so. It cannot take back
+  the last turn: leave some room when you point near a limit.
 - **One button starts Polar Align, one button finishes it.** **Start**: from Home, the RA motor makes
   two 10° turns, never a GoTo, the camera solving a frame at each of the three stops; the circle
   through them is where the mount's axis really points. Then the camera follows your knob moves live,
@@ -436,7 +440,7 @@ framing/focus loop when you need to point or focus by eye.
   mount is at Home with tracking off, ready for you to image; to adjust again, tap **Start**. **Stop**
   works at any moment, also while the mount is on its way Home, and leaves the mount where it is. A
   mount that cannot find Home by itself makes no Home trip: the verify measurement turns it back to
-  where the run started. If the mount refuses Home or does not get there, the run ends, the mount is
+  where the run started. If the mount refuses Home, stands still on the way or does not get there, the run ends, the mount is
   stopped and the card says so: check the mount, send it Home and start again.
 - **Polar Align's camera and frames per point.** Settings › Imaging › Polar align › *Camera* picks
   the camera for both measurements and the live readout: the guide camera (the default) or

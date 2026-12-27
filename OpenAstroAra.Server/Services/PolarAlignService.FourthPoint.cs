@@ -72,7 +72,7 @@ namespace OpenAstroAra.Server.Services {
             if (!(end.PointsApartArcsec * 2.0 / 3.0 >= 2.0 * MinPointSeparationArcsec)) {
                 return "the camera looks almost down the mount axis";
             }
-            var spreadDeg = Math.Abs(2.0 * turnDeg);
+            var spreadDeg = Math.Abs(IsFromHere(settings) ? _turnedDeg : 2.0 * turnDeg);
             var checkSeconds = MeasurementSecondsEstimate(settings, spreadDeg, points: 4);
             if (!IsFromHere(settings)) {
                 // From Home the check is the first measurement; on a mount that cannot find Home the align ones tracked before it.
@@ -135,9 +135,9 @@ namespace OpenAstroAra.Server.Services {
         /// <summary>A check of four points: the axis closest to all of them, its uncertainty with their misfit in it, and
         /// whether the mount turned cleanly.</summary>
         internal static ((double RaDeg, double DecDeg, double ConeDeg) Axis, double MismatchDeg, FitUncertainty Sigma, double MisfitArcsec, bool NotClean)
-                FitCheckOfFour(IReadOnlyList<(PolarAlignSolveOutcome S, DateTimeOffset At)> points, double toldTurnDeg, bool north, SiteSettingsDto site) {
+                FitCheckOfFour(IReadOnlyList<(PolarAlignSolveOutcome S, DateTimeOffset At)> points, IReadOnlyList<double> toldTurnsDeg, bool north, SiteSettingsDto site) {
             ArgumentNullException.ThrowIfNull(points);
-            var (axis, mismatch, off) = FitPointsOrFail(points, Enumerable.Repeat(toldTurnDeg, points.Count - 1).ToArray(), north, site);
+            var (axis, mismatch, off) = FitPointsOrFail(points, toldTurnsDeg, north, site);
             var (misfit, noise, extra) = TurnMisfit(off, points.Select(p => PointSigmaArcsec(p.S)).ToArray());
             var clean = FitUncertaintyFor(points, north, site);
             var sigma = FitUncertaintyFor(points, north, site, extra);

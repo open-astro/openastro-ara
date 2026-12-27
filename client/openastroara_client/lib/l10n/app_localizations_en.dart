@@ -11176,6 +11176,22 @@ class AppLocalizationsEn extends AppLocalizations {
       'The mount did not go Home. Check the mount, send it Home, then start again.';
 
   @override
+  String get polarAlignErrorHomeStalled =>
+      'The mount stood still on its way Home, so Ara stopped it. Check its power and that nothing blocks it. Send it Home, then start again.';
+
+  @override
+  String get polarAlignErrorTurnWrongWay =>
+      'The mount turned the other way than Ara told it, so Ara stopped. Look where the scope points and point it back at open sky. Then start again: Ara now knows which way this mount turns.';
+
+  @override
+  String get polarAlignErrorTurnNotAsTold =>
+      'The mount did not turn as far as Ara told it, or much too far, so Ara stopped. Check that the clutches are tight and nothing blocks the mount. Then start again.';
+
+  @override
+  String get polarAlignErrorTurnOffAxis =>
+      'The scope did not turn on the mount\'s RA axis alone, so Ara stopped. Check the Dec clutch and that the camera sits tight. Then start again.';
+
+  @override
   String get polarAlignErrorCameraLost =>
       'The guide camera was gone, so Polar Align ended its measurement. Check the camera\'s USB cable and its power. Start again when it is back.';
 
