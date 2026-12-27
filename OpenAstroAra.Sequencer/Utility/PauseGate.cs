@@ -57,6 +57,9 @@ namespace OpenAstroAra.Sequencer.Utility {
         private CancellationTokenSource _exposureInterrupt = new();
         private bool _exposureInterruptHandedOut; // the same gap for a pause that stops every exposure
 
+        /// <summary>#2344 — what the run asks about the camera's angle, and what the person settled for.</summary>
+        public CameraTurns CameraTurns { get; } = new();
+
         /// <summary>Cancelled by a user's pause (a person, or the daemon's safety pause), and new
         /// again on Resume: the plan's work in progress stops with it (user, 2026-11-11). An
         /// instruction's own wait for the user (a refused dither, a prompt) leaves it alone.</summary>
@@ -184,6 +187,7 @@ namespace OpenAstroAra.Sequencer.Utility {
                     _interruptHandedOut = false;
                 }
             }
+            CameraTurns.Withdraw(); // the step looks again, and asks again if it has to
             toComplete?.TrySetResult();
             return true;
         }

@@ -1191,7 +1191,9 @@ public partial class Program {
                 // back on after a hold for a tracking stop.
                 () => sp.GetService<ITelescopeService>(),
                 // #1589 — a Resume waits for a calibration started from the guider panel.
-                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>()));
+                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>(),
+                // #2344 — a Resume ends the by-hand rotation readout before the plan takes pictures again.
+                () => sp.GetService<IRotationAssistService>()));
         builder.Services.AddSingleton<ISequencerService>(sp => sp.GetRequiredService<SequencerService>());
         // The same singleton as a hosted service so its IHostedService.StopAsync
         // cancels any in-flight sequence runs on daemon shutdown.

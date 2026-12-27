@@ -292,6 +292,7 @@ namespace OpenAstroAra.Server;
 [JsonSerializable(typeof(SequenceRunFieldChangeDto))]
 [JsonSerializable(typeof(SequenceRunStateDto))]
 [JsonSerializable(typeof(MeridianFlipStatusDto))]
+[JsonSerializable(typeof(SequenceCameraTurnDto))]
 [JsonSerializable(typeof(SequencePlanDto))]
 [JsonSerializable(typeof(SequenceShareDto))]
 [JsonSerializable(typeof(SequenceStartRequestDto))]
