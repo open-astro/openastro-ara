@@ -667,8 +667,8 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                                        );
                             // #1134, one clause past NINA: a run held for more than that hour (clouds, a pause) still owes the
                             // flip when this trigger saw the mount on this target before the meridian. Until the flip window
-                            // ends the time left is minutes, not hours, and the flip waits for the window as always.
-                            delayedFlip |= maximumTimeRemaining > TimeSpan.FromHours(1)
+                            // ends no more than MaxMinutesAfterMeridian is left, and the flip waits for the window as always.
+                            delayedFlip |= maximumTimeRemaining > TimeSpan.FromHours(1) + TimeSpan.FromMinutes(MaxMinutesAfterMeridian)
                                 && targetSideOfPier == PierSide.pierEast && _westBeforeMeridian is { } seen
                                 && (seen - telescopeInfo.Coordinates).Distance.Degree < 1;
 
