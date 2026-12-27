@@ -1009,6 +1009,18 @@ namespace OpenAstroAra.Test {
             Assert.That(verdict.GetProperty("focuser_position").GetInt32(), Is.EqualTo(StartPosition + 300));
         }
 
+        [TestCase(0, 3)]
+        [TestCase(90, 6)]
+        [TestCase(180, 9)]
+        [TestCase(-90, 12)]
+        [TestCase(-179.9, 9)]
+        [TestCase(14.94, 3)]
+        [TestCase(14.96, 4)] // published as 15.0, where the card says 4
+        [TestCase(-14.96, 3)]
+        [TestCase(75, 6)] // 2.5 hours on: half to even would say 5
+        public void The_notification_names_the_hour_that_the_card_names(double degrees, int hour) =>
+            Assert.That(AutofocusSweepService.ClockHour(degrees), Is.EqualTo(hour));
+
         // ---- §59.2 slice B — a successful sweep records the Smart Focus calibration ----
 
         /// <summary>Stars whose per-star metrics all reflect the given HFR, so the probe's

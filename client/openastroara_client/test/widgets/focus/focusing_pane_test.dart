@@ -614,7 +614,7 @@ void main() {
     await t.pump();
     expect(find.byType(CollimationCard), findsOneWidget);
     expect(find.text('Slight miscollimation detected'), findsOneWidget);
-    expect(find.textContaining('12.0 % of the donut diameter toward 6 o\'clock in the image'), findsOneWidget);
+    expect(find.textContaining('12.0 % of the star\'s width off center, toward 6 o\'clock in the picture'), findsOneWidget);
     expect(find.textContaining('collimation procedure'), findsOneWidget);
     expect(find.byType(CustomPaint), findsWidgets);
 
@@ -746,8 +746,8 @@ void main() {
         'Estrelas',
         'R² do ajuste',
         'Leve descolimação detectada',
-        'Centro da sombra da obstrução deslocado 12,0 % do diâmetro do donut na direção das 6 horas na imagem '
-            '(antes de qualquer espelhamento), medido em 14 estrelas em donut.',
+        'O meio escuro das estrelas fora de foco está deslocado 12,0 % da largura da estrela na direção das 6 horas '
+            'na imagem (14 estrelas).',
         'Consulte o procedimento de colimação do seu telescópio.',
         'Posição do focalizador',
         'HFR (px)',

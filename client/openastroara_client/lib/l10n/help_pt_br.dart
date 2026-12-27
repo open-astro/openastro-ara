@@ -560,9 +560,11 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'repete, e siga o procedimento de colimação do seu telescópio para o ajuste. Uma sombra fora do centro troca de '
         'lado quando o focalizador passa pelo foco; por isso o cartão diz em que posição do focalizador foi tirada a '
         'imagem medida.\n\n'
-        'Sem avaliação não quer dizer que está bom: o Ara não diz nada quando há menos de cinco donuts perto do '
-        'centro, quando eles não concordam entre si ou quando um lado dos anéis está mais claro, mas a sombra é '
-        'pequena demais para medir. Refratores e campos em foco não formam donut e não recebem avaliação.',
+        'Um espelho inclinado também deixa um lado dos anéis mais claro. Em donuts pequenos, o Ara calcula o desvio a '
+        'partir disso; ele pode então ser maior do que o cartão diz.\n\n'
+        'Sem avaliação não quer dizer que está bom: o Ara não diz nada quando há menos de cinco donuts nítidos perto '
+        'do centro ou quando eles não concordam entre si. Um telescópio muito descolimado pode não deixar nenhum '
+        'donut nítido. Refratores e campos em foco não formam donut e não recebem avaliação.',
   ),
   'img.autofocus.method': const HelpWords(
     title: 'Método do foco automático',

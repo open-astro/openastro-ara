@@ -344,11 +344,12 @@ void main() {
       await show(verdict);
       expect(find.byType(CollimationCard, skipOffstage: false), findsOneWidget);
       expect(find.text('Slight miscollimation detected', skipOffstage: false), findsOneWidget);
-      expect(find.textContaining("9.4 % of the donut diameter toward 9 o'clock", skipOffstage: false), findsOneWidget);
+      expect(find.textContaining("9.4 % of the star's width off center, toward 9 o'clock in the picture (14 stars)", skipOffstage: false), findsOneWidget);
       expect(find.textContaining('focuser position 29800', skipOffstage: false), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await show(verdict, locale: const Locale('pt', 'BR'));
+      expect(find.textContaining('O meio escuro das estrelas fora de foco está deslocado 9,4 %', skipOffstage: false), findsOneWidget);
       expect(find.textContaining('na posição 29800 do focalizador', skipOffstage: false), findsOneWidget);
       expect(tester.takeException(), isNull);
 

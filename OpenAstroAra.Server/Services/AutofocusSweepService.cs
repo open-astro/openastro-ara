@@ -330,9 +330,9 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
             var centre = ClampSweepCentre(coarseCentre, settings, travel, approach);
             var points = new List<FocusPoint>(ProbeCount(settings));
             // §59.10 — retain each probe's (position, detected stars) for the end-of-sweep collimation read.
-            // At completion we feed the evaluator the single MOST-DEFOCUSED probe's stars (widest, best-resolved
-            // donuts, each near-centre star once) rather than the union across steps, which would double-count
-            // the same physical star and inflate the independent-star confidence.
+            // At completion the evaluator reads one probe at a time, those above focus first, from the outside
+            // inward, rather than the union across steps, which would double-count the same physical star and
+            // inflate the independent-star confidence.
             var probeStars = new List<(int Position, IReadOnlyList<DetectedStar> Stars)>(ProbeCount(settings));
             // §59.2 — every probe also yields a labelled (position, feature-vector) calibration sample for
             // free: the sweep IS the Smart Focus calibration pass (§59.15 "calibration piggybacks on Classic").
@@ -876,6 +876,14 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         }
     }
 
+    // The hour on the clock face of the picture. From the angle as it is published and rounded like the client does
+    // (CollimationVerdict.clockHour), so that the notification and the card name the same hour.
+    internal static int ClockHour(double directionDegrees) {
+        var degrees = ((Math.Round(directionDegrees, 1) % 360) + 360) % 360;
+        var hour = ((int)Math.Round(degrees / 30, MidpointRounding.AwayFromZero) + 3) % 12;
+        return hour == 0 ? 12 : hour;
+    }
+
     // Only the actionable bands notify the user (§59.10): Slight → a warning, Significant → critical with the
     // "collimate before continuing" recommendation. The clock face is that of the picture, and the picture is named:
     // the eyepiece view would need the optical train's mirror flips.
@@ -887,9 +895,9 @@ public sealed partial class AutofocusSweepService : IAutofocusExecutor, IDisposa
         }
         try {
             bool significant = verdict.Severity == CollimationSeverity.Significant;
-            var hour = (((int)Math.Round(verdict.DirectionDegrees / 30) + 14) % 12) + 1;
+            var hour = ClockHour(verdict.DirectionDegrees);
             var message = string.Create(CultureInfo.InvariantCulture,
-                $"Collimation check after autofocus: the dark middle of the out-of-focus stars is {verdict.OffsetPercent:0.#}% of the star's width off centre, toward {hour} o'clock in the picture taken at focuser position {focuserPosition} ({verdict.StarsUsed} stars). On the other side of focus it can point the other way.")
+                $"Collimation check after autofocus: the dark middle of the out-of-focus stars is {verdict.OffsetPercent:0.#}% of the star's width off center, toward {hour} o'clock in the picture taken at focuser position {focuserPosition} ({verdict.StarsUsed} stars). On the other side of focus it can point the other way.")
                 + (significant ? " Recommended to collimate before continuing." : string.Empty);
             await _notifications.CreateAsync(new NotificationDto(
                 Id: Guid.NewGuid(),

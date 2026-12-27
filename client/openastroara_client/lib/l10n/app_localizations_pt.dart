@@ -5849,20 +5849,20 @@ class AppLocalizationsPt extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count donut stars',
-      one: '1 donut star',
+      other: '$count stars',
+      one: '1 star',
     );
-    return 'Obstruction-shadow centroid offset $offset % of the donut diameter toward $hour o\'clock in the image (before any mirror flip), from $_temp0.';
+    return 'The dark middle of the out-of-focus stars is $offset % of the star\'s width off center, toward $hour o\'clock in the picture ($_temp0).';
   }
 
   @override
   String collimationPicture(int position) {
-    return 'Measured in the picture taken at focuser position $position. On the other side of focus the shadow can be on the other side.';
+    return 'Measured in the picture taken at focuser position $position. On the other side of focus it can point the other way.';
   }
 
   @override
   String collimationSemantics(String offset, int hour) {
-    return 'Donut with the shadow offset $offset percent toward $hour o\'clock';
+    return 'Out-of-focus star with its dark middle $offset percent off center, toward $hour o\'clock';
   }
 
   @override
@@ -20564,16 +20564,16 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     String _temp1 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count estrelas em donut',
-      one: '1 estrela em donut',
-      zero: '0 estrelas em donut',
+      other: '$count estrelas',
+      one: '1 estrela',
+      zero: '0 estrelas',
     );
-    return 'Centro da sombra da obstrução deslocado $offset % do diâmetro do donut na direção $_temp0 na imagem (antes de qualquer espelhamento), medido em $_temp1.';
+    return 'O meio escuro das estrelas fora de foco está deslocado $offset % da largura da estrela na direção $_temp0 na imagem ($_temp1).';
   }
 
   @override
   String collimationPicture(int position) {
-    return 'Medido na imagem tirada na posição $position do focalizador. Do outro lado do foco, a sombra pode ficar do lado oposto.';
+    return 'Medido na imagem tirada na posição $position do focalizador. Do outro lado do foco, ele pode apontar para o lado oposto.';
   }
 
   @override
@@ -20584,7 +20584,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       other: 'das $hour horas',
       one: 'da 1 hora',
     );
-    return 'Donut com a sombra deslocada $offset por cento na direção $_temp0';
+    return 'Estrela fora de foco com o meio escuro deslocado $offset por cento na direção $_temp0';
   }
 
   @override
