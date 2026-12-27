@@ -105,7 +105,7 @@ namespace OpenAstroAra.Server.Services {
             if (done.FindsHome) {
                 await GoHomeAsync(renewLeaseIfDue, end, gen, ct).ConfigureAwait(false);
             }
-            var points = await CheckPointsAsync(settings, site, checkTurn, done.FindsHome, end, ct).ConfigureAwait(false);
+            var points = await CheckPointsAsync(settings, site, checkTurn, done.FindsHome, end, gen, ct).ConfigureAwait(false);
             NoteCheckPoints(gen, points);
             // On a mount that makes no Home trip the state is checking already: the event tells the points.
             await SetChainStateAsync(gen, "checking").ConfigureAwait(false);
@@ -146,7 +146,7 @@ namespace OpenAstroAra.Server.Services {
                 ThrowIfRunEnded(gen); // the mount is somebody else's after a stop from outside: no tracking write any more
                 TrackingOffForHome(gen);
                 return Task.CompletedTask;
-            }, gen, ct).ConfigureAwait(false);
+            }, standsStill: false, gen, ct).ConfigureAwait(false);
             BeginMotion(MountMotion.Home, gen, ct);
             LogGoingHome();
             var hold = end.CurrentHold; // null only where no owner is kept (a bare mediator); a stop is caught below

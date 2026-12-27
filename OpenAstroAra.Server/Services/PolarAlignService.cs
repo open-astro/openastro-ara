@@ -14,6 +14,7 @@
 
 using Microsoft.Extensions.Logging;
 using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
+using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
@@ -378,13 +379,14 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary>A start needs the mount at Home, and nothing else about its pose: a mount that can find Home by itself
         /// (<c>CanFindHome</c>) and does not report <c>AtHome</c> is refused with <c>polar-align-not-home</c>. A mount that
-        /// cannot find Home is not refused: its user sets it to its home position.</summary>
-        private void ThrowIfNotAtHome() {
+        /// cannot find Home is not refused: its user sets it to its home position. Returns the status it went by.</summary>
+        private TelescopeInfo ThrowIfNotAtHome() {
             var info = _mount.GetInfo();
             if (info.CanFindHome && !info.AtHome) {
                 LogStartNotAtHome();
                 throw new RefusalException(RefusalCatalog.PolarAlignNotHome, NotHomeMessage);
             }
+            return info;
         }
 
         /// <summary>
@@ -471,10 +473,9 @@ namespace OpenAstroAra.Server.Services {
                 // GoHomeAsync). Taken before Home is checked, so nothing of the daemon's moves the mount off Home after
                 // the check. Given back (the catch below) when the start fails before the run takes it over.
                 startHold = AcquireMountForRun();
-                if (!fromHere) {
-                    ThrowIfNotAtHome();
-                }
+                var judged = fromHere ? null : ThrowIfNotAtHome();
                 var site = _profileStore.GetSiteSettings();
+                var seenAtHome = judged is { CanFindHome: true } ? StatusPointing(judged, site) : null;
                 var settings = PolarAlignSettingsClamp.Apply(_profileStore.GetPolarAlignSettings()) with { StartMode = startMode };
                 var asked = settings;
                 double spreadDeg;
@@ -612,7 +613,7 @@ namespace OpenAstroAra.Server.Services {
                     ["start_mode"] = startMode,
                 }).ConfigureAwait(false);
                 RememberStartMode(mode);
-                _runTask = Task.Run(() => RunRoutineAsync(guiderClient, mainCamera, site, asked, settings, spreadNote, camera, gen, startSeq, runEnd, runToken), CancellationToken.None);
+                _runTask = Task.Run(() => RunRoutineAsync(guiderClient, mainCamera, site, seenAtHome, asked, settings, spreadNote, camera, gen, startSeq, runEnd, runToken), CancellationToken.None);
                 return Accepted(acceptedAs, idempotencyKey);
             } catch {
                 startHold?.Dispose(); // a start that failed before its run took the mount gives it back
@@ -876,7 +877,7 @@ namespace OpenAstroAra.Server.Services {
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "The run task is the routine's top-level boundary: any escaped exception must land in the 'failed' state + WS error event, never fault an unobserved background task.")]
         private async Task RunRoutineAsync(
-                IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, SiteSettingsDto site,
+                IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, SiteSettingsDto site, Pointing? seenAtHome,
                 PolarAlignSettingsDto asked, PolarAlignSettingsDto settings, string? spreadNote,
                 string camera, int gen, int startSeq, RunEnd end, CancellationToken ct) {
             // Per-run unique dir: an abandoned (zombie) run and its successor must never share
@@ -1004,7 +1005,7 @@ namespace OpenAstroAra.Server.Services {
                 Func<Task> renew = () => RenewLeaseAsync(ct);
 
                 ThrowIfStoppedFromOutside(gen); // a stop from outside since the Start
-                await WaitBeforeRunAsync(site, settings, gen, ct).ConfigureAwait(false);
+                await WaitBeforeRunAsync(seenAtHome, site, settings, gen, ct).ConfigureAwait(false);
                 // StartAsync refused a main-camera start without the main camera's solver.
                 var main = camera == PolarAlignCameras.Main
                     ? mainCamera ?? throw new InvalidOperationException("a main-camera measurement started without a main-camera solver")
@@ -1338,9 +1339,9 @@ namespace OpenAstroAra.Server.Services {
             if (Clock.GetElapsedTime(since) > MaxMeasurementCameraWait) {
                 throw MeasurementLostItsCamera(lost);
             }
-            _measurementCameraWaited += Clock.GetElapsedTime(since);
             // The turns left were checked from where it stood, and a person can have been at the mount.
-            var stands = await ReadPointingAsync(site, ct).ConfigureAwait(false);
+            var stands = await ReadLivePointingAsync(site, gen, ct).ConfigureAwait(false);
+            _measurementCameraWaited += Clock.GetElapsedTime(since);
             if (!StandsWhereItStood(stood, stands, Clock.GetElapsedTime(since).TotalSeconds * SiderealDegPerSecond)) {
                 LogMovedInCameraWait(stood?.HaHours, stood?.DecDeg, stood?.Side, stands?.HaHours, stands?.DecDeg, stands?.Side);
                 throw new RoutineFailedException(MountMoved,

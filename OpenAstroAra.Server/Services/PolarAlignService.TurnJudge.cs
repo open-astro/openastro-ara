@@ -123,7 +123,7 @@ namespace OpenAstroAra.Server.Services {
         private async Task<TurnMade> TurnFromAsync(LiveCapture capture, string pointId, (PolarAlignSolveOutcome S, DateTimeOffset At) from,
                 double turnDeg, PolarAlignSettingsDto settings, SiteSettingsDto site, int gen, CancellationToken ct) {
             if (IsFromHere(settings) && _runMotorSense is null && Math.Abs(turnDeg) > FirstLookDeg
-                    && !await SafeTheOtherWayAsync(turnDeg, site, ct).ConfigureAwait(false)) {
+                    && !await SafeTheOtherWayAsync(turnDeg, site, gen, ct).ConfigureAwait(false)) {
                 var lookDeg = Math.CopySign(FirstLookDeg, turnDeg);
                 LogFirstLook(lookDeg);
                 await TurnRaAsync(lookDeg, gen, ct).ConfigureAwait(false);
@@ -225,8 +225,8 @@ namespace OpenAstroAra.Server.Services {
             TurnRaAsync(IsFromHere(settings) ? turnDeg * (_runMotorSense ?? 1) : turnDeg, gen, ct);
 
         /// <summary>Whether a turn of the same size the other way would be safe from where the mount points.</summary>
-        private async Task<bool> SafeTheOtherWayAsync(double turnDeg, SiteSettingsDto site, CancellationToken ct) =>
-            await ReadPointingAsync(site, ct).ConfigureAwait(false) is { } here
+        private async Task<bool> SafeTheOtherWayAsync(double turnDeg, SiteSettingsDto site, int gen, CancellationToken ct) =>
+            await ReadLivePointingAsync(site, gen, ct).ConfigureAwait(false) is { } here
                 && TurnRisk(here.HaHours, here.DecDeg, CounterweightThetaDeg(here.HaHours, here.Side),
                     CounterweightGuard.HasCounterweight(_motionControl.MountAlignmentMode), east: turnDeg < 0, Math.Abs(turnDeg), site,
                     az => HorizonGuard.HorizonLimitDeg(_profileStore, site, az),

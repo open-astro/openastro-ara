@@ -3007,7 +3007,7 @@
   "polarAlignErrorTurnOffAxis": "O telescópio não girou só no eixo RA da montagem, então o Ara parou. Verifique a embreagem de Dec e se a câmera está firme. Depois comece de novo.",
   "polarAlignErrorNoTurnLeft": "Um giro foi longe demais, e mais um giro longo o bastante para medir levantaria o contrapeso acima do nível, então o Ara parou. Leve a montagem de volta à posição Home e comece de novo. Se acontecer outra vez, verifique a conexão da montagem.",
   "polarAlignErrorCameraLost": "A câmera de guiagem sumiu, por isso o alinhamento polar encerrou a medição. Verifique o cabo USB e a alimentação da câmera. Comece de novo quando ela voltar.",
-  "polarAlignErrorMountMoved": "A montagem pode ter sido movida enquanto o alinhamento polar aguardava, por isso o Ara não a girou. Inicie o alinhamento polar de novo.",
+  "polarAlignErrorMountMoved": "A montagem pode ter sido movida, por isso o Ara não a girou. Inicie o alinhamento polar de novo.",
   "liveFlipImagingStops": "A captura é pausada para a virada em {time}",
   "liveFlipMountMoves": "Aguardando o meridiano, a montagem se move em {time}",
   "liveFlipInProgress": "Virada de meridiano em andamento",

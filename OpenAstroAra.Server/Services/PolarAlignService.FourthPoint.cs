@@ -59,13 +59,13 @@ namespace OpenAstroAra.Server.Services {
         /// or its tracking could take the mount past a limit the other turns obey: the counterweight above level, and from
         /// here the horizon and the clearance limit too, over the check's own sweep from where the mount points now.</summary>
         /// <param name="turnDeg">Each turn of a check of three points, signed.</param>
-        private async Task<int> CheckPointsAsync(PolarAlignSettingsDto settings, SiteSettingsDto site, double turnDeg, bool findsHome, RunEnd end, CancellationToken ct) {
-            var why = await FourthPointRefusedAsync(settings, site, turnDeg, findsHome, end, ct).ConfigureAwait(false);
+        private async Task<int> CheckPointsAsync(PolarAlignSettingsDto settings, SiteSettingsDto site, double turnDeg, bool findsHome, RunEnd end, int gen, CancellationToken ct) {
+            var why = await FourthPointRefusedAsync(settings, site, turnDeg, findsHome, end, gen, ct).ConfigureAwait(false);
             LogCheckPoints(why is null ? 4 : 3, why ?? "a fourth point fits");
             return why is null ? 4 : 3;
         }
 
-        private async Task<string?> FourthPointRefusedAsync(PolarAlignSettingsDto settings, SiteSettingsDto site, double turnDeg, bool findsHome, RunEnd end, CancellationToken ct) {
+        private async Task<string?> FourthPointRefusedAsync(PolarAlignSettingsDto settings, SiteSettingsDto site, double turnDeg, bool findsHome, RunEnd end, int gen, CancellationToken ct) {
             if (FourthPointTooSlow(end.PointSeconds)) {
                 return "it would take too long";
             }
@@ -79,7 +79,7 @@ namespace OpenAstroAra.Server.Services {
                 var tracking = TrackingAllowanceDeg(settings, spreadDeg, findsHome ? 1 : (end.Plan?.Aligns ?? 1) + 1, points: 4);
                 return spreadDeg + tracking <= CounterweightLevelDeg ? null : "its tracking could lift the counterweight above level";
             }
-            if (await ReadPointingAsync(site, ct).ConfigureAwait(false) is not { } here) {
+            if (await ReadLivePointingAsync(site, gen, ct).ConfigureAwait(false) is not { } here) {
                 return "the mount did not say where it points";
             }
             var risk = TurnRisk(here.HaHours, here.DecDeg, CounterweightThetaDeg(here.HaHours, here.Side),

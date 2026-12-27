@@ -3539,7 +3539,7 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 ## 2026-12-27 — Polar Align does not move a mount that connected less than 35 s ago (#2067)
 
-**Endpoint(s) or area:** `GET /api/v1/equipment/polaralign/status` (`PolarAlignStateDto`) and `polar_align.stage` gain `waiting_for_mount` (bool). `polar_align.error` `mount_moved` gets a second occasion. No new routes, reasons or events; `openapi.yaml` does not change.
+**Endpoint(s) or area:** `GET /api/v1/equipment/polaralign/status` (`PolarAlignStateDto`) and `polar_align.stage` gain `waiting_for_mount` (bool). `polar_align.error` `mount_moved` gets two more occasions, and its sentence no longer speaks of a wait. No new routes, reasons or events; `openapi.yaml` does not change.
 
 **Decision:** a driver may answer with the position it read as it connected to the mount for a while, with a new time on each answer (the iOptron driver of AlpacaBridge 5 and 6: for 30 s). A lost stop cannot be seen in that time. So Polar Align starts no RA motor and no Find Home while the mount's connection is under 35 s old, for every mount and driver.
 
@@ -3548,6 +3548,8 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - `waiting_for_mount` is true while it waits; a `polar_align.stage` event goes out as the wait begins and as it ends. `state` and `stage` stay what they were. `stop`, and a stop from outside, end the wait at once.
 - A mount that connects again and again is waited for 2 minutes for one move. Then the run ends as `slew_failed` with the `cause` `mount_not_answering`, and nothing moves.
 - The start read Home, or the place the turns were planned from, from the same driver, so somebody may have moved the mount since. After the wait before the first frame the daemon looks again: a mount that is no longer at Home (and did not track), or points more than 0.5° from where the start saw it, ends the run as `mount_moved` with nothing turned.
+- The daemon's status, which a start goes by, can show the old position some seconds longer than the driver does. So the first frame of every start from Home, on a mount that can find Home, comes after the driver itself was asked whether the mount is there, however old the connection is. A driver that gives no answer is asked for the position instead.
+- A turn that had to wait looks again too: a mount that does not point where it did as the wait began ends the run as `mount_moved`. A Find Home does not need that.
 - When the connection was lost in the middle of a move and is under 35 s old, the run's exit cannot wait. It sends the mount all three rounds of stops before it calls the mount still.
 
 What the daemon cannot see: another program that disconnects the mount in the bridge and connects it again while the daemon's own connection stands. AlpacaBridge 5 and 6 do not connect an iOptron mount again by themselves.

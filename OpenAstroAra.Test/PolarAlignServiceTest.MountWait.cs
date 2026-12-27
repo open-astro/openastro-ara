@@ -202,6 +202,130 @@ namespace OpenAstroAra.Test {
             Assert.That(mount.Motions, Has.Count.EqualTo(motions), "no turn from a place that was not checked. " + mount.Describe());
         }
 
+        /// <summary>A mount at Home connects, and somebody turns it 40° off Home on the arrow pad right after. Its driver and the
+        /// daemon's status still say Home at <paramref name="startAt"/> seconds. Returns it, and its camera's fake.</summary>
+        private static async Task<(FakeGemMount Mount, FakeGuideCapture Camera)> TurnedOffHomeSinceItConnectedAsync(double startAt, double cameraTakes, double statusLags) {
+            var clock = ClockFromNow();
+            var mount = GemAtHome(clock);
+            mount.SetTrackingEnabled(false);
+            (mount.OnePositionAfterConnect, mount.StatusLagsBy) = (OldPositionFor, TimeSpan.FromSeconds(statusLags));
+            mount.ConnectedFor = TimeSpan.Zero;
+            await mount.MoveAxisAsync(0, 40.0, leaseMs: 5000, CancellationToken.None).ConfigureAwait(false);
+            clock.Advance(TimeSpan.FromSeconds(1.0));
+            await mount.MoveAxisAsync(0, 0, leaseMs: null, CancellationToken.None).ConfigureAwait(false);
+            clock.Advance(TimeSpan.FromSeconds(startAt - 1.0));
+            var camera = NewFake();
+            camera.OnStopLoop = () => clock.Advance(TimeSpan.FromSeconds(cameraTakes));
+            return (mount, camera);
+        }
+
+        // The status that a start is judged by still says Home, and by the run's first look the connection is old enough.
+        [TestCase(29.0, 7.0, 0.0, false, true, TestName = "{m}(the camera takes 7 s)")]
+        [TestCase(36.0, 0.0, 8.0, false, true, TestName = "{m}(the status lags)")]
+        [TestCase(34.0, 0.0, 8.0, false, true, TestName = "{m}(the status lags, and the run waits)")]
+        [TestCase(36.0, 0.0, 8.0, true, true, TestName = "{m}(the status lags, and the mount tracks)")]
+        [TestCase(36.0, 0.0, 8.0, false, false, TestName = "{m}(the status lags, and the driver does not say)")]
+        public async Task A_mount_that_left_Home_before_a_start_that_still_saw_it_there_is_not_turned(double startAt, double cameraTakes, double statusLags, bool tracks, bool saysHome) {
+            var (mount, camera) = await TurnedOffHomeSinceItConnectedAsync(startAt, cameraTakes, statusLags).ConfigureAwait(false);
+            mount.SetTrackingEnabled(tracks);
+            if (!saysHome) {
+                mount.AtHomeAnswer = _ => Task.FromResult<bool?>(null);
+            }
+            var motions = mount.Motions.Count;
+            var ws = new WsRecorder();
+            mount.EventCount = () => ws.Events.Count;
+            using var svc = NewServiceOn(camera, new GemCamera(mount) { ConeDeg = 0.5 }, mount, ws, NewStore());
+
+            await RunToAdjustingOrFailedAsync(svc, PolarAlignStartModes.Home).ConfigureAwait(false);
+
+            Assert.That(ErrorReason(ws), Is.EqualTo(PolarAlignService.MountMoved), mount.Describe());
+            Assert.That(mount.Motions, Has.Count.EqualTo(motions), mount.Describe());
+            Assert.That(mount.MaxTruePhiDeg, Is.LessThan(45.0), mount.Describe());
+        }
+
+        // Its position says that it stands where the start saw it at Home, also when the first two readings of it fail.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_mount_at_Home_that_tracks_or_does_not_say_it_is_there_still_measures(bool tracks) {
+            var mount = GemAtHome(ClockFromNow());
+            mount.SetTrackingEnabled(tracks);
+            mount.FreshReadsFail = 2;
+            mount.AtHomeAnswer = _ => Task.FromResult<bool?>(tracks ? false : null);
+            var ws = new WsRecorder();
+            using var svc = NewHomeService(mount, ws);
+
+            Assert.That(await RunToAdjustingOrFailedAsync(svc, PolarAlignStartModes.Home).ConfigureAwait(false), Is.EqualTo("adjusting"), ErrorReason(ws) + " " + mount.Describe());
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        // The mount connects again after a photo, and somebody turns it while Ara waits for its position.
+        [Test]
+        public async Task A_mount_that_was_moved_while_a_turn_waited_for_it_is_not_turned() {
+            var mount = PolledGemAt(-4.0);
+            mount.OnePositionAfterConnect = OldPositionFor;
+            var ws = new WsRecorder();
+            var (svc, frames) = NewTurnStopService(mount, ws);
+            using var _ = svc;
+            frames.OnFrame = n => {
+                if (n == 2) {
+                    mount.Reconnect();
+                    mount.MoveAxisAsync(0, 20.0, leaseMs: 1000, CancellationToken.None).GetAwaiter().GetResult(); // its lease ends it
+                }
+            };
+
+            await RunToAdjustingOrFailedAsync(svc, null).ConfigureAwait(false);
+
+            Assert.That(ErrorReason(ws), Is.EqualTo(PolarAlignService.MountMoved), mount.Describe());
+            Assert.That(RaTurns(mount), Has.Length.EqualTo(2), "the first turn and the pad's. " + mount.Describe());
+        }
+
+        // The mount connects again while the run adjusts, and somebody turns it from its place in the west to the other side. The
+        // driver still says the west as the user taps Measure again, and tells the truth when the run comes to turn it back.
+        [Test]
+        public async Task Measure_again_on_a_mount_that_was_moved_after_it_connected_does_not_turn_it() {
+            var clock = ClockFromNow();
+            var mount = GemHere(-2.0, 30.0, clock);
+            mount.OnePositionAfterConnect = OldPositionFor;
+            var ws = new WsRecorder();
+            using var svc = NewHereService(mount, ws, TenDegreeStore());
+            Assert.That(await RunToAdjustingOrFailedAsync(svc, PolarAlignStartModes.Here).ConfigureAwait(false), Is.EqualTo("adjusting"), ErrorReason(ws) + " " + mount.Describe());
+            mount.Reconnect();
+            await mount.MoveAxisAsync(0, 60.0, leaseMs: 5000, CancellationToken.None).ConfigureAwait(false);
+            clock.Advance(TimeSpan.FromSeconds(1.0));
+            await mount.MoveAxisAsync(0, 0, leaseMs: null, CancellationToken.None).ConfigureAwait(false);
+            var motions = mount.Motions.Count;
+            var mark = Mark(svc);
+
+            await svc.MeasureAgainAsync(null, CancellationToken.None).ConfigureAwait(false);
+            clock.Advance(PolarAlignService.MovesMountConnectedFor); // the connection is old enough before the run asks
+            await ws.WhenAsync(events => events.Skip(mark).Any(e => e.Type == WsEventCatalog.PolarAlignError)).WaitAsync(SignalTimeout).ConfigureAwait(false);
+
+            Assert.That(ErrorReason(ws), Is.EqualTo(PolarAlignService.NotSafeHere), mount.Describe());
+            Assert.That(mount.Motions, Has.Count.EqualTo(motions), mount.Describe());
+        }
+
+        [Test]
+        public async Task A_Stop_does_not_wait_for_a_reading_of_the_mount_that_hangs() {
+            var mount = GemAtHome();
+            mount.ConnectedFor = TimeSpan.FromSeconds(1);
+            var hang = mount.HangReads = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var ws = new WsRecorder();
+            using var svc = NewHomeService(mount, ws);
+            svc.RunUnwindGrace = Timeout.InfiniteTimeSpan; // a run that waits for its reading never ends
+            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await mount.ReadHung.Task.WaitAsync(SignalTimeout).ConfigureAwait(false);
+            (mount.HangReads, mount.ConnectedFor) = (null, TimeSpan.FromMinutes(5)); // the readings after it answer
+
+            try {
+                await StopQuicklyAsync(svc).WaitAsync(SignalTimeout).ConfigureAwait(false);
+            } finally {
+                hang.TrySetResult();
+            }
+
+            Assert.That((await svc.GetStatusAsync(CancellationToken.None).ConfigureAwait(false)).State, Is.EqualTo("stopped"));
+            Assert.That(mount.Motions, Is.Empty, mount.Describe());
+        }
+
         [Test]
         public async Task A_mount_that_connects_again_and_again_ends_the_run_and_nothing_moves() {
             var mount = PolledGemAt(-4.0);

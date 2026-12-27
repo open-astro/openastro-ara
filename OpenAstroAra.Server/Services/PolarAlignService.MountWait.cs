@@ -85,10 +85,21 @@ namespace OpenAstroAra.Server.Services {
         /// <summary>The last thing before a turn or a Find Home: the wait for the mount's position, then
         /// <paramref name="prepare"/> (tracking on or off), then the wait for commands that are still on their way. Once more when
         /// the mount connected again meanwhile. Returns the mount session the move starts in.</summary>
-        private async Task<long> ReadyToMoveAsync(Func<Task> prepare, int gen, CancellationToken ct) {
+        /// <param name="standsStill">The move was planned from where the mount points (a turn; not a Find Home): after a wait
+        /// it must still point there, or the run ends as <see cref="MountMoved"/>.</param>
+        private async Task<long> ReadyToMoveAsync(Func<Task> prepare, bool standsStill, int gen, CancellationToken ct) {
             var began = Clock.GetTimestamp();
+            Pointing? stood = null;
+            var waited = false;
             while (true) {
+                if (standsStill && !waited && PositionMayBeOld()) {
+                    waited = true;
+                    stood = await ReadPointingAsync(_profileStore.GetSiteSettings(), ct).ConfigureAwait(false);
+                }
                 var session = await WaitForLivePositionAsync(began, gen, ct).ConfigureAwait(false);
+                if (waited) {
+                    await ThrowIfMovedAsync(null, stood, began, gen, ct).ConfigureAwait(false);
+                }
                 await prepare().ConfigureAwait(false);
                 if (!await MayMoveAfterLateCommandsAsync(gen, ct).ConfigureAwait(false)) {
                     // A late stop would end a Find Home half way, a late start would run the motor on: nothing is sent.
@@ -100,30 +111,66 @@ namespace OpenAstroAra.Server.Services {
             }
         }
 
-        /// <summary>The start of a run on a mount that connected a moment ago. The checks of the start may have read the position it
-        /// connected with, and somebody may have moved it since (the arrow pad, the hand controller). So the run waits first, and
-        /// ends as <see cref="MountMoved"/> when the mount is not where the start found it.</summary>
-        private async Task WaitBeforeRunAsync(SiteSettingsDto site, PolarAlignSettingsDto settings, int gen, CancellationToken ct) {
-            if (!PositionMayBeOld()) {
+        /// <summary>Before a run's first frame. The checks of the start went by the daemon's status, which can show the position the
+        /// driver connected with, and for some seconds longer than the driver does; somebody may have moved the mount since (the
+        /// arrow pad, the hand controller). So the run waits for a mount that connected a moment ago and looks again, and ends as
+        /// <see cref="MountMoved"/> when the mount is not where the start found it. A start at Home is looked at again however old
+        /// the connection is: the status it went by may be from before the driver's first live answer.</summary>
+        /// <param name="seenAtHome">Where the mount pointed in the status that said it was at Home; null when none did.</param>
+        private async Task WaitBeforeRunAsync(Pointing? seenAtHome, SiteSettingsDto site, PolarAlignSettingsDto settings, int gen, CancellationToken ct) {
+            var fromHome = !IsFromHere(settings);
+            var mayBeOld = PositionMayBeOld();
+            if (!mayBeOld && !(fromHome && _mount.GetInfo().CanFindHome)) {
                 return;
             }
-            var stood = await ReadPointingAsync(site, ct).ConfigureAwait(false);
-            var tracked = _mount.GetInfo().TrackingEnabled; // it leaves Home by itself, with the sky
             var since = Clock.GetTimestamp();
+            var stood = seenAtHome ?? (mayBeOld ? await ReadPointingAsync(site, ct).ConfigureAwait(false) : null);
+            var tracked = _mount.GetInfo().TrackingEnabled; // it leaves Home by itself, with the sky
             await WaitForLivePositionAsync(since, gen, ct).ConfigureAwait(false);
-            var atHome = IsFromHere(settings) || !_mount.GetInfo().CanFindHome ? null : await AskAtHomeAsync(ct).ConfigureAwait(false);
-            if (atHome == true) {
+            if (!fromHome || !_mount.GetInfo().CanFindHome) {
+                await ThrowIfMovedAsync(null, stood, since, gen, ct).ConfigureAwait(false);
                 return;
             }
-            var stands = await ReadPointingAsync(site, ct).ConfigureAwait(false);
-            if ((atHome == false && !tracked) || !StandsWhereItStood(stood, stands, Clock.GetElapsedTime(since).TotalSeconds * SiderealDegPerSecond)) {
-                LogMovedBeforeRun(atHome, stood?.HaHours, stood?.DecDeg, stands?.HaHours, stands?.DecDeg);
+            var atHome = await AskAtHomeAsync(ct).ConfigureAwait(false);
+            if (atHome != true) {
+                await ThrowIfMovedAsync(atHome, atHome == false && !tracked ? null : seenAtHome, since, gen, ct).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Ends the run as <see cref="MountMoved"/>, with no further turn, unless the driver says now that the mount points
+        /// where it <paramref name="stood"/>. Null, there or from the driver, is no proof of that.</summary>
+        private async Task ThrowIfMovedAsync(bool? atHome, Pointing? stood, long since, int gen, CancellationToken ct) {
+            var stands = await ReadLivePointingAsync(_profileStore.GetSiteSettings(), gen, ct).ConfigureAwait(false);
+            if (!StandsWhereItStood(stood, stands, Clock.GetElapsedTime(since).TotalSeconds * SiderealDegPerSecond)) {
+                LogMovedInMountWait(atHome, stood?.HaHours, stood?.DecDeg, stands?.HaHours, stands?.DecDeg);
                 throw new RoutineFailedException(MountMoved, MountMovedMessage);
             }
         }
 
+        /// <summary>Where the mount points, for a decision to turn it: from the driver, never from the daemon's status, and only
+        /// from a connection old enough to be believed (<see cref="WaitForLivePositionAsync"/>). A failed reading is asked for
+        /// again, <see cref="LiveReadTries"/> times in all; null when none came.</summary>
+        private async Task<Pointing?> ReadLivePointingAsync(SiteSettingsDto site, int gen, CancellationToken ct) {
+            var began = Clock.GetTimestamp();
+            var failed = 0;
+            while (true) {
+                var session = await WaitForLivePositionAsync(began, gen, ct).ConfigureAwait(false);
+                if (await ReadPointingAsync(site, ct, fromDriver: true).ConfigureAwait(false) is not { } here) {
+                    if (++failed == LiveReadTries) {
+                        return null;
+                    }
+                    await Task.Delay(MountWaitPoll, Clock, ct).ConfigureAwait(false);
+                    ThrowIfRunEnded(gen);
+                } else if (_motionControl.SessionEpoch == session) {
+                    return here;
+                }
+            }
+        }
+
+        private const int LiveReadTries = 3;
+
         private const string MountMovedMessage =
-            "The mount may have been moved while Polar Align waited, so Ara did not turn it. Start Polar Align again.";
+            "The mount may have been moved, so Ara did not turn it. Start Polar Align again.";
 
         [LoggerMessage(Level = LogLevel.Information, Message = "§45 polar-align: the mount connected a moment ago, and its driver may still answer with an old position — nothing moves before the connection is {Seconds:F0} s old")]
         private partial void LogWaitsForMount(double seconds);
@@ -131,8 +178,8 @@ namespace OpenAstroAra.Server.Services {
         [LoggerMessage(Level = LogLevel.Warning, Message = "§45 polar-align: the mount connected again and again for {Seconds:F0} s — the run ends, nothing moved")]
         private partial void LogMountWaitGivenUp(double seconds);
 
-        [LoggerMessage(Level = LogLevel.Warning, Message = "§45 polar-align: the mount is not where the start found it, now that its position can be believed (at Home: {AtHome}; HA {HaBefore:F3} h Dec {DecBefore:F2}° before, HA {HaNow:F3} h Dec {DecNow:F2}° now) — the run ends, nothing turned")]
-        private partial void LogMovedBeforeRun(bool? atHome, double? haBefore, double? decBefore, double? haNow, double? decNow);
+        [LoggerMessage(Level = LogLevel.Warning, Message = "§45 polar-align: the mount is not where the run last saw it, now that its position can be believed (at Home: {AtHome}; HA {HaBefore:F3} h Dec {DecBefore:F2}° before, HA {HaNow:F3} h Dec {DecNow:F2}° now) — the run ends, no turn")]
+        private partial void LogMovedInMountWait(bool? atHome, double? haBefore, double? decBefore, double? haNow, double? decNow);
 
         [LoggerMessage(Level = LogLevel.Information, Message = "§45 polar-align: the mount looks still, but it connected a moment ago and its driver may answer with an old position — stop sent again ({Sends} so far)")]
         private partial void LogStopOnYoungConnection(int sends);

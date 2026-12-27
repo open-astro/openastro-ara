@@ -11225,7 +11225,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get polarAlignErrorMountMoved =>
-      'The mount may have been moved while Polar Align waited, so Ara did not turn it. Start Polar Align again.';
+      'The mount may have been moved, so Ara did not turn it. Start Polar Align again.';
 
   @override
   String liveFlipImagingStops(String time) {
@@ -26163,7 +26163,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get polarAlignErrorMountMoved =>
-      'A montagem pode ter sido movida enquanto o alinhamento polar aguardava, por isso o Ara não a girou. Inicie o alinhamento polar de novo.';
+      'A montagem pode ter sido movida, por isso o Ara não a girou. Inicie o alinhamento polar de novo.';
 
   @override
   String liveFlipImagingStops(String time) {

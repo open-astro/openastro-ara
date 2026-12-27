@@ -345,6 +345,7 @@ namespace OpenAstroAra.Test {
             var ws = new WsRecorder();
             var svc = NewHomeService(mount, ws);
             await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+            mount.AtHomeAsked = 0; // the start asked too
             HoldAfterDoneAt(moment, svc, ws, clock);
             var hold = ws.OnPublish!;
             ws.OnPublish = type => {

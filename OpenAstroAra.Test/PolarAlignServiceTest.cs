@@ -354,8 +354,9 @@ namespace OpenAstroAra.Test {
             };
             if (mount is IMocked<ITelescopeMediator> mock && mount is ITelescopeService) {
                 // A mock set up as the telescope service takes every rate a turn asks for: a test that needs otherwise
-                // sets it up itself.
+                // sets it up itself. Its driver says of Home what its status says.
                 mock.Mock.As<ITelescopeService>().Setup(s => s.MatchMoveAxisRate(It.IsAny<int>(), It.IsAny<double>())).Returns((int _, double rate) => rate);
+                mock.Mock.As<ITelescopeService>().Setup(s => s.ReadAtHomeNowAsync(It.IsAny<CancellationToken>())).Returns(() => Task.FromResult(mount.GetInfo()?.AtHome));
             }
             foreach (var sky in new object?[] { solver, mainCamera }.OfType<IMountSky>()) {
                 sky.Sky ??= () => {

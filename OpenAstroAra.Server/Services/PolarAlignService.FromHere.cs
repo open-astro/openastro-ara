@@ -15,6 +15,7 @@
 using ASCOM.Common.DeviceInterfaces;
 using Microsoft.Extensions.Logging;
 using OpenAstroAra.Astrometry;
+using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using System;
@@ -263,27 +264,26 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary>Where the mount says it points now: RA (degrees, of date) and Dec folded to ±90°, its pier side, and its
         /// hour angle by its own sidereal time (else the site's). A fresh read; the cached state when that fails; null when
-        /// neither says.</summary>
-        private async Task<Pointing?> ReadPointingAsync(SiteSettingsDto site, CancellationToken ct) {
+        /// neither says, or the read failed and <paramref name="fromDriver"/> asks for nothing older. A Stop ends the read, also one
+        /// that the driver never answers.</summary>
+        private async Task<Pointing?> ReadPointingAsync(SiteSettingsDto site, CancellationToken ct, bool fromDriver = false) {
             var info = _mount.GetInfo();
-            var reading = await _motionControl.ReadNowAsync(ct).ConfigureAwait(false);
-            double raHours;
-            double decDeg;
-            PierSide side;
-            DateTimeOffset at;
-            double? ownRaHours = null;
+            var reading = await _motionControl.ReadNowAsync(ct).WaitAsync(ct).ConfigureAwait(false);
             if (reading is not null && PoseSolveCheckService.FoldPose(reading.RaHours, reading.DecDegrees) is { } folded) {
-                var jnow = reading.Frame == Epoch.JNOW
-                    ? new Coordinates(folded.RaHours, folded.DecDeg, Epoch.JNOW, Coordinates.RAType.Hours)
-                    : new Coordinates(folded.RaHours, folded.DecDeg, reading.Frame, Coordinates.RAType.Hours).Transform(Epoch.JNOW);
-                (raHours, decDeg, side, at) = (jnow.RA, jnow.Dec, reading.SideOfPier, reading.ReadAtUtc);
-                ownRaHours = reading.Frame != Epoch.JNOW && Math.Abs(jnow.Dec) > 89.0 ? folded.RaHours : null;
-            } else if (info is { Connected: true, Coordinates: { } coordinates }) {
-                var jnow = coordinates.Transform(Epoch.JNOW);
-                (raHours, decDeg, side, at) = (jnow.RA, jnow.Dec, info.SideOfPier, DateTimeOffset.UtcNow);
-            } else {
-                return null;
+                return PointingAt(new Coordinates(folded.RaHours, folded.DecDeg, reading.Frame, Coordinates.RAType.Hours),
+                    reading.SideOfPier, reading.ReadAtUtc, info, site);
             }
+            return fromDriver ? null : StatusPointing(info, site);
+        }
+
+        /// <summary>Where the mount pointed in <paramref name="info"/>; null when it does not say.</summary>
+        private static Pointing? StatusPointing(TelescopeInfo info, SiteSettingsDto site) =>
+            info is { Connected: true, Coordinates: { } at } ? PointingAt(at, info.SideOfPier, DateTimeOffset.UtcNow, info, site) : null;
+
+        private static Pointing PointingAt(Coordinates said, PierSide side, DateTimeOffset at, TelescopeInfo info, SiteSettingsDto site) {
+            var jnow = said.Epoch == Epoch.JNOW ? said : said.Transform(Epoch.JNOW);
+            var (raHours, decDeg) = (jnow.RA, jnow.Dec);
+            double? ownRaHours = said.Epoch != Epoch.JNOW && Math.Abs(decDeg) > 89.0 ? said.RA : null;
             var lstHours = double.IsFinite(info.SiderealTime) && info.SiderealTime is > 0 and < 24
                 ? info.SiderealTime
                 : SiteAstrometry.LocalSiderealTimeDeg(at, site.LongitudeDeg) / 15.0;
@@ -293,11 +293,12 @@ namespace OpenAstroAra.Server.Services {
         /// <summary>The plan of a start from here from where the mount points now, or the refusal sentence.
         /// <paramref name="laterHours"/>: from that much hour angle on instead (where a measurement turned back begins), with
         /// <paramref name="roomDeg"/> to spare for where the way back ends. <paramref name="side"/>: the pier side there, null
-        /// for the one the mount says now.</summary>
+        /// for the one the mount says now. <paramref name="liveFor"/>: the run (its generation) that turns the mount next, which
+        /// goes by <see cref="ReadLivePointingAsync"/>; null for a request, which only refuses early.</summary>
         private async Task<(FromHerePlan? Plan, string? Refusal, FromHereRisk Risks, Pointing? From)> PlanFromHereNowCoreAsync(
                 PolarAlignSettingsDto settings, SiteSettingsDto site, int measurements, CancellationToken ct, double laterHours = 0.0, double roomDeg = 0.0,
-                PierSide? side = null) {
-            if (await ReadPointingAsync(site, ct).ConfigureAwait(false) is not { } here) {
+                PierSide? side = null, int? liveFor = null) {
+            if (await (liveFor is int gen ? ReadLivePointingAsync(site, gen, ct) : ReadPointingAsync(site, ct)).ConfigureAwait(false) is not { } here) {
                 return (null, "Polar Align cannot start from here: the mount did not say where it points. Check the mount's connection, then start again.",
                     FromHereRisk.None, null);
             }
@@ -408,7 +409,7 @@ namespace OpenAstroAra.Server.Services {
                 }
             }
             var measurements = MeasurementsNow();
-            var (plan, refusal, _, from) = await PlanFromHereNowCoreAsync(settings, site, measurements, ct).ConfigureAwait(false);
+            var (plan, refusal, _, from) = await PlanFromHereNowCoreAsync(settings, site, measurements, ct, liveFor: gen).ConfigureAwait(false);
             if (plan is null || plan.Note is not null || plan.SpreadDeg != settings.TurnSpreadDeg
                     || plan.East != (PolarAlignEastDirection.Sign(settings.EastDirection, site.LatitudeDeg) > 0)) {
                 throw new RoutineFailedException(NotSafeHere, refusal

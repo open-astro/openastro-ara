@@ -388,7 +388,7 @@ namespace OpenAstroAra.Test.PolarAlign {
                 }
                 _tracking = false;
                 _sessionEpoch++;
-                _connectedAt = _t;
+                (_connectedAt, _connectSample, _homeAtConnect) = (_t, null, null);
                 if (reportsHome) {
                     var home = GemGeometry.Home(South);
                     _zeroErrHaDeg = GemGeometry.Wrap180(home.MechHaDeg - _true.MechHaDeg);
@@ -522,9 +522,7 @@ namespace OpenAstroAra.Test.PolarAlign {
             set {
                 lock (_lock) {
                     IntegrateLocked();
-                    _connectedAt = _t - (value ?? TimeSpan.Zero);
-                    _sample = null;
-                    SampleLocked();
+                    ConnectedAtLocked(_t - (value ?? TimeSpan.Zero));
                 }
             }
         }
@@ -536,10 +534,25 @@ namespace OpenAstroAra.Test.PolarAlign {
         /// just read it (the iOptron driver of AlpacaBridge 5 and 6: 30 s).</summary>
         public TimeSpan OnePositionAfterConnect { get; set; }
 
+        /// <summary>How much longer than the driver (<see cref="OnePositionAfterConnect"/>) the daemon's status shows the position
+        /// and the Home of the connect: it reads the driver only every few seconds, on a slow link every 15 s.</summary>
+        public TimeSpan StatusLagsBy { get; set; }
+
+        // What the driver said as it connected.
+        private DriverSample? _connectSample;
+        private bool? _homeAtConnect;
+
         private void NewSessionLocked() {
             _sessionEpoch++;
-            (_connectedAt, _sample) = (_t, null);
-            SampleLocked();
+            ConnectedAtLocked(_t);
+        }
+
+        private void ConnectedAtLocked(TimeSpan at) {
+            _connectedAt = TimeSpan.MinValue / 2; // live, for what the driver reads as it connects
+            _sample = null;
+            _connectSample = SampleLocked();
+            _homeAtConnect = ReportedAtHomeLocked();
+            _connectedAt = at;
         }
 
         private bool ServesConnectPositionLocked() => _t - _connectedAt < OnePositionAfterConnect;
@@ -976,7 +989,7 @@ namespace OpenAstroAra.Test.PolarAlign {
         public Func<int, Task<bool?>>? AtHomeAnswer { get; set; }
 
         /// <summary>How often the driver was asked now whether the mount is at Home.</summary>
-        public int AtHomeAsked { get; private set; }
+        public int AtHomeAsked { get; set; }
 
         public Task<bool?> ReadAtHomeNowAsync(CancellationToken ct) {
             int number;
@@ -996,6 +1009,10 @@ namespace OpenAstroAra.Test.PolarAlign {
                     return new TelescopeInfo { Connected = false };
                 }
                 var s = SampleLocked();
+                var atHome = ReportedAtHomeLocked() && !HomeNotSeenYetLocked();
+                if (OnePositionAfterConnect > TimeSpan.Zero && _connectSample is { } old && _t - _connectedAt < OnePositionAfterConnect + StatusLagsBy) {
+                    (s, atHome) = (old, _homeAtConnect ?? atHome);
+                }
                 return new TelescopeInfo {
                     Connected = true,
                     SiderealTime = AraLstDeg / 15.0,
@@ -1003,7 +1020,7 @@ namespace OpenAstroAra.Test.PolarAlign {
                     Slewing = (DaemonCacheLags && _everMoved) || (!SlewingReadFails && !_slewReadsThrow && ReportedSlewingLocked(s)),
                     SideOfPier = PierSource is PierSideSource.Unknown or PierSideSource.Error ? PierSide.pierUnknown : s.Side,
                     AtPark = _atPark,
-                    AtHome = ReportedAtHomeLocked() && !HomeNotSeenYetLocked(),
+                    AtHome = atHome,
                     CanFindHome = CanFindHome,
                     CanPark = true,
                     CanSlew = true,
@@ -1013,6 +1030,7 @@ namespace OpenAstroAra.Test.PolarAlign {
                     AlignmentMode = AlignmentMode.GermanPolar,
                     SiteLatitude = LatitudeDeg,
                     SiteLongitude = LongitudeDeg,
+                    Coordinates = _daemonCacheLost ? null! : new Coordinates(s.RaDeg, s.DecDeg, Epoch.JNOW, Coordinates.RAType.Degrees).FoldedOverPole(),
                     RightAscension = s.RaDeg / 15.0,
                     Declination = s.DecDeg,
                     EquatorialSystem = Epoch.JNOW,
@@ -1565,7 +1583,7 @@ namespace OpenAstroAra.Test.PolarAlign {
                     _connected = true;
                     if (LinkBackIsANewSession) {
                         _sessionEpoch++;
-                        (_connectedAt, _sample) = (_t, null);
+                        (_connectedAt, _sample, _connectSample, _homeAtConnect) = (_t, null, null, null);
                     }
                 }
                 ExpireLeasesLocked();
@@ -1754,6 +1772,9 @@ namespace OpenAstroAra.Test.PolarAlign {
         }
 
         private bool ReportedAtHomeLocked() {
+            if (ServesConnectPositionLocked() && _homeAtConnect is { } then) {
+                return then;
+            }
             if (TrulyMovingLocked()) {
                 return false;
             }

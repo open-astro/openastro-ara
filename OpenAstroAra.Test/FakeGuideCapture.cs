@@ -221,8 +221,12 @@ namespace OpenAstroAra.Test {
             return CaptureBusy is { } message ? Task.FromException(new InvalidOperationException(message)) : Task.CompletedTask;
         }
 
+        /// <summary>Called when a capture asks for the loop to stop: a start that has its checks behind it takes the camera here.</summary>
+        public Action? OnStopLoop { get; set; }
+
         public Task<bool> StopLoopForCaptureAsync(TimeSpan timeout, CancellationToken ct) {
             Interlocked.Increment(ref _loopStopCalls);
+            OnStopLoop?.Invoke();
             return Task.FromResult(LoopStops);
         }
 

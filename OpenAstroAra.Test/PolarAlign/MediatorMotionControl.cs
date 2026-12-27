@@ -52,7 +52,7 @@ namespace OpenAstroAra.Test.PolarAlign {
         /// <summary>A mediator does not say when it connected.</summary>
         public TimeSpan? ConnectedFor => null;
 
-        public Task<bool?> ReadAtHomeNowAsync(CancellationToken ct) => Task.FromResult<bool?>(null);
+        public Task<bool?> ReadAtHomeNowAsync(CancellationToken ct) => Task.FromResult(mount.GetInfo()?.AtHome);
 
         public Task<MountReading?> ReadNowAsync(CancellationToken ct) {
             var pos = mount.GetCurrentPosition();
