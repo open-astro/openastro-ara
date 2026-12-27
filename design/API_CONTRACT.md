@@ -2821,7 +2821,7 @@ The push applies the same limits to values already saved: a bad value is left ou
 
 **Usual Resume:** the mount is in use and the plan has no target (or the run left it), or the mount is in use and the target is below the horizon limit: the §38.10 Resume goes on unchanged, and the trigger is asked again before the first frame.
 
-**Pause during a resume refinement** (this recovery, and the §38.10 re-center and refocus in general): the run is `running` with its gate shut, so the Pause used to be dropped when the refinement opened the gate. Now it is kept, a user's Pause and a daemon pause (a safety reaction, Stop Mount) alike: the refinement finishes (the mount completes its slew and plate solve), then the state is `paused` with `sequence.paused` and the description `Paused`, the gate stays shut, and the paused target is kept for the next Resume. A Resume that arrives after that Pause and before the refinement ends cancels the Pause.
+**Pause during a resume refinement** (this recovery, and the §38.10 re-center and refocus in general): the run is `running` with its gate shut, so the Pause used to be dropped when the refinement opened the gate. Now it is kept, a user's Pause and a daemon pause (a safety reaction, Stop Mount) alike: the refinement finishes (the mount completes its slew and plate solve), then the state is `paused` with `sequence.paused` and the description `Paused`, the gate stays shut, and the paused target is kept for the next Resume. A Resume that arrives after that Pause and before the refinement ends cancels the Pause. *(A Stop Mount no longer lets the refinement finish: see the 2026-12-27 entry on Stop Mount, #2067.)*
 
 Server-internal: after a pause that a trigger armed without waiting inside itself (only the flip trigger does), the sequential strategy asks the container's triggers again before the item, so after Resume the owed flip runs, or holds the run again, before any frame; `IMeridianFlipTrigger` gains `FlipOwed`, `ParkedByFailedFlip` and `MeridianPause`.
 
@@ -3625,3 +3625,24 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Services/PolarAlignService.MountWait.cs`, `Services/PolarAlignService.StopCheck.cs` (`WatchUntilStillAsync`), `Services/IMountMotionControl.cs` (`ConnectedFor`), `Services/TelescopeService.cs`; client `lib/widgets/imaging/polar_flow.dart` (`polarFlowLine`).
 
 **Related:** #2067, ADR 0024 rule 5, ADR 0003 rule 2, the 2026-12-15 entry on the stop of a turn; tests `PolarAlignServiceTest` (`PolarAlignServiceTest.MountWait.cs`), `TelescopeOwedStopTest.ConnectedFor_counts_from_the_newest_connect_and_is_null_without_a_mount`, client `test/both_looks/polar_waits_for_mount_test.dart`.
+
+---
+
+## 2026-12-27 — Stop Mount pauses the plan before the mount has answered, and Ara waits for the person (#2067)
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/telescope/abort`, `POST /api/v1/sequences/{id}/resume`, the unattended shutdown and the automatic resumes. No new route, field or event; `openapi.yaml` does not change.
+
+**Decision:**
+- `abort` counts the stop, sends it and pauses the active runs at once. The answer still waits for the mount, and still says when the stop failed. Before, the runs were paused after the mount had answered. A GoTo of a plan that begins between the count and the pause is dropped.
+- A stop while Resume brings the mount back, re-centers or refocuses ends that. After a person's stop the run is `paused` and a new Resume starts again with the re-center. After a stop that a reaction of the daemon sent, the run is held for the person as before (`paused_awaiting_user`), and the unattended shutdown counts.
+- After a person's stop nothing counts down to a park: a countdown that runs ends, and a stop in the GoTo back to the target after a failed flip starts none.
+- The automatic resume after bad weather and the recovery of a lost guide star do not take a run on after a person's stop. They do not unpark, slew, park or guide it. The automatic resume posts the notification "Safe again — the plan stays paused".
+- A person's stop is one with the reason `user_request`, `emergency_stop`, `pad_stop` or `find_home`, or with no known reason.
+
+**Reasoning:** on a slow mount the answer to the stop takes a second. In that time Resume sent its next GoTo by itself, and the run read `paused` while the mount slewed.
+
+**Compatibility:** no change for a client. It can see `sequence.paused` before the answer to `abort`.
+
+**Spec ref:** `Services/MountStopHandler.cs`, `Services/MountStopWatch.cs`, `Services/SequencerService.cs` (`HoldRunsAfterMountStopAsync`), `Services/SequencerService.ResumeRefinement.cs`, `Services/TargetRecenter.cs`, `Services/SafetyReactionService.cs`, `Services/GuiderService.StarLostRecovery.cs`.
+
+**Related:** #2067, #2107; tests `StopMountAndTheRunTest`, `MountStopHandlerTest`, `TargetRecenterTest`, `DomeInBadWeatherEndToEndTest`, `GuiderStarLostWatchTest`.
