@@ -173,7 +173,7 @@ void main() {
     await c.read(liveViewFrameProvider.notifier).start(exposureSec: 1.0);
     final s = c.read(liveViewFrameProvider);
     expect(s.active, isFalse);
-    expect(s.error, contains('boom'));
+    expect(s.error, isA<StateError>().having((e) => e.message, 'message', 'boom'));
     expect(client.calls, contains('close'));
   });
 

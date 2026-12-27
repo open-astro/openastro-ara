@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../state/equipment/camera_state.dart';
 import '../../state/imaging/exposure_activity_state.dart';
+import '../../state/simple_plan_frame_state.dart' show lightFrameEndProvider;
 import '../../theme/ara_colors.dart';
 import '../adaptive_controls.dart';
 
@@ -16,6 +18,8 @@ import '../adaptive_controls.dart';
 /// this client started; the tab hides it while its own Take One card is up. Counts elapsed / total with a bar, then switches
 /// to "Downloading" once the shutter should have closed, and leaves the
 /// screen when the daemon reports the pixels landed. Hidden when idle.
+/// After a lost link nobody knows when the exposure began: a light frame then
+/// goes by the camera's own progress, and one with none shows only its length.
 class ExposureTimerBanner extends ConsumerStatefulWidget {
   const ExposureTimerBanner({super.key});
 
@@ -53,7 +57,16 @@ class _ExposureTimerBannerState extends ConsumerState<ExposureTimerBanner> {
     if (activity == null) return const SizedBox.shrink();
     final now = clock.now();
     final l10n = context.l10n;
-    final downloading = activity.isDownloading(now);
+    final total = activity.exposure;
+    final known = activity.kind == 'light'
+        ? ref.watch(lightFrameEndProvider(total.inMilliseconds / 1000))
+        : null;
+    final end =
+        known ?? (activity.replayed ? null : activity.startedAt.add(total));
+    final left = end?.difference(now);
+    final downloading = left == null
+        ? ref.watch(cameraStatusProvider).value?.runtimeState == 'downloading'
+        : left <= Duration.zero;
     final subject = activity.filterName == null
         ? activity.kindLabel(l10n)
         : '${activity.kindLabel(l10n)} · ${activity.filterName}';
@@ -96,7 +109,13 @@ class _ExposureTimerBannerState extends ConsumerState<ExposureTimerBanner> {
               ),
               const SizedBox(width: 12),
               Text(
-                formatExposureClock(l10n, activity.elapsed(now), activity.exposure),
+                left == null
+                    ? formatRemaining(l10n, total)
+                    : formatExposureClock(
+                        l10n,
+                        left > total ? Duration.zero : total - left,
+                        total,
+                      ),
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
@@ -108,14 +127,12 @@ class _ExposureTimerBannerState extends ConsumerState<ExposureTimerBanner> {
           // The question a user actually has mid-sub: how long is left.
           // Reads from the same clock as the bar; "Reading out" once the
           // shutter should have closed.
-          Padding(
+          if (downloading || left != null) Padding(
             padding: const EdgeInsets.only(top: 2),
             child: Text(
               downloading
                   ? l10n.exposureReadingOut
-                  : l10n.guideAssistantLeft(
-                      formatRemaining(l10n, activity.remaining(now)),
-                    ),
+                  : l10n.guideAssistantLeft(formatRemaining(l10n, left!)),
               style: const TextStyle(
                 fontSize: 12,
                 color: AraColors.textSecondary,
@@ -129,7 +146,9 @@ class _ExposureTimerBannerState extends ConsumerState<ExposureTimerBanner> {
             child: LinearProgressIndicator(
               // Indeterminate while the daemon reads the sensor out — the
               // download has no known length.
-              value: downloading ? null : activity.progress(now),
+              value: downloading || left == null
+                  ? null
+                  : (1 - left.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0),
               minHeight: 5,
               backgroundColor: AraColors.bgPrimary,
             ),

@@ -9,10 +9,12 @@ import 'package:openastroara/models/sequence/nina_dom.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/state/sequencer/sequence_editor_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+import 'package:openastroara/theme/ara_theme.dart';
 import 'package:openastroara/widgets/sequencer/sequence_editor_tree.dart';
 import 'package:openastroara/widgets/sequencer/sequence_field_editor.dart';
 import 'package:openastroara/widgets/sequencer/sequencer_toolbar.dart';
 
+import '../../screens/simple/selection_tint_contrast.dart' show contrastRatio;
 import 'toolbar_surface.dart';
 
 /// The planner's "Narrowband · Ha / OIII" run for one target.
@@ -69,6 +71,7 @@ Future<ProviderContainer> _pump(
         locale: locale,
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
+        theme: araTheme,
         home: Scaffold(body: child),
       ),
     ),
@@ -160,6 +163,17 @@ void main() {
         reason: 'the rest of the run is untouched',
       );
       expect(find.text('Deleted OIII Imaging'), findsOneWidget);
+      final undo = tester.widget<TextButton>(
+        find.widgetWithText(TextButton, 'Undo'),
+      );
+      final under = Color.alphaBlend(
+        undo.style!.backgroundColor!.resolve({})!,
+        Theme.of(tester.element(find.byType(SnackBar))).colorScheme.inverseSurface,
+      );
+      expect(
+        contrastRatio(undo.style!.foregroundColor!.resolve({})!, under),
+        greaterThanOrEqualTo(4.5),
+      );
 
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();

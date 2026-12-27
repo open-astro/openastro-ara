@@ -122,10 +122,13 @@ class _GuideFocusCardState extends ConsumerState<GuideFocusCard> {
           for (final e in _exposures)
             ButtonSegment(value: e, label: Text('${e.round()} s')), // l10n-ok
         ],
-        selected: {?_exposureSec},
+        // What runs, also when this page did not start it.
+        selected: {
+          ?(active ? _exposures.where((e) => e == status.exposureSec).firstOrNull : _exposureSec),
+        },
         emptySelectionAllowed: true,
         showSelectedIcon: false,
-        style: const ButtonStyle(visualDensity: VisualDensity.compact),
+        style: kLockedPickStyle,
         onSelectionChanged: active ? null : (s) => setState(() => _exposureSec = s.isEmpty ? null : s.first),
       ),
       child: FitColumn(

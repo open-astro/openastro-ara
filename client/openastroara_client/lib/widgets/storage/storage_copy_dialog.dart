@@ -132,6 +132,10 @@ class _CopyDialogState extends ConsumerState<_CopyDialog> {
   bool _busy = false;
   String? _error;
 
+  /// Whether the copy goes to the server's own disk; null until the disk list
+  /// says it. Kept: the list may be out when the copy ends.
+  bool? _toInternal;
+
   /// Set once this dialog started a copy, so its result stays on screen.
   bool _started = false;
 
@@ -336,13 +340,13 @@ class _CopyDialogState extends ConsumerState<_CopyDialog> {
 
   Widget _progress(StorageCopyStatus s) {
     final theme = Theme.of(context);
+    final devices = ref.watch(storageDevicesProvider);
+    final target =
+        devices.value?.where((d) => d.uuid == s.targetUuid).firstOrNull;
+    if (target != null) _toInternal = target.isInternal;
     if (s.isFinished) {
-      final toInternal = ref
-              .watch(storageDevicesProvider)
-              .asData
-              ?.value
-              .any((d) => d.isInternal && d.uuid == s.targetUuid) ??
-          false;
+      // Not known yet: no word of unplugging.
+      final toInternal = _toInternal ?? devices.isLoading;
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,

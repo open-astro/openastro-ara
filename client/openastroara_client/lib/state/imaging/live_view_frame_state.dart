@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/server.dart';
 import '../../services/live_view_api.dart';
+import '../app_locale_state.dart';
 import '../saved_server_state.dart';
 import 'live_view_state.dart';
 
@@ -17,7 +18,9 @@ class LiveFrameState {
   final int seq;
   final int session;
   final bool active;
-  final String? error;
+
+  /// What went wrong; a page words it with `failureReason`.
+  final Object? error;
 
   const LiveFrameState({
     this.jpeg,
@@ -37,7 +40,7 @@ class LiveFrameState {
     int? seq,
     int? session,
     bool? active,
-    String? error,
+    Object? error,
     bool clearError = false,
     bool clearJpeg = false,
   }) =>
@@ -144,7 +147,9 @@ class LiveViewFrameNotifier extends Notifier<LiveFrameState> {
   }) async {
     final server = _activeServer();
     if (server == null) {
-      state = const LiveFrameState(error: 'Not connected to a server.');
+      state = LiveFrameState(
+        error: StateError(l10nFor(ref.read(appLocaleProvider)).shellRigNotConnected),
+      );
       return;
     }
     // Wait for a prior session's stop to reach the server before we POST start,
@@ -168,7 +173,7 @@ class LiveViewFrameNotifier extends Notifier<LiveFrameState> {
       if (_api != api) return;
       _api = null;
       api.close();
-      state = LiveFrameState(error: _describe(e));
+      state = LiveFrameState(error: e);
       return;
     }
     if (_api != api) return; // superseded during the await
@@ -231,23 +236,13 @@ class LiveViewFrameNotifier extends Notifier<LiveFrameState> {
       } catch (e) {
         if (_api != api || !state.active) return;
         _consecutiveErrors++;
-        state = state.copyWith(error: _describe(e));
+        state = state.copyWith(error: e);
       }
       // Re-arm only while still live (stop() nulls _api and flips active).
       if (state.active && _api != null) {
         _scheduleNext();
       }
     });
-  }
-
-  /// A short, user-facing message — never the multi-line DioException dump.
-  static String _describe(Object e) {
-    if (e is DioException) {
-      final code = e.response?.statusCode;
-      if (code != null) return 'server returned $code';
-      return e.message ?? 'network error';
-    }
-    return e.toString();
   }
 }
 

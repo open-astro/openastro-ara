@@ -1007,7 +1007,10 @@ void _deleteSelectedItem(
     content: Text(context.l10n.sequencerDeleted(label)),
     // The default action colour is near-white on the light snackbar.
     action: SnackBarAction(
-        label: context.l10n.stepUndo, textColor: AraColors.accentInfo, onPressed: notifier.undo),
+        label: context.l10n.stepUndo,
+        backgroundColor: AraColors.buttonPrimary,
+        textColor: AraColors.selectionFg,
+        onPressed: notifier.undo),
   ));
 }
 

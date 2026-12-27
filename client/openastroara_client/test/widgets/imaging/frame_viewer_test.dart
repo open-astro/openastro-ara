@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,7 +51,7 @@ void main() {
         ['Nenhum quadro ainda', 'Use Fazer um quadro para capturar ou inicie uma sequência na aba Sequência'],
       ),
       (const LiveFrameState(active: true), ['Iniciando o Live View…', 'AO VIVO']),
-      (LiveFrameState(active: true, jpeg: bytes, error: 'x'), ['AO VIVO', 'Live View: x']),
+      (LiveFrameState(active: true, jpeg: bytes, error: 'x'), ['AO VIVO', 'Live View: Não foi possível fazer isso.']),
     ]) {
       await t.pumpWidget(ProviderScope(
         overrides: [
@@ -68,6 +69,29 @@ void main() {
       expect(wordsIn(t, find.byType(FrameViewer)), says);
       await t.pumpWidget(const SizedBox());
     }
+  });
+
+  testWidgets("Live View over the picture says the rig's own reason, not a status code", (t) async {
+    final options = RequestOptions(path: '/frame');
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        liveViewFrameProvider.overrideWith(() => _Live(LiveFrameState(
+              active: true,
+              error: DioException(
+                requestOptions: options,
+                type: DioExceptionType.badResponse,
+                response: Response(
+                  requestOptions: options,
+                  statusCode: 409,
+                  data: {'detail': 'The camera is not connected.'},
+                ),
+              ),
+            ))),
+      ],
+      child: const MaterialApp(home: Scaffold(body: FrameViewer())),
+    ));
+    expect(find.text('Live View: The camera is not connected.'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
   });
 
   testWidgets('a frame at fit re-fits when the window grows or shrinks', (t) async {
