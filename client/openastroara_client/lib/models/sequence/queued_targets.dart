@@ -1,4 +1,5 @@
 import '../../util/input_coordinates.dart';
+import 'camera_turns.dart' show hasFramingAngle;
 import 'condition_catalog.dart';
 import 'imaging_run_body.dart';
 import 'instruction_catalog.dart';
@@ -12,6 +13,7 @@ class QueuedBlock {
     this.raDeg = 0,
     this.decDeg = 0,
     this.positionAngleDeg,
+    this.angleChosen = true,
     this.gain,
     this.steps = const [],
     this.flatsAfter = false,
@@ -26,6 +28,9 @@ class QueuedBlock {
   final double raDeg;
   final double decDeg;
   final double? positionAngleDeg;
+
+  /// False: that angle is a 0° nobody chose ([hasFramingAngle]).
+  final bool angleChosen;
 
   /// Null: the profile's default.
   final int? gain;
@@ -78,16 +83,17 @@ QueuedBlock? _blockOf(Map<String, dynamic> block) {
   final gains = <int>[];
   _frameRows(children, null, rows, gains);
   if (at == null || rows.isEmpty) return null;
-  final turn = children
-      .where((c) => c[r'$type'] == centerAndRotateType)
-      .map((c) => c['PositionAngle'])
-      .whereType<num>()
+  final goTo = children
+      .where(
+        (c) => c[r'$type'] == centerAndRotateType && c['PositionAngle'] is num,
+      )
       .firstOrNull;
   return QueuedBlock(
     name: name,
     raDeg: at.raDeg,
     decDeg: at.decDeg,
-    positionAngleDeg: turn?.toDouble(),
+    positionAngleDeg: (goTo?['PositionAngle'] as num?)?.toDouble(),
+    angleChosen: goTo == null || hasFramingAngle(goTo),
     gain: gains.isEmpty || gains.first < 0 ? null : gains.first,
     steps: rows,
     guide: children.any(

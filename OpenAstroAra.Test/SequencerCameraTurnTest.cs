@@ -146,6 +146,24 @@ namespace OpenAstroAra.Test {
                 "M 31: the camera is 32.4° off the angle in the plan. Turn it by hand, then press Resume.")));
         }
 
+        [TestCase(false)]
+        [TestCase(true)] // and a readout that cannot be asked keeps the question
+        public async Task An_earlier_readout_is_forgotten_when_the_run_asks(bool stuck) {
+            using var rig = new Rig();
+            var forget = rig.Readout.Setup(r => r.Forget());
+            if (stuck) {
+                forget.Throws(new InvalidOperationException("stuck"));
+            }
+
+            Assert.That(await rig.UntilAsked(), Is.Not.Null);
+            for (var i = 0; i < 100 && rig.Paused.IsEmpty; i++) {
+                await Task.Delay(10);
+            }
+
+            Assert.That(rig.Paused, Is.Not.Empty);
+            rig.Readout.Verify(r => r.Forget(), Times.Once);
+        }
+
         [Test]
         public async Task Keeping_the_cameras_angle_goes_on_and_is_not_asked_again() {
             using var rig = new Rig();

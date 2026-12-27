@@ -3510,6 +3510,8 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - Resume stops a readout that runs, centers again and looks again. It asks again while the angle is still off.
 - Resume with `keep_camera_angle: true` images this target at the angle the camera has, and the run does not ask for it again, also not after a flip. Without a `camera_turn` it answers 409 `camera-turn-not-asked` and changes nothing.
 - The panels of a mosaic ask once. Center Only does not ask. A Center and Rotate that takes its angle from its target, where the angle is 0° (NINA's value when nobody set one), does not ask either.
+- `CenterAndRotate` steps gain an optional `AngleChosen`. Simple Mode writes `false` on a target that was framed with the angle left at 0°: the step goes to the framing centre, a rotator still turns to 0°, and nobody is asked. Any other angle asks, whatever `AngleChosen` says. Absent means chosen. A mosaic never has it, because its panels only fit together at the angle they were drawn at.
+- When the run asks, the by-hand readout forgets what it measured before, so `GET /api/v1/rotation-assist/state` has no result of an earlier target or night.
 
 **Reasoning:** before, the run centered and imaged at whatever angle the camera had, and said nothing.
 

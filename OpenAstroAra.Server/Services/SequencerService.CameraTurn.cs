@@ -43,6 +43,20 @@ public sealed partial class SequencerService {
         }
     }
 
+    /// <summary>The app opens the readout for this question: it must not say "on target" from an earlier target or night.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "An old reading on the screen must not fail the pause: logged. Log-and-recover boundary.")]
+    private void ForgetTheLastRotationReadout(Guid id) {
+        try {
+            _rotationAssistResolver?.Invoke()?.Forget();
+        } catch (Exception ex) {
+            LogRotationReadoutNotForgotten(ex, id);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Sequence {SequenceId} asks for the camera to be turned; the last rotation readout is still shown")]
+    private partial void LogRotationReadoutNotForgotten(Exception ex, Guid sequenceId);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Resume of sequence {SequenceId}: the rotation readout did not stop; going on")]
     private partial void LogRotationReadoutNotStopped(Exception ex, Guid sequenceId);
 }

@@ -93,6 +93,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
             }
         }
 
+        /// <summary>Not a NINA field: false on a target that Simple Mode framed without touching the angle, so that a
+        /// <see cref="PositionAngle"/> of 0° is where the dial stands and not what somebody asked for. Null = chosen.</summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public bool? AngleChosen { get; set; }
+
         public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
             if (centeringExecutor is null) {
                 // Prototype-only construction (no executor wired into the run engine) —
@@ -123,8 +128,8 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
         }
 
         /// <summary>NINA writes 0° on every Center and Rotate that takes the angle of its target, and its target has 0° until
-        /// somebody turns the frame. So an inherited 0° is an angle nobody chose; Ara's own plans never inherit it.</summary>
-        private bool HasFramingAngle => !Inherited || PositionAngle != 0;
+        /// somebody turns the frame. So an inherited 0° is an angle nobody chose, as is one that Simple Mode marks so.</summary>
+        private bool HasFramingAngle => PositionAngle != 0 || !(Inherited || AngleChosen == false);
 
         /// <summary>The rig has a rotator that should be there: not one the user disconnected.</summary>
         private bool RotatorIsMissing() =>
@@ -179,6 +184,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Platesolving {
                 // (the [JsonProperty] setter would overwrite the ctor's instance), so don't NPE.
                 Coordinates = Coordinates?.Clone() ?? new InputCoordinates(),
                 PositionAngle = PositionAngle,
+                AngleChosen = AngleChosen,
             };
         }
     }
