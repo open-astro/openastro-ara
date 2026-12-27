@@ -18,6 +18,7 @@ using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
+using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Sequencer.Trigger.MeridianFlip;
 using OpenAstroAra.Server.Contracts;
@@ -239,6 +240,34 @@ namespace OpenAstroAra.Test {
                 "a target 3 h east of the meridian is not in the flip window");
             Assert.That(trigger.LatestFlipTime, Is.GreaterThan(DateTime.Now + TimeSpan.FromHours(2.9)),
                 "the trigger projects the flip ~3 h out from the served time-to-flip");
+        }
+
+        // #1134 — a target the trigger saw on the west side before the meridian. The flip waits for the user's own window,
+        // however late that is, and a run held past the window still gets its flip.
+        [TestCase(5, 10, 3, false)]
+        [TestCase(5, 10, 150, true)]
+        [TestCase(90, 100, 5, false)]
+        [TestCase(90, 100, 80, false)]
+        [TestCase(90, 100, 95, true)]
+        [TestCase(90, 100, 240, true)]
+        public void A_flip_waits_for_its_window_however_late_the_window_is(double minutesAfter, double maxMinutesAfter, double minutesPastMeridian, bool flips) {
+            using var profile = ProfileWith(true, maxMinutesAfter);
+            profile.MeridianFlipSettings.MinutesAfterMeridian = minutesAfter;
+            var target = JNowAt(LstHours());
+            var minutes = -10.0;
+            var mount = new Mock<ITelescopeMediator>();
+            mount.Setup(m => m.GetInfo()).Returns(() => {
+                var (lst, toFlip) = TelescopeService.MeridianBookkeeping(target, PierSide.pierWest, profile.MeridianFlipSettings, Longitude, At.AddMinutes(minutes));
+                return new TelescopeInfo { Connected = true, TrackingEnabled = true, SideOfPier = PierSide.pierWest, Coordinates = target, SiderealTime = lst, TimeToMeridianFlip = toFlip };
+            });
+            var profileService = new Mock<OpenAstroAra.Profile.Interfaces.IProfileService>();
+            profileService.SetupGet(p => p.ActiveProfile).Returns(profile);
+            var trigger = new MeridianFlipTrigger(profileService.Object, mount.Object, Mock.Of<IMeridianFlipExecutor>());
+            Assert.That(trigger.ShouldTrigger(null, null), Is.False, "before the meridian");
+
+            minutes = minutesPastMeridian;
+
+            Assert.That(trigger.ShouldTrigger(null, null), Is.EqualTo(flips));
         }
     }
 }

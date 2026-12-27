@@ -115,7 +115,9 @@ namespace OpenAstroAra.Test {
         }
 
         private MeridianFlipExecutor CreateSUT() =>
-            new(profileService.Object, telescope.Object, guider.Object, centering.Object, dome.Object, domeFollower.Object);
+            new(profileService.Object, telescope.Object, guider.Object, centering.Object, dome.Object, domeFollower.Object) {
+                PierSideLooks = 0, // these mounts answer one side for good
+            };
 
         // ─── §58.9 harness — the safety-collaborator overload with test-speed timing knobs ───
 
@@ -199,6 +201,7 @@ namespace OpenAstroAra.Test {
                 ReconnectPollInterval = TimeSpan.FromMilliseconds(10),
                 ReconnectWait = TimeSpan.FromMilliseconds(60),
                 FirstFlipConfirmWait = TimeSpan.FromMilliseconds(30),
+                PierSidePollInterval = TimeSpan.FromMilliseconds(2),
             };
 
         private static IProgress<ApplicationStatus> Progress => new Progress<ApplicationStatus>();
@@ -710,6 +713,26 @@ namespace OpenAstroAra.Test {
             var relaxed = CreateSafetySUT();
             var okRelaxed = await relaxed.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
             Assert.That(okRelaxed, Is.True, "safety OFF → misreporting drivers keep working");
+        }
+
+        // #1134 — what the mount answers at the looks after the slew; the last answer stays. The mount was on the east side.
+        [TestCase(false, PierSide.pierEast, PierSide.pierUnknown, PierSide.pierEast)]
+        [TestCase(false, PierSide.pierEast, PierSide.pierUnknown)]
+        [TestCase(false, PierSide.pierUnknown, PierSide.pierEast)]
+        [TestCase(true, PierSide.pierEast, PierSide.pierUnknown, PierSide.pierWest)]
+        public async Task A_lost_pier_side_read_after_the_slew_clears_no_doubt(bool flipped, params PierSide[] answers) {
+            SetupProfile(recenter: false);
+            SetupSafety(Safety());
+            var slewed = false;
+            var look = 0;
+            telescope.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo {
+                Connected = true, TrackingEnabled = true, RightAscension = 5, Declination = 20,
+                SideOfPier = slewed ? answers[Math.Min(look++, answers.Length - 1)] : PierSide.pierEast,
+            });
+            telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
+                .Callback(() => slewed = true).ReturnsAsync(true);
+
+            Assert.That(await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.EqualTo(flipped));
         }
 
         // ─── §58.9 Layer 3 — post-flip verification gate ───
@@ -2111,6 +2134,7 @@ namespace OpenAstroAra.Test {
                 WatchdogSampleInterval = TimeSpan.FromMilliseconds(20), WatchdogStallWindow = TimeSpan.FromMilliseconds(60),
                 WatchdogHardCap = TimeSpan.FromSeconds(30), ReconnectPollInterval = TimeSpan.FromMilliseconds(10),
                 ReconnectWait = TimeSpan.FromMilliseconds(60), FirstFlipConfirmWait = TimeSpan.FromMilliseconds(30),
+                PierSidePollInterval = TimeSpan.FromMilliseconds(2),
             };
 
             var flipped = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);

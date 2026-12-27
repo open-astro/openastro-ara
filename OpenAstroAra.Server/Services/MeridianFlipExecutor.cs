@@ -90,6 +90,10 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     internal TimeSpan WatchdogHardCap { get; set; } = TimeSpan.FromMinutes(5);
     internal TimeSpan ReconnectPollInterval { get; set; } = TimeSpan.FromSeconds(2);
     internal TimeSpan ReconnectWait { get; set; } = TimeSpan.FromSeconds(30);
+    // #1134 — a driver may go on answering the old pier side for some seconds after the slew (it serves its last poll):
+    // how many times, and how far apart, the check after the slew looks again before it says that the mount did not flip.
+    internal int PierSideLooks { get; set; } = 15;
+    internal TimeSpan PierSidePollInterval { get; set; } = TimeSpan.FromSeconds(1);
     // #1589 — how long Resume's go-to waits for the guider to stop before it moves the mount anyway: the
     // same bound as every other go-to's guider stop (TelescopeService.StopGuidingBeforeMoveTimeout).
     internal TimeSpan StopGuidingBeforeMoveTimeout { get; set; } = TimeSpan.FromSeconds(3);
@@ -585,7 +589,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
         // §58.5 (#1589) — check the pier side as soon as the slew returns (the mediator refreshes its
         // cache before it returns), before anything re-centres, re-focuses or guides the mount.
-        var pierSide = await VerifySideOfPier(pierSideBeforeFlip, useSideOfPier, safety);
+        var pierSide = await VerifySideOfPier(pierSideBeforeFlip, useSideOfPier, safety, progress, token);
 
         // Post-flip-slew settle — let the mount mechanically settle before the recenter plate-solve. Distinct
         // from the final settle in the main body (which waits for guiding to re-converge); both use SettleTime.
@@ -971,7 +975,11 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
     // §58.5 — verify the flip via side-of-pier by comparing the pier side read right after the flip slew
     // against the snapshot taken before it. An unknown pier side (before or after) can't verify anything and
-    // only warns. An unchanged KNOWN pier side means the mount likely didn't actually flip: with the §58.9
+    // only warns. An answer after the slew that is not a changed side is read again for a short time first (#1134): the
+    // mount service reads the mount every 2 s and a driver answers from its own last poll, so the first answer can be older
+    // than the slew's end. A look that gives no side (a lost read, a link that is down) proves nothing and clears no doubt:
+    // the last side that was read decides.
+    // One that stays unchanged means the mount likely didn't actually flip: with the §58.9
     // safety layers ON this is the Layer-2 HARD fail, before anything re-centres or guides the mount; with
     // them off the user is warned at once and the flip continues.
     // #1589 — a mount whose driver misreports the pier side is what "Use telescope side of pier" is for
@@ -979,12 +987,20 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     // the user said this mount's pier side cannot be trusted, and the trigger already flipped by time alone.
     // NINA has no after-flip pier-side check, so this is its behaviour; the flight check and the watchdog stay.
     // useSideOfPier is the switch as it was when the flip started.
-    private async Task<PierSideCheck> VerifySideOfPier(PierSide pierSideBeforeFlip, bool useSideOfPier, SafetyPoliciesDto? safety) {
+    private async Task<PierSideCheck> VerifySideOfPier(PierSide pierSideBeforeFlip, bool useSideOfPier, SafetyPoliciesDto? safety,
+            IProgress<ApplicationStatus> progress, CancellationToken token) {
         if (!useSideOfPier) {
             Logger.Info("Meridian Flip - \"Use telescope side of pier\" is off for this profile; not checking the pier side after the flip slew.");
             return PierSideCheck.NotUsed;
         }
         var sideOfPier = telescopeMediator.GetInfo().SideOfPier;
+        for (var look = 0; look < PierSideLooks && pierSideBeforeFlip != PierSide.pierUnknown
+                && (sideOfPier == pierSideBeforeFlip || sideOfPier == PierSide.pierUnknown); look++) {
+            progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = "Checking the pier side" });
+            await Task.Delay(PierSidePollInterval, token);
+            var seen = telescopeMediator.GetInfo().SideOfPier;
+            sideOfPier = seen == PierSide.pierUnknown ? sideOfPier : seen;
+        }
         if (sideOfPier == PierSide.pierUnknown || pierSideBeforeFlip == PierSide.pierUnknown) {
             Logger.Warning("Meridian Flip - The mount reports an unknown pier side; cannot verify the flip via side-of-pier. Continuing.");
             return PierSideCheck.Unknown;
