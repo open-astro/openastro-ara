@@ -19,6 +19,7 @@ using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -116,6 +117,30 @@ public sealed partial class GuiderService {
         await EmitDarkLibraryInvalidationIfCameraChangedAsync(guider, camera, cameraId, ct).ConfigureAwait(false);
         return Accepted("guider.profile.push", idempotencyKey);
     }
+
+    /// <summary>#2321 — the guider does not offer the profile's guide exposure and got the closest one that it does. The profile
+    /// says what is used, so every page and the guide darks go by it, and the person is told.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Runs inside a push that has landed: a profile that cannot be written must not fail the connect. It is logged, and the person is told all the same.")]
+    private void OnGuideExposureReplaced(int askedMs, int usedMs) {
+        try {
+            if (_profileStore is null) {
+                _profileService.ActiveProfile.GuiderSettings.GuideExposureMs = usedMs;
+            } else {
+                // Only the exposure that was sent: one saved since goes out with its own push.
+                _profileStore.UpdatePhd2Settings(now => now.GuideExposureMs == askedMs ? now with { GuideExposureMs = usedMs } : null);
+            }
+        } catch (Exception ex) {
+            LogGuideExposureNotKept(usedMs, ex);
+        }
+        static string Seconds(int ms) => (ms / 1000.0).ToString("0.###", CultureInfo.InvariantCulture);
+        _ = NotifyQuietlyAsync(NotificationSeverity.Warning, "Guide exposure changed",
+            $"The guider has no {Seconds(askedMs)} s guide exposure. Ara uses {Seconds(usedMs)} s.",
+            NotificationConditions.GuideExposureReplaced, new JsonObject { ["asked_ms"] = askedMs, ["used_ms"] = usedMs });
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The guide exposure in use ({UsedMs} ms) could not be kept in the profile")]
+    private partial void LogGuideExposureNotKept(int usedMs, Exception exception);
 
     // #1665 — why the guider does not hold the active profile's guider settings, with the fix. Null when it
     // does, or when that is not known yet (no push or connect has decided). Guarded by _gate.

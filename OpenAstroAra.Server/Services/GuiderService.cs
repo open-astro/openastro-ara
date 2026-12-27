@@ -79,9 +79,8 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 await guider.GetConnectedCameraNameAsync().ConfigureAwait(false) ?? "", @"\[[^\[\]]*\]").Value);
             var size = await guider.GetAlpacaCameraPixelSizeAsync(ep?.Host, ep?.Port, ep?.Device, ct).ConfigureAwait(false);
             // The guider's scale includes its binning; the pixel size is the sensor's, so unbin the scale.
-            // shortcut: a guider that can't say its binning counts as 1x; skip the fill instead if a binned one shows up.
-            var binning = await guider.GetCameraBinningAsync(ct).ConfigureAwait(false) ?? 1;
-            return size > 0 ? (size, scale / binning) : null;
+            // Without the binning the scale says nothing: a binned camera would give half the focal length.
+            return size > 0 && await guider.GetCameraBinningAsync(ct).ConfigureAwait(false) is int binning ? (size, scale / binning) : null;
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             return null; // not connected, or the driver can't say
         }
@@ -290,7 +289,8 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 CalibrationTargetPx: calibration is null ? null : _guider.CalibrationTargetPx,
                 Profiles: _guider.ProfilesSnapshot.Select(p => new GuiderProfileDto(p.Id, p.Name)).ToList(),
                 OutOfStepReason: _outOfStepReason,
-                GuideCameraLost: GuideCameraLostLocked);
+                GuideCameraLost: GuideCameraLostLocked,
+                AfterCameraDrop: AfterCameraDropLocked);
             return Task.FromResult<GuiderDto?>(new GuiderDto("PHD2_Single", "PHD2", ToldStateLocked, runtime,
                 WaitingForDevice: WaitsForGuiderLocked));
         }
@@ -372,6 +372,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             // ensure re-selects (and would otherwise keep) the twin the user asked to delete.
             var connecting = guider;
             guider.BeforeAraProfileEnsureAsync = token => DrainPendingTwinDeletesAsync(connecting, reconnectEquipment: false, token);
+            guider.GuideExposureReplaced = OnGuideExposureReplaced;
             // Observe a mid-session socket drop: PHD2Guider raises PHD2ConnectionLost from its
             // listener's finally when the link dies. Without this, _state would stay Connected
             // forever and RequireConnectedGuider would keep dispatching to a dead guider.
@@ -410,10 +411,12 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             CancelRecoveryLocked(); // the user gave up on the guider — stop recovering it
             DisposeGuiderLocked();
             DropOpenFaultsLocked();
+            ForgetLostGuidingLocked();
             Interlocked.Increment(ref _userDisconnects);
             _bootWait = false;
             SetStateLocked(EquipmentConnectionState.Disconnected);
         }
+        _ = GiveUpLiveViewAsync();
         return Task.FromResult(Accepted("guider.disconnect", idempotencyKey));
     }
 
@@ -427,6 +430,10 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         if (Occupancy?.Invoke()?.Holders(RigHolding.Mount).Contains(RigOccupancy.GuidingStep) == true) {
             throw new RefusalException(RefusalCatalog.AnotherRoutineRunning, $"Guiding can't be started while {RigOccupancy.GuidingStep} is running.",
                 new Dictionary<string, object?> { ["routine"] = RigOccupancy.GuidingStepToken });
+        }
+        // #2321 — and so does a dark build: guiding would take the camera from it.
+        if (DarkBuildRunning) {
+            throw GuideDarksService.Refused("Guiding can't be started", DarksPutBackRunning);
         }
         var accepted = Accepted("guider.start", idempotencyKey);
         // Guide pressed by hand gets the same preparation as a run's Start Guiding: the custody module
@@ -463,21 +470,32 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
     private partial void LogRunNotTold(Exception ex);
 
     public Task<OperationAcceptedDto> StopGuidingAsync(string? idempotencyKey, CancellationToken ct) {
-        var guider = RequireConnectedGuider();
+        // The live view waits for its camera while the guider itself is away: that wait is all there is to stop.
+        var guider = LiveViewWaits ? ConnectedGuiderOrNull() : RequireConnectedGuider();
         var accepted = Accepted("guider.stop", idempotencyKey);
         // StopGuiding acts only while guiding, calibrating or lost: a start still looping or on its star
         // (the routine's first steps), or a paused guider (ALP-5018), was skipped, so Stop and Emergency
         // Stop did nothing. The guider's own Stop (stop_capture) ends those; a guider already idle still
         // reports the refusal (#1156).
         _ = RunAndReportAsync(accepted, async () => {
+            lock (_gate) {
+                ForgetLostGuidingLocked();
+            }
+            // First, so that no restart of the live view can follow this stop.
+            var view = await EndLiveViewWaitAsync().ConfigureAwait(false);
+            if (view == LiveViewStop.Waited || guider is null) {
+                await GiveUpLiveViewAsync().ConfigureAwait(false);
+                return true;
+            }
             if (await guider.StopGuiding(CancellationToken.None).ConfigureAwait(false)) {
                 return true;
             }
-            if (guider.State != PhdAppState.LOOPING && guider.State != PhdAppState.SELECTED
+            if (view != LiveViewStop.Starting && guider.State != PhdAppState.LOOPING && guider.State != PhdAppState.SELECTED
                 && guider.State != PhdAppState.PAUSED) {
                 return false;
             }
             await guider.StopCaptureAsync(CancellationToken.None).ConfigureAwait(false);
+            await GiveUpLiveViewAsync().ConfigureAwait(false);
             return true;
         }, ditherGuider: null);
         return Task.FromResult(accepted);
@@ -742,6 +760,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 // guiding restarts (after the camera is back) before the runs resume, as for a link loss.
                 // Guided or calibrated by hand, with no run: no run needs that guiding back.
                 var guided = hasRun && GuidingOnLocked();
+                NoteCameraDropLocked(guidingByHand: !hasRun && GuidingOnLocked());
                 _loopFrameSinceDrop = null; // each drop counts its own frames, a repeat drop too: earlier ones prove nothing
                 _cameraLostWhy = GuideCameraLoss.Of(e.Reason, _cameraFault is null ? null : _cameraLostWhy);
                 if (_cameraFault is null) {
@@ -831,7 +850,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Notification store faults must never mask the recovery itself (the §58.7 precedent). Log-and-recover boundary.")]
-    private async Task NotifyQuietlyAsync(NotificationSeverity severity, string title, string message, string? condition = null) {
+    private async Task NotifyQuietlyAsync(NotificationSeverity severity, string title, string message, string? condition = null, JsonObject? payload = null) {
         if (_notifications is null) {
             return;
         }
@@ -846,7 +865,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 Read: false,
                 Dismissed: false,
                 DismissedUtc: null,
-                Payload: null,
+                Payload: payload is null ? null : JsonElement.Parse(payload.ToJsonString()),
                 RelatedEntityType: condition is null ? null : NotificationConditions.RelatedEntityType,
                 RelatedEntityId: condition), CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {
@@ -1185,6 +1204,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 return;
             }
             _disposed = true;
+            _liveViewRpc.Dispose();
             _twinDeleteLock.Dispose(); // §63.4 — no drain can start past _disposed
             ResetStarLostRecoveryLocked();
             // Cancel + dispose the in-flight recovery pass (if any). RunRecoveryAsync's finally also
@@ -1198,7 +1218,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             StopPingLoopLocked();
             // Signal any in-flight calibration build to wind down. Its background task observes the
             // token where it can and its finally releases the gate; no new build can start
-            // (BuildDarkLibraryAsync/BuildDefectMapDarksAsync check _disposed at entry).
+            // (a build needs a connected guider).
             _shutdownCts.Cancel();
             _shutdownCts.Dispose();
             DisposeGuiderLocked();

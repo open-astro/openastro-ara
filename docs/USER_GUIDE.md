@@ -149,12 +149,26 @@ in Simple Mode that is under **⋯** in **Settings › Devices**.
 - **Guider** — Ara drives a separate guiding daemon (openastro-guider, a PHD2 fork) over its own
   port. The top-bar Guider button opens its Settings page: connect it from the connection card
   there, and the page's Calibration section builds its **dark library / defect
-  map** — you'll be asked to confirm the scope is covered first, and the build shows live progress —
-  and can also **delete** either artifact (with confirmation). The daemon's own equipment (guide
+  map** and can also **delete** either artifact (with confirmation). The daemon's own equipment (guide
   camera, mount, rotator, Alpaca server) is configured entirely from **Settings → Guider → Guider
   equipment**: refresh the daemon's device choices, discover Alpaca servers on its network, pick
   devices, and **Apply to guider** — no visit to the daemon's web portal is ever needed. If you
   change the guide camera, Ara flags the existing dark library as stale and recommends a rebuild.
+- **Guide darks** — the guide camera's dark library is the same build everywhere: in the Checklist's
+  Guiding step, Rig setup, the setup wizard, Simple's Calibration page and Settings → Guider. Build it
+  once and every page knows it. **Build again** takes them anew at any time. Press **Build guide darks**: Ara asks for the cap on the guide scope
+  (or closes a cover that it can close, and leaves it as it was after), checks that no light gets in, and takes darks for the
+  exposures and the binning that it guides with. **Change** picks another shortest or longest exposure,
+  or 1×1, 2×2 or both, and the time follows your choice. Ara then guides only with what the darks
+  cover. **Stop** keeps the darks that you had; an older guider first finishes the frames of its current
+  exposure. If the link to the guider drops during a build, the guider ends that build by itself. Where
+  Ara can keep a copy of the darks that you had, it puts them back when the guider and its camera are connected again
+  and nothing uses the guide camera. With the packages Ara cannot keep a copy, because the guider runs
+  as another user: it then says that the darks from before may be gone, and asks for a build when they
+  no longer match. When Ara asks for new darks it says why: another camera, gain, temperature, binning or
+  exposure, or darks older than 90 days. For darks that Ara did not build, it cannot know the gain and
+  the temperature, so it asks for a build. Where the guider keeps darks for one binning at a time, you
+  choose one. No plan and no guiding starts during a build.
 - **Dome / flat panel / switches / safety monitor / observing conditions** — each has a panel with
   the controls its capabilities report.
 
@@ -230,6 +244,10 @@ time; with none, you see the drawn stars and objects, and the framing card says 
   start (in Standard: **Rotate camera by hand** beside the framing dial): Ara takes frame after frame and shows how
   many degrees are left to turn by hand, then **Done** checks the angle once more. It never moves the
   mount. Closing it in Simple Mode stops the frames, and so does *Switch look* from either look.
+  The run looks too. When it has centered a target and the camera is off the angle by more than your rotation
+  tolerance, it pauses before the first frame and tells you how many degrees to turn. **Rotate camera** in that message
+  shows the degrees left; **Resume** checks again and goes on. **Use this angle** images this target as the camera is.
+  Plan (in Standard: the Run window) says before the start which targets need the camera turned.
 - **Catalogs** — highlight a whole catalog on the sky: colored rings mark every Messier, Caldwell,
   NGC, or IC object (or a type — galaxies, globular clusters, planetary nebulae, …), brightest
   500 first, sized by magnitude so the showpieces stand out. Toggle several at once; each catalog
@@ -356,7 +374,8 @@ framing/focus loop when you need to point or focus by eye.
   header to collapse the graph to a one-line status. A client that connects while guiding is already
   running gets the guider's last frames (up to 400) drawn straight away. **Tune** opens **Tune Guiding**: RA/Dec
   aggressiveness, minimum move, Dec guide mode, dither pixels, the **guide exposure** (0.5 s is a
-  good start on a harmonic mount) and the **guide camera gain** (percent of the camera's range, 50 %
+  good start on a harmonic mount; the guider has a fixed list of exposures, and for one that is not on it Ara takes the
+  closest one, keeps that in your profile and tells you) and the **guide camera gain** (percent of the camera's range, 50 %
   by default; lower it if guide frames look grainy and stars are hard to find). Apply sends only these runtime-safe values to the guider, so
   guiding keeps running; equipment and optics changes live in **Settings → Guider** and do
   reconnect the guider. **More…** opens **Guider settings** for everything else the guider offers —
@@ -383,8 +402,8 @@ framing/focus loop when you need to point or focus by eye.
   first, because the assistant needs the star to drift uncorrected. Run it on a calm night after polar alignment, and again after you change the
   guide camera, scope or mount.
 - **Starting Polar Align.** Send the mount **Home** first (tube at the pole, counterweights down),
-  then start. Polar Align always starts from Home, where its two short RA turns are safe on any
-  equatorial mount. A mount that can find Home by itself and is not there is refused ("The mount is
+  then start. From Home its two short RA turns are safe on any equatorial mount. With no view of the
+  pole, point the scope at clear sky and start from there: Ara checks the whole turn first. A mount that can find Home by itself and is not there is refused ("The mount is
   not at Home"); a mount that cannot find Home is not asked: set it to its home position yourself.
   Polar Align never slews the mount and never moves its Dec axis with a motor command of its own, as
   NINA's three-point alignment; after **Done** it sends the mount Home with the mount's own Home
@@ -408,9 +427,13 @@ framing/focus loop when you need to point or focus by eye.
   during or after a turn, so a slow, stale or wrong reading cannot end a run. The plate solves say
   what the mount did. When the three frames show the same field (the mount did not turn, or the
   camera looks straight down the RA axis), or a turn the frames show is under 0.3 or over 3 times
-  the turn the motor was told (a slipping clutch, a stalled motor), the run ends and says so; check
-  the mount and start again. A turn that ran a few degrees long because the mount was slow to take
-  its stop still measures.
+  the turn the motor was told (a slipping clutch, a stalled motor), or the Dec axis moved too, the run
+  ends and says so; check the mount and start again. Each turn is judged by the frame after it, so a
+  mount that goes wrong turns once and no more. Started away from Home, a mount that turns the other way
+  is stopped too; start again, and Ara turns it the right way. A turn that ran a few degrees long because the mount was slow to take
+  its stop still measures; away from Home, Ara makes the turns after it shorter, so the scope ends where
+  Ara checked that it is safe. When there is no safe turn left, Ara stops and says so. It cannot take back
+  the last turn: leave some room when you point near a limit.
 - **One button starts Polar Align, one button finishes it.** **Start**: from Home, the RA motor makes
   two 10° turns, never a GoTo, the camera solving a frame at each of the three stops; the circle
   through them is where the mount's axis really points. Then the camera follows your knob moves live,
@@ -422,7 +445,7 @@ framing/focus loop when you need to point or focus by eye.
   mount is at Home with tracking off, ready for you to image; to adjust again, tap **Start**. **Stop**
   works at any moment, also while the mount is on its way Home, and leaves the mount where it is. A
   mount that cannot find Home by itself makes no Home trip: the verify measurement turns it back to
-  where the run started. If the mount refuses Home or does not get there, the run ends, the mount is
+  where the run started. If the mount refuses Home, stands still on the way or does not get there, the run ends, the mount is
   stopped and the card says so: check the mount, send it Home and start again.
 - **Polar Align's camera and frames per point.** Settings › Imaging › Polar align › *Camera* picks
   the camera for both measurements and the live readout: the guide camera (the default) or

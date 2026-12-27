@@ -149,12 +149,18 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             await SetPixelScale().ConfigureAwait(false);
         }
 
+        /// <summary>The command that sets the binning: a refusal of it (<see cref="GuiderRpcException.RpcMethod"/>) is the guider's
+        /// answer to the change; one of <c>set_connected</c> says only that its equipment did not come back.</summary>
+        public const string ProfileSetupSetter = "set_profile_setup";
+
         /// <summary>The Guiding step: set the guide camera's binning (<c>set_profile_setup</c> camera_binning). The guider
         /// takes it only with its equipment disconnected, so it is refused (<see cref="GuiderBusyException"/>) while guiding;
         /// otherwise the equipment is released, the binning written and the equipment reconnected. The next calibration
         /// is made at the new binning. Returns the binning the guider runs at afterwards (null when it cannot say): a
-        /// camera that cannot bin answers 1.</summary>
-        public async Task<int?> SetCameraBinningAsync(int binning, CancellationToken ct) {
+        /// camera that cannot bin answers 1. An answer that did not come, so that the binning is not known, throws with
+        /// <see cref="NoAnswerCode"/>; a refusal throws with the guider's own code.</summary>
+        /// <param name="notifyOnError">false for a try that is made again and again: it posts no notification.</param>
+        public async Task<int?> SetCameraBinningAsync(int binning, CancellationToken ct, bool notifyOnError = true) {
             ArgumentOutOfRangeException.ThrowIfLessThan(binning, 1);
             ct.ThrowIfCancellationRequested();
             if (!Connected) {
@@ -164,17 +170,20 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             if (state == PhdAppState.GUIDING || state == PhdAppState.CALIBRATING || state == PhdAppState.LOSTLOCK || state == PhdAppState.PAUSED) {
                 throw new GuiderBusyException("The guide camera's binning is set with the guider's equipment disconnected: stop guiding first.");
             }
-            await DisconnectPHD2Equipment(ct).ConfigureAwait(false);
-            var response = await SendMessage(new Phd2SetProfileSetup { Parameters = new() { CameraBinning = binning } }).ConfigureAwait(false);
-            var reconnected = await EnsurePHD2EquipmentConnected().ConfigureAwait(false);
-            if (response.error != null) {
-                throw new GuiderRpcException("set_profile_setup", -1, response.error.ToString());
+            var disconnectError = await DisconnectPHD2Equipment(notifyOnError, ct).ConfigureAwait(false);
+            var response = await SendMessage<GenericPhdMethodResponse>(
+                new Phd2SetProfileSetup { Parameters = new() { CameraBinning = binning } }, notifyOnError: notifyOnError).ConfigureAwait(false);
+            var connectError = await ConnectPHD2Equipment(notifyOnError).ConfigureAwait(false);
+            // A guider that did not get the disconnect, or did not make it, refuses the binning for that alone.
+            if (response.error != null && disconnectError != null) {
+                throw new GuiderRpcException("set_connected", disconnectError.code, disconnectError.message);
             }
-            if (!reconnected) {
-                throw new GuiderRpcException("set_connected", -1, "the binning was set, but the guider's equipment did not reconnect.");
+            if (connectError != null && (response.error is null || connectError.code == NoAnswerCode)) {
+                throw new GuiderRpcException("set_connected", connectError.code, "the guider's equipment did not reconnect after the change of binning.");
             }
+            ThrowOnError(ProfileSetupSetter, response);
             await SetPixelScale().ConfigureAwait(false);
-            return await GetCameraBinningAsync(ct).ConfigureAwait(false);
+            return await GetCameraBinningAsync(ct, noAnswerThrows: true).ConfigureAwait(false);
         }
 
         /// <summary>Drop the stored calibration so the next guide start calibrates again.</summary>

@@ -415,6 +415,21 @@ void main() {
     expect(find.byKey(const Key('polar-align-start')), findsOneWidget);
   });
 
+  testWidgets('a mount that turned the other way is said in the app words, with Start to go again (Simple)', (tester) async {
+    await _pump(
+      tester,
+      const PolarAlignLive(
+        phase: PolarAlignStates.failed, stage: PolarAlignStages.align,
+        errorReason: 'turn_wrong_way', errorMessage: 'The mount turned 10° the other way',
+      ),
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('simple-polar-ready-note'))).data,
+      startsWith('The mount turned the other way than Ara told it, so Ara stopped.'),
+    );
+    expect(find.byKey(const Key('polar-align-start')), findsOneWidget);
+  });
+
   testWidgets('after a Stop the panel is Ready again: one sentence and Start', (tester) async {
     await _pump(
       tester,

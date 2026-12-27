@@ -38,6 +38,7 @@ abstract final class RigCondition {
   static const clearanceLimit = 'mount.clearance_limit';
   static const emergencyStop = 'safety.emergency_stop';
   static const guiderLink = 'guider.link';
+  static const guideExposureReplaced = 'guider.exposure_replaced';
   static const skyFlatsTooLate = 'flats.sky_too_late';
   static const skyFlatsNoDawn = 'flats.sky_no_dawn';
   static const skyFlatsOtherPlan = 'flats.sky_other_plan';
@@ -48,6 +49,7 @@ abstract final class RigCondition {
     'dew_formation',
     'guider.calibration.failed',
     'filter_wheel.manual_swap',
+    'sequence.camera_turn',
   };
 
   /// The condition [n] is about, or null.

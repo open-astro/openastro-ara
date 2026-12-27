@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/services/guide_darks_api.dart' show GuideDarksUnsupported;
 import 'package:openastroara/services/guider_api.dart' show GuideStartFailed;
 import 'package:openastroara/services/guider_logs_api.dart' show GuideLogsUnreadable;
 import 'package:openastroara/util/friendly_error.dart';
@@ -111,6 +112,10 @@ void main() {
     final msg = friendlyError(_en, bad(404), action: 'load the library');
     expect(msg, contains("Couldn't load the library"));
     expect(msg, contains(_en.errorNotFound));
+  });
+
+  test('a server from before guide darks reads as an older rig', () {
+    expect(failureReason(_en, const GuideDarksUnsupported()), contains('It may be running an older version of Ara.'));
   });
 
   test('the 400, 409, 422 and 507 details are unchanged, and a 500 detail is not shown (#1764)', () {

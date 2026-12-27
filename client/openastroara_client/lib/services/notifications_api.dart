@@ -31,12 +31,17 @@ class AraNotification {
     required this.dismissed,
     this.relatedEntityType,
     this.relatedEntityId,
+    this.payload = const {},
   });
 
   /// What the daemon says this is about (`"sequence"` + its id for the
   /// unattended-shutdown record and the restart notice); null for most.
   final String? relatedEntityType;
   final String? relatedEntityId;
+
+  /// The values its text speaks of, for words in the app's language; empty for
+  /// most.
+  final Map<String, dynamic> payload;
 
   final String id;
   final DateTime postedUtc;
@@ -58,6 +63,7 @@ class AraNotification {
         dismissed: dismissed ?? this.dismissed,
         relatedEntityType: relatedEntityType,
         relatedEntityId: relatedEntityId,
+        payload: payload,
       );
 
   factory AraNotification.fromJson(Map<String, dynamic> json) =>
@@ -76,6 +82,10 @@ class AraNotification {
         dismissed: json['dismissed'] == true,
         relatedEntityType: json['related_entity_type'] as String?,
         relatedEntityId: json['related_entity_id'] as String?,
+        payload: switch (json['payload']) {
+          final Map<String, dynamic> p => p,
+          _ => const {},
+        },
       );
 }
 

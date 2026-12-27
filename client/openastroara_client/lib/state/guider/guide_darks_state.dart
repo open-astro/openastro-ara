@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/guide_darks.dart';
@@ -20,30 +21,59 @@ final guideDarksApiProvider = Provider<GuideDarksClient?>((ref) {
 });
 
 /// What the guide darks views show: the daemon's view, an action in flight
-/// and the last error.
+/// and what went wrong.
 class GuideDarksState {
   final GuideDarks darks;
   final bool loaded;
   final bool busy;
-  final Object? error;
+
+  /// The last read failed. The next good one clears it.
+  final Object? readError;
+
+  /// Build, Continue or Stop did not get through. It stays until the next of
+  /// them, or until the build is somewhere else ([_sameStage]): the reads go on
+  /// every second and say nothing about it.
+  final Object? actionError;
+
+  Object? get error => actionError ?? readError;
+
+  /// Stop was pressed and the build still runs.
+  final bool stopAsked;
+
+  /// How the build stops ([GuideDarks.stopping]), from the press on; null when
+  /// it goes on.
+  String? get stopping => darks.stopping ?? (stopAsked ? 'soon' : null);
+
+  /// A server from before guide darks: only the guider's own dark library
+  /// build is there.
+  bool get unsupported =>
+      readError is GuideDarksUnsupported || actionError is GuideDarksUnsupported;
+
   const GuideDarksState({
     this.darks = GuideDarks.empty,
     this.loaded = false,
     this.busy = false,
-    this.error,
+    this.readError,
+    this.actionError,
+    this.stopAsked = false,
   });
 
   GuideDarksState copyWith({
     GuideDarks? darks,
     bool? loaded,
     bool? busy,
-    Object? error,
-    bool clearError = false,
+    Object? readError,
+    bool clearReadError = false,
+    Object? actionError,
+    bool clearActionError = false,
+    bool? stopAsked,
   }) => GuideDarksState(
     darks: darks ?? this.darks,
     loaded: loaded ?? this.loaded,
     busy: busy ?? this.busy,
-    error: clearError ? null : (error ?? this.error),
+    readError: clearReadError ? null : (readError ?? this.readError),
+    actionError: clearActionError ? null : (actionError ?? this.actionError),
+    stopAsked: stopAsked ?? this.stopAsked,
   );
 }
 
@@ -68,6 +98,15 @@ class GuideDarksNotifier extends Notifier<GuideDarksState> {
     return const GuideDarksState();
   }
 
+  static bool _sameStage(GuideDarks a, GuideDarks b) =>
+      a.isRunning == b.isRunning && a.waitingForCap == b.waitingForCap;
+
+  /// The build is opened: what went wrong the last time is old news.
+  Future<void> open() {
+    state = state.copyWith(clearActionError: true);
+    return refresh();
+  }
+
   Future<void> refresh() async {
     final api = ref.read(guideDarksApiProvider);
     if (api == null) return;
@@ -75,10 +114,16 @@ class GuideDarksNotifier extends Notifier<GuideDarksState> {
     try {
       final darks = await api.get();
       if (!ref.mounted || gen != _generation) return;
-      state = state.copyWith(darks: darks, loaded: true, clearError: true);
+      state = state.copyWith(
+        darks: darks,
+        loaded: true,
+        clearReadError: true,
+        clearActionError: !_sameStage(darks, state.darks),
+        stopAsked: state.stopAsked && darks.isRunning,
+      );
     } catch (e) {
       if (!ref.mounted || gen != _generation) return;
-      state = state.copyWith(loaded: true, error: e);
+      state = state.copyWith(loaded: true, readError: e);
     }
     _schedule();
   }
@@ -99,7 +144,7 @@ class GuideDarksNotifier extends Notifier<GuideDarksState> {
     if (api == null || state.busy) return;
     _generation++;
     _timer?.cancel();
-    state = state.copyWith(busy: true, clearError: true);
+    state = state.copyWith(busy: true, clearActionError: true);
     try {
       final darks = await op(api);
       if (!ref.mounted) return;
@@ -107,19 +152,42 @@ class GuideDarksNotifier extends Notifier<GuideDarksState> {
       await refresh();
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(busy: false, error: e);
+      state = state.copyWith(busy: false, actionError: e);
       _schedule();
     }
   }
 
-  Future<void> startBuild() => _act((api) => api.build());
+  Future<void> startBuild([GuideDarksChoice? choice]) =>
+      _act((api) => api.build(choice));
 
   Future<void> continueBuild() => _act((api) => api.continueBuild());
 
-  Future<void> stop() => _act((api) async {
-    await api.stop();
-    return null;
-  });
+  /// Stop the build. The page says so at once and goes on reading: a guider
+  /// that finishes its frames first takes a while to stop.
+  Future<void> stop() async {
+    final api = ref.read(guideDarksApiProvider);
+    if (api == null || state.busy || state.stopAsked) return;
+    state = state.copyWith(stopAsked: true, clearActionError: true);
+    try {
+      await api.stop();
+    } on DioException catch (e) {
+      if (!ref.mounted) return;
+      // An older server answers only once the build has ended: it did get the
+      // stop, and the next reads tell the rest.
+      if (e.type != DioExceptionType.receiveTimeout) {
+        state = state.copyWith(stopAsked: false, actionError: e);
+        return;
+      }
+    } catch (e) {
+      if (!ref.mounted) return;
+      state = state.copyWith(stopAsked: false, actionError: e);
+      return;
+    }
+    if (!ref.mounted) return;
+    // A read from before the stop must not come after this one.
+    _generation++;
+    await refresh();
+  }
 }
 
 final guideDarksProvider =

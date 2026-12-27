@@ -7,10 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../models/calibration_status.dart';
+import '../../state/guider/guide_darks_state.dart';
 import '../../state/guider/guider_build_activity_state.dart';
 import '../../state/guider/guider_calibration_state.dart';
 import '../../theme/ara_colors.dart';
 import '../adaptive_controls.dart';
+import '../guider/guide_darks_view.dart';
 
 /// Problem-detail `type` tokens the daemon puts on calibration-build 409s so
 /// the two user situations read differently (mirrors EquipmentEndpoints).
@@ -138,6 +140,7 @@ class _GuiderCalibrationSectionState extends ConsumerState<GuiderCalibrationSect
             locked: locked,
             builds: builds,
             notifier: ref.read(guiderCalibrationProvider.notifier),
+            darks: ref.watch(guideDarksProvider),
           ),
         const SizedBox(height: 8),
         Align(
@@ -162,12 +165,21 @@ class _CalibrationBody extends StatelessWidget {
   // reference, so this widget needn't read any provider in build() (reading
   // provider *state* in build is the footgun; the notifier itself is stable).
   final GuiderCalibrationNotifier notifier;
+  final GuideDarksState darks;
   const _CalibrationBody({
     required this.status,
     required this.locked,
     required this.builds,
     required this.notifier,
+    required this.darks,
   });
+
+  /// The one guide dark build (#2321). A build may have started elsewhere, so
+  /// the files are read again after it.
+  Future<void> _buildDarks(BuildContext context) async {
+    await showGuideDarksDialog(context);
+    if (context.mounted) await notifier.refresh();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -181,8 +193,10 @@ class _CalibrationBody extends StatelessWidget {
     final defectActivity = builds[CalibrationArtifact.defectMap];
     // One camera, one build at a time (the daemon's shared gate): while EITHER
     // artifact is building, both Build buttons stay disabled.
+    final defectBuilding = defectActivity?.phase == CalibrationBuildPhase.building;
     final anyBuilding = darkActivity?.phase == CalibrationBuildPhase.building ||
-        defectActivity?.phase == CalibrationBuildPhase.building;
+        darks.darks.isRunning ||
+        defectBuilding;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -193,6 +207,7 @@ class _CalibrationBody extends StatelessWidget {
           exists: status.darkLibraryExists,
           loaded: status.darkLibraryLoaded,
           detail: _darkDetail(l10n, status),
+          record: darks.loaded && !darks.unsupported ? const GuideDarksLine(offerBuild: false) : null,
           activity: darkActivity,
           // The switch is the auto-load/enable flag, NOT the transient
           // "loaded in memory right now" state (which can stay true after
@@ -200,10 +215,15 @@ class _CalibrationBody extends StatelessWidget {
           // reporting auto-load=on for a not-built artifact doesn't show an
           // interactive-looking-but-frozen ON switch.
           switchValue: status.darkLibraryExists && status.autoLoadDarks,
-          onBuild: (locked || anyBuilding)
-              ? null
-              : () => unawaited(_confirmCoverThenBuild(
-                  context, 'darks', () => notifier.buildDarkLibrary())),
+          // Open while it builds: its progress and Stop are there.
+          onBuild: darks.unsupported
+              ? (locked || anyBuilding)
+                  ? null
+                  : () => unawaited(_confirmCoverThenBuild(
+                      context, 'darks', () => notifier.buildDarkLibrary()))
+              : darks.darks.isRunning || !(locked || defectBuilding)
+                  ? () => unawaited(_buildDarks(context))
+                  : null,
           onToggle: (locked || !status.darkLibraryExists)
               ? null
               : (v) => unawaited(notifier.setDarkLibraryEnabled(v)),
@@ -353,6 +373,9 @@ class _Artifact extends StatelessWidget {
   final bool exists;
   final bool loaded;
   final String? detail;
+  // What Ara's record says of it: binnings, exposures and date, and what is
+  // wrong with them (the darks only).
+  final Widget? record;
   // Live build activity from the WS stream (null before any build this session).
   final CalibrationBuildActivity? activity;
   // The on/off value shown by the auto-load Switch — NOT whether the Switch is
@@ -369,6 +392,7 @@ class _Artifact extends StatelessWidget {
     required this.exists,
     required this.loaded,
     required this.detail,
+    this.record,
     required this.activity,
     required this.switchValue,
     required this.onBuild,
@@ -406,6 +430,7 @@ class _Artifact extends StatelessWidget {
         ),
         Text(state, style: theme.textTheme.bodySmall),
         if (detail != null) Text(detail!, style: theme.textTheme.labelSmall),
+        ?record,
         if (building) ...[
           const SizedBox(height: 4),
           // Indeterminate on purpose: the daemon's build is one blocking RPC

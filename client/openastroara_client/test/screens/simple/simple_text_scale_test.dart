@@ -189,6 +189,15 @@ class _Adjusting extends PolarAlignLiveNotifier {
       );
 }
 
+/// A polar run that ended for [reason]: the panel says why, over Start.
+class _PolarFailed extends PolarAlignLiveNotifier {
+  _PolarFailed(this.reason);
+  final String reason;
+  @override
+  PolarAlignLive build() => PolarAlignLive(
+        phase: PolarAlignStates.failed, stage: PolarAlignStages.align, errorReason: reason, errorMessage: reason);
+}
+
 /// The shell alone, with a rig, on a phone, a tablet or a computer of [size].
 Future<ProviderContainer> _pumpShell(
   WidgetTester tester,
@@ -605,6 +614,28 @@ void main() {
         }
         await tester.pumpWidget(const SizedBox());
         c.dispose();
+      }
+    });
+  }
+
+  // #2067: the end of the sentence says what to do next.
+  for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
+    testWidgets('${locale.toLanguageTag()} why Polar Align stopped shows whole at 2x text', (tester) async {
+      for (final size in const [Size(390, 844), Size(844, 390), Size(820, 1180), Size(1100, 600)]) {
+        for (final reason in const ['turn_wrong_way', 'turn_not_as_told', 'turn_off_axis', 'home_stalled', 'tracking_off']) {
+          final c = await _pumpShell(tester, size, locale, scale: 2, extra: [
+            polarAlignLiveProvider.overrideWith(() => _PolarFailed(reason)),
+          ]);
+          await openMode(tester, 'polarAlign');
+          await tester.pump(const Duration(seconds: 1));
+          expect(tester.takeException(), isNull, reason: 'no overflow at $size');
+          final note = tester.renderObject<RenderParagraph>(find.descendant(
+              of: find.byKey(const Key('simple-polar-ready-note')), matching: find.byType(RichText)));
+          expect(note.text.toPlainText(), isNot(reason), reason: 'the app has its own words');
+          expect(note.didExceedMaxLines, isFalse, reason: '$reason is cut at $size');
+          await tester.pumpWidget(const SizedBox());
+          c.dispose();
+        }
       }
     });
   }

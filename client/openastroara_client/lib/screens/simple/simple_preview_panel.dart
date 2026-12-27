@@ -138,15 +138,16 @@ bool simplePreviewGuide(WidgetRef ref) {
 }
 
 /// The guider loops plain frames, a star picked or not: Preview › Guide's
-/// loop (#1875 slice 3).
+/// loop (#1875 slice 3). One that waits for its camera is on too (#1871).
 bool simpleGuideLooping(GuiderStatus? guider) =>
     guider != null &&
     guider.isConnected &&
-    const {
-      GuiderRuntimeState.looping,
-      GuiderRuntimeState.starSelected,
-      GuiderRuntimeState.starLost,
-    }.contains(guider.runtimeState);
+    (guider.liveViewWaits ||
+        const {
+          GuiderRuntimeState.looping,
+          GuiderRuntimeState.starSelected,
+          GuiderRuntimeState.starLost,
+        }.contains(guider.runtimeState));
 
 /// Preview › Guide's shutter: loops the guider's plain frames, and its square
 /// stops them. A guide-camera focus loop found running gets its stop here
@@ -2080,6 +2081,9 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
         // #1911: a light frame by its number, target and time left.
         : planFrame != null
         ? planFrameWords(l10n, planFrame)
+        // #2344: the question itself is the rig's Prompt.
+        : run?.cameraTurn != null
+        ? l10n.cameraTurnWaits
         : run?.reasonText ?? run?.currentInstructionDescription;
     final flipWait = run?.meridianWaitLeft != null;
     // A pause asked here, until the run reports Paused (user, 2026-11-11).

@@ -127,6 +127,9 @@ class _FakeClient implements SequenceClient {
       (calls..add('pauseAfterFrame')).last;
   (bool, bool)? resumeFlags;
   @override
+  Future<String> resumeAtCameraAngle(String id) =>
+      throw UnimplementedError();
+  @override
   Future<String> resume(String id,
       {bool recenter = true, bool refocus = false}) async {
     resumeFlags = (recenter, refocus);

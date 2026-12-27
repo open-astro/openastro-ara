@@ -201,6 +201,8 @@ void main() {
       'center': ('Centering', 'centramento'),
       'end_night': ('End Night', 'Encerrar noite'),
       'guiding_step': ('Guiding step', 'etapa de Guiagem'),
+      // Not a routine of the rig's: guide darks are refused while it guides.
+      'guiding': ('Guiding is running', 'A guiagem está em andamento'),
       'position_check': ("mount's position", 'posição da montagem'),
       'offset_calibration': ('focus offset calibration', 'calibração dos offsets de foco'),
       'autofocus': ('Autofocus', 'foco automático'),
@@ -220,6 +222,21 @@ void main() {
       expect(words(l, null), isNot(contains(_detail)));
     }
     expect(words(_en, null), contains('A plan or another routine'));
+  });
+
+  // No build runs then, so nothing can be stopped.
+  test('a start refused while Ara puts the guide camera back says so, in both languages', () {
+    const refusal = Refusal(
+      cause: RefusalCause.anotherRoutineRunning,
+      reason: 'another-routine-running',
+      detail: _detail,
+      parameters: {'routine': 'guide_darks_put_back'},
+    );
+    expect(failureReason(_en, refusal), "Ara is putting the guide camera's settings back. Try again in a moment.");
+    expect(
+      failureReason(_pt, refusal),
+      'O Ara está restaurando as configurações da câmera de guiagem. Tente de novo em instantes.',
+    );
   });
 
   test('more than one device that is not connected: the sentence names them all, in both languages', () {

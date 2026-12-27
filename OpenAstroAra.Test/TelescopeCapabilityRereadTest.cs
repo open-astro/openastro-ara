@@ -43,6 +43,7 @@ namespace OpenAstroAra.Test {
         private const string NightFault = "iOptron mount communications compromised: no valid reply to the state poll (3 consecutive failures)";
         private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(50);
         private static readonly string[] MappedNames = ["Sidereal", "Lunar", "Solar", "King"];
+        private static readonly string[] LunarAndSolar = ["Lunar", "Solar"];
 
         private static DiscoveredDeviceDto Device(ScriptedAlpacaDevice box) => new(
             UniqueId: "mount-under-test", Name: "Bench mount", Type: DeviceType.Telescope,
@@ -178,6 +179,22 @@ namespace OpenAstroAra.Test {
             Assert.That(step.Validate(), Is.False);
             Assert.That(step.Issues.Single(), Does.Contain("not supported"));
             Assert.That(Info(svc).TrackingModesUnread, Is.False);
+        }
+
+        [Test]
+        public async Task Reading_one_mounts_rates_loses_nothing_while_another_list_is_being_walked() {
+            // The bad order behind "the rates were never read": the Alpaca client keeps the place of every walk in one
+            // field for the process, so a walk that starts while another is half way moves the other one's place.
+            await using var box = ScriptedAlpacaDevice.Start(Mount(() => "6.0", () => "[1,2]"));
+            using var other = AlpacaTelescopeDevice.Create(Device(box));
+            using var mount = AlpacaTelescopeDevice.Create(Device(box));
+            var half = other.TrackingRates.GetEnumerator();
+            Assert.That(half.MoveNext(), Is.True);
+
+            Assert.That(TelescopeService.TrackingRateNames(mount.TrackingRates), Is.EqualTo(LunarAndSolar));
+
+            Assert.That(half.MoveNext(), Is.True, "the other walk is still half way");
+            Assert.That(half.Current?.ToString(), Is.EqualTo("Solar"));
         }
 
         [TestCase(TrackingMode.Sidereal, true)]

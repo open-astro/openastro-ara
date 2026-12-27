@@ -919,7 +919,7 @@ paths:
     post:
       tags:
         - Equipment
-      description: 'A 409 problem carries a stable `reason` (ADR 0022): `offset-calibration-active` while a focus offset calibration runs, or `bahtinov-focus-active` while the Bahtinov readout runs.'
+      description: 'A 409 problem carries a stable `reason` (ADR 0022): `offset-calibration-active` while a focus offset calibration runs, `bahtinov-focus-active` while the Bahtinov readout runs, or `another-routine-running` (with `routine` `guide_darks`) while guide darks are built through an off-axis guider.'
       operationId: RunAutofocus
       responses:
         '202':
@@ -1907,7 +1907,7 @@ paths:
     post:
       tags:
         - Equipment
-      description: 'While a focus offset calibration runs, the 409 problem carries the `reason` `offset-calibration-active` (ADR 0022).'
+      description: 'While a focus offset calibration runs, the 409 problem carries the `reason` `offset-calibration-active`, while guide darks are built `another-routine-running` (ADR 0022).'
       operationId: StartGuideFocus
       requestBody:
         content:
@@ -2388,7 +2388,15 @@ paths:
       tags:
         - Equipment
       summary: 'Build guide darks: Ara closes a cover it can close, else waits for the cap (continue).'
+      description: 'Without a body, or for each part left out, the build covers what Ara guides with. A 409 problem carries the `reason` `another-routine-running` (ADR 0022) while a routine uses the guide camera, the guider guides (`routine` `guiding`) a build runs (`routine` `guide_darks`) or Ara puts back what an earlier one changed (`routine` `guide_darks_put_back`), and `guide-binning-unknown` while the guider does not say the guide camera''s binning.'
       operationId: BuildGuideDarks
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: 'null'
+                - $ref: '#/components/schemas/GuideDarksBuildRequestDto'
       responses:
         '200':
           description: OK
@@ -2396,6 +2404,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GuideDarksDto'
+        '400':
+          description: Bad Request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '409':
           description: Conflict
           content:
@@ -2425,7 +2439,7 @@ paths:
     post:
       tags:
         - Equipment
-      summary: Stop the guide dark build; a cover Ara closed is opened again.
+      summary: 'Stop the guide dark build: the guider has the darks it had before, and a cover Ara closed is opened again.'
       operationId: StopGuideDarks
       responses:
         '204':
@@ -3483,7 +3497,7 @@ paths:
     post:
       tags:
         - Sequences
-      description: 'A 409 problem carries a stable `reason` (ADR 0022): `bahtinov-focus-active`, `storage-unavailable`, `storage-full` (with `free_gb`), `mount-position-unverified` or `another-plan-running` (with `running_sequence_id`, `running_sequence_name` and `running_state`). One plan runs at a time: a run counts until it is over, also while it is paused, waits for the person or is stopping. Flats that the rig started by itself after a night (`gives_way`) do not count: the plan ends them and then begins. A start of the plan that runs is accepted and starts nothing.'
+      description: 'A 409 problem carries a stable `reason` (ADR 0022): `bahtinov-focus-active`, `another-routine-running` (with `routine` `guide_darks`, or `guide_darks_put_back` while Ara puts back what a build changed), `storage-unavailable`, `storage-full` (with `free_gb`), `mount-position-unverified` or `another-plan-running` (with `running_sequence_id`, `running_sequence_name` and `running_state`). One plan runs at a time: a run counts until it is over, also while it is paused, waits for the person or is stopping. Flats that the rig started by itself after a night (`gives_way`) do not count: the plan ends them and then begins. A start of the plan that runs is accepted and starts nothing.'
       operationId: StartSequence
       parameters:
         - name: id
@@ -3555,7 +3569,7 @@ paths:
     post:
       tags:
         - Sequences
-      description: 'The 409 problem carries the `reason` `dome-not-open` (ADR 0022): the bad weather paused the run, and the dome does not read fully open. `dome` is what it reads: `closed`, `not_fully_open` or `not_seen`, or `still_unsafe` while the conditions read unsafe.'
+      description: 'The 409 problem carries the `reason` `dome-not-open` (ADR 0022): the bad weather paused the run, and the dome does not read fully open. `dome` is what it reads: `closed`, `not_fully_open` or `not_seen`, or `still_unsafe` while the conditions read unsafe. `camera-turn-not-asked`: `keep_camera_angle` for a run that has no `camera_turn`.'
       operationId: ResumeSequence
       parameters:
         - name: id
@@ -12855,6 +12869,79 @@ components:
             - integer
             - string
           format: int32
+    GuideDarksBuildRequestDto:
+      type: object
+      properties:
+        min_exposure_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - 'null'
+            - integer
+            - string
+          format: int32
+        max_exposure_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - 'null'
+            - integer
+            - string
+          format: int32
+        binnings:
+          type:
+            - 'null'
+            - array
+          items:
+            pattern: '^-?(?:0|[1-9]\d*)$'
+            type:
+              - integer
+              - string
+            format: int32
+    GuideDarksChoicesDto:
+      required:
+        - exposures_ms
+        - binnings
+        - one_binning
+        - frames_per_exposure
+        - per_binning_sec
+        - light_check_sec
+      type: object
+      properties:
+        exposures_ms:
+          type: array
+          items:
+            pattern: '^-?(?:0|[1-9]\d*)$'
+            type:
+              - integer
+              - string
+            format: int32
+        binnings:
+          type: array
+          items:
+            pattern: '^-?(?:0|[1-9]\d*)$'
+            type:
+              - integer
+              - string
+            format: int32
+        one_binning:
+          type: boolean
+        frames_per_exposure:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        per_binning_sec:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        light_check_sec:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
     GuideDarksDto:
       required:
         - state
@@ -12933,6 +13020,26 @@ components:
           type:
             - 'null'
             - string
+        choices:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuideDarksChoicesDto'
+        progress:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuideDarksProgressDto'
+        stopping:
+          type:
+            - 'null'
+            - string
+        message_reason:
+          type:
+            - 'null'
+            - string
+        loaded:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/GuideDarksLoadedDto'
     GuideDarkSetDto:
       required:
         - binning
@@ -12965,6 +13072,34 @@ components:
         kept:
           type: boolean
           default: false
+        chosen:
+          type: boolean
+          default: false
+    GuideDarksLoadedDto:
+      required:
+        - count
+        - min_exposure_ms
+        - max_exposure_ms
+      type: object
+      properties:
+        count:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        min_exposure_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        max_exposure_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
     GuideDarksMatchDto:
       required:
         - matching
@@ -12986,6 +13121,52 @@ components:
             - string
           format: int32
         exposure_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+    GuideDarksProgressDto:
+      required:
+        - binning
+        - exposure_ms
+        - exposure_index
+        - exposure_count
+        - frame
+        - frame_count
+      type: object
+      properties:
+        binning:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        exposure_ms:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        exposure_index:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        exposure_count:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        frame:
+          pattern: '^-?(?:0|[1-9]\d*)$'
+          type:
+            - integer
+            - string
+          format: int32
+        frame_count:
           pattern: '^-?(?:0|[1-9]\d*)$'
           type:
             - integer
@@ -13734,6 +13915,9 @@ components:
             $ref: '#/components/schemas/GuiderLiveStarDto'
         has_frame:
           type: boolean
+        live_view_waits:
+          type: boolean
+          default: false
     GuiderLiveLockDto:
       required:
         - x
@@ -16754,6 +16938,7 @@ components:
         - storage-full
         - bahtinov-focus-active
         - no-target-in-hand
+        - camera-turn-not-asked
         - frame-catalog-unavailable
         - offset-calibration-active
         - another-routine-running
@@ -16769,6 +16954,7 @@ components:
         - manual-wheel-no-filters
         - guide-camera-in-use
         - dome-not-open
+        - guide-binning-unknown
       type: string
       description: 'The cause of a refusal: the `reason` extension of a 409 or 422 problem. See ADR 0022.'
     ReleaseNotesDto:
@@ -17485,6 +17671,46 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SavedTargetDto'
+    SequenceCameraTurnDto:
+      required:
+        - target_name
+        - position_angle_deg
+        - camera_angle_deg
+        - turn_deg
+        - tolerance_deg
+        - rotator_not_connected
+      type: object
+      properties:
+        target_name:
+          type:
+            - 'null'
+            - string
+        position_angle_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        camera_angle_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        turn_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        tolerance_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        rotator_not_connected:
+          type: boolean
     SequenceCreateRequestDto:
       required:
         - name
@@ -17702,6 +17928,10 @@ components:
             - 'null'
             - boolean
         refocus:
+          type:
+            - 'null'
+            - boolean
+        keep_camera_angle:
           type:
             - 'null'
             - boolean
@@ -17929,6 +18159,10 @@ components:
         gives_way:
           type: boolean
           default: false
+        camera_turn:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/SequenceCameraTurnDto'
     SequenceShareDto:
       required:
         - sequence_id

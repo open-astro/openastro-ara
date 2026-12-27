@@ -267,6 +267,10 @@ public sealed partial class EquipmentReconnector : IEquipmentReconnector, IEquip
     public bool IsConnected(EquipmentRole role) =>
         GetConnectionStateAsync(Describe(role).Type, CancellationToken.None).GetAwaiter().GetResult() == EquipmentConnectionState.Connected;
 
+    // The store answers from memory too.
+    public bool IsKnown(EquipmentRole role) => ResolveRetained(Describe(role).Type) is not null
+        || IsRememberedAsync(Describe(role).Type, CancellationToken.None).GetAwaiter().GetResult();
+
     public bool IsDisconnectedByUser(EquipmentRole role) =>
         GetDesiredConnection(Describe(role).Type) == DesiredConnection.DisconnectedByUser;
 

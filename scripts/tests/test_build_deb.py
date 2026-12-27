@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Tests for packaging/build-deb.sh: the control file of the package it builds.
+"""Tests for packaging/build-deb.sh: the control file and the sky catalogs of the package it builds.
 
 Run from the repo root:
 
     python3 -m unittest discover -s scripts/tests -v
 
-Each case builds a real, tiny .deb from a stand-in publish folder. The star
-catalogs are left out (an empty seed manifest), so nothing is downloaded.
+Each case builds a real, tiny .deb from a stand-in publish folder. The sky
+catalogs are left out (an empty seed manifest) or are one local file, so nothing
+comes from the network.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -43,9 +45,12 @@ class BuildDebTest(unittest.TestCase):
         (stubs / "python3").chmod(0o755)
         self.env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}"}
 
+    def run_build(self, version: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["bash", str(self.root / "packaging" / "build-deb.sh"), str(self.publish), version,
+                               str(self.root / "dist")], env=self.env, capture_output=True, text=True)
+
     def build(self, version: str) -> Path:
-        r = subprocess.run(["bash", str(self.root / "packaging" / "build-deb.sh"), str(self.publish), version,
-                            str(self.root / "dist")], env=self.env, capture_output=True, text=True)
+        r = self.run_build(version)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return self.root / "dist" / f"openastroara-server_{version}_arm64.deb"
 
@@ -69,6 +74,41 @@ class BuildDebTest(unittest.TestCase):
 
     def test_the_package_holds_the_version_it_was_built_for(self) -> None:
         self.assertEqual(self.field(self.build("1.0.0~beta1"), "Version"), "1.0.0~beta1")
+
+    def one_catalog(self, text: str) -> tuple[Path, Path]:
+        """A manifest with one catalog that holds `text`: (the file it is downloaded from, its kept copy)."""
+        source = self.root / "stars.csv"
+        source.write_text(text)
+        sha = hashlib.sha256(text.encode()).hexdigest()
+        (self.root / "packaging" / "seed-manifest.tsv").write_text(f"stars\t{source.as_uri()}\t{sha}\n")
+        self.env["SEED_CACHE_DIR"] = str(self.root / "kept")
+        return source, self.root / "kept" / sha
+
+    def packaged_catalog(self, deb: Path) -> str:
+        out = self.root / "unpacked"
+        subprocess.run(["dpkg-deb", "-x", str(deb), str(out)], check=True)
+        return (out / "opt" / "openastroara" / "seed-data" / "stars" / "stars.csv").read_text()
+
+    def test_a_kept_catalog_needs_no_download(self) -> None:
+        source, _ = self.one_catalog("Vega")
+        self.build("1.0.0")
+        source.unlink()
+        self.assertEqual(self.packaged_catalog(self.build("1.0.1")), "Vega")
+
+    def test_a_damaged_kept_catalog_is_downloaded_again(self) -> None:
+        _, kept = self.one_catalog("Vega")
+        kept.parent.mkdir()
+        kept.write_text("Ve")
+        self.assertEqual(self.packaged_catalog(self.build("1.0.0")), "Vega")
+        self.assertEqual(kept.read_text(), "Vega")
+
+    def test_a_wrong_download_is_refused_and_not_kept(self) -> None:
+        source, kept = self.one_catalog("Vega")
+        source.write_text("not the catalog")
+        r = self.run_build("1.0.0")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("sha256 mismatch", r.stderr)
+        self.assertFalse(kept.exists())
 
 
 if __name__ == "__main__":

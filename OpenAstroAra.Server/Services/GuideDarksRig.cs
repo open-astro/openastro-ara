@@ -13,10 +13,13 @@
 using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Profile;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.IO;
+using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -36,6 +39,9 @@ public sealed class GuideDarksRig : IGuideDarksRig {
     private readonly IFlatDeviceService _flat;
     private readonly IProfileStore _store;
 
+    /// <summary>Where the last try said that Ara can keep copies (<see cref="CanKeepCopiesAsync"/>).</summary>
+    private volatile string? _keepsCopiesAt;
+
     public GuideDarksRig(GuiderService guider, IPolarAlignFrameFetcher fetcher, IGuideFrameDecoder decoder,
             IFlatDeviceService flat, IProfileStore store) {
         _guider = guider ?? throw new ArgumentNullException(nameof(guider));
@@ -51,19 +57,45 @@ public sealed class GuideDarksRig : IGuideDarksRig {
 
     public bool GuiderBusy() => _guider.GuideDarksGuiderState().Busy;
 
+    public Guid? ProfileId() => _guider.ActiveProfileId;
+
+    public void ThrowIfOutOfStep() => _guider.ThrowIfOutOfStep("The guide dark build");
+
+    public bool SharesMainOptics() => GuiderSettings.UsesGuideCameraRotator(_store.GetPhd2Settings()?.GuiderSetupType);
+
     public Task<double?> CoolerSetpointAsync(CancellationToken ct) => _guider.GuideCameraCoolerSetpointAsync(ct);
 
-    public Task<int> BinningAsync(CancellationToken ct) => _guider.GuideCameraBinningAsync(ct);
+    public async Task<GuideDarksFacts?> FactsAsync(CancellationToken ct) {
+        if (await _guider.GuideDarksFactsAsync(ct).ConfigureAwait(false) is not { } facts) {
+            return null;
+        }
+        return facts with { KeepsCopies = facts.Library?.Path is { } path && await CanKeepCopiesAsync(path, ct).ConfigureAwait(false) };
+    }
 
-    public Task<int> SetBinningAsync(int binning, CancellationToken ct) => _guider.SetGuideCameraBinningAsync(binning, ct);
+    public Task<int> SetBinningAsync(int binning, CancellationToken ct, bool quiet = false) => _guider.SetGuideCameraBinningAsync(binning, ct, quiet);
+
+    public Task<int?> ExposureAsync(CancellationToken ct) => _guider.GuideExposureNowAsync(ct);
+
+    public Task SetExposureAsync(int exposureMs, CancellationToken ct) => _guider.SetGuideExposureNowAsync(exposureMs, ct);
 
     public string CoverKind() {
         // Only the main optics' cover is known to Ara: it covers the guide camera only through an off-axis guider.
-        if (!GuiderSettings.UsesGuideCameraRotator(_store.GetPhd2Settings()?.GuiderSetupType)) {
+        if (!SharesMainOptics()) {
             return "ask";
         }
         var flat = _flat.GetAsync(CancellationToken.None).GetAwaiter().GetResult();
         return flat is { State: EquipmentConnectionState.Connected, Runtime.HasCover: true } ? "device" : "ask";
+    }
+
+    public async Task<bool> CoverOpenAsync(CancellationToken ct) {
+        var until = DateTimeOffset.UtcNow + CoverTimeout;
+        while (true) {
+            var state = (await _flat.GetAsync(ct).ConfigureAwait(false))?.Runtime;
+            if (state?.State != "cover_moving" || DateTimeOffset.UtcNow >= until) {
+                return state?.CoverOpen == true;
+            }
+            await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+        }
     }
 
     public async Task<bool> SetCoverAsync(bool open, CancellationToken ct) {
@@ -122,24 +154,62 @@ public sealed class GuideDarksRig : IGuideDarksRig {
         return (pixels, width, height, _decoder.IsEightBit(localPath));
     }
 
-    public Task<string?> BuildAsync(int minMs, int maxMs, int frames, CancellationToken ct) =>
-        _guider.BuildGuideDarksAsync(minMs, maxMs, frames, ct);
+    public IDisposable ClaimBuild(bool puttingBack = false) => _guider.ClaimDarkBuild(puttingBack);
 
-    /// <summary>The kept copy of the guider's dark file for one binning, beside it.</summary>
-    internal static string CopyPath(string libraryPath, int binning) {
+    public Task<bool> CanCancelBuildAsync(CancellationToken ct) => _guider.CanCancelDarkBuildAsync(ct);
+
+    public Task<bool> GuiderTakesDarksAsync(CancellationToken ct) => _guider.GuiderTakesDarksAsync(ct);
+
+    public Task<bool> GuiderFreeAsync(CancellationToken ct) => _guider.NoDarkBuildOnGuiderAsync(ct);
+
+    public Task<GuideDarksBuilt> BuildAsync(GuideDarksCall part, Action<GuideDarksFrame> onFrame, CancellationToken ct) =>
+        _guider.BuildGuideDarksAsync(part, onFrame, ct);
+
+    public async Task SetLoadedAsync(bool darks, bool defectMap, CancellationToken ct) {
+        if (darks || !defectMap) {
+            await _guider.SetDarkLibraryEnabledAsync(darks, ct).ConfigureAwait(false);
+        } else {
+            await _guider.SetDefectMapEnabledAsync(enabled: true, ct).ConfigureAwait(false);
+        }
+    }
+
+    public Task DeleteLibraryAsync(CancellationToken ct) =>
+        _guider.DeleteCalibrationFilesAsync(deleteDarkLibrary: true, deleteDefectMap: false, ct);
+
+    public Task PublishAsync(WsEvent type, JsonObject payload) => _guider.PublishCalibrationEventAsync(type, payload);
+
+    /// <summary>The guider's dark file, or a named copy beside it (<see cref="GuideDarksRules.BinningCopy"/>).</summary>
+    internal static string CopyPath(string libraryPath, string name) {
+        if (name == GuideDarksRules.GuiderFile) {
+            return libraryPath;
+        }
         var dir = Path.GetDirectoryName(libraryPath) ?? string.Empty;
-        var name = Path.GetFileNameWithoutExtension(libraryPath);
-        return Path.Combine(dir, name + "_ara_bin" + binning.ToString(CultureInfo.InvariantCulture) + Path.GetExtension(libraryPath));
+        return Path.Combine(dir, Path.GetFileNameWithoutExtension(libraryPath) + "_ara_" + name + Path.GetExtension(libraryPath));
     }
 
+    /// <summary>Can Ara keep files beside the guider's dark file? Not when the guider runs on another computer, and not when
+    /// it runs as another user, as the packages set it up: its folder is then closed to Ara. Only trying says so, and a yes
+    /// holds until a copy fails: this is asked at every read of the darks.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "A copy Ara cannot make (another computer, a file it may not read) only means that binning's darks are not kept.")]
-    public async Task<bool> KeepCopyAsync(string libraryPath, int binning) {
+        Justification = "Any fault of the try says that Ara cannot.")]
+    private async Task<bool> CanKeepCopiesAsync(string libraryPath, CancellationToken ct) {
+        if (!await _guider.GuiderIsLocalAsync(ct).ConfigureAwait(false)) {
+            return false;
+        }
         try {
-            if (!await _guider.GuiderIsLocalAsync(CancellationToken.None).ConfigureAwait(false) || !File.Exists(libraryPath)) {
-                return false;
+            // The guider's own file is written in place when a copy goes back: the try without one says nothing of it.
+            var hasOwn = File.Exists(libraryPath);
+            var place = (hasOwn ? "file " : "folder ") + libraryPath;
+            if (_keepsCopiesAt == place) {
+                return true;
             }
-            File.Copy(libraryPath, CopyPath(libraryPath, binning), overwrite: true);
+            if (hasOwn) {
+                await using var own = new FileStream(libraryPath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite).ConfigureAwait(false);
+            }
+            var tried = CopyPath(libraryPath, "try");
+            await File.WriteAllBytesAsync(tried, [], ct).ConfigureAwait(false);
+            File.Delete(tried);
+            _keepsCopiesAt = place;
             return true;
         } catch (Exception) {
             return false;
@@ -147,17 +217,62 @@ public sealed class GuideDarksRig : IGuideDarksRig {
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "A copy Ara cannot put back means the switch waits for a build, never a daemon fault.")]
-    public async Task<bool> PutCopyInPlaceAsync(string libraryPath, int binning) {
+        Justification = "A copy Ara cannot make is answered with false: the build or the switch then does without it.")]
+    public async Task<bool> CopyAsync(string libraryPath, string source, string target) {
+        var sourcePath = CopyPath(libraryPath, source);
+        var targetPath = CopyPath(libraryPath, target);
         try {
-            var copy = CopyPath(libraryPath, binning);
-            if (!await _guider.GuiderIsLocalAsync(CancellationToken.None).ConfigureAwait(false) || !File.Exists(copy)) {
+            if (!File.Exists(sourcePath)) {
                 return false;
             }
-            File.Copy(copy, libraryPath, overwrite: true);
+            // Ara or the computer can end in the middle of this. A copy gets its name only once it is whole; the guider's own file
+            // is written in place.
+            var written = target == GuideDarksRules.GuiderFile ? targetPath : UnfinishedCopy(libraryPath);
+            File.Copy(sourcePath, written, overwrite: true);
+            using (var file = File.OpenHandle(written, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) {
+                RandomAccess.FlushToDisk(file);
+            }
+            if (written != targetPath) {
+                File.Move(written, targetPath, overwrite: true);
+            }
             return true;
         } catch (Exception) {
+            _keepsCopiesAt = null; // the next read tries again
+            if (target != GuideDarksRules.GuiderFile) {
+                await RemoveCopyAsync(libraryPath, target).ConfigureAwait(false); // half a copy is no copy
+            }
             return false;
         }
+    }
+
+    /// <summary>One name for every copy that is being made, so that no more than one is ever left behind. <see cref="Copies"/>
+    /// does not list it.</summary>
+    internal static string UnfinishedCopy(string libraryPath) => CopyPath(libraryPath, "copy") + ".tmp";
+
+    public bool HasCopy(string libraryPath, string name) => File.Exists(CopyPath(libraryPath, name));
+
+    public IReadOnlyList<string> Copies(string libraryPath) {
+        var own = CopyPath(libraryPath, string.Empty); // …_ara_.fit
+        var (start, extension) = (Path.GetFileNameWithoutExtension(own), Path.GetExtension(own));
+        try {
+            return Directory.EnumerateFiles(Path.GetDirectoryName(libraryPath) ?? string.Empty, start + "*" + extension)
+                .Select(f => Path.GetFileNameWithoutExtension(f)[start.Length..]).ToList();
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) {
+            return [];
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A copy that stays behind only takes space: the next build writes over it.")]
+    public Task RemoveCopyAsync(string libraryPath, string name) {
+        try {
+            if (name != GuideDarksRules.GuiderFile) {
+                File.Delete(UnfinishedCopy(libraryPath));
+                File.Delete(CopyPath(libraryPath, name));
+            }
+        } catch (Exception) {
+            // see the justification
+        }
+        return Task.CompletedTask;
     }
 }

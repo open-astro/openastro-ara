@@ -3290,8 +3290,16 @@ class AppLocalizationsPt extends AppLocalizations {
   String get guideCameraLostGoesOn => 'Ara goes on by itself when it is back.';
 
   @override
-  String get guideCameraLostStartAgain =>
-      'If you started guiding or looping by hand, start it again when the camera is back.';
+  String get guideCameraLostLiveViewWaits =>
+      'The live view starts again by itself when the camera is back.';
+
+  @override
+  String get guideCameraLostGuidingEnded =>
+      'Guiding has stopped. When the camera is back, start it again yourself, because it moves the mount.';
+
+  @override
+  String get guideCameraBackGuidingEnded =>
+      'Guiding stopped when the guide camera was lost. The camera is back: start guiding again when you are ready.';
 
   @override
   String get guiderCardUnreachable =>
@@ -10226,6 +10234,7 @@ class AppLocalizationsPt extends AppLocalizations {
       'center': 'Centering is running.',
       'end_night': 'End Night is running.',
       'guiding_step': 'The Guiding step is running.',
+      'guiding': 'Guiding is running.',
       'position_check': 'The check of the mount\'s position is running.',
       'offset_calibration': 'A focus offset calibration is running.',
       'autofocus': 'Autofocus is running.',
@@ -10238,6 +10247,10 @@ class AppLocalizationsPt extends AppLocalizations {
     });
     return '$_temp0 Stop it, or let it finish, then try again.';
   }
+
+  @override
+  String get refusalGuideCameraPutBack =>
+      'Ara is putting the guide camera\'s settings back. Try again in a moment.';
 
   @override
   String refusalDevicesNotConnected(String missing) {
@@ -10272,6 +10285,10 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get refusalGuideCameraInUse =>
       'That is the guide camera, and the guider is using it. Two programs on one camera break guiding. Pick another camera, or disconnect the guider first. To focus the guide camera, use its live focus instead.';
+
+  @override
+  String get refusalGuideBinningUnknown =>
+      'The guider does not say which binning the guide camera uses, so Ara builds no darks. Check that the guide camera is connected, then try again.';
 
   @override
   String get refusalOffsetCalibrationNotRunning =>
@@ -11176,6 +11193,22 @@ class AppLocalizationsPt extends AppLocalizations {
       'The mount did not go Home. Check the mount, send it Home, then start again.';
 
   @override
+  String get polarAlignErrorHomeStalled =>
+      'The mount stood still on its way Home, so Ara stopped it. Check its power and that nothing blocks it. Send it Home, then start again.';
+
+  @override
+  String get polarAlignErrorTurnWrongWay =>
+      'The mount turned the other way than Ara told it, so Ara stopped. Look where the scope points and point it back at open sky. Then start again: Ara now knows which way this mount turns.';
+
+  @override
+  String get polarAlignErrorTurnNotAsTold =>
+      'The mount did not turn as far as Ara told it, or much too far, so Ara stopped. Check that the clutches are tight and nothing blocks the mount. Then start again.';
+
+  @override
+  String get polarAlignErrorTurnOffAxis =>
+      'The scope did not turn on the mount\'s RA axis alone, so Ara stopped. Check the Dec clutch and that the camera sits tight. Then start again.';
+
+  @override
   String get polarAlignErrorCameraLost =>
       'The guide camera was gone, so Polar Align ended its measurement. Check the camera\'s USB cable and its power. Start again when it is back.';
 
@@ -11293,6 +11326,14 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get noticesCategoryAlarm => 'Alarm';
+
+  @override
+  String get noticeGuideExposureReplaced => 'Guide exposure changed';
+
+  @override
+  String noticeGuideExposureReplacedDetail(String asked, String used) {
+    return 'The guider has no $asked s guide exposure. Ara uses $used s.';
+  }
 
   @override
   String get noticeSkyFlatsTooLate =>
@@ -12978,7 +13019,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get darksCoverAuto =>
-      'Ara closes the cover for this and opens it again after.';
+      'Ara closes the cover for this, and leaves it as it was after.';
 
   @override
   String get darksCapNote => 'Ara asks you to cap the guide scope first.';
@@ -13052,6 +13093,129 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get darksWizardDoneBody =>
       'Your profile is saved and active. Now the guide darks: once started, they finish on the server even if you leave.';
+
+  @override
+  String get darksChange => 'Change';
+
+  @override
+  String get darksShortest => 'Shortest exposure';
+
+  @override
+  String get darksLongest => 'Longest exposure';
+
+  @override
+  String get darksBinning => 'Binning';
+
+  @override
+  String get darksBothBinnings => 'Both';
+
+  @override
+  String get darksOneBinningNote =>
+      'The guider keeps darks for one binning at a time. Ara guides with the one you choose.';
+
+  @override
+  String get darksNarrowNote =>
+      'Ara then guides only with what these darks cover.';
+
+  @override
+  String get darksBuildAgain => 'Build again';
+
+  @override
+  String darksProgress(String binning, String exposure, int n, int count) {
+    return 'Taking darks: $binning, $exposure ($n of $count)…';
+  }
+
+  @override
+  String get darksStopping => 'Stopping…';
+
+  @override
+  String get darksStoppingAfterSet => 'Stopping after this frame set…';
+
+  @override
+  String get darksReasonNone => 'There are no guide darks yet.';
+
+  @override
+  String get darksReasonCamera =>
+      'The guide darks are from another guide camera.';
+
+  @override
+  String get darksReasonGain =>
+      'The guide darks were taken with another camera gain.';
+
+  @override
+  String get darksReasonTemperature =>
+      'The guide darks were taken at another camera temperature.';
+
+  @override
+  String get darksReasonBinning => 'The guide darks are for another binning.';
+
+  @override
+  String get darksReasonExposure =>
+      'The guide darks do not cover the exposures Ara guides with.';
+
+  @override
+  String get darksReasonOld => 'The guide darks are more than 90 days old.';
+
+  @override
+  String get darksReasonPending =>
+      'Ara wants to guide with a binning or exposure that has no darks yet.';
+
+  @override
+  String get darksReasonUnrecorded =>
+      'The guider has darks that Ara did not build. Ara can\'t tell if they match.';
+
+  @override
+  String darksReasonUnrecordedRange(String range) {
+    return 'The guider has darks for $range that Ara did not build. Ara can\'t tell if they match.';
+  }
+
+  @override
+  String get darksMsgCoverNotClosed =>
+      'The cover did not close. Close it, or cap the guide scope, then try again.';
+
+  @override
+  String get darksMsgStars =>
+      'The guide camera sees stars. Cover the guide scope fully, then try again.';
+
+  @override
+  String get darksMsgLight =>
+      'The guide camera sees light. Cover the guide scope fully, then try again.';
+
+  @override
+  String get darksMsgNoCopy =>
+      'Ara could not keep a copy of the darks that the guider has. Check the free space on the rig, then try again.';
+
+  @override
+  String get darksMsgNotBack =>
+      'The build ended early, and the darks from before are not back yet. Ara kept a copy, and puts it back when the guider and its camera are connected and the rig has free space.';
+
+  @override
+  String get darksMsgMayBeGone =>
+      'The build ended early, and the darks from before may be gone. Ara can\'t keep a copy of them on this rig.';
+
+  @override
+  String get darksMsgBinningNotRestored =>
+      'The guide camera\'s binning is not back to what it was. If the guider or its camera is not connected, connect it, and Ara tries again.';
+
+  @override
+  String get darksMsgNoBinTwo =>
+      'The guide camera can\'t bin 2×2. The darks are for the binning in use.';
+
+  @override
+  String get darksMsgEarlierBuild =>
+      'The guider still takes the darks of an earlier build. Try again in a few minutes.';
+
+  @override
+  String get darksMsgFinishedAnyway =>
+      'It was too late to stop: the darks are built.';
+
+  @override
+  String get darksMsgProfileChanged =>
+      'Another profile was opened during the build, so Ara did not note these darks for it.';
+
+  @override
+  String get darksMsgCoverNotOpened =>
+      'The cover did not open again. Open it before you image.';
 
   @override
   String get gsPart4 => 'Guided check';
@@ -14655,6 +14819,61 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get helpRelatedSettings => 'Related settings:';
+
+  @override
+  String cameraTurnAsk(String degrees, String target) {
+    return 'Turn the camera $degrees° for $target';
+  }
+
+  @override
+  String cameraTurnAskNoName(String degrees) {
+    return 'Turn the camera $degrees°';
+  }
+
+  @override
+  String cameraTurnDetail(String plan, String now) {
+    return 'The plan has $plan°, the camera is at $now°. Turn it, then press Resume.';
+  }
+
+  @override
+  String get cameraTurnDetailRotator =>
+      'The rotator is not connected. Connect it or turn the camera by hand, then press Resume.';
+
+  @override
+  String get cameraTurnKeep => 'Use this angle';
+
+  @override
+  String get cameraTurnKeepHint =>
+      'Use this angle takes this target as the camera is now, and does not ask again for it.';
+
+  @override
+  String get cameraTurnWaits => 'Waiting for the camera to be turned';
+
+  @override
+  String get cameraTurnFromPlan => 'Angle in the plan';
+
+  @override
+  String get cameraTurnIntro =>
+      'The telescope is on the target. Loosen the camera, then press Start loop: each frame shows how far to turn. The mount does not move.';
+
+  @override
+  String planTurnTo(String angle) {
+    return 'turn camera to $angle°';
+  }
+
+  @override
+  String planFramingByHand(String framing) {
+    return '$framing · turn by hand';
+  }
+
+  @override
+  String runStartTurns(String targets) {
+    return 'No rotator is connected. Ara pauses at these targets if the camera is at another angle: $targets.';
+  }
+
+  @override
+  String get refusalCameraTurnNotAsked =>
+      'The plan no longer waits for the camera to be turned.';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -17981,8 +18200,16 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'O Ara continua sozinho quando ela voltar.';
 
   @override
-  String get guideCameraLostStartAgain =>
-      'Se você iniciou a guiagem ou o modo contínuo manualmente, inicie de novo quando a câmera voltar.';
+  String get guideCameraLostLiveViewWaits =>
+      'A visualização ao vivo recomeça sozinha quando a câmera voltar.';
+
+  @override
+  String get guideCameraLostGuidingEnded =>
+      'A guiagem parou. Quando a câmera voltar, inicie-a de novo manualmente, porque ela move a montagem.';
+
+  @override
+  String get guideCameraBackGuidingEnded =>
+      'A guiagem parou quando a câmera de guiagem foi perdida. A câmera voltou: inicie a guiagem de novo quando quiser.';
 
   @override
   String get guiderCardUnreachable =>
@@ -24988,6 +25215,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'center': 'O centramento está em andamento.',
       'end_night': 'O Encerrar noite está em andamento.',
       'guiding_step': 'A etapa de Guiagem está em andamento.',
+      'guiding': 'A guiagem está em andamento.',
       'position_check':
           'A verificação da posição da montagem está em andamento.',
       'offset_calibration':
@@ -25003,6 +25231,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     });
     return '$_temp0 Espere terminar, ou cancele, e tente de novo.';
   }
+
+  @override
+  String get refusalGuideCameraPutBack =>
+      'O Ara está restaurando as configurações da câmera de guiagem. Tente de novo em instantes.';
 
   @override
   String refusalDevicesNotConnected(String missing) {
@@ -25037,6 +25269,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get refusalGuideCameraInUse =>
       'Essa é a câmera de guiagem, e o Guia a está usando. Dois programas na mesma câmera quebram a guiagem. Escolha outra câmera ou desconecte o Guia primeiro. Para focar a câmera de guiagem, use o foco ao vivo dela.';
+
+  @override
+  String get refusalGuideBinningUnknown =>
+      'O guia não informa o binning da câmera de guiagem, então o Ara não faz darks. Verifique se a câmera de guiagem está conectada e tente de novo.';
 
   @override
   String get refusalOffsetCalibrationNotRunning =>
@@ -25951,6 +26187,22 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'A montagem não foi para Home. Verifique a montagem, envie-a para Home e comece de novo.';
 
   @override
+  String get polarAlignErrorHomeStalled =>
+      'A montagem ficou parada a caminho de Home, então o Ara a parou. Verifique a alimentação e se nada a bloqueia. Envie-a para Home e comece de novo.';
+
+  @override
+  String get polarAlignErrorTurnWrongWay =>
+      'A montagem girou para o lado contrário ao que o Ara pediu, então o Ara parou. Veja para onde o telescópio aponta e aponte-o de volta para o céu aberto. Depois comece de novo: o Ara agora sabe para que lado esta montagem gira.';
+
+  @override
+  String get polarAlignErrorTurnNotAsTold =>
+      'A montagem não girou tanto quanto o Ara pediu, ou girou demais, então o Ara parou. Verifique se as embreagens estão firmes e se nada bloqueia a montagem. Depois comece de novo.';
+
+  @override
+  String get polarAlignErrorTurnOffAxis =>
+      'O telescópio não girou só no eixo RA da montagem, então o Ara parou. Verifique a embreagem de Dec e se a câmera está firme. Depois comece de novo.';
+
+  @override
   String get polarAlignErrorCameraLost =>
       'A câmera de guiagem sumiu, por isso o alinhamento polar encerrou a medição. Verifique o cabo USB e a alimentação da câmera. Comece de novo quando ela voltar.';
 
@@ -26069,6 +26321,14 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get noticesCategoryAlarm => 'Alarme';
+
+  @override
+  String get noticeGuideExposureReplaced => 'Exposição de guiagem alterada';
+
+  @override
+  String noticeGuideExposureReplacedDetail(String asked, String used) {
+    return 'O guia não tem exposição de guiagem de $asked s. O Ara usa $used s.';
+  }
 
   @override
   String get noticeSkyFlatsTooLate =>
@@ -27776,7 +28036,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get darksCoverAuto =>
-      'O Ara fecha a tampa para isso e a abre de novo depois.';
+      'O Ara fecha a tampa para isso e depois a deixa como estava.';
 
   @override
   String get darksCapNote => 'O Ara pede que você tampe a luneta guia antes.';
@@ -27851,6 +28111,130 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get darksWizardDoneBody =>
       'Seu perfil está salvo e ativo. Agora os darks de guiagem: depois de iniciados, terminam no servidor mesmo se você sair.';
+
+  @override
+  String get darksChange => 'Mudar';
+
+  @override
+  String get darksShortest => 'Exposição mais curta';
+
+  @override
+  String get darksLongest => 'Exposição mais longa';
+
+  @override
+  String get darksBinning => 'Binning';
+
+  @override
+  String get darksBothBinnings => 'Ambos';
+
+  @override
+  String get darksOneBinningNote =>
+      'O guia guarda darks de um binning por vez. O Ara guia com o que você escolher.';
+
+  @override
+  String get darksNarrowNote =>
+      'Assim o Ara guia só com o que estes darks cobrem.';
+
+  @override
+  String get darksBuildAgain => 'Fazer de novo';
+
+  @override
+  String darksProgress(String binning, String exposure, int n, int count) {
+    return 'Fazendo darks: $binning, $exposure ($n de $count)…';
+  }
+
+  @override
+  String get darksStopping => 'Parando…';
+
+  @override
+  String get darksStoppingAfterSet =>
+      'Parando depois deste conjunto de quadros…';
+
+  @override
+  String get darksReasonNone => 'Ainda não há darks de guiagem.';
+
+  @override
+  String get darksReasonCamera =>
+      'Os darks de guiagem são de outra câmera de guiagem.';
+
+  @override
+  String get darksReasonGain =>
+      'Os darks de guiagem foram feitos com outro ganho da câmera.';
+
+  @override
+  String get darksReasonTemperature =>
+      'Os darks de guiagem foram feitos com a câmera em outra temperatura.';
+
+  @override
+  String get darksReasonBinning => 'Os darks de guiagem são de outro binning.';
+
+  @override
+  String get darksReasonExposure =>
+      'Os darks de guiagem não cobrem as exposições com que o Ara guia.';
+
+  @override
+  String get darksReasonOld => 'Os darks de guiagem têm mais de 90 dias.';
+
+  @override
+  String get darksReasonPending =>
+      'O Ara quer guiar com um binning ou uma exposição que ainda não tem darks.';
+
+  @override
+  String get darksReasonUnrecorded =>
+      'O guia tem darks que o Ara não fez. O Ara não sabe se eles servem.';
+
+  @override
+  String darksReasonUnrecordedRange(String range) {
+    return 'O guia tem darks de $range que o Ara não fez. O Ara não sabe se eles servem.';
+  }
+
+  @override
+  String get darksMsgCoverNotClosed =>
+      'A tampa não fechou. Feche-a, ou tampe a luneta guia, e tente de novo.';
+
+  @override
+  String get darksMsgStars =>
+      'A câmera de guiagem vê estrelas. Tampe bem a luneta guia e tente de novo.';
+
+  @override
+  String get darksMsgLight =>
+      'A câmera de guiagem vê luz. Tampe bem a luneta guia e tente de novo.';
+
+  @override
+  String get darksMsgNoCopy =>
+      'O Ara não conseguiu guardar uma cópia dos darks que o guia tem. Verifique o espaço livre no setup e tente de novo.';
+
+  @override
+  String get darksMsgNotBack =>
+      'O processo terminou antes da hora, e os darks de antes ainda não voltaram. O Ara guardou uma cópia e a coloca de volta quando o guia e a câmera de guiagem estiverem conectados e o setup tiver espaço livre.';
+
+  @override
+  String get darksMsgMayBeGone =>
+      'O processo terminou antes da hora, e os darks de antes podem ter se perdido. O Ara não consegue guardar uma cópia deles neste setup.';
+
+  @override
+  String get darksMsgBinningNotRestored =>
+      'O binning da câmera de guiagem não voltou ao que era. Se o guia ou a câmera de guiagem estiver sem conexão, conecte de novo, e o Ara tenta outra vez.';
+
+  @override
+  String get darksMsgNoBinTwo =>
+      'A câmera de guiagem não faz binning 2×2. Os darks são para o binning em uso.';
+
+  @override
+  String get darksMsgEarlierBuild =>
+      'O guia ainda está fazendo os darks de antes. Tente de novo daqui a alguns minutos.';
+
+  @override
+  String get darksMsgFinishedAnyway =>
+      'Era tarde para parar: os darks estão prontos.';
+
+  @override
+  String get darksMsgProfileChanged =>
+      'Outro perfil foi aberto durante a montagem, então o Ara não anotou estes darks para ele.';
+
+  @override
+  String get darksMsgCoverNotOpened =>
+      'A tampa não abriu de novo. Abra-a antes de fotografar.';
 
   @override
   String get gsPart4 => 'Verificação guiada';
@@ -29467,4 +29851,59 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get helpRelatedSettings => 'Configurações relacionadas:';
+
+  @override
+  String cameraTurnAsk(String degrees, String target) {
+    return 'Gire a câmera $degrees° para $target';
+  }
+
+  @override
+  String cameraTurnAskNoName(String degrees) {
+    return 'Gire a câmera $degrees°';
+  }
+
+  @override
+  String cameraTurnDetail(String plan, String now) {
+    return 'O plano tem $plan°, a câmera está em $now°. Gire a câmera e toque em Retomar.';
+  }
+
+  @override
+  String get cameraTurnDetailRotator =>
+      'O rotador não está conectado. Conecte-o ou gire a câmera à mão e toque em Retomar.';
+
+  @override
+  String get cameraTurnKeep => 'Usar este ângulo';
+
+  @override
+  String get cameraTurnKeepHint =>
+      'Usar este ângulo captura este alvo com a câmera como está agora e não pergunta de novo por ele.';
+
+  @override
+  String get cameraTurnWaits => 'Esperando a câmera ser girada';
+
+  @override
+  String get cameraTurnFromPlan => 'Ângulo do plano';
+
+  @override
+  String get cameraTurnIntro =>
+      'O telescópio está no alvo. Solte a câmera e toque em Iniciar contínuo: cada quadro mostra quanto girar. A montagem não se move.';
+
+  @override
+  String planTurnTo(String angle) {
+    return 'girar câmera até $angle°';
+  }
+
+  @override
+  String planFramingByHand(String framing) {
+    return '$framing · girar à mão';
+  }
+
+  @override
+  String runStartTurns(String targets) {
+    return 'Nenhum rotador está conectado. O Ara pausa nestes alvos se a câmera estiver em outro ângulo: $targets.';
+  }
+
+  @override
+  String get refusalCameraTurnNotAsked =>
+      'O plano não está mais esperando a câmera ser girada.';
 }

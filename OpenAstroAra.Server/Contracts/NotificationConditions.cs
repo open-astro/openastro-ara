@@ -35,6 +35,9 @@ public static class NotificationConditions {
     /// <summary>The manual filter wheel asks for a filter; the live event is <c>equipment.filter_wheel.manual_swap</c>.</summary>
     public const string ManualFilterSwap = "filter_wheel.manual_swap";
 
+    /// <summary>The run waits for a person to turn the camera (#2344); live, it is the run state's <c>camera_turn</c>.</summary>
+    public const string CameraTurn = "sequence.camera_turn";
+
     /// <summary>The Emergency Stop's outcome; the live event is <c>safety.emergency_stop</c>.</summary>
     public const string EmergencyStop = "safety.emergency_stop";
 
@@ -43,6 +46,10 @@ public static class NotificationConditions {
 
     /// <summary>The link to the guider service, apart from a guiding fault that pauses a run.</summary>
     public const string GuiderLink = "guider.link";
+
+    /// <summary>The guider does not offer the profile's guide exposure, and Ara set the closest one that it does (#2321). The
+    /// payload has <c>asked_ms</c> and <c>used_ms</c>.</summary>
+    public const string GuideExposureReplaced = "guider.exposure_replaced";
 
     /// <summary>Twilight sky flats that Ara starts by itself after a night were not taken: the sun was up already (#1185).</summary>
     public const string SkyFlatsTooLate = "flats.sky_too_late";

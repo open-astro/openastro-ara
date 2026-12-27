@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import '../l10n/l10n.dart';
 import '../models/mount_status.dart' show MountStatus;
+import '../services/guide_darks_api.dart' show GuideDarksUnsupported;
 import '../services/guider_api.dart' show GuideStartFailed;
 import '../services/guider_logs_api.dart' show GuideLogsUnreadable;
 import '../services/profile_api.dart' show SectionVersionMissingException;
@@ -110,11 +111,16 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     ),
     RefusalCause.bahtinovFocusActive => l.refusalBahtinovFocusActive,
     RefusalCause.noTargetInHand => l.refusalNoTargetInHand,
+    RefusalCause.cameraTurnNotAsked => l.refusalCameraTurnNotAsked,
     RefusalCause.domeNotOpen => l.refusalDomeNotOpen(
       '${r.parameters['dome'] ?? 'other'}',
     ),
     RefusalCause.frameCatalogUnavailable => l.refusalFrameCatalogUnavailable,
     RefusalCause.offsetCalibrationActive => l.refusalOffsetCalibrationActive,
+    // Nothing to stop there: it is over in seconds.
+    RefusalCause.anotherRoutineRunning
+        when r.parameters['routine'] == 'guide_darks_put_back' =>
+      l.refusalGuideCameraPutBack,
     RefusalCause.anotherRoutineRunning => l.refusalAnotherRoutineRunning(
       '${r.parameters['routine'] ?? 'other'}',
     ),
@@ -130,6 +136,7 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     RefusalCause.notManualFilterWheel => l.refusalNotManualFilterWheel,
     RefusalCause.manualWheelNoFilters => l.refusalManualWheelNoFilters,
     RefusalCause.guideCameraInUse => l.refusalGuideCameraInUse,
+    RefusalCause.guideBinningUnknown => l.refusalGuideBinningUnknown,
     RefusalCause.offsetCalibrationNotRunning =>
       l.refusalOffsetCalibrationNotRunning,
     RefusalCause.offsetCalibrationNoResults =>
@@ -261,5 +268,6 @@ String? _why(AppLocalizations l, Object error) {
     return '${l.errorFile}${reason == null ? '.' : ': $reason.'}';
   }
   if (error is FormatException) return l.errorUnreadable;
+  if (error is GuideDarksUnsupported) return l.errorNotFound;
   return null;
 }

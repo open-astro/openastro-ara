@@ -21,6 +21,10 @@ class GuiderLive {
   final List<GuiderLiveStar> stars;
   final bool hasFrame;
 
+  /// #1871 — the guide camera is away with the live view on: it starts again by
+  /// itself when the camera is back, and Stop ends it as it ends a running one.
+  final bool liveViewWaits;
+
   const GuiderLive({
     this.connected = false,
     this.appState,
@@ -34,6 +38,7 @@ class GuiderLive {
     this.multiStarEnabled,
     this.stars = const [],
     this.hasFrame = false,
+    this.liveViewWaits = false,
   });
 
   static const disconnected = GuiderLive();
@@ -107,6 +112,7 @@ class GuiderLive {
             if (s is Map<String, dynamic>) GuiderLiveStar.fromJson(s),
       ],
       hasFrame: json['has_frame'] as bool? ?? false,
+      liveViewWaits: json['live_view_waits'] as bool? ?? false,
     );
   }
 }

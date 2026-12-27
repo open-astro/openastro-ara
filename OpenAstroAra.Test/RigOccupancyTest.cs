@@ -229,7 +229,10 @@ namespace OpenAstroAra.Test {
             var rig = new Mock<IGuideDarksRig>();
             rig.Setup(r => r.GuiderConnected()).Returns(true);
             rig.Setup(r => r.CoverKind()).Returns(cover);
+            rig.Setup(r => r.ClaimBuild(It.IsAny<bool>())).Returns(Mock.Of<IDisposable>());
+            rig.Setup(r => r.CoverOpenAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
             rig.Setup(r => r.SetCoverAsync(false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            rig.Setup(r => r.FactsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new GuideDarksFacts(1, [], Library: null, KeepsCopies: false));
             rig.Setup(r => r.SetCoverAsync(true, It.IsAny<CancellationToken>())).Callback(opened).ReturnsAsync(true);
             rig.Setup(r => r.LightSampleAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .Returns(async (int _, int _, CancellationToken ct) => { await Task.Delay(Timeout.Infinite, ct); return new GuideCameraFrames().Pair(); });
@@ -241,7 +244,7 @@ namespace OpenAstroAra.Test {
         public async Task Guide_darks_hold_the_guide_camera_only_once_the_cap_is_on() {
             using var darks = new GuideDarksService(DarksRig(cover: "ask", () => { }).Object, store: null);
             var occupancy = new RigOccupancy().RegisterGuideDarks(() => darks);
-            Assert.That(darks.Start().State, Is.EqualTo(GuideDarksService.WaitingCap));
+            Assert.That((await darks.StartAsync(null, CancellationToken.None)).State, Is.EqualTo(GuideDarksService.WaitingCap));
             Assert.That(occupancy.Holder(), Is.Null, "it only waits for the cap");
             darks.Continue();
             Assert.That(occupancy.Holder(), Is.EqualTo("the guide dark build"));
@@ -259,7 +262,7 @@ namespace OpenAstroAra.Test {
             rig.Setup(r => r.SetCoverAsync(true, It.IsAny<CancellationToken>())).Callback(() => coverOpens.TrySetResult()).Returns(coverMoves.Task);
             using var darks = new GuideDarksService(rig.Object, store: null);
             var occupancy = new RigOccupancy().RegisterGuideDarks(() => darks);
-            darks.Start();
+            await darks.StartAsync(null, CancellationToken.None);
             await coverOpens.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
             Assert.That(occupancy.Holder(), Is.EqualTo("the guide dark build"), "the cover still moves");
@@ -268,22 +271,21 @@ namespace OpenAstroAra.Test {
             Assert.That(occupancy.Holder(), Is.Null);
         }
 
-        // ADR 0025 rule 7 — the guider has no cancel for the library it shoots (BuildAsync ignores its token, as the real one
-        // does), and the cover opens after that. So no ladder stops the build or waits for it; it still counts as running.
+        // ADR 0025 rule 7 — a guider up to 3.1.0 has no cancel for the library it shoots (BuildAsync ignores its token, as with
+        // that one), and the cover opens after that. So no ladder stops the build or waits for it; it still counts as running.
         [Test]
         public async Task No_stop_ladder_waits_for_a_guide_dark_build_that_the_guider_cannot_cancel() {
             var shooting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var library = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var library = new TaskCompletionSource<GuideDarksBuilt>(TaskCreationOptions.RunContinuationsAsynchronously);
             var coverOpened = false;
             var rig = DarksRig(cover: "device", () => coverOpened = true);
-            rig.Setup(r => r.LightSampleAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(new GuideCameraFrames { Width = 320, Height = 240 }.Pair());
-            rig.Setup(r => r.BinningAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
-            rig.Setup(r => r.SetBinningAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync((int binning, CancellationToken _) => binning);
-            rig.Setup(r => r.BuildAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            rig.Setup(r => r.LightSampleAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(FakeGuideDarksRig.SmallCamera.Pair());
+            rig.Setup(r => r.SetBinningAsync(It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<bool>())).ReturnsAsync((int binning, CancellationToken _, bool _) => binning);
+            rig.Setup(r => r.BuildAsync(It.IsAny<GuideDarksCall>(), It.IsAny<Action<GuideDarksFrame>>(), It.IsAny<CancellationToken>()))
                 .Callback(() => shooting.TrySetResult()).Returns(library.Task);
             using var darks = new GuideDarksService(rig.Object, store: null);
             var occupancy = new RigOccupancy().RegisterGuideDarks(() => darks);
-            darks.Start();
+            await darks.StartAsync(null, CancellationToken.None);
             await shooting.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
             // Both far inside one stop's bound: 10 s in Emergency Stop, 60 s in the shutdown ladder.
@@ -296,7 +298,7 @@ namespace OpenAstroAra.Test {
             // The build's own Stop: the library being shot finishes on the guider, then the cover opens, then the call returns.
             var stop = darks.StopAsync();
             Assert.That((stop.IsCompleted, coverOpened), Is.EqualTo((false, false)), "it waits for the library being shot");
-            library.SetResult("/darks/library.fit");
+            library.SetResult(new GuideDarksBuilt("/darks/library.fit", 1, []));
             await stop.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.That(coverOpened, Is.True);
             Assert.That(occupancy.Holder(), Is.Null);

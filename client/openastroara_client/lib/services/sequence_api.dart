@@ -112,6 +112,11 @@ abstract interface class SequenceClient {
   /// an autofocus sweep. Both execute BEFORE the pause gate releases.
   Future<String> resume(String id, {bool recenter = true, bool refocus = false});
 
+  /// #2344 — the answer "image at the angle the camera has now" to a run that
+  /// waits for the camera to be turned ([SequenceRunStateInfo.cameraTurn]): it
+  /// goes on, and does not ask again for this target.
+  Future<String> resumeAtCameraAngle(String id);
+
   /// §38 skip-current: cancel whatever the run is executing right now (e.g. a
   /// target that's no longer well-positioned) so the sequence advances to the
   /// next item. A no-op the daemon still 202-accepts when nothing is running.
@@ -457,6 +462,10 @@ class SequenceApi implements SequenceClient {
           {bool recenter = true, bool refocus = false}) =>
       _lifecycle(id, 'resume',
           body: {'recenter': recenter, 'refocus': refocus});
+
+  @override
+  Future<String> resumeAtCameraAngle(String id) => _lifecycle(id, 'resume',
+      body: {'recenter': false, 'refocus': false, 'keep_camera_angle': true});
 
   @override
   Future<String> skipCurrent(String id) => _lifecycle(id, 'skip-current');

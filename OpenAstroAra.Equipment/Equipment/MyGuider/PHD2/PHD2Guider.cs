@@ -651,6 +651,18 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                 Settling = true;
                 _stoppedByAra = false;
                 var ditherMsgResponse = await SendMessage(ditherMsg);
+                if (IsRefusedByOpenRequest(ditherMsgResponse.error?.message)) {
+                    // The guider still settles after a guide or dither request that Ara did not see settling (its first
+                    // "Settling" had not come yet). That is no fault: the dither goes out when that request has ended.
+                    Logger.Info($"Phd2 - {ditherMsgResponse.error!.message}; dithering when it has settled");
+                    await WaitForSettling(progress, ct);
+                    if (ct.IsCancellationRequested || await GetAppState() != PhdAppState.GUIDING) {
+                        return false; // stopped meanwhile: nothing to dither
+                    }
+                    _lastSettleError = null; // that request's verdict, not this dither's
+                    Settling = true;
+                    ditherMsgResponse = await SendMessage(ditherMsg);
+                }
                 if (ditherMsgResponse.error != null) {
                     /* Dither failed */
                     Settling = false;
@@ -774,7 +786,10 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         }
 
         private static void CheckPhdError(PhdMethodResponse m) {
-            if (m.error != null) {
+            if (IsRefusedByOpenRequest(m.error?.message)) {
+                // Ara asks again when that request has ended, and the caller tells if it is refused then too.
+                Logger.Info("PHD2 - " + m.error!.message);
+            } else if (m.error != null) {
                 Notifier.ShowError(String.Format(CultureInfo.InvariantCulture, Loc.Instance["LblPHDError"], m.error.message, m.error.code));
                 Logger.Warning("PHDError: " + m.error.message + " CODE: " + m.error.code);
             }
@@ -1218,15 +1233,15 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             }
         }
 
-        private async Task<bool> StopCapture(CancellationToken token) {
+        private async Task<bool> StopCapture(CancellationToken token, bool notifyOnError = true) {
             if (!Connected) {
                 return false;
             }
             _stoppedByAra = true;
             var stopCapture = new Phd2StopCapture();
-            var stopCaptureResult = await SendMessage(
+            var stopCaptureResult = await SendMessage<GenericPhdMethodResponse>(
                 stopCapture,
-                10000); // triage: reported deadlock hanging of phd2+nina - 10s timeout
+                10000, notifyOnError); // triage: reported deadlock hanging of phd2+nina - 10s timeout
 
             if (stopCaptureResult == null || stopCaptureResult.error != null) {
                 return false;
@@ -1369,7 +1384,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
 
             var genericError = Activator.CreateInstance<T>();
             genericError.id = msg.Id.ToString();
-            genericError.error = new PhdError() { code = -1, message = "Unable to get response from phd2" };
+            genericError.error = new PhdError() { code = NoAnswerCode, message = "Unable to get response from phd2" };
             return genericError;
         }
 
@@ -1693,7 +1708,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                         // A deselect made on the guider's own page sends this and no StarLost: the chosen
                         // star is gone, so the next loop frame must read Looping, not Selected.
                         _starSelectedWhileLooping = false;
-                        AppState = new PhdEventAppState() { State = "LostLock" };
+                        if (AppState?.State != PhdAppState.STOPPED) { // the last word of a capture that ended (a camera drop): nothing runs
+                            AppState = new PhdEventAppState() { State = "LostLock" };
+                        }
                         RaiseMarker(new PhdGuiderMarkerEventArgs { Kind = "lock_position_lost" });
                         break;
                     }
@@ -1785,38 +1802,50 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             SelectedProfile = AvailableProfiles.FirstOrDefault(x => x.Id == _activeProfile?.id);
         }
 
-        private async Task<bool> EnsurePHD2EquipmentConnected() {
+        private async Task<bool> EnsurePHD2EquipmentConnected(bool notifyOnError = true) => await ConnectPHD2Equipment(notifyOnError) is null;
+
+        /// <summary>Connects the guider's equipment when it is not; null once it is, else the error.</summary>
+        /// <param name="notifyOnError">false for a try that is made again and again: the person heard of the first one.</param>
+        private async Task<PhdError?> ConnectPHD2Equipment(bool notifyOnError = true) {
             var getConnected = new Phd2GetConnected();
-            var getConnectedResult = await SendMessage(getConnected, EquipmentRpcTimeoutMs);
+            var getConnectedResult = await SendMessage<GenericPhdMethodResponse>(getConnected, EquipmentRpcTimeoutMs, notifyOnError);
             if (getConnectedResult.error != null) {
-                Notifier.ShowWarning(Loc.Instance["LblPhd2FailedEquipmentConnection"]);
-                return false;
+                if (notifyOnError) {
+                    Notifier.ShowWarning(Loc.Instance["LblPhd2FailedEquipmentConnection"]);
+                }
+                return getConnectedResult.error;
             }
 
             if (!(bool)getConnectedResult.result) {
                 var setConnected = new Phd2SetConnected() {
                     Parameters = new bool[] { true }
                 };
-                var setConnectedResult = await SendMessage(setConnected, EquipmentRpcTimeoutMs);
+                var setConnectedResult = await SendMessage<GenericPhdMethodResponse>(setConnected, EquipmentRpcTimeoutMs, notifyOnError);
                 if (setConnectedResult.error != null) {
-                    Notifier.ShowWarning(Loc.Instance["LblPhd2FailedEquipmentConnection"]);
-                    return false;
+                    if (notifyOnError) {
+                        Notifier.ShowWarning(Loc.Instance["LblPhd2FailedEquipmentConnection"]);
+                    }
+                    return setConnectedResult.error;
                 }
             }
 
-            return true;
+            return null;
         }
 
-        private async Task DisconnectPHD2Equipment(CancellationToken ct = default) {
-            await StopCapture(ct);
+        private Task<PhdError?> DisconnectPHD2Equipment(CancellationToken ct = default) => DisconnectPHD2Equipment(notifyOnError: true, ct);
+
+        /// <summary>Returns the error when the guider did not say that its equipment is disconnected.</summary>
+        private async Task<PhdError?> DisconnectPHD2Equipment(bool notifyOnError, CancellationToken ct) {
+            await StopCapture(ct, notifyOnError);
             ct.ThrowIfCancellationRequested();
             var setDisconnected = new Phd2SetConnected() {
                 Parameters = new bool[] { false }
             };
-            var setDisconnectedResult = await SendMessage(setDisconnected, EquipmentRpcTimeoutMs);
+            var setDisconnectedResult = await SendMessage<GenericPhdMethodResponse>(setDisconnected, EquipmentRpcTimeoutMs, notifyOnError);
             if (setDisconnectedResult.error != null) {
                 Logger.Error($"Failed to disconnect PHD2equipment: {setDisconnectedResult.error}");
             }
+            return setDisconnectedResult.error;
         }
 
         // Enable TCP keepalive so a half-open connection (cable pull / host crash with no FIN, where
