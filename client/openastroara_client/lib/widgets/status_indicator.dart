@@ -55,6 +55,9 @@ class StatusIndicator extends StatelessWidget {
 /// B). The ring is the level's, not the colour's: [StatusLevel.info] shares
 /// the blue and stays filled. [outline] rims a filled dot in the surface
 /// colour (the top-bar chips).
+///
+/// A fault dot carries a "!": with red-green colour blindness the red and the
+/// green look the same (DESIGN.md status rule).
 class StatusDot extends StatelessWidget {
   const StatusDot({
     super.key,
@@ -73,10 +76,13 @@ class StatusDot extends StatelessWidget {
   final double size;
   final Color? outline;
 
+  /// The "!" on a fault dot, for tests.
+  static const faultMarkKey = ValueKey('status-dot-fault-mark');
+
   @override
   Widget build(BuildContext context) {
     final changing = ring;
-    return Container(
+    final dot = Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
@@ -89,7 +95,47 @@ class StatusDot extends StatelessWidget {
             : Border.all(color: outline!, width: 2),
       ),
     );
+    // By the colour: Fault Red on a dot has this one meaning, and some callers
+    // give the colour, not the level.
+    if (changing || color != AraColors.accentError) return dot;
+    return CustomPaint(
+      key: faultMarkKey,
+      foregroundPainter: _FaultMark(outline),
+      child: dot,
+    );
   }
+}
+
+/// A larger red disc with a "!" over a [StatusDot].
+/// It paints past the dot's box, so the layout does not move when
+/// a device fails.
+class _FaultMark extends CustomPainter {
+  const _FaultMark(this.outline);
+
+  final Color? outline;
+
+  static const double _radius = 7;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    if (outline != null) {
+      canvas.drawCircle(c, _radius + 2, Paint()..color = outline!);
+    }
+    canvas.drawCircle(c, _radius, Paint()..color = AraColors.accentError);
+    final ink = Paint()..color = AraColors.bgPrimary;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: c.translate(0, -1.5), width: 2.2, height: 6),
+        const Radius.circular(1.1),
+      ),
+      ink,
+    );
+    canvas.drawCircle(c.translate(0, 3.7), 1.3, ink);
+  }
+
+  @override
+  bool shouldRepaint(_FaultMark old) => old.outline != outline;
 }
 
 enum StatusLevel {
