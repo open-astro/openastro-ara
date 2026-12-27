@@ -229,7 +229,7 @@ Three of the four tracking files this section created (`PORT_DECISIONS.md`, `POR
 | Secure storage | `flutter_secure_storage` reserved for future remote-access tokens (§67.4); not used in the initial release |
 | File picker | `file_picker` plugin |
 | Image rendering | Flutter's built-in `Image` widget for JPEG previews; FITS handled by a Dart FITS package (or inline parser if no suitable package exists) |
-| Build outputs | macOS `.app` + `.dmg`, iOS `.ipa`, Android `.apk`/`.aab`, Windows `.exe`/`.zip`, Linux AppImage |
+| Build outputs | macOS `.app` + `.dmg`, iOS `.ipa`, Android `.apk`/`.aab`, Windows `.exe`/`.zip`, Linux `.tar.gz` + `.deb`/`.rpm`/Arch packages (§75.4) |
 | App icons | placeholder during AI port; user supplies real assets pre-release |
 
 ### 2.3 Wire protocol
@@ -294,7 +294,7 @@ Phase 13  — Image preview pipeline end-to-end (server JPEG gen + client displa
 Phase 14  — Tests + GitHub Actions CI matrix
             §14, §14.3
 Phase 15  — TODO sweep + RPi smoke test + first release (now a beta: docs/RELEASES.md)
-            §22, docs/DEPLOY.md + README written, .deb published, .dmg/.exe/.AppImage on GitHub Releases (desktop only per §18.G; mobile deferred — see the `P1`–`P5` issue backlog)
+            §22, docs/DEPLOY.md + README written, .deb published, .dmg/.exe on GitHub Releases, Linux packages per §75.4 (desktop only per §18.G; mobile deferred — see the `P1`–`P5` issue backlog)
 ```
 
 **Sub-PR rhythm (Phase 0.5 + Phase 12):** Each sub-PR is opened as a separate GitHub PR targeting `master`. AI runs `scripts/pre-pr-check.sh` (§14.4) → opens PR with screenshots if user-visible UI changed → review poll-and-fix loop runs (per COMMIT-PR-RULES.md) → PR merges to `master` (branch deleted) → AI pulls updated `master` and starts the next sub-PR automatically.
@@ -1632,7 +1632,7 @@ Delete `crowdin.yml`. Delete non-English `Locale.*.resx`. No language picker. Ha
 - Client: unsigned macOS/Windows desktop. README documents per-OS bypass:
   - macOS: right-click → Open, or `xattr -d com.apple.quarantine "/Applications/OpenAstro Ara.app"`
   - Windows: SmartScreen → More info → Run anyway
-  - Linux: `chmod +x` the AppImage and run
+  - Linux: nothing to bypass; the package manager installs the package file (§75.5)
 - iOS/Android out of scope for the initial release (per §18.G + §41 mobile-deferred decision (ROADMAP))
 - `TODO(signing): revisit when project has funding` in release workflow
 
@@ -1641,7 +1641,7 @@ Delete `crowdin.yml`. Delete non-English `Locale.*.resx`. No language picker. Ha
 - **Client (desktop only for now)**:
   - macOS: `.dmg` via `create-dmg`, unsigned (per §18.F)
   - Windows: `.zip` of release build (later `.msix`), unsigned
-  - Linux desktop: AppImage (Flatpak optional)
+  - Linux desktop: a tarball, a `.deb`, a `.rpm` and an Arch package, plus an AUR `-bin` recipe (#1203, §75.4). No Flatpak; the AppImage planned here first was superseded
 - **Client mobile (iOS / Android): deferred — see the `P1`–`P5` issue backlog.** Mobile distribution requires:
   - Apple Developer Program account ($99/yr) for any iOS distribution including TestFlight
   - Google Play Console account ($25 one-time) for Play Store distribution
@@ -3185,7 +3185,7 @@ No user-facing knobs for rotation cadence / size cap in the initial release — 
 
 Splash → network scan → the last rig connects on its own when the scan finds it (no auth per §67) → main app on the rig's active profile (the last one loaded). **No taps from cold-launch to imaging** (ALP-4890); a rig the client hasn't used before is one tap. The profile box still shows when the rig has no profile, or the active one is missing, or the profile list can't load (Retry / Plan offline); a Retry that succeeds goes straight in too. Only a session's first entry is automatic: the shell's Launchpad action shows the box, so switching profile stays one action away.
 
-No rig address is stored on the client (#1129): its address and even its name can change between nights (backyard, remote site, a new DHCP lease), so every launch scans (mDNS plus the subnet sweep; on iOS the system's Bonjour browse via NWBrowser, then the subnet sweep if it finds nothing, since iOS refuses raw multicast without Apple's multicast entitlement). A typed address is used for that session only. Versions before #1129 saved the list with addresses; the first launch of a newer client deletes it. The scan never picks a rig on its own, even when only one answers: a site can have four or five rigs, some not up yet, so the user taps the one they mean. The one exception is the last rig this client connected to (ALP-4890): the client keeps its name (not its address) and connects when the scan finds a rig by that name. Launchpad and *Choose a different rig* always show the list. Once connected, a dropped link (Wi-Fi blip, Pi reboot) reconnects to that same rig automatically, with backoff.
+No rig address is stored on the client (#1129): its address and even its name can change between nights (backyard, remote site, a new DHCP lease), so every launch scans (mDNS plus the subnet sweep; on iOS the system's Bonjour browse via NWBrowser, then the subnet sweep if it finds nothing, since iOS refuses raw multicast without Apple's multicast entitlement). A typed address is used for that session only. Versions before #1129 saved the list with addresses; the first launch of a newer client deletes it (not on Linux, where the app does not ask the password store). The scan never picks a rig on its own, even when only one answers: a site can have four or five rigs, some not up yet, so the user taps the one they mean. The one exception is the last rig this client connected to (ALP-4890): the client keeps its name (not its address) and connects when the scan finds a rig by that name. Launchpad and *Choose a different rig* always show the list. Once connected, a dropped link (Wi-Fi blip, Pi reboot) reconnects to that same rig automatically, with backoff.
 
 ### 30.4 Add a Profile
 
@@ -12741,13 +12741,13 @@ COMMIT-PR-RULES.md's "Future scope — community contributor workflow" section (
 
 ## 75. Client distribution — WILMA desktop packaging
 
-§18.G locks "desktop only in the initial release; mobile deferred — see the `P1`–`P5` issue backlog" and names the three formats (`.dmg`, `.zip`, AppImage). §18.F locks "ship unsigned." This section spells out the build pipeline, per-OS install + first-run UX, distribution channels, and update mechanism so Phase 12/15 doesn't have to improvise.
+§18.G locks "desktop only in the initial release; mobile deferred — see the `P1`–`P5` issue backlog" and names the formats (`.dmg`, `.zip`, and for Linux a tarball with a `.deb`, a `.rpm` and an Arch package). §18.F locks "ship unsigned." This section spells out the build pipeline, per-OS install + first-run UX, distribution channels, and update mechanism so Phase 12/15 doesn't have to improvise.
 
 Server-side distribution (.deb via apt.openastro.net) is §34 — completely separate concern, different release cadence, different audience (the Pi gets one binary; WILMA ships three per release tag).
 
 ### 75.1 Build matrix
 
-**Superseded (#2093):** no client binaries are built or published yet. The real `release.yml` publishes the notes and the source, and the server package goes out on apt; `docs/RELEASES.md` describes it. The plan below is kept as history.
+**Superseded (#2093):** no client binaries are published yet; CI builds the Linux packages only to try them (§75.4). The real `release.yml` publishes the notes and the source, and the server package goes out on apt; `docs/RELEASES.md` describes it. The plan below is kept as history.
 
 The original plan: a `release.yml` firing on a release tag would produce three artifacts per release:
 
@@ -12755,14 +12755,14 @@ The original plan: a `release.yml` firing on a release tag would produce three a
 |---|---|---|---|---|
 | **macOS** (universal: arm64 + x86_64) | `OpenAstroAra-{version}-macos.dmg` | `macos-14` (arm64; lipo's the x86_64 binary in) | `flutter build macos --release` → `create-dmg` wrap | ~80 MB |
 | **Windows** (x64) | `OpenAstroAra-{version}-windows-x64.zip` | `windows-2022` | `flutter build windows --release` → 7-zip the `build\windows\runner\Release\` tree | ~60 MB |
-| **Linux** (x86-64, Wayland only) | per-family packages, format decided in #1203 (`.deb`/`.rpm`/AUR; no AppImage) | `ubuntu-24.04` (glibc 2.39 floor) | `flutter build linux --release` → packaging per #1203 | ~80 MB |
+| **Linux** (x86-64, Wayland only) | `openastroara-client-{version}-linux-x86_64.tar.gz`, a `.deb`, a `.rpm` and an Arch `.pkg.tar.zst` (§75.4) | `ubuntu-24.04` (glibc 2.39 floor) | `flutter build linux --release` → `packaging/client/build.sh` | ~30 MB each |
 
 **Why these specific runner images:**
 - `macos-14` is Apple Silicon (M1) — native arm64 builds + can cross-compile x86_64 via Xcode toolchain
 - `windows-2022` has all the Visual Studio C++ runtime bits Flutter Windows builds need
 - `ubuntu-24.04` for Linux, pinned: the glibc 2.39 floor is the support contract (Ubuntu/Kubuntu 24.04 LTS, Fedora KDE current, Arch; #1204), and `ubuntu-latest` would silently raise it
 
-**Linux target (decided 2026-09-29, #1204; runner landed 2026-10-05, #1201/#1275):** x86-64 only, **Wayland only** — the runner restricts GDK to the Wayland backend and refuses X11 with a message; the planetarium overlay relies on Wayland stacking. Supported and tested on three distros, one per family: Ubuntu/Kubuntu 24.04 LTS, Fedora KDE (current), Arch. The earlier AppImage/`ubuntu-22.04`/X11 plan in this section is superseded; the shipping format is decided in #1203.
+**Linux target (decided 2026-09-29, #1204; runner landed 2026-10-05, #1201/#1275):** x86-64 only, **Wayland only** — the runner restricts GDK to the Wayland backend and refuses X11 with a message; the planetarium overlay relies on Wayland stacking. Supported and tested on three distros, one per family: Ubuntu/Kubuntu 24.04 LTS, Fedora KDE (current), Arch. The earlier AppImage/`ubuntu-22.04`/X11 plan in this section is superseded by the packages of §75.4 (#1203).
 
 **No Apple Silicon-only or Intel-only macOS variants.** Universal binary keeps the download story one-link-per-OS.
 
@@ -12816,35 +12816,29 @@ Install pattern: user unzips anywhere (typically `C:\Program Files\OpenAstro Ara
 
 **SmartScreen warning is expected** — see §75.5.
 
-### 75.4 Linux — AppImage via `appimagetool`
+### 75.4 Linux — tarball, `.deb`, `.rpm` and Arch package via nfpm
 
-```yaml
-- name: Build AppImage
-  run: |
-    cd client/openastroara_client
-    flutter build linux --release
-    # Stage AppDir layout
-    mkdir -p AppDir/usr/bin AppDir/usr/lib AppDir/usr/share
-    cp -r build/linux/x64/release/bundle/* AppDir/usr/bin/
-    cp linux/openastroara.desktop AppDir/
-    cp linux/openastroara.png AppDir/    # TODO(branding): user supplies
-    cp linux/AppRun AppDir/              # standard AppImage entrypoint
-    chmod +x AppDir/AppRun
-    # Wrap
-    wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
-    chmod +x appimagetool-x86_64.AppImage
-    ARCH=x86_64 ./appimagetool-x86_64.AppImage AppDir dist/OpenAstroAra-${{ env.VERSION }}-linux-x86_64.AppImage
-```
+Decided in #1203 (2026-11-06). It superseded the AppImage plan that stood here: WebKitGTK, which draws the planetarium, cannot be packed into one cleanly. No Flatpak either.
 
-`openastroara.desktop` Type=Application + Categories=Science;Astronomy; + Icon=openastroara (matches openastro.org wiki conventions).
+`packaging/client/build.sh <release bundle> <output folder>` makes all four from one release bundle, with the version of the `VERSION` file. The three packages come from one nfpm config, `packaging/client/nfpm.yaml`; the script pins nfpm by version and checksum.
 
-**Optional Flatpak** is a separate future build target if community wants it — out of scope for the initial release because the .deb-style sandbox declarations are their own learning curve and AppImage covers 90% of Linux desktop use.
+| Path | What |
+|---|---|
+| `/opt/openastroara-client/` | the bundle (the server's package has `/opt/openastroara/`) |
+| `/usr/bin/openastroara` | link to the program in it |
+| `/usr/share/applications/`, `/usr/share/icons/hicolor/` | the desktop entry and the icon, from the bundle's `share/` |
+| `/usr/share/doc/openastroara-client/` | the licences |
 
-**No ARM64 Linux desktop AppImage in the initial release.** The Pi (ARM64) is server-only; ARM64 Linux desktop (Asahi-on-Mac, Pinebook) is a thin slice and can wait. If demand emerges, the same workflow runs on `ubuntu-22.04-arm64` (GitHub Actions ARM runners launched 2024-2025 timeframe).
+- **Dependencies** come from the table in `docs/RUNNING.md`, the one list. A row marked "(optional)" becomes a recommended package (on Arch an optional one), every other row a hard dependency. The sound packages are hard, because the safety alarm needs them.
+- **The tarball** is the bundle with its `share/` and the licences, for other distros and for the AUR.
+- **AUR:** `packaging/client/aur/PKGBUILD` is the recipe `openastroara-client-bin`. It installs from the tarball of a release. Nobody has published it; `docs/RELEASES.md` has the steps.
+- **CI** (`client-build`, Linux leg) makes the four on each client pull request. It installs each package with the package manager of a clean Ubuntu, Fedora and Arch container, checks it with that family's own tools and starts the installed app. Then they are thrown away: nothing is published or kept.
+
+**No ARM64 Linux desktop packages in the initial release.** The Pi (ARM64) is server-only; ARM64 Linux desktop (Asahi-on-Mac, Pinebook) is a thin slice and can wait.
 
 ### 75.5 First-run gatekeeper / SmartScreen / Linux UX
 
-Because everything ships unsigned per §18.F, every platform shows a "this is from an unidentified developer" warning on first launch. README has a "First-run on each OS" section with copy-paste workarounds — duplicated in WILMA's GitHub Releases description for each release so users hit the workaround at download time:
+Because everything ships unsigned per §18.F, macOS and Windows show a "this is from an unidentified developer" warning on first launch. README has a "First-run on each OS" section with copy-paste workarounds — duplicated in WILMA's GitHub Releases description for each release so users hit the workaround at download time:
 
 **macOS first-run:**
 ```
@@ -12867,11 +12861,16 @@ Because everything ships unsigned per §18.F, every platform shows a "this is fr
 
 **Linux first-run:**
 ```
-1. Download OpenAstroAra-*.AppImage
-2. chmod +x OpenAstroAra-*.AppImage
-3. ./OpenAstroAra-*.AppImage
-4. Optional: integrate into desktop env via appimaged or .desktop file
+1. Install the package file with the package manager, which brings what the app needs:
+     Ubuntu/Kubuntu:  sudo apt install ./openastroara-client_*.deb
+     Fedora:          sudo dnf install ./openastroara-client-*.rpm
+     Arch:            sudo pacman -U openastroara-client-*.pkg.tar.zst
+2. Start "OpenAstro Ara" from the menu, or type openastroara
 ```
+
+There is no such warning on Linux. Two notes go with the install text:
+- A GPS receiver on a serial port needs the user in the group `dialout` (Debian, Ubuntu, Fedora) or `uucp` (Arch).
+- Minimal wlroots desktops (sway, Hyprland) have no FileChooser portal, so Ara cannot open a file dialog there until the user installs one. They have no Secret Service either; Ara needs none (#1202).
 
 Per §54.7 the bug-report template includes a per-OS install-state field so users with first-run problems don't waste a round trip to clarify.
 
@@ -12882,7 +12881,7 @@ The client ships from **GitHub Releases only** today — no Homebrew tap, no Cho
 **Future distribution expansions** (ROADMAP — committed but not in the initial release):
 - Homebrew cask (`brew install --cask openastroara`) — Cask submission is straightforward once a few releases have shipped
 - Chocolatey package (`choco install openastroara`) — Community repo submission
-- AUR (`yay -S openastroara-bin`) — Trivial PKGBUILD wrapping the AppImage
+- AUR (`yay -S openastroara-client-bin`) — the recipe is in `packaging/client/aur/` (§75.4) and needs a published tarball
 - iOS / Android via App Store / Play Store (per §18.G mobile-deferred decision)
 
 **No auto-update inside the client** in the initial release (matches §18.A's drop-the-updater decision; same rationale applies to the WILMA app). On launch WILMA checks its embedded server binary's bundled version vs. the connected server (§33.2); WILMA's own version check against GitHub Releases happens via the same `/server/release-notes` modal pattern extended to the client — deferred — see the `P1`–`P5` issue backlog since early users pull from Releases directly.
@@ -12892,11 +12891,11 @@ The client ships from **GitHub Releases only** today — no Homebrew tap, no Cho
 | Step | User action | What WILMA does |
 |---|---|---|
 | 1 | Visit GitHub Releases, download new artifact for their OS | (no involvement) |
-| 2 | Replace old artifact: drag new .app to Applications (macOS, overwrite prompt), unzip over old folder (Windows), `chmod +x` the new AppImage (Linux) | (no involvement) |
-| 3 | Launch the new WILMA | Same first-run UX as initial install **if the .dmg/zip is a fresh download** (macOS quarantine flag is per-file; AppImage requires re-chmod; Windows SmartScreen recognizes the path-and-hash combo and usually skips the prompt) |
+| 2 | Replace old artifact: drag new .app to Applications (macOS, overwrite prompt), unzip over old folder (Windows), install the new package file over the old one (Linux) | (no involvement) |
+| 3 | Launch the new WILMA | Same first-run UX as initial install **if the .dmg/zip is a fresh download** (macOS quarantine flag is per-file; Linux has no prompt; Windows SmartScreen recognizes the path-and-hash combo and usually skips the prompt) |
 | 4 | Connect to Pi | §33.2 version check fires — if Pi runs older server, WILMA offers to push the embedded server binary per §33.3 |
 
-**Profile + settings persistence across updates**: WILMA reads/writes its state to per-OS user-data dirs (not inside the .app/.exe/.AppImage), so updating the app never loses preferences:
+**Profile + settings persistence across updates**: WILMA reads/writes its state to per-OS user-data dirs (not inside the .app, the unzipped folder or `/opt`), so updating the app never loses preferences:
 - macOS: `~/Library/Application Support/net.openastro.ara/`
 - Windows: `%APPDATA%\OpenAstroAra\`
 - Linux: `${XDG_CONFIG_HOME:-~/.config}/openastroara/`
@@ -12935,13 +12934,13 @@ jobs:
       - run: # build .zip per §75.3
 
   build-linux:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
           flutter-version-file: client/openastroara_client/.flutter-version
-      - run: # build AppImage per §75.4
+      - run: # build the tarball and the packages per §75.4
 
   publish:
     needs: [build-macos, build-windows, build-linux]
@@ -12953,7 +12952,7 @@ jobs:
           files: |
             dist/*.dmg
             dist/*.zip
-            dist/*.AppImage
+            dist/openastroara-client*
           body_path: RELEASE_NOTES.md   # generated per release per §33.7
           fail_on_unmatched_files: true
 ```
@@ -12966,7 +12965,7 @@ jobs:
 
 - **macOS**: drag `OpenAstro Ara.app` to Trash. Optional user-data cleanup: `rm -rf ~/Library/Application\ Support/net.openastro.ara/`
 - **Windows**: delete the unzipped folder. Optional: `rmdir /s %APPDATA%\OpenAstroAra`
-- **Linux**: delete the AppImage. Optional: `rm -rf ~/.config/openastroara/`
+- **Linux**: `sudo apt remove openastroara-client` (Fedora `sudo dnf remove`, Arch `sudo pacman -R`), or delete the unpacked tarball. Optional: `rm -rf ~/.config/openastroara/`
 
 README's "Uninstall" section documents this. No in-app uninstaller in the initial release; portable formats don't typically have one.
 
@@ -12980,7 +12979,7 @@ If a future release adds an in-app updater for the client, register the related 
 
 - `release_workflow_builds_all_three_platforms` — CI smoke: PR to `release.yml` triggers a dry-run build matrix on all three runners; gates merge on green
 - `dmg_contains_universal_binary` — `lipo -info` on the bundled binary asserts `arm64 x86_64`
-- `appimage_runs_on_clean_ubuntu_22_04_container` — Docker job pulls vanilla `ubuntu:22.04`, downloads the latest AppImage, runs `./OpenAstroAra-*.AppImage --version`, asserts exit 0
+- Linux: `scripts/linux-smoke.sh` installs each package in a clean Ubuntu, Fedora and Arch container and starts the installed app under Wayland (§75.4) — runs on each client pull request
 - `windows_zip_extracts_and_launches_in_clean_windows_sandbox` — Windows Sandbox / fresh runner extracts the zip and asserts the .exe starts (headless mode flag `--check` returns exit 0 in 10s)
 - `user_data_dir_persists_across_app_replacement` — install v0.0.1-ara.1, write a sentinel preference, install v0.0.1-ara.2 (overwrite), launch, assert sentinel still present
 

@@ -157,14 +157,20 @@ class ClassifyTest(unittest.TestCase):
         self.assertTrue(self.c("docs/specs/sky-album-v1.md")["docs_only"])
 
     def test_what_the_linux_smoke_reads_runs_the_client_jobs(self):
-        # client-build's Linux leg runs these scripts, and installs the packages
-        # that the table in docs/RUNNING.md names (#1202).
+        # client-build's Linux leg runs these scripts, and makes and installs the
+        # app's packages, which ask for what the table in docs/RUNNING.md names
+        # (#1202, #1203).
         for p in (
             "docs/RUNNING.md",
             "scripts/linux-smoke.sh",
             "scripts/linux-smoke-container.sh",
+            "scripts/linux-smoke-gbm.c",
             "scripts/linux-runtime-packages.py",
             "scripts/check-linux-smoke.py",
+            "scripts/version.py",
+            "packaging/client/build.sh",
+            "packaging/client/nfpm.yaml",
+            "packaging/client/aur/PKGBUILD",
         ):
             with self.subTest(path=p):
                 self.assertTrue((REPO_ROOT / p).is_file())
@@ -327,7 +333,6 @@ class ClassifyTest(unittest.TestCase):
             "scripts/merge-gate.sh",
             "scripts/auto-queue.sh",
             # #2093 release tooling: no job gated on dotnet or client reads it.
-            "scripts/version.py",
             "scripts/release-tag.py",
             "scripts/release-tag-cases.txt",
             "scripts/changelog-section.py",

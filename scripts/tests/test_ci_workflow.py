@@ -222,39 +222,54 @@ class CiRunTimeTest(unittest.TestCase):
         leg = steps(job(self.text, "client-build"))
         names = list(leg)
         smoke = names.index("flutter build (Linux smoke bundle)")
-        for gate in ("Linux bundle needs no libjvm and glibc 2.39 or older", "Linux release bundle has no smoke start"):
+        gates = ("Linux bundle needs no libjvm and glibc 2.39 or older", "Linux release bundle has no smoke start")
+        for gate in gates:
             self.assertLess(names.index(gate), smoke, gate)
+        # The packages hold the bundle that passed, and not the smoke build (#1203).
+        packages = names.index("Linux packages and tarball")
+        self.assertLess(max(map(names.index, gates)), packages)
+        self.assertLess(packages, smoke)
         self.assertIn("--dart-define=ARA_SMOKE=true\n", leg[names[smoke]])
         self.assertNotIn("ARA_SMOKE", leg["flutter build (release)"])
         self.assertIn("check-linux-smoke.py no-start ", leg["Linux release bundle has no smoke start"])
 
     def test_the_linux_leg_smokes_every_distro_and_fails_if_one_does(self):
         leg = steps(job(self.text, "client-build"))
-        step = leg["Linux app starts and draws the sky in a clean container"]
+        step = leg["Linux packages install, and the app draws the sky, in a clean container"]
+        self.assertIn('/bundle "$RUNNER_TEMP/linux-packages"\n', leg["Linux packages and tarball"])
+        # Nobody can download them: they are tried and then gone.
+        self.assertNotIn("upload-artifact", job(self.text, "client-build"))
         self.assertIn("if: matrix.target == 'linux'\n", step)
         rows = re.search(r"DISTROS: \|\n((?: {12}\S.*\n)+)", step)[1].split("\n")[:-1]
+        self.assertEqual([r.split()[0] for r in rows], ["debian", "fedora", "arch"])
         self.assertIn("debian ubuntu:24.04", [r.strip() for r in rows])
         for row in rows:
-            self.assertRegex(row.strip(), r"^[a-z]+ [a-z]+:[a-z-]*\d[\d.]*$", "an image with a moving tag")
+            self.assertRegex(row.strip(), r"^(debian ubuntu:\d+\.\d+|fedora fedora:\d+|arch archlinux:base-\d{8}\.\d[\d.]*)$", "an image with a moving tag")
         script = textwrap.dedent(step.split("        run: |\n", 1)[1])
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "scripts").mkdir()
             smoke = root / "scripts" / "linux-smoke.sh"
             # Reads its input too, as a container could: the rows after it must still come.
-            smoke.write_text('#!/bin/sh\ncat >/dev/null\necho "smoked $1 $2"\n[ "$1" != bad ]\n')
+            # Each waits for the other one to start: one after the other would never end.
+            smoke.write_text(
+                '#!/bin/sh\ncat >/dev/null\ntouch "$RUNNER_TEMP/on-$2"\nfor _ in $(seq 100); do\n'
+                '  [ "$(ls "$RUNNER_TEMP" | grep -c "^on-")" = 2 ] && break\n  sleep 0.1\ndone\n'
+                '[ "$(ls "$RUNNER_TEMP" | grep -c "^on-")" = 2 ] && [ "$4" = "$RUNNER_TEMP/linux-packages" ] && echo "smoked $1 $2"\n[ "$1" != bad ]\n'
+            )
             smoke.chmod(0o755)
             for distros, passes in (("good a:1\ngood b:2\n", True), ("bad a:1\ngood b:2\n", False)):
-                with self.subTest(distros=distros):
+                with self.subTest(distros=distros), tempfile.TemporaryDirectory() as temp:
                     run = subprocess.run(
                         ["bash", "-c", script],
                         cwd=root,
-                        env={"PATH": "/usr/bin:/bin", "GITHUB_SHA": "abc", "DISTROS": distros},
+                        env={"PATH": "/usr/bin:/bin", "GITHUB_SHA": "abc", "DISTROS": distros, "RUNNER_TEMP": temp},
                         capture_output=True,
                         text=True,
                     )
                     self.assertEqual(run.returncode == 0, passes, run.stderr)
                     self.assertEqual(run.stdout.count("smoked "), 2)
+                    self.assertEqual("::error::The Linux app did not pass on a:1" in run.stdout, not passes)
 
     def test_the_astap_build_is_skipped_on_a_cache_hit(self):
         server = steps(job(self.text, "server-build"))

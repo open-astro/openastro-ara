@@ -1,0 +1,13 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: openastroara-client
+Upstream-Contact: OpenAstro <noreply@openastro.net>
+Source: https://github.com/open-astro/openastro-ara
+
+Files: *
+Copyright: 2026-present Open Astro contributors
+License: AGPL-3.0-or-later
+ The full text is installed alongside this file as LICENSE.
+ .
+ Third-party components in this package are enumerated with their licenses in
+ 3rd-party-licenses.txt, and in the app itself. NOTICE.md says where the project
+ comes from.

@@ -1,0 +1,2 @@
+### Added (CI)
+- **CI starts the Linux app on Fedora and Arch too** (#1202, #1204): the check that runs the app in a clean `ubuntu:24.04` container on each client pull request now does the same, side by side, in `fedora:45` and in a dated Arch image with the Arch packages of that date. Each container has only the packages of its column in `docs/RUNNING.md`. The check also makes the sky's graphics fallback happen (no graphics card, a card that refuses a buffer, and the user's own setting) and fails if the app gives a wrong reason. A download that fails is tried three times.

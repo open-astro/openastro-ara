@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/server.dart';
@@ -6,6 +9,17 @@ import 'package:openastroara/services/saved_server_service.dart';
 // The move-to-end contract behind activeServerProvider ("last-confirmed =
 // active") lives here. Since #1129 the list is session-only: nothing is
 // written to the device, and the list older versions stored is wiped.
+
+/// A password store that never answers: it waits for the user to unlock it.
+class _SilentStore extends Fake implements FlutterSecureStorage {
+  int asked = 0;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    asked++;
+    return Completer<void>().future;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -91,5 +105,16 @@ void main() {
     final left = await const FlutterSecureStorage().readAll();
     expect(left.containsKey(SavedServerService.legacyStorageKey), isFalse);
     expect(left['unrelated.key'], 'kept');
+  });
+
+  // On Linux the store can be missing, locked or slow, and the plugin asks it
+  // on the thread that draws the app.
+  test('on Linux the app starts without asking the password store', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final store = _SilentStore();
+    final loaded = SavedServerService(store).loadAll();
+    expect(await loaded.timeout(const Duration(seconds: 1)), isEmpty);
+    expect(store.asked, 0);
   });
 }
