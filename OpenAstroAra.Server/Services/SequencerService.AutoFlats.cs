@@ -251,6 +251,9 @@ public sealed partial class SequencerService : IAutoFlatsService {
     /// to come to rest.</summary>
     internal TimeSpan SkyFlatsStopLimit { get; set; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>For tests: ends that wait as the limit does, at the moment the test chooses. Never set by the daemon.</summary>
+    internal CancellationToken SkyFlatsTimeUp { get; set; }
+
     // #1185 — what the canceled steps of such flats left moving.
     private readonly LeftMoves _skyFlatsMoves = new();
 
@@ -261,7 +264,7 @@ public sealed partial class SequencerService : IAutoFlatsService {
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Whatever keeps the flats from being confirmed over, the plan must not begin beside them, and its run must say so.")]
     private async Task<string?> EndOwnSkyFlatsAsync(Guid startedId, RunState started) {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(started.Cts.Token);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(started.Cts.Token, SkyFlatsTimeUp);
         limit.CancelAfter(SkyFlatsStopLimit);
         var workers = new List<Task>();
         foreach (var (id, flats) in _runs) {

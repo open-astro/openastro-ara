@@ -35,13 +35,14 @@ namespace OpenAstroAra.Test {
         public required FakeTelescopeDevice Fake { get; init; }
 
         public static async Task<FakeMountRig> ConnectAsync(IProfileStore? profiles = null, RigOccupancy? occupancy = null,
-                IPolarAlignService? polarAlign = null, Action<FakeTelescopeDevice>? configure = null, INotificationService? notifications = null, IWsBroadcaster? ws = null) {
+                IPolarAlignService? polarAlign = null, Action<FakeTelescopeDevice>? configure = null, INotificationService? notifications = null, IWsBroadcaster? ws = null, TimeProvider? clock = null) {
             FakeTelescopeDevice? fake = null;
             var svc = new TelescopeService(ws: ws, profileStore: profiles,
                     occupancyResolver: occupancy is null ? null : () => occupancy,
                     polarAlignResolver: polarAlign is null ? null : () => polarAlign,
                     notificationResolver: notifications is null ? null : () => notifications) {
                 RefreshPeriod = TimeSpan.FromMilliseconds(20),
+                PoseClock = clock ?? TimeProvider.System,
                 StopGuidingBeforeMoveTimeout = TimeSpan.FromMilliseconds(50),
                 DeviceFactory = _ => {
                     fake = new FakeTelescopeDevice { ReportsArrival = true, ArrivesAtTarget = true };
