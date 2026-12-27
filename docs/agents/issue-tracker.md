@@ -20,7 +20,7 @@ File issues only into the user's own repo. Never file into `mattpocock/skills` (
 
 ## Labels every issue carries
 
-Every open issue carries one label from each of three groups. The `Issue labels` workflow (`.github/workflows/issue-labels.yml`, `scripts/check-issue-labels.py`) runs when an issue is opened, reopened, labelled or unlabelled. While a group is missing it keeps **one** comment on the issue naming the missing groups, and deletes the comment once all three are set. It never adds a label or closes an issue. Issues opened by a bot, or labelled `dependencies` or `github_actions`, are exempt.
+Every open issue carries one label from each of three groups. The `Issue labels` workflow (`.github/workflows/issue-labels.yml`, `scripts/check-issue-labels.py`) runs when an issue is opened, reopened, labelled or unlabelled. While a group is missing it keeps **one** comment on the issue naming the missing groups, and deletes the comment once all three are set. It never sets these three groups or closes an issue. Issues opened by a bot, or labelled `dependencies` or `github_actions`, are exempt.
 
 - **Type**: `bug`, `enhancement`, `documentation` or `question`.
 - **Priority**: `P1` (show-stopper: blocks the next release or breaks a real install or night), `P2` (important: correctness or safety before people rely on it), `P3` (should do: product completeness), `P4` (nice to have), `P5` (parked: needs a maintainer decision, or speculative), `P6` (deferred until the end).
@@ -31,7 +31,7 @@ Every open issue carries one label from each of three groups. The `Issue labels`
   - `L`: 3M to 8M tokens. Several subsystems, rig or review loops.
   - `XL`: over 8M tokens. Epic-sized; split it.
 
-When you file an issue, set all three groups. Triage state labels (`needs-triage`, `ready-for-agent`, ...) are separate; see `triage-labels.md`.
+When you file an issue, set all three groups. Triage state labels (`needs-triage`, `ready-for-agent`, ...) are separate: set the state too when the issue is already briefed, or the same workflow adds `needs-triage`. See `triage-labels.md`.
 
 ## Milestones
 
