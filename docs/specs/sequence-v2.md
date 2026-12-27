@@ -259,7 +259,7 @@ Import is client-side and one-way. The NINA file lives on the client machine, so
 | a device id (`SelectedDevice`, `AlpacaDeviceNumber`) that names a NINA ASCOM device: a non-empty `selectedDevice` that is not a rig role key (`Camera`, `Filter Wheel`, `Focuser`, `Rotator`, `Telescope`, `Mount`, `Guider`, `Switch`, `Flat Panel`, `Weather`, `Dome`, `Safety Monitor`), or an `alpacaDeviceNumber` other than `-1` | kept as found; the client adds a warning `equipment_unmatched` (the user reassigns it in the editor) |
 | malformed JSON, a body that is not an object, or a root that is not a container | the whole import is refused; nothing is uploaded |
 
-6. **What the user is told.** The client collects `warnings`, one per placeholder, one per unmatched device and one for safety loops that the rig may not know, and shows them before upload, in the app's language. The English text of a placeholder warning is exactly:
+6. **What the user is told.** The client collects `warnings`, one per placeholder, one per unmatched device and one per instruction set with a safety loop that the rig may not know, and shows them before upload, in the app's language. The English text of a placeholder warning is exactly:
 
    `"<originalType>" is not supported by OpenAstro Ara and was not imported. It stays in the sequence as a placeholder that is skipped when the sequence runs.`
 
