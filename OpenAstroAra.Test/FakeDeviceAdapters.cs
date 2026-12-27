@@ -536,6 +536,13 @@ namespace OpenAstroAra.Test {
         }
         /// <summary>#2173 review — the AtHome read throws (a slow link, or a mount that lost power), while the others answer.</summary>
         public volatile bool AtHomeReadFails;
+        /// <summary>#2067 — reads this mount's state, as the Alpaca adapter does; null: a driver that has none.</summary>
+        public MountStateReader? States { get; set; }
+        public ASCOM.Common.DeviceStateClasses.TelescopeState? ReadState(out bool valuesAlone) {
+            valuesAlone = false;
+            return States?.Read(out valuesAlone);
+        }
+        public void LearnStamp() => _ = States?.LearnStampAsync();
         // #2071 — opt-in: Park and FindHome report arriving, so a sequencer park or home completes.
         public volatile bool ReportsArrival;
         private volatile bool _atPark, _atHome;

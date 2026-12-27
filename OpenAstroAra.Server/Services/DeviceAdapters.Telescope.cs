@@ -20,7 +20,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -78,8 +77,15 @@ internal interface ITelescopeDevice : IDeviceAdapter {
     void SlewToCoordinatesAsync(double raHours, double decDegrees);
     void SyncToCoordinates(double raHours, double decDegrees);
     /// <summary>#2067 — the mount's state in one answer, with the driver's own time stamp on it (ASCOM Platform 7
-    /// DeviceState); null, or with no <c>TimeStamp</c>, from a driver that has none.</summary>
-    TelescopeState? ReadState() => null;
+    /// DeviceState); null, or with no <c>TimeStamp</c>, from a driver that has none. <paramref name="valuesAlone"/>: single values
+    /// in place of a slow state (<see cref="MountStateReader"/>).</summary>
+    TelescopeState? ReadState(out bool valuesAlone) {
+        valuesAlone = false;
+        return null;
+    }
+    /// <summary>#2067 — the driver answers quickly now: a chance to learn what its time stamp says, beside whatever comes next
+    /// (<see cref="MountStateReader.LearnStampAsync"/>).</summary>
+    void LearnStamp() { }
     /// <summary>The mount's guide rates, degrees per second (ASCOM GuideRateRightAscension / GuideRateDeclination).
     /// A test double that does not know them throws, which reads as "the mount does not say".</summary>
     double GuideRateRightAscension { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
@@ -105,6 +111,8 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
         public int Open;
     }
 
+    // One entry for each mount address used since the daemon started, never removed: a few, and a late stop may need its count at
+    // any time.
     private static readonly ConcurrentDictionary<string, Connections> _connectionsTo = new(StringComparer.OrdinalIgnoreCase);
 
     private AlpacaTelescopeDevice(AlpacaTelescope client, AlpacaTelescope motion, AlpacaTelescope starts, Connections connections) {
@@ -112,6 +120,7 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
         this.client = client;
         this.motion = motion;
         this.starts = starts;
+        States = new MountStateReader(() => client.TelescopeState, ReadPositionAndSlewing);
     }
 
     public static ITelescopeDevice Create(DiscoveredDeviceDto device) => Create(device, MotionTimeoutSeconds);
@@ -164,7 +173,6 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
         // The library tests the connection on a client's first use, for up to 1 s: here, not on a stop. It does not throw.
         _ = motion.InterfaceVersion;
         _ = starts.InterfaceVersion;
-        _asksTheMountForEachValue = AsksTheMountForEachValue();
     }
     public bool Connected => client.Connected;
     public void Stop() => AbortSlew();
@@ -252,39 +260,14 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
     }
     public void AbortSlew() => SendMotion(motion.AbortSlew);
 
-    private bool _asksTheMountForEachValue;
-    private volatile bool _stateIsSlow;
+    internal MountStateReader States { get; }
 
-    /// <summary>A whole state that takes longer than this is slow: one takes 2 to 3 s where the mount answers in 0.3 s.</summary>
-    internal TimeSpan SlowStateAfter { get; set; } = TimeSpan.FromSeconds(3);
+    public TelescopeState? ReadState(out bool valuesAlone) => States.Read(out valuesAlone);
 
-    /// <summary>#2067 — the iOptron driver of AlpacaBridge before 7.0 asks the mount about ten times, one after the other, for one
-    /// state: 8 to 15 s where each reply takes 1 s, and the stops wait in the same line. Once a state was slow, only the position
-    /// and Slewing are asked for, two or three questions. Ara stamps them as that driver stamps a state: with the time they were
-    /// in. Any other driver is asked for its state however long it takes: its stamp may say that an answer is an old one, and the
-    /// single values do not.</summary>
-    public TelescopeState? ReadState() {
-        if (!_asksTheMountForEachValue) {
-            return client.TelescopeState;
-        }
-        if (_stateIsSlow) {
-            return ReadPositionAndSlewing();
-        }
-        var state = Task.Run(() => client.TelescopeState);
-        if (Task.WaitAny([state], SlowStateAfter) == 0) {
-            return state.GetAwaiter().GetResult();
-        }
-        // That state is on its way and cannot be called back. Whichever is in first is this reading.
-        _stateIsSlow = true;
-        var values = Task.Run(ReadPositionAndSlewing);
-        var first = Task.WhenAny(state, values).GetAwaiter().GetResult();
-        var other = first == state ? values : state;
-        _ = other.ContinueWith(t => t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-        return (first.IsFaulted ? other : first).GetAwaiter().GetResult();
-    }
+    public void LearnStamp() => _ = States.LearnStampAsync();
 
-    /// <summary>All at once: on a slow network they would take a multiple of the time one after the other. The pier side costs the
-    /// mount nothing: that driver works it out from the position.</summary>
+    /// <summary>All at once: on a slow network they would take a multiple of the time one after the other. With no time stamp: nobody
+    /// knows when the driver sampled the mount.</summary>
     private TelescopeState ReadPositionAndSlewing() {
         var ra = Task.Run(() => client.RightAscension);
         var dec = Task.Run(() => client.Declination);
@@ -292,7 +275,7 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
         var side = Task.Run(() => ValueOrNull(() => client.SideOfPier));
         Task.WhenAll(ra, dec, slewing, side).GetAwaiter().GetResult();
         return new TelescopeState {
-            RightAscension = ra.Result, Declination = dec.Result, Slewing = slewing.Result, SideOfPier = side.Result, TimeStamp = DateTime.UtcNow,
+            RightAscension = ra.Result, Declination = dec.Result, Slewing = slewing.Result, SideOfPier = side.Result,
         };
     }
 
@@ -302,17 +285,6 @@ internal sealed class AlpacaTelescopeDevice : ITelescopeDevice {
             return read();
         } catch (Exception ex) when (!IsNoAnswer(ex)) {
             return null;
-        }
-    }
-
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "A driver that does not say what it is is read as any other: by its whole state.")]
-    private bool AsksTheMountForEachValue() {
-        try {
-            return client.DriverInfo.Contains("AlpacaCore iOptron", StringComparison.OrdinalIgnoreCase)
-                && int.TryParse(client.DriverVersion.Split('.')[0], NumberStyles.None, CultureInfo.InvariantCulture, out var major) && major < 7;
-        } catch (Exception) {
-            return false;
         }
     }
 

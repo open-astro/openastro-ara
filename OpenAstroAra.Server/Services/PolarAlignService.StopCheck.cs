@@ -257,7 +257,7 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary>One reading for <see cref="StillWatch"/>: where the mount is, whether it slews, and the driver's own time
         /// for that (<see cref="MountReading.SampledAtUtc"/>; null from a driver that gives none).</summary>
-        private readonly record struct StillReading(double RaDeg, double DecDeg, bool Slewing, DateTimeOffset? SampledAt, TimeSpan SampledWithin) {
+        private readonly record struct StillReading(double RaDeg, double DecDeg, bool Slewing, DateTimeOffset? SampledAt, TimeSpan SampledWithin, bool ValuesAlone) {
             /// <summary>The mount was sampled at this time or later, on the driver's clock.</summary>
             public DateTimeOffset? SampledNotBefore => SampledAt - SampledWithin;
         }
@@ -309,8 +309,9 @@ namespace OpenAstroAra.Server.Services {
             public TimeSpan? Note(StillReading? reading, TimeSpan askedAt, TimeSpan readAt) {
                 NewSample = false;
                 SamePlaceFor = null;
-                // No reading, or one with no sample time from a driver that gave it before: it may be an old one.
-                if (reading is not { } r || (r.SampledAt is null && _last is { SampledAt: not null })) {
+                // No reading, or one with no sample time from a driver that gave it before: it may be an old one. Not so the single
+                // values of a slow driver (MountStateReader): its stamps never told an old one.
+                if (reading is not { } r || (r is { SampledAt: null, ValuesAlone: false } && _last is { SampledAt: not null })) {
                     return null;
                 }
                 if (r.SampledAt is { } sampled) {
@@ -361,7 +362,7 @@ namespace OpenAstroAra.Server.Services {
                 if (UntrustedForStillness(r, stopSentUtc)) {
                     return null;
                 }
-                return new StillReading(r.RaHours * 15.0, r.DecDegrees, r.Slewing ?? SlewingByTheCache(), r.SampledAtUtc, r.SampledWithin);
+                return new StillReading(r.RaHours * 15.0, r.DecDegrees, r.Slewing ?? SlewingByTheCache(), r.SampledAtUtc, r.SampledWithin, r.ValuesAlone);
             } catch (Exception) {
                 return null;
             }

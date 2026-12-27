@@ -136,15 +136,20 @@ namespace OpenAstroAra.Test {
 
         private static async Task<(ScriptedAlpacaDevice Box, TelescopeService Svc, ManualClock Clock)> ArmedAsync(
                 Func<string, string?>? putResponder = null, Microsoft.Extensions.Logging.ILogger<TelescopeService>? logger = null,
-                TimeProvider? poseClock = null, Func<string, string?>? gets = null) {
+                TimeProvider? poseClock = null, Func<string, string?>? gets = null, int atOnce = 1, Action<AlpacaTelescopeDevice>? adapter = null) {
             var mount = Mount();
-            var box = ScriptedAlpacaDevice.Start(path => gets?.Invoke(path) ?? mount(path), putResponder);
+            var box = ScriptedAlpacaDevice.Start(path => gets?.Invoke(path) ?? mount(path), putResponder, atOnce);
             box.RespondWithQuery((path, _) => path.EndsWith("/axisrates", StringComparison.Ordinal)
                 ? "[{\"Minimum\":0.002,\"Maximum\":4.0}]" : null);
             var clock = new ManualClock();
             var svc = new TelescopeService(logger) {
                 RefreshPeriod = TimeSpan.FromMilliseconds(100), LeaseClock = clock, LeaseCheckInterval = Timeout.InfiniteTimeSpan,
                 PoseClock = poseClock ?? TimeProvider.System,
+                DeviceFactory = device => {
+                    var made = AlpacaTelescopeDevice.Create(device);
+                    adapter?.Invoke((AlpacaTelescopeDevice)made);
+                    return made;
+                },
             };
             await svc.ConnectAsync(new ConnectRequestDto(Device(box)), null, CancellationToken.None);
             var sw = Stopwatch.StartNew();
@@ -264,53 +269,118 @@ namespace OpenAstroAra.Test {
             Assert.That(now.SampledWithin, Is.GreaterThanOrEqualTo(TimeSpan.FromMilliseconds(50)), "the driver may stamp its answer at the end of it");
         }
 
-        // #2067 — the iOptron driver of AlpacaBridge before 7.0 asks the mount about ten times for one state: on a link where each
-        // reply takes a second, longer than Polar Align gives a reading. Any other driver's stamp is worth the wait: it tells an
-        // old answer from a new one.
-        [TestCase("AlpacaCore iOptron Driver v1.0", "5.0.2", true)]
-        [TestCase("AlpacaCore iOptron Driver v1.0", "6.0.1", true)]
-        [TestCase("AlpacaCore iOptron Driver v1.0", "7.0.0-beta.1", false)]
-        [TestCase("AlpacaCore iOptron Driver v1.0", "", false)]
-        [TestCase("AlpacaCore OnStep Driver v1.0", "6.0.1", false)]
-        public async Task Once_a_state_was_slow_such_a_driver_is_asked_for_the_position_and_Slewing_alone(string driver, string version, bool alone) {
+        // #2067 — a driver that asks the mount ten times for one state takes longer for it, on a slow mount, than Polar Align gives a
+        // reading. The single values have no stamp, so only a driver whose stamp is the time of its answer is asked for them: from
+        // any other one the stamp is worth the wait, as it tells an old answer from a new one. What the driver calls itself plays no part.
+        [TestCase("the time of the answer", true)]
+        [TestCase("a poll each 1 s", false)]
+        [TestCase("a poll each 4 s", false)]
+        [TestCase("a poll each 0.25 s", false)]
+        [TestCase("the age of one sample, a millisecond off", false)]
+        [TestCase("none", false)]
+        public async Task Once_a_state_was_slow_only_a_driver_that_stamps_its_answers_is_asked_for_the_single_values(string stamps, bool alone) {
             var slow = false;
-            await using var box = StatefulBox(driver, version, () => Thread.Sleep(slow ? 1500 : 0));
+            var since = Stopwatch.StartNew();
+            var asked = 0;
+            await using var box = StatefulBox(() => {
+                Thread.Sleep(slow ? 1500 : 0);
+                return stamps switch {
+                    "the time of the answer" => Stamp(since.Elapsed),
+                    "a poll each 1 s" => Stamp(TimeSpan.FromSeconds(Math.Floor(since.Elapsed.TotalSeconds))),
+                    "a poll each 4 s" => Stamp(TimeSpan.FromSeconds(4 * Math.Floor(since.Elapsed.TotalSeconds / 4))),
+                    "a poll each 0.25 s" => Stamp(TimeSpan.FromSeconds(Math.Floor(since.Elapsed.TotalSeconds * 4) / 4)),
+                    "none" => "",
+                    _ => Stamp(TimeSpan.FromMilliseconds(Interlocked.Increment(ref asked))),
+                };
+            });
             using var mount = Connected(box);
+            await LearnStampAsync(mount);
+            Asked(box);
 
-            var adapter = (AlpacaTelescopeDevice)mount;
-            adapter.SlowStateAfter = TimeSpan.FromSeconds(10); // a busy test machine makes no quick state a slow one
-            mount.ReadState();
-            var asked = Asked(box);
-            (slow, adapter.SlowStateAfter) = (true, TimeSpan.FromSeconds(1));
-            mount.ReadState();
+            mount.ReadState(out var quickAlone);
+            var quick = Asked(box);
+            slow = true;
+            mount.ReadState(out var _);
             // The slow state may be in before the four values that were asked for beside it have even reached the box.
             Assert.That(SpinWait.SpinUntil(() => box.Gets.Count >= (alone ? 5 : 1), TimeSpan.FromSeconds(10)), "the slow reading's own questions");
             Asked(box);
-            var before = DateTime.UtcNow;
-            var last = mount.ReadState();
+            var last = mount.ReadState(out var lastAlone);
 
-            Assert.That(asked, Is.EqualTo("devicestate"), "a quick state is taken whole");
+            Assert.That((quick, quickAlone), Is.EqualTo(("devicestate", false)), "a quick state is taken whole");
             Assert.That(Asked(box), Is.EqualTo(alone ? "declination rightascension sideofpier slewing" : "devicestate"));
             Assert.That((last!.RightAscension, last.Declination, last.Slewing), Is.EqualTo(((double?)6.0, (double?)45.0, (bool?)false)));
-            Assert.That(last.TimeStamp >= before, Is.EqualTo(alone), "stamped with the time the values were in, as such a driver stamps its state");
+            Assert.That(lastAlone, Is.EqualTo(alone));
+            Assert.That(last.TimeStamp is null, Is.EqualTo(alone || stamps == "none"), "nobody knows when the driver sampled the mount: Ara gives no stamp of its own");
+        }
+
+        // A driver that polls, on a link so slow that a new poll falls into each request: every stamp is a new one, and lies inside
+        // its request. Such states say nothing about the driver, however many there are.
+        [Test]
+        public async Task A_driver_that_polls_is_not_taken_for_one_that_stamps_its_answers_because_the_link_is_slow() {
+            var since = Stopwatch.StartNew();
+            await using var box = StatefulBox(() => {
+                Thread.Sleep(120);
+                return Stamp(TimeSpan.FromSeconds(Math.Floor(since.Elapsed.TotalSeconds * 10) / 10));
+            });
+            using var mount = Connected(box);
+            ((AlpacaTelescopeDevice)mount).States.SlowStateAfter = TimeSpan.FromMilliseconds(50);
+            for (var i = 0; i < 12; i++) {
+                await ((AlpacaTelescopeDevice)mount).States.LearnStampAsync();
+            }
+            Asked(box);
+
+            mount.ReadState(out var alone);
+
+            Assert.That((alone, Asked(box)), Is.EqualTo((false, "devicestate")));
+        }
+
+        // What looked like a stamp of the answer is seen twice later on: the driver polls after all.
+        [Test]
+        public async Task A_stamp_seen_twice_ends_the_single_values_before_they_begin() {
+            var since = Stopwatch.StartNew();
+            TimeSpan? held = null;
+            var slow = false;
+            await using var box = StatefulBox(() => {
+                Thread.Sleep(slow ? 1500 : 0);
+                return Stamp(held ?? since.Elapsed);
+            });
+            using var mount = Connected(box);
+            await LearnStampAsync(mount);
+            held = since.Elapsed;
+            mount.ReadState(out _);
+            await Task.Delay(50);
+            mount.ReadState(out _);
+            slow = true;
+            Asked(box);
+
+            mount.ReadState(out var alone);
+
+            Assert.That((alone, Asked(box)), Is.EqualTo((false, "devicestate")));
         }
 
         // The reading that finds the state slow takes whatever comes in first: the state on its way, or the values asked for since.
         [TestCase(true)]
         [TestCase(false)]
         public async Task The_reading_that_finds_the_state_slow_does_not_wait_for_it(bool valuesAnswer) {
-            using var answer = new ManualResetEventSlim();
-            await using var box = StatefulBox("AlpacaCore iOptron Driver v1.0", "6.0.1", () => answer.Wait(TimeSpan.FromSeconds(8)),
-                () => valuesAnswer ? null : ScriptedAlpacaDevice.Error("no reply"));
+            using var answer = new ManualResetEventSlim(true);
+            var since = Stopwatch.StartNew();
+            await using var box = StatefulBox(() => {
+                answer.Wait(TimeSpan.FromSeconds(8));
+                return Stamp(since.Elapsed);
+            }, () => valuesAnswer ? null : ScriptedAlpacaDevice.Error("no reply"));
             using var mount = Connected(box);
+            await LearnStampAsync(mount);
+            answer.Reset();
 
-            var reading = Task.Run(mount.ReadState);
+            var alone = false;
+            var reading = Task.Run(() => mount.ReadState(out alone));
             var waited = await Task.WhenAny(reading, Task.Delay(TimeSpan.FromSeconds(3))) != reading;
             answer.Set();
             var state = await reading;
 
             Assert.That(waited, Is.EqualTo(!valuesAnswer), "values that fail do not cost the state that is still on its way");
             Assert.That((state!.RightAscension, state.Declination, state.Slewing), Is.EqualTo(((double?)6.0, (double?)45.0, (bool?)false)));
+            Assert.That((alone, state.TimeStamp is null), Is.EqualTo((valuesAnswer, valuesAnswer)), "the state keeps the driver's stamp");
         }
 
         // On a slow network each answer takes seconds. The values are one round trip, as a state is, and the pier side is among
@@ -320,36 +390,75 @@ namespace OpenAstroAra.Test {
             using var all = new CountdownEvent(4);
             var alone = 0; // counted, as the four are answered on their own threads
             var slow = false;
-            await using var box = StatefulBox("AlpacaCore iOptron Driver v1.0", "6.0.1", () => Thread.Sleep(slow ? 1500 : 0), onValue: () => {
+            var since = Stopwatch.StartNew();
+            await using var box = StatefulBox(() => {
+                Thread.Sleep(slow ? 1500 : 0);
+                return Stamp(since.Elapsed);
+            }, onValue: () => {
                 all.Signal();
                 if (!all.Wait(TimeSpan.FromSeconds(4))) {
                     Interlocked.Increment(ref alone);
                 }
             });
             using var mount = Connected(box);
+            await LearnStampAsync(mount);
             slow = true;
 
-            var state = mount.ReadState();
+            var state = mount.ReadState(out _);
 
             Assert.That(Volatile.Read(ref alone), Is.Zero, "one waited for another's answer");
             Assert.That(state!.SideOfPier, Is.EqualTo(ASCOM.Common.DeviceInterfaces.PointingState.Normal));
         }
 
-        private static ScriptedAlpacaDevice StatefulBox(string driver, string version, Action onState, Func<string?>? onPosition = null, Action? onValue = null) {
+        // The states that show what the stamp is are asked for by the daemon's own refresh of the mount, soon after the connect: an
+        // AlpacaBridge 5 or 6 answers them at once then, however slow the mount is. The reading says that its values came alone.
+        [Test]
+        public async Task The_refresh_after_a_connect_learns_what_the_drivers_stamp_is() {
+            var slow = false;
+            var since = Stopwatch.StartNew();
+            var state = StateAnswer(() => {
+                Thread.Sleep(slow ? 1500 : 0);
+                return Stamp(since.Elapsed);
+            });
+            var (box, svc, _) = await ArmedAsync(gets: path => path.EndsWith("/interfaceversion", StringComparison.Ordinal) ? "4"
+                : path.EndsWith("/sideofpier", StringComparison.Ordinal) ? "0"
+                : path.EndsWith("/devicestate", StringComparison.Ordinal) ? state() : null, atOnce: 6, adapter: mount => {
+                    mount.States.SlowStateAfter = TimeSpan.FromMilliseconds(300);
+                    mount.States.StampStatesWithin = TimeSpan.FromSeconds(10);
+                });
+            await using var _ = box;
+            using var __ = svc;
+            Assert.That(SpinWait.SpinUntil(() => box.Gets.Count(g => g.EndsWith("/devicestate", StringComparison.Ordinal)) >= 10, TimeSpan.FromSeconds(10)), "two looks of five states");
+            await Task.Delay(300);
+            slow = true;
+
+            await svc.ReadNowAsync(CancellationToken.None);
+            var now = await svc.ReadNowAsync(CancellationToken.None);
+
+            Assert.That((now!.ValuesAlone, now.SampledAtUtc), Is.EqualTo((true, (DateTimeOffset?)null)));
+            Assert.That(box.Gets.Count(g => g.EndsWith("/devicestate", StringComparison.Ordinal)), Is.LessThanOrEqualTo(11), "learnt once, and no whole state after the slow one");
+        }
+
+        /// <summary>The state's time stamp, <paramref name="at"/> after the start of the test.</summary>
+        private static string Stamp(TimeSpan at) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $$""",{"Name":"TimeStamp","Value":"{{new DateTime(2026, 12, 16, 1, 39, 7, DateTimeKind.Utc) + at:yyyy-MM-ddTHH:mm:ss.fffZ}}"}""");
+
+        private static Func<string> StateAnswer(Func<string> stamp) => () =>
+            """[{"Name":"Declination","Value":45.0},{"Name":"RightAscension","Value":6.0},{"Name":"Slewing","Value":false}""" + stamp() + "]";
+
+        /// <summary>A mount whose state bears the time <paramref name="onState"/> gives.</summary>
+        private static ScriptedAlpacaDevice StatefulBox(Func<string> onState, Func<string?>? onPosition = null, Action? onValue = null) {
             var mount = Mount();
+            var state = StateAnswer(onState);
             return ScriptedAlpacaDevice.Start(path => {
                 if (path.Split('/')[^1] is "rightascension" or "declination" or "slewing" or "sideofpier") {
                     onValue?.Invoke();
                 }
                 switch (path.Split('/')[^1]) {
                     case "interfaceversion": return "4";
-                    case "driverinfo": return $"\"{driver}\"";
-                    case "driverversion": return $"\"{version}\"";
                     case "sideofpier": return "0";
                     case "rightascension" when onPosition?.Invoke() is { } answer: return answer;
-                    case "devicestate":
-                        onState();
-                        return """[{"Name":"Declination","Value":45.0},{"Name":"RightAscension","Value":6.0},{"Name":"Slewing","Value":false},{"Name":"TimeStamp","Value":"2026-12-16T01:39:07.250Z"}]""";
+                    case "devicestate": return state();
                     default: return mount(path);
                 }
             }, atOnce: 6);
@@ -357,10 +466,22 @@ namespace OpenAstroAra.Test {
 
         private static ITelescopeDevice Connected(ScriptedAlpacaDevice box) {
             var mount = AlpacaTelescopeDevice.Create(Device(box));
-            ((AlpacaTelescopeDevice)mount).SlowStateAfter = TimeSpan.FromSeconds(1);
+            ((AlpacaTelescopeDevice)mount).States.SlowStateAfter = TimeSpan.FromSeconds(1);
             mount.Connect();
             Asked(box);
             return mount;
+        }
+
+        /// <summary>As the daemon's refresh does it, twice. A busy test machine makes no quick state a slow one; the polls are
+        /// told from the time each state is asked for all the same.</summary>
+        private static async Task LearnStampAsync(ITelescopeDevice mount) {
+            var states = ((AlpacaTelescopeDevice)mount).States;
+            var within = states.StampStatesWithin;
+            states.StampStatesWithin = TimeSpan.FromSeconds(10);
+            for (var i = 0; i < 2; i++) {
+                await states.LearnStampAsync();
+            }
+            states.StampStatesWithin = within;
         }
 
         /// <summary>The properties asked for since the last call, in the order of their names.</summary>

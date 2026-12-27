@@ -150,4 +150,9 @@ public sealed record MountReading(double RaHours, double DecDegrees, bool? Slewi
     /// <summary>The mount was sampled at most this long before <see cref="SampledAtUtc"/>: how long the driver took to answer,
     /// since it may stamp its answer at the end of it.</summary>
     public TimeSpan SampledWithin { get; init; }
+
+    /// <summary>The position and Slewing were asked for by themselves, in place of a state that took too long: no
+    /// <see cref="SampledAtUtc"/>, from a driver that may have given one before. That stamp was no more than the time of the answer
+    /// (<see cref="MountStateReader"/>), so this reading is no older than those were.</summary>
+    public bool ValuesAlone { get; init; }
 }

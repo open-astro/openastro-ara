@@ -91,11 +91,12 @@ public sealed partial class TelescopeService {
     /// no sense, is a reading of which nobody knows when the mount was sampled. Null when the driver has no state, or
     /// refuses it, or gives no position in it: each property is then read by itself. A call that got no answer throws: the
     /// reading failed. A Slewing the driver leaves out is one it could not tell (null).</summary>
-    private static MountReading? ReadOneState(ITelescopeDevice client, bool readPierSide) {
+    internal static MountReading? ReadOneState(ITelescopeDevice client, bool readPierSide) {
         var asked = Stopwatch.GetTimestamp();
         TelescopeState? state;
+        bool valuesAlone;
         try {
-            state = client.ReadState();
+            state = client.ReadState(out valuesAlone);
         } catch (Exception ex) when (!AlpacaTelescopeDevice.IsNoAnswer(ex)) {
             return null;
         }
@@ -107,6 +108,7 @@ public sealed partial class TelescopeService {
         return new MountReading(ra, dec, state.Slewing, side, ReadAtUtc: default, SessionEpoch: 0) {
             SampledAtUtc = state.TimeStamp is { } stamp && stamp > DateTime.UnixEpoch ? new DateTimeOffset(AlpacaTelescopeDevice.AsUtc(stamp)) : null,
             SampledWithin = within,
+            ValuesAlone = valuesAlone,
         };
     }
 

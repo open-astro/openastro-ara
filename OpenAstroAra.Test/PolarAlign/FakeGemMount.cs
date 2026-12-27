@@ -596,6 +596,9 @@ namespace OpenAstroAra.Test.PolarAlign {
             if (rate == 0 && RefusesAxisStops) {
                 throw new InvalidOperationException("the driver refuses MoveAxis 0");
             }
+            if (rate == 0 && StopWaitsFor is { } line) {
+                await line().ConfigureAwait(false);
+            }
             if (rate == 0 && HangNextStop is { } stuck && MotorRate(axis) != 0) {
                 HangNextStop = null;
                 EndLease(axis);
@@ -654,8 +657,14 @@ namespace OpenAstroAra.Test.PolarAlign {
 
         public Task AbortSlewAsync(CancellationToken ct) => AbortSlewAsync("user_request", ct);
 
-        public Task AbortSlewAsync(string reason, CancellationToken ct) {
-            _ = ct;
+        public async Task AbortSlewAsync(string reason, CancellationToken ct) {
+            if (StopWaitsFor is { } line) {
+                await line().ConfigureAwait(false);
+            }
+            await AbortNowAsync(reason).ConfigureAwait(false);
+        }
+
+        private Task AbortNowAsync(string reason) {
             // As TelescopeService: a mount that is not connected refuses the stop before it is counted.
             if (RefuseAbort?.Invoke(reason) == true || !IsConnected) {
                 lock (_lock) {
@@ -717,7 +726,26 @@ namespace OpenAstroAra.Test.PolarAlign {
             }
         }
 
+        /// <summary>#2067 — a fresh reading goes this way instead: over the daemon's own <see cref="MountStateReader"/> and a driver
+        /// the test scripts, which gets the mount's state from <see cref="ReadDriver"/>.</summary>
+        public Func<Task<MountReading?>>? ReadsOver { get; set; }
+
+        /// <summary>What the driver answers now, with no wait: the state it samples now, or the one it serves again.</summary>
+        public MountReading? ReadDriver() {
+            lock (_lock) {
+                IntegrateLocked();
+                return ReadLocked();
+            }
+        }
+
+        /// <summary>#2067 — a stop waits for this before it reaches the mount: the questions that are in the line before it.</summary>
+        public Func<Task>? StopWaitsFor { get; set; }
+
         public async Task<MountReading?> ReadNowAsync(CancellationToken ct) {
+            if (ReadsOver is { } over) {
+                OnFreshRead?.Invoke("now");
+                return await over().ConfigureAwait(false);
+            }
             var askedAt = _clock.GetTimestamp();
             await SlowReadAsync("now").ConfigureAwait(false);
             lock (_lock) {
