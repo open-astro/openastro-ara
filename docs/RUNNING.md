@@ -204,7 +204,8 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
 - `libwebkit2gtk-4.1-dev` is the **WebKitGTK engine the §36 planetarium renders in**
   (the client uses each platform's native webview — there is no bundled Chromium/CEF).
 - `libsecret-1-dev` + `libjsoncpp-dev` are required by the `flutter_secure_storage_linux`
-  plugin — without them the build fails at CMake configure.
+  plugin — without them the build fails at CMake configure. The plugin is in the app
+  for the other platforms: on Linux Ara never asks the password store (Secret Service).
 - `libgstreamer1.0-dev` + `libgstreamer-plugins-base1.0-dev` are required by the
   `audioplayers_linux` plugin (the safety alarm), at CMake configure too.
 - **Runtime packages** for running a built bundle on another machine, per
@@ -215,17 +216,21 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   | WebKitGTK 4.1 (planetarium) | `libwebkit2gtk-4.1-0` | `webkit2gtk4.1` | `webkit2gtk-4.1` |
   | GTK3 | `libgtk-3-0t64` | `gtk3` | `gtk3` |
   | Safety-alarm audio | `gstreamer1.0-plugins-{base,good}`, `gstreamer1.0-pipewire` | `gstreamer1-plugins-{base,good}`, `pipewire-gstreamer` | `gst-plugins-{base,good}`, `gst-plugin-pipewire` |
-  | Secure storage | `libsecret-1-0` + a Secret Service (`gnome-keyring` or KWallet) | `libsecret` | `libsecret` |
+  | Secret library (linked to; no Secret Service needed) | `libsecret-1-0` | `libsecret` | `libsecret` |
   | File picker | `xdg-desktop-portal` + `-gnome`/`-kde`/`-gtk` | same | same |
   | GPS via GeoClue (optional) | `geoclue-2.0` | `geoclue2` | `geoclue` |
 
   Serial GPS needs the user in `dialout` (Debian, Fedora) or `uucp` (Arch).
-  Minimal wlroots desktops (sway, Hyprland) lack a Secret Service and a
-  FileChooser portal unless installed.
+  Minimal wlroots desktops (sway, Hyprland) lack a FileChooser portal unless
+  installed. They also lack a Secret Service (`gnome-keyring`, KWallet). Ara needs
+  none: it keeps no password and no server address, and looks for the server on
+  the network at each start.
 
   CI reads this table (#1202). On each client pull request it installs the
   Debian/Ubuntu packages, without the optional row and without what `apt` only
-  recommends, in a clean `ubuntu:24.04` container and starts the app there. A
+  recommends, in a clean `ubuntu:24.04` container and starts the app there, with
+  no Secret Service. It also checks that an error in a plugin can't end the app:
+  `linux/runner/CMakeLists.txt` says why `libgcc_s` is linked first. A
   name that `apt` does not know is a red check, and so is a missing package that
   the app can't start without. The file picker and PipeWire packages are
   installed but not tried, so CI does not notice when one of them is missing,
