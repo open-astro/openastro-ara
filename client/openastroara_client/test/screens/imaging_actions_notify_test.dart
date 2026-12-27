@@ -1,8 +1,12 @@
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/models/server.dart';
 import 'package:openastroara/screens/imaging_actions.dart';
+import 'package:openastroara/services/live_view_api.dart';
 import 'package:openastroara/services/simple_mode_prefs_service.dart';
+import 'package:openastroara/state/imaging/live_view_frame_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
@@ -16,12 +20,39 @@ class _Prefs extends SimpleModePrefsService {
   Future<void> save(bool enabled) async {}
 }
 
-Future<ProviderContainer> _pump(WidgetTester tester, {required bool simple}) async {
+/// A rig that will not start Live View.
+class _NoLiveView implements LiveViewClient {
+  @override
+  Future<void> start({required double exposureSec, int? gain, int binX = 2, int binY = 2}) async {
+    final options = RequestOptions(path: '/liveview/start');
+    throw DioException(
+      requestOptions: options,
+      type: DioExceptionType.badResponse,
+      response: Response(
+        requestOptions: options,
+        statusCode: 409,
+        data: {'detail': 'Live View is already running.'},
+      ),
+    );
+  }
+
+  @override
+  Future<bool> isActive() async => false;
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<LiveFrame?> fetchFrame() async => null;
+  @override
+  void close() {}
+}
+
+Future<ProviderContainer> _pump(WidgetTester tester, {required bool simple, AraServer? server}) async {
   final c = ProviderContainer(overrides: [
     simpleModePrefsProvider.overrideWithValue(_Prefs(simple)),
     // Simple Mode shows only with the Experimental switch on too.
     simpleModeFeaturePrefsProvider.overrideWithValue(_Prefs(true)),
-    activeServerProvider.overrideWithValue(null),
+    activeServerProvider.overrideWithValue(server),
+    liveViewApiFactoryProvider.overrideWithValue((_) => _NoLiveView()),
   ]);
   addTearDown(c.dispose);
   await c.read(simpleModeProvider.future);
@@ -30,9 +61,17 @@ Future<ProviderContainer> _pump(WidgetTester tester, {required bool simple}) asy
     child: MaterialApp(
       home: Scaffold(
         body: Consumer(
-          builder: (context, ref, _) => TextButton(
-            onPressed: () => takeOne(context, ref),
-            child: const Text('Take One'),
+          builder: (context, ref, _) => Column(
+            children: [
+              TextButton(
+                onPressed: () => takeOne(context, ref),
+                child: const Text('Take One'),
+              ),
+              TextButton(
+                onPressed: () => toggleLiveView(context, ref, true),
+                child: const Text('Loop'),
+              ),
+            ],
           ),
         ),
       ),
@@ -42,6 +81,13 @@ Future<ProviderContainer> _pump(WidgetTester tester, {required bool simple}) asy
 }
 
 void main() {
+  testWidgets("Live View the rig refuses says the rig's own reason, not a status code", (tester) async {
+    final c = await _pump(tester, simple: true, server: const AraServer(hostname: 'h', port: 5555));
+    await tester.tap(find.text('Loop'));
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(c.read(simpleMessagesProvider).single.detail, 'Live View is already running.');
+  });
+
   // No server saved in a test: Take One can't go anywhere.
   testWidgets('Take One with no rig: an error pill in Simple Mode', (tester) async {
     final c = await _pump(tester, simple: true);

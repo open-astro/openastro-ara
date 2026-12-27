@@ -98,8 +98,6 @@ import '../../state/equipment/mount_state.dart';
 import '../../state/equipment/rotator_state.dart';
 import '../../state/equipment/weather_state.dart';
 import '../../state/ws/ws_providers.dart';
-import '../../models/ws_event_types.dart';
-import '../../services/ws_event_stream.dart' show WsConnectionState;
 import '../../state/settings/loaded_section.dart';
 import '../../state/settings/optics_settings_state.dart';
 import '../../widgets/page_with_stop.dart';
@@ -442,33 +440,13 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
         readOpticsOnConnect, fireImmediately: true);
     // #2044 — kept alive with the shell: a meridian stop shows its pill on any screen.
     ref.listenManual(simpleMountLimitProvider, (_, _) {});
-    // Record 0010 — the list of the night is the rig's: read when Simple Mode
-    // opens, when the rig answers again, when Plan opens, and when another
-    // device starts it or changes it.
-    void readQueue() => WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(ref.read(simpleRunProvider.notifier).readFromRig());
-    });
-    readQueue();
-    ref.listenManual(wsConnectionStateProvider, (was, now) {
-      if (now.value == WsConnectionState.connected &&
-          was?.value != WsConnectionState.connected) {
-        readQueue();
-      }
-    });
-    ref.listenManual(activeServerProvider, (was, now) {
-      if (was != null && now != null && was != now) readQueue();
-    });
+    // Record 0010 — the list of the night is the rig's: read when Plan opens
+    // too, beside what [PlanFromRigListener] reads it at.
     ref.listenManual(simpleShowingProvider, (was, now) {
-      if (now == SimpleModeScreen.plan && was != now) readQueue();
-    });
-    ref.listenManual(wsEventsProvider, (_, next) {
-      final type = next.value?.type;
-      if (type == WsEventTypes.sequenceRunItemsChanged ||
-          (type == WsEventTypes.sequenceStarted &&
-              next.value!.payload['sequence_id'] !=
-                  ref.read(simpleRunProvider).sequenceId)) {
-        readQueue();
-      }
+      if (now != SimpleModeScreen.plan || was == now) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(ref.read(simpleRunProvider.notifier).readFromRig());
+      });
     });
     ref.listenManual(noticeListAskedProvider, (_, _) => unawaited(_openNotices()));
   }
@@ -2172,6 +2150,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
     // In the full picture it stands between the messages and the words at the
     // foot; many messages leave it room for its buttons.
     final fullFoot = stopFoot + _footHeight + AraSpace.s8;
+    final rigCardLowest = height - fullFoot - 160;
     final rigCard = Positioned(
       left: side
           // On the Sky Map in its corner, clear of the page's buttons.
@@ -2190,7 +2169,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                   kSimpleInset,
                   math.min(
                     edge + _messagesHeight + AraSpace.s8,
-                    height - fullFoot - 160,
+                    rigCardLowest,
                   ),
                 )),
       bottom: typingBottom ?? (panels ? aboveRow : fullFoot),
@@ -2309,7 +2288,10 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
               height -
                   keyboard -
                   pillsTop -
-                  aboveRow,
+                  // In the full picture down to the card of a lost rig.
+                  (noRig && !panels && !typing
+                      ? height - rigCardLowest + AraSpace.s8
+                      : aboveRow),
             ),
           ),
           child: Offstage(
@@ -4236,7 +4218,12 @@ class _GuidingBar extends ConsumerWidget {
         vertical: AraSpace.s4,
       ),
       child: LayoutBuilder(
-        builder: (context, box) => Row(
+        builder: (context, box) {
+          // Beside large labels on a small phone there is no room to draw a
+          // graph: the labels have the row.
+          final graph =
+              box.maxWidth >= MediaQuery.textScalerOf(context).scale(80);
+          return Row(
         children: [
           // The labels take what they need (a third at most, and less than half
           // of a phone's half row); the graph fills
@@ -4244,10 +4231,12 @@ class _GuidingBar extends ConsumerWidget {
           // half the width and 32 pt).
           ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: math.min(
-                MediaQuery.sizeOf(context).width / 3,
-                box.maxWidth * 0.45,
-              ),
+              maxWidth: graph
+                  ? math.min(
+                      MediaQuery.sizeOf(context).width / 3,
+                      box.maxWidth * 0.45,
+                    )
+                  : box.maxWidth,
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -4274,6 +4263,7 @@ class _GuidingBar extends ConsumerWidget {
               ],
             ),
           ),
+          if (graph) ...[
           const SizedBox(width: 14),
           Expanded(
             child: CustomPaint(
@@ -4299,8 +4289,10 @@ class _GuidingBar extends ConsumerWidget {
               ),
             ],
           ),
+          ],
         ],
-      ),
+      );
+        },
       ),
     );
   }

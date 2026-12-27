@@ -62,6 +62,25 @@ int simpleCurrentStep(SimpleTarget t, List<int> done) {
       null => null,
     };
 
+/// Whether the camera takes a frame of the plan, or a [light] of it. The kind of
+/// the [shot] the app heard start decides (ExposureActivity.kind): a picture to
+/// centre on or to focus with is none.
+/// No shot heard, as in an app opened in the middle of one: the rig's step
+/// [rigStep] says it, "Exposure 120 s LIGHT — 4/30", "Flat 4/30 at 3s" or "Sky
+/// flat 4/30 at 3s". No text, or "Resumed — trying the step again", which stays
+/// until the next step or frame: the rig did not say, so it may.
+bool simpleTakesFrame(String? rigStep, String? shot, {bool light = false}) =>
+    switch (shot) {
+      'plate-solve' || 'analysis' => false,
+      null =>
+        rigStep == null ||
+            rigStep == 'Resumed — trying the step again' ||
+            (light
+                ? rigStep.startsWith('Exposure ') && rigStep.contains(' s LIGHT')
+                : rigStep.startsWith(RegExp('Exposure |Flat |Sky flat'))),
+      _ => !light || shot == 'light',
+    };
+
 /// The frame in hand of [target], which has [done] frames per row: its row,
 /// its number over all rows and its length. Null for a target with no rows.
 /// [rigStep]: the daemon's own text, whose length counts before the plan's (an

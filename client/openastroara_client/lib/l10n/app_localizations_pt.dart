@@ -1865,6 +1865,11 @@ class AppLocalizationsPt extends AppLocalizations {
   String get planTapShutter => 'Tap the shutter to start the plan';
 
   @override
+  String planWaitsForRise(String time) {
+    return 'The target rises at $time. You can start the plan then.';
+  }
+
+  @override
   String get planStartImaging => 'Start imaging';
 
   @override
@@ -5963,6 +5968,9 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get actionResumeSequence => 'resume the sequence';
+
+  @override
+  String get actionChangeRunningPlan => 'change the running plan';
 
   @override
   String get actionSave => 'save that';
@@ -15517,6 +15525,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get planTapShutter => 'Toque no obturador para iniciar o plano';
 
   @override
+  String planWaitsForRise(String time) {
+    return 'O alvo nasce às $time. Você pode iniciar o plano nessa hora.';
+  }
+
+  @override
   String get planStartImaging => 'Começar a fotografar';
 
   @override
@@ -19656,6 +19669,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get actionResumeSequence => 'retomar a sequência';
+
+  @override
+  String get actionChangeRunningPlan => 'alterar o plano em andamento';
 
   @override
   String get actionSave => 'salvar isso';

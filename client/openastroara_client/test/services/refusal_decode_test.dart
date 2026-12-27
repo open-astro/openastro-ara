@@ -52,6 +52,19 @@ Matcher _refusal(
     .having((r) => r.parameters, 'parameters', parameters);
 
 void main() {
+  test("a refused plan edit's answer, whose sentence is under error, keeps that sentence", () {
+    final options = RequestOptions(path: '/run/fields');
+    final refusal = Refusal.fromDio(DioException(
+      requestOptions: options,
+      response: Response(
+        requestOptions: options,
+        statusCode: 422,
+        data: {'error': 'ExposureTime not changed: it must be above 0'},
+      ),
+    ));
+    expect(refusal?.detail, 'ExposureTime not changed: it must be above 0');
+  });
+
   test(
     'Check refused because the camera is busy decodes to the camera-busy cause',
     () async {

@@ -412,11 +412,14 @@ class _DestinationCard extends ConsumerWidget {
         .where((d) => d.isAraStore)
         .cast<StorageDevice?>()
         .firstWhere((_) => true, orElse: () => null);
-    // With no store, frames go to a folder on the server's own disk.
-    final wearing = current?.wearsOut ?? space.asData?.value != null;
-
-    final free = space.asData?.value?.freeBytes;
-    final total = space.asData?.value?.totalBytes;
+    final folder = space.asData?.value;
+    final free = folder?.freeBytes;
+    final total = folder?.totalBytes;
+    final hasFigures = free != null && total != null && total > 0;
+    // With no store, frames go to a folder on the server's own disk, once the
+    // list says there is none and the folder is there.
+    final wearing =
+        current?.wearsOut ?? (devices.asData != null && hasFigures);
     final usedFraction = (free != null && total != null && total > 0)
         ? 1 - (free / total)
         : null;
@@ -425,8 +428,12 @@ class _DestinationCard extends ConsumerWidget {
     // the label→model→path fallback (including empty strings) — one place.
     final title =
         current?.friendlyName(context.l10n) ??
-        ((space.asData?.value?.isFallback ?? false)
+        ((folder?.isFallback ?? false)
             ? 'Server default folder'
+            : devices.asData == null && devices.isLoading
+            ? context.l10n.shellStorageReading
+            : devices.asData == null || (folder != null && !hasFigures)
+            ? context.l10n.shellStorageUnknownDisk
             : context.l10n.shellStorageInternal);
 
     final subtitle = space.when(

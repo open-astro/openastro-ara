@@ -21,6 +21,7 @@ import 'equipment/weather_state.dart';
 import 'focus/autofocus_live_state.dart';
 import 'guider/guide_step_state.dart';
 import 'guider/guider_state.dart';
+import 'imaging/exposure_activity_state.dart';
 import 'sequencer/sequence_list_state.dart';
 import 'settings/safety_policies_state.dart';
 import 'settings/site_settings_state.dart';
@@ -766,11 +767,18 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         ].fold(0.0, (a, b) => a + b);
 
     // The frame in hand and when it ends (#1755, #1911).
-    final imaging = active && !paused && !awaitingUser;
-    final inHand = target == null ? null : simpleFrameInHand(target, done, info?.currentInstructionDescription);
+    // Only the plan's own frame counts: the camera also takes pictures to centre
+    // on, to focus with and to check.
+    final shot = ref.watch(exposureActivityProvider.select((s) => s?.kind));
+    final text = info?.currentInstructionDescription;
+    final imaging = active &&
+        !paused &&
+        !awaitingUser &&
+        simpleTakesFrame(text, shot);
+    final inHand = target == null ? null : simpleFrameInHand(target, done, text);
     final step = inHand?.step ?? -1;
     final sub = inHand?.seconds;
-    final end = imaging && sub != null ? ref.watch(lightFrameEndProvider(sub)) : null;
+    final end = imaging && sub != null && simpleTakesFrame(text, shot, light: true) ? ref.watch(lightFrameEndProvider(sub)) : null;
     final frameEndsAt = end != null && end.isAfter(now) ? end : null;
     final exposing = imaging && (frameEndsAt != null || cam?.runtimeState == 'exposing');
 

@@ -14,6 +14,7 @@ import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
 import 'package:openastroara/screens/simple/simple_plan_panel.dart' show SimpleRunSheet, SimpleRunTracker;
 import 'package:openastroara/screens/simple/simple_preview_panel.dart' show simpleInfoShownProvider;
 import 'package:openastroara/screens/simple/simple_status_card.dart';
+import 'package:openastroara/state/guider/guide_step_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/imaging/capture_progress_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
@@ -594,6 +595,52 @@ void main() {
     expect(info.top, greaterThanOrEqualTo(strip.bottom), reason: 'info $info, strip $strip');
     await closeLook(tester, shell);
   });
+
+  for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
+    testWidgets('in $locale on the smallest phone at twice the text size Plan and the guiding row fit', (tester) async {
+      tester.platformDispatcher
+        ..textScaleFactorTestValue = 2
+        ..localesTestValue = [locale];
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      final shell = await _phone(tester, const Size(320, 568));
+      shell.read(guideStepsProvider.notifier).add(GuideStep(
+        at: DateTime.now(),
+        raPx: .4,
+        decPx: .2,
+        raArcsec: .4,
+        decArcsec: .2,
+        pixelScaleArcsec: 1,
+      ));
+      await settle(tester);
+      expect(find.byKey(const Key('simple-guide-bar')).hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'the guiding row');
+
+      shell.read(planetariumSelectionProvider.notifier).set(
+        const PlanetariumSelection(
+          name: 'M 42',
+          kind: 'Neb',
+          raHours: 5.59,
+          decDeg: -5.39,
+          raJ2000Hours: 5.59,
+          decJ2000Deg: -5.39,
+          altDeg: 40,
+          maxAltDeg: 45,
+        ),
+      );
+      await tapInPhoneMenu(tester, 'companion-section-plan');
+      await settle(tester);
+      final start = find.byKey(const Key('simple-run-start'));
+      await tester.ensureVisible(start);
+      await settle(tester);
+      expect(start.hitTestable(), findsOneWidget);
+      expect(
+        tester.getRect(find.ancestor(of: start, matching: find.byType(Scrollable)).first).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byKey(const Key('companion-deck'))).top),
+      );
+      await closeLook(tester, shell);
+    });
+  }
 
   testWidgets("on a phone sideways the sky's pick stands between the rails", (tester) async {
     const size = Size(667, 375);
