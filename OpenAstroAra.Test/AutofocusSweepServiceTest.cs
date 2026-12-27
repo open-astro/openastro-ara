@@ -813,8 +813,7 @@ namespace OpenAstroAra.Test {
                 int y = cy + ((i / 3) - 1) * 15;
                 list.Add(new DetectedStar {
                     Position = (y * width) + x,
-                    DonutOuterDiameter = outer,
-                    DonutInnerDiameter = 6.0,
+                    DonutOutlineDiameter = outer,
                     DonutCentroidOffsetX = offsetX,
                     DonutCentroidOffsetY = offsetY,
                 });
@@ -975,6 +974,39 @@ namespace OpenAstroAra.Test {
             Assert.That(ok, Is.True);
             Assert.That(logger.Messages, Has.Some.Contains("Significant"),
                 "the verdict must come from the most-defocused probe, not the near-focus concentric ones");
+        }
+
+        /// <summary>The verdict of a sweep whose probes see the stars that <paramref name="starsAt"/> gives for a position.</summary>
+        private static async Task<JsonElement> VerdictOf(int bestPosition, Func<int, IReadOnlyList<DetectedStar>> starsAt) {
+            var (focuser, moves) = Focuser();
+            var (ws, events) = CapturingWs();
+            using var svc = new AutofocusSweepService(
+                Profiles(Settings(steps: 4, stepSize: 100)).Object, focuser.Object, FramesSized(200, 200).Object,
+                metric: (_, _) => {
+                    var pos = moves.Count == 0 ? StartPosition : moves[^1];
+                    var delta = (pos - bestPosition) / 100.0;
+                    return Result(1.5 + 0.2 * delta * delta, 42, starsAt(pos));
+                },
+                ws: ws.Object);
+            Assert.That(await svc.RunAutofocusAsync(NoProgress, CancellationToken.None), Is.True);
+            return events.Single(e => e.Type == WsEventCatalog.AutofocusCollimationVerdict).Payload;
+        }
+
+        [Test]
+        public async Task The_collimation_side_is_read_above_focus_also_when_a_probe_below_is_further_out() {
+            // The shadow changes sides across focus: read now above and now below, the arrow would flip between runs.
+            const int best = StartPosition + 150;
+            var verdict = await VerdictOf(best, pos => DonutStars(8, 200, 100, 100, offsetX: pos > best ? 2.0 : -2.0, offsetY: 0.0));
+            Assert.That(verdict.GetProperty("direction_degrees").GetDouble(), Is.EqualTo(0.0).Within(0.1));
+            Assert.That(verdict.GetProperty("focuser_position").GetInt32(), Is.EqualTo(StartPosition + 400));
+        }
+
+        [Test]
+        public async Task The_next_probe_in_is_read_when_the_outermost_has_too_few_doughnuts() {
+            var verdict = await VerdictOf(StartPosition - 150,
+                pos => DonutStars(pos == StartPosition + 400 ? 3 : 8, 200, 100, 100, offsetX: 4.0, offsetY: 0.0));
+            Assert.That(verdict.GetProperty("severity").GetString(), Is.EqualTo("significant"));
+            Assert.That(verdict.GetProperty("focuser_position").GetInt32(), Is.EqualTo(StartPosition + 300));
         }
 
         // ---- §59.2 slice B — a successful sweep records the Smart Focus calibration ----

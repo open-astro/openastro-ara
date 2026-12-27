@@ -3454,3 +3454,19 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Contracts/ServerStateDtos.cs`; client `lib/services/server_api.dart`, `lib/widgets/sequencer/sequence_import.dart`; `docs/specs/sequence-v2.md`. Tests `CompositionRootSmokeTest`, `server_api_info_test`, `sequence_import_test`.
 
 **Related:** #1185, ADR 0018
+
+---
+
+## 2026-12-27 — The collimation verdict says which picture it was read from: `focuser_position` (#1134)
+
+**Endpoint(s) or area:** the event `autofocus.collimation_verdict`. No new routes.
+
+**Decision:** the payload gains `focuser_position` (int), the focuser position of the one probe that was measured. `direction_degrees` belongs to that picture. The daemon reads the probes above best focus first, from the furthest inward, and those below only after them. It publishes nothing when the profile's telescope type is `refractor`.
+
+**Reasoning:** a shadow that sits off the axis changes sides when the focuser crosses focus, so a direction without its picture says nothing.
+
+**Compatibility:** additive. An older client ignores the field. A client that finds none leaves the sentence out.
+
+**Spec ref:** `Services/AutofocusSweepService.cs` (`EvaluateCollimationQuietlyAsync`), `Contracts/WsEvents/WsEventCatalog.cs`; client `lib/models/collimation_verdict.dart`, `lib/widgets/focus/collimation_dial.dart`. Tests `CollimationPicturesTest`, `collimation_verdict_test`, `focusing_pane_test`, `simple_focus_panel_test`.
+
+**Related:** #1134, #1139

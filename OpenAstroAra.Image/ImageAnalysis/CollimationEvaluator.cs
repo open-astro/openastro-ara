@@ -19,7 +19,8 @@ namespace OpenAstroAra.Image.ImageAnalysis {
 
     /// <summary>§59.10 collimation verdict severity, from the aggregate centroid offset as a % of donut diameter:
     /// <see cref="Good"/> &lt; 5%, <see cref="Slight"/> 5–15%, <see cref="Significant"/> &gt; 15%. <see cref="Insufficient"/>
-    /// means too few near-centre donut stars for a confident read (no verdict, not "collimation is fine").</summary>
+    /// means no verdict, not "collimation is fine": too few near-centre donut stars, stars that do not agree, or a
+    /// shadow that looks centred in a ring that is brighter on one side.</summary>
     public enum CollimationSeverity {
         Insufficient,
         Good,
@@ -31,10 +32,10 @@ namespace OpenAstroAra.Image.ImageAnalysis {
     /// <param name="Severity">The banded verdict (see <see cref="CollimationSeverity"/>).</param>
     /// <param name="OffsetPercent">Magnitude of the vector-averaged obstruction-shadow decentering, as a percent of
     /// the donut diameter. 0 when <see cref="CollimationSeverity.Insufficient"/>.</param>
-    /// <param name="DirectionDegrees">Angle of the averaged offset vector in the RAW IMAGE frame (0° = +x, CCW
-    /// positive, y-down as pixels are stored), or <see cref="double.NaN"/> when insufficient. This is a
-    /// well-defined image-frame direction; mapping it to the §59.10 "clock position viewed from behind the
-    /// eyepiece" needs the optical train's mirror flips / camera angle and is the presentation slice's concern.</param>
+    /// <param name="DirectionDegrees">Where the shadow sits seen from the middle of the donut, as an angle in the RAW
+    /// IMAGE frame (0° = +x, 90° = +y, which is DOWN as the pixels are stored), or <see cref="double.NaN"/> when
+    /// insufficient. A direction in that one picture: a shadow off the axis changes sides when the focuser crosses
+    /// focus, so it means nothing without the focuser position the picture was taken at.</param>
     /// <param name="StarsUsed">How many near-centre donut stars fed the average.</param>
     public readonly record struct CollimationVerdict(
         CollimationSeverity Severity,
@@ -52,10 +53,9 @@ namespace OpenAstroAra.Image.ImageAnalysis {
     /// (off-axis stars carry coma / field curvature that mimics miscollimation), each star's pixel offset is
     /// normalised by its own donut diameter (so stars — and defocus steps — of different sizes are comparable and
     /// the result is a scope-independent percent), and the offsets are <b>vector</b>-averaged: uncorrelated
-    /// per-star and atmospheric offsets cancel while a real, fixed secondary tilt adds coherently.</para>
-    /// <para>Pure math over an already-measured star list — no hardware — so it is fully unit-testable. This slice
-    /// computes magnitude + severity + the image-frame direction; wiring it into the sweep, surfacing the
-    /// notification, and the eyepiece-referenced clock-position mapping are later slices.</para>
+    /// per-star and atmospheric offsets cancel while a real, fixed secondary tilt adds coherently. When the stars
+    /// scatter so much that the average could be under the alarm level by chance, there is no verdict.</para>
+    /// <para>Pure math over an already-measured star list — no hardware.</para>
     /// </summary>
     public static class CollimationEvaluator {
 
@@ -73,35 +73,41 @@ namespace OpenAstroAra.Image.ImageAnalysis {
         /// <see cref="CollimationSeverity.Insufficient"/> so a two-star fluke can't raise a false alarm.</summary>
         public const int MinStars = 5;
 
+        /// <summary>How lopsided the ring's brightness may be, as a percent of the donut diameter, for the word "good".
+        /// Coma that puts the shadow 5% off makes the ring this lopsided; in a small donut the seeing hides the first
+        /// and not the second.</summary>
+        public const double LopsidedLimitPercent = 2.5;
+
         /// <summary>Reduce a calibration's donut stars (one or more defocus steps, flattened) into a collimation
-        /// verdict. Stars without a resolved hole (<see cref="DetectedStar.DonutInnerDiameter"/> ≤ 0 — refractors,
-        /// in-focus stars) and off-axis stars are ignored.</summary>
+        /// verdict. Stars without a closed ring round a shadow (<see cref="DetectedStar.DonutOutlineDiameter"/> is 0 —
+        /// refractors, in-focus stars) and off-axis stars are ignored.</summary>
         public static CollimationVerdict Evaluate(IReadOnlyList<DetectedStar> stars, int width, int height) {
             ArgumentNullException.ThrowIfNull(stars);
             if (width <= 0 || height <= 0) {
                 return Insufficient(0);
             }
-            double cx = width / 2.0, cy = height / 2.0;
-            double nearR = NearCentreRadiusFraction * Math.Sqrt((cx * cx) + (cy * cy));
-            double nearR2 = nearR * nearR;
 
-            double sumFx = 0, sumFy = 0; // Σ of per-star offset vectors normalised by donut diameter (image frame)
+            double sumFx = 0, sumFy = 0, sumF2 = 0; // Σ of per-star offset vectors normalised by donut diameter (image frame), and of their squared lengths
+            double sumLx = 0, sumLy = 0;            // Σ of per-star lopsidedness, normalised the same way
             int used = 0;
             foreach (var s in stars) {
                 // Only a genuine donut with a resolved obstruction shadow carries a collimation signal.
-                if (s.DonutInnerDiameter <= 0 || s.DonutOuterDiameter <= 0) {
+                if (s.DonutOutlineDiameter <= 0) {
                     continue;
                 }
                 var (x, y) = s.Unpack(width);
-                double dx = x - cx, dy = y - cy;
-                if ((dx * dx) + (dy * dy) > nearR2) {
+                if (!IsNearCentre(x, y, width, height)) {
                     continue; // off-axis — coma / field curvature, not collimation
                 }
                 // Normalise by this star's donut diameter so a fixed tilt reads the same percent regardless of how
                 // far out of focus the step is (a wider donut has a proportionally wider absolute shadow shift).
-                double inv = 1.0 / s.DonutOuterDiameter;
-                sumFx += s.DonutCentroidOffsetX * inv;
-                sumFy += s.DonutCentroidOffsetY * inv;
+                double inv = 1.0 / s.DonutOutlineDiameter;
+                double fx = s.DonutCentroidOffsetX * inv, fy = s.DonutCentroidOffsetY * inv;
+                sumFx += fx;
+                sumFy += fy;
+                sumF2 += (fx * fx) + (fy * fy);
+                sumLx += s.DonutLopsidedX * inv;
+                sumLy += s.DonutLopsidedY * inv;
                 used++;
             }
             if (used < MinStars) {
@@ -110,12 +116,32 @@ namespace OpenAstroAra.Image.ImageAnalysis {
 
             double meanFx = sumFx / used, meanFy = sumFy / used;
             double percent = Math.Sqrt((meanFx * meanFx) + (meanFy * meanFy)) * 100.0;
+            if (percent < SlightThresholdPercent) {
+                double lopsided = Math.Sqrt((sumLx * sumLx) + (sumLy * sumLy)) / used * 100.0;
+                if (lopsided >= LopsidedLimitPercent) {
+                    return Insufficient(used);
+                }
+            } else {
+                // Two standard errors of the average: a scatter that could make this offset out of a centred shadow
+                // must not send anybody to the collimation screws.
+                double scatter = Math.Max(0.0, (sumF2 / used) - (meanFx * meanFx) - (meanFy * meanFy));
+                double doubt = 2.0 * Math.Sqrt(scatter / (used - 1)) * 100.0;
+                if (percent - doubt < SlightThresholdPercent) {
+                    return Insufficient(used);
+                }
+            }
             double direction = Math.Atan2(meanFy, meanFx) * (180.0 / Math.PI);
             CollimationSeverity severity =
                 percent < SlightThresholdPercent ? CollimationSeverity.Good
                 : percent <= SignificantThresholdPercent ? CollimationSeverity.Slight
                 : CollimationSeverity.Significant;
             return new CollimationVerdict(severity, percent, direction, used);
+        }
+
+        /// <summary>Is a star at this place near enough to the middle of the picture to say anything about collimation?</summary>
+        internal static bool IsNearCentre(double x, double y, int width, int height) {
+            double cx = width / 2.0, cy = height / 2.0, dx = x - cx, dy = y - cy;
+            return (dx * dx) + (dy * dy) <= NearCentreRadiusFraction * NearCentreRadiusFraction * ((cx * cx) + (cy * cy));
         }
 
         private static CollimationVerdict Insufficient(int used) =>
