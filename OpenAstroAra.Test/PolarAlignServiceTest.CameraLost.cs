@@ -153,9 +153,11 @@ namespace OpenAstroAra.Test {
         [TestCase(30.0, 0, TestName = "{m}(RA)")]
         [TestCase(30.0, 1, TestName = "{m}(Dec)")]
         [TestCase(89.9, 0, TestName = "{m}(RA near the pole)")]
-        public async Task A_mount_that_was_moved_while_the_guide_camera_was_gone_is_not_turned(double decDeg, int axis) {
+        [TestCase(89.4, 0, true, TestName = "{m}(RA near the pole, called J2000)")]
+        public async Task A_mount_that_was_moved_while_the_guide_camera_was_gone_is_not_turned(double decDeg, int axis, bool calledJ2000 = false) {
             var clock = ClockFromNow();
             var mount = GemHere(-2.0, decDeg, clock);
+            mount.ReadingFrame = calledJ2000 ? ReportedFrame.CalledJ2000 : ReportedFrame.OfDate;
             mount.CanFindHome = false; // near the pole the run starts as from Home
             var fake = FakeThatLosesItsCameraAt(2); // the second point: one turn is made, one is left
             var ws = new WsRecorder();
@@ -174,6 +176,32 @@ namespace OpenAstroAra.Test {
             Assert.That((status.State, ErrorReason(ws)), Is.EqualTo(("failed", PolarAlignService.MountMoved)), mount.Describe());
             Assert.That(mount.Motions, Has.Count.EqualTo(motions), "no turn from a place that was not checked. " + mount.Describe());
             mount.AssertEndedStopped(tracking: false);
+        }
+
+        // At Home, close to the pole: the poles of J2000 and of date are 0.15 degrees apart, so an hour angle that was converted
+        // turns with the sky, or says nothing at all.
+        [TestCase(89.9, false, TestName = "{m}(called J2000)")]
+        [TestCase(90.0, false, TestName = "{m}(called J2000, at the pole)")]
+        [TestCase(90.0, true, TestName = "{m}(converted to J2000, at the pole)")]
+        public async Task A_mount_that_reports_J2000_and_stood_still_near_the_pole_is_not_called_moved(double decDeg, bool converted) {
+            var clock = ClockFromNow();
+            var mount = GemHere(-2.0, decDeg, clock);
+            mount.CanFindHome = false;
+            mount.ReadingFrame = converted ? ReportedFrame.ConvertedToJ2000 : ReportedFrame.CalledJ2000;
+            var fake = FakeThatLosesItsCameraAt(2);
+            var ws = new WsRecorder();
+            using var svc = NewCameraLostGem(fake, mount, ws);
+
+            await svc.StartFromAsync(PolarAlignStartModes.Home, null, CancellationToken.None).ConfigureAwait(false);
+            await fake.WhenLeaseReleasedAsync().WaitAsync(SignalTimeout).ConfigureAwait(false);
+            clock.Advance(TimeSpan.FromMinutes(6));
+            fake.CameraLost = null;
+            await PollStateAsync(svc, 0, "adjusting", "failed").ConfigureAwait(false);
+
+            // The fake has no cone error: at the pole itself its three points are one, and the fit after the turns fails.
+            Assert.That(ErrorReason(ws), Is.Not.EqualTo(PolarAlignService.MountMoved), mount.Describe());
+            Assert.That(RaTurns(mount), Has.Length.GreaterThanOrEqualTo(2), "the turn that was left is made. " + mount.Describe());
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
         }
 
         [Test]

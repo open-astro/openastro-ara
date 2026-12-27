@@ -168,6 +168,9 @@ namespace OpenAstroAra.Test.PolarAlign {
         // ── behaviours a test sets (#2048 "Reporting behaviours", "Motor model", "Firmware GoTo model") ──────────
 
         public PierSideSource PierSource { get; set; } = PierSideSource.HourAngleModel;
+
+        /// <summary>The frame of a fresh reading (<see cref="ReadNowAsync"/>); the other reads stay of date.</summary>
+        public ReportedFrame ReadingFrame { get; set; }
         public DestinationSideMode Dsop { get; set; } = DestinationSideMode.HourAngleModel;
         /// <summary>The driver answers position and Slewing from a cache refreshed at most this often (<c>cache_ms</c>;
         /// AlpacaBridge iOptron: 1 s). Zero: every read is live.</summary>
@@ -629,7 +632,12 @@ namespace OpenAstroAra.Test.PolarAlign {
                 _staleReads--;
                 age = StaleReadAge;
             }
-            return new MountReading(s.RaDeg / 15.0, s.DecDeg, slewing, side, _t0 + s.At - age, _sessionEpoch, Epoch.JNOW);
+            var position = new Coordinates(s.RaDeg, s.DecDeg, Epoch.JNOW, Coordinates.RAType.Degrees);
+            if (ReadingFrame == ReportedFrame.ConvertedToJ2000) {
+                position = position.FoldedOverPole().Transform(Epoch.J2000);
+            }
+            return new MountReading(position.RA, position.Dec, slewing, side, _t0 + s.At - age, _sessionEpoch,
+                ReadingFrame == ReportedFrame.OfDate ? Epoch.JNOW : Epoch.J2000);
         }
 
         public Task<string?> PositionUnverifiedReasonAsync(CancellationToken ct) => Task.FromResult(PositionUnverifiedReason);

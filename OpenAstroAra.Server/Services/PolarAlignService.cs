@@ -1318,7 +1318,7 @@ namespace OpenAstroAra.Server.Services {
             }
             // The turns left were checked from where it stood, and a person can have been at the mount.
             var stands = await ReadPointingAsync(site, ct).ConfigureAwait(false);
-            if (!StandsWhereItStood(stood, stands)) {
+            if (!StandsWhereItStood(stood, stands, Clock.GetElapsedTime(since).TotalSeconds * SiderealDegPerSecond)) {
                 LogMovedInCameraWait(stood?.HaHours, stood?.DecDeg, stood?.Side, stands?.HaHours, stands?.DecDeg, stands?.Side);
                 throw new RoutineFailedException(MountMoved,
                     "The mount may have been moved while Polar Align waited for the guide camera, so Ara did not turn it. Start Polar Align again.");
@@ -1329,12 +1329,22 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary>Whether a mount that does not track still points where it did: the same pier side, and each axis within
         /// <see cref="StandingToleranceDeg"/>. The hour angle counts as it is, not as a distance on the sky: near the pole a
-        /// big turn of the RA axis is a small one there. A reading that is missing says nothing, so it is not "yes".</summary>
-        private static bool StandsWhereItStood((double RaDeg, double DecDeg, PierSide Side, double HaHours)? before,
-                (double RaDeg, double DecDeg, PierSide Side, double HaHours)? now) =>
-            before is { } b && now is { } n && b.Side == n.Side
-                && Math.Abs(WrapHours(n.HaHours - b.HaHours)) * 15.0 <= StandingToleranceDeg
-                && Math.Abs(n.DecDeg - b.DecDeg) <= StandingToleranceDeg;
+        /// big turn of the RA axis is a small one there. A reading that is missing says nothing, so it is not "yes".
+        /// <para>A mount that reports J2000 so near the pole (<see cref="Pointing.OwnHaHours"/>): the two poles are about 0.15°
+        /// apart, so the hour angle of date turns with the sky when the mount only calls its numbers J2000, and says nothing at
+        /// the pole itself. There it stands too when its own hour angle is unchanged, or went with the sky
+        /// (<paramref name="skyTurnDeg"/>, at most <see cref="MinTrackingAllowanceDeg"/>).</para></summary>
+        private static bool StandsWhereItStood(Pointing? before, Pointing? now, double skyTurnDeg) {
+            if (before is not { } b || now is not { } n || b.Side != n.Side || Math.Abs(n.DecDeg - b.DecDeg) > StandingToleranceDeg) {
+                return false;
+            }
+            static double TurnDeg(double from, double to) => WrapHours(to - from) * 15.0;
+            if (Math.Abs(TurnDeg(b.HaHours, n.HaHours)) <= StandingToleranceDeg) {
+                return true;
+            }
+            return b.OwnHaHours is { } ownBefore && n.OwnHaHours is { } ownNow && TurnDeg(ownBefore, ownNow) is var own
+                && (Math.Abs(own) <= StandingToleranceDeg || Math.Abs(own - skyTurnDeg) <= StandingToleranceDeg);
+        }
 
         private static RoutineFailedException MeasurementLostItsCamera(string lost) => new(GuideCameraLost,
             GuideCameraLoss.Sentence(lost) + " Polar Align ended its measurement. Start it again once the camera is back.");
