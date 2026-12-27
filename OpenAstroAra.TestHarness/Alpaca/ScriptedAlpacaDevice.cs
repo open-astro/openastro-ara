@@ -92,6 +92,12 @@ public sealed class ScriptedAlpacaDevice : IAsyncDisposable {
 
     public Uri BaseUri { get; }
 
+    private volatile string _doing = "not started";
+
+    /// <summary>What the device does now, for a failure message: it waits for a request, it answers one, or its loop has
+    /// ended.</summary>
+    public string Doing => _loop.IsCompleted ? $"ended ({_loop.Status}, {_loop.Exception?.GetBaseException().ToString() ?? "no error"}) after: {_doing}" : _doing;
+
     /// <param name="atOnce">How many requests it answers side by side; 1: a slow answer holds up the next.</param>
     public static ScriptedAlpacaDevice Start(Func<string, string?>? responder = null, Func<string, string?>? putResponder = null, int atOnce = 1) {
         var (listener, port) = LoopbackListener.Bind();
@@ -124,9 +130,11 @@ public sealed class ScriptedAlpacaDevice : IAsyncDisposable {
         Justification = "Test-harness serve loop: a client aborting mid-PUT must never fault the loop and silently stop the scripted device for the rest of the test.")]
     private async Task LoopAsync() {
         while (!_cts.IsCancellationRequested) {
+            _doing = "waiting for a request after " + _doing.Replace("waiting for a request after ", "", StringComparison.Ordinal);
             if (await LoopbackListener.AcceptAsync(_listener, _cts.Token).ConfigureAwait(false) is not { } ctx) {
                 return;
             }
+            _doing = ctx.Request.HttpMethod + " " + ctx.Request.Url?.AbsolutePath;
             var value = "true";
             if (ctx.Request.HttpMethod == "GET") {
                 var getPath = ctx.Request.Url?.AbsolutePath.ToLowerInvariant() ?? "";

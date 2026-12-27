@@ -835,9 +835,12 @@ class SequenceEditorController extends Notifier<SequenceEditorState?> {
 /// throws a [StateError] with the reason, which the caller shows.
 Future<String> resumeWithEdits(
     SequenceEditorController editor, SequenceClient api, String id,
-    {bool recenter = true, bool refocus = false}) async {
+    {bool recenter = true,
+    bool refocus = false,
+    bool atCameraAngle = false}) async {
   final why = await editor.saveLiveEditsBeforeResume(id);
   if (why != null) throw StateError(why);
+  if (atCameraAngle) return api.resumeAtCameraAngle(id);
   return api.resume(id, recenter: recenter, refocus: refocus);
 }
 

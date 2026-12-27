@@ -620,7 +620,12 @@ public sealed record GuiderStateDto(
     /// <summary>#1871 — the guider lost its guide camera, and why: <c>not_connected</c>, <c>no_pictures</c>,
     /// <c>bridge_silent</c> (AlpacaBridge does not answer), <c>keeps_dropping</c> or <c>unknown</c>. Null while the
     /// camera is there. It is set from the drop until real guide pictures come again, whatever <c>State</c> says.</summary>
-    string? GuideCameraLost = null);
+    string? GuideCameraLost = null,
+    /// <summary>#1871 — what a guide camera drop ended that no plan brings back. <c>live_view_waits</c>: the looping
+    /// starts again by itself when the camera is back, until someone stops it (the guider's Stop does) or guiding or
+    /// another activity takes the camera. <c>guiding_ended</c>: guiding that a person started; it moves the mount, so it
+    /// stays off, also after the camera is back, until someone starts guiding. Null otherwise.</summary>
+    string? AfterCameraDrop = null);
 
 /// <summary>One guider profile: the daemon's id and its name.</summary>
 public sealed record GuiderProfileDto(int Id, string Name);
@@ -633,6 +638,7 @@ public sealed record GuiderProfileDto(int Id, string Name);
 /// centroid under the lock position while it is Selected; null otherwise), whether multi-star tracking is on, and the other stars the
 /// guider found (<c>Stars</c>, brightest first; empty when it has no image). Coordinates are guide-camera
 /// pixels. Fields the guider could not answer are null, never an error — the picture still shows.
+/// <c>LiveViewWaits</c> (#1871): the guide camera is away and the live view starts again with it; a stop ends that.
 /// </summary>
 public sealed record GuiderLiveDto(
     bool Connected,
@@ -646,7 +652,8 @@ public sealed record GuiderLiveDto(
     double? StarMass,
     bool? MultiStarEnabled,
     IReadOnlyList<GuiderLiveStarDto> Stars,
-    bool HasFrame);
+    bool HasFrame,
+    bool LiveViewWaits = false);
 
 /// <summary>One star the guider sees, in guide-camera pixels.</summary>
 public sealed record GuiderLiveStarDto(double X, double Y, double? Snr, double? Mass, double? Hfd);

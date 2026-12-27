@@ -149,7 +149,10 @@ public sealed record SequenceRunStateDto(
     string? CurrentBlockName = null,
     // #1185 — flats that Ara started by itself after a night: they do not stand in the way of a plan that a person
     // starts, which ends them first. False for every run that a person started.
-    bool GivesWay = false);
+    bool GivesWay = false,
+    // #2344 — the run waits for a person to turn the camera to the target's angle (no rotator is connected): set only
+    // while State is paused_awaiting_user, null otherwise.
+    SequenceCameraTurnDto? CameraTurn = null);
 
 /// <summary>#1875 — GET /api/v1/sequences/{id}/plan: the queued plan read off the rig. A read-only view of the
 /// sequence (ADR 0018), never a format: the entries in queue order, from the running tree while a run exists,
@@ -180,6 +183,19 @@ public static class SequencePlanFlats {
     /// <summary>The text of the Annotation a target block set to End of night holds (the rig holds that choice nowhere else).</summary>
     public const string EndOfNightMarker = "Flats: end of night";
 }
+
+/// <summary>#2344 — what the run asks about the camera's angle. <c>TurnDeg</c> is the plan's angle minus the camera's, in
+/// (-90, +90]: a frame turned by 180° is the same framing. It is what the by-hand rotation readout calls <c>delta_deg</c>, and
+/// is more than <c>ToleranceDeg</c>, the profile's rotation tolerance. <c>RotatorNotConnected</c>: the rig has a rotator that
+/// is not connected, so the person can connect it instead. Resume centers and looks again; Resume with
+/// <c>keep_camera_angle</c> images this target at the angle the camera has.</summary>
+public sealed record SequenceCameraTurnDto(
+    string? TargetName,
+    double PositionAngleDeg,
+    double CameraAngleDeg,
+    double TurnDeg,
+    double ToleranceDeg,
+    bool RotatorNotConnected);
 
 /// <summary>#1597 — the run's next flip. State: due_at, waiting_for_exposure, flipping, auto_flip_off or none_tonight.</summary>
 public sealed record MeridianFlipStatusDto(DateTimeOffset? ExpectedUtc, string State, string? Target);
@@ -240,8 +256,10 @@ public sealed record SequenceShareDto(
 /// imaging continues (null = true when the run is still on the same target it
 /// paused on). <c>Refocus</c>: also run an autofocus sweep after the re-center
 /// (null = false). Both are best-effort — a missing solver/equipment skips
-/// gracefully and the resume proceeds with an honest notification.</summary>
-public sealed record SequenceResumeRequestDto(bool? Recenter, bool? Refocus);
+/// gracefully and the resume proceeds with an honest notification. <c>KeepCameraAngle</c> (#2344): true answers the
+/// run's <c>camera_turn</c> with "use the angle the camera has now"; the run does not ask again for this target. Only
+/// for a run that asks, else 409 <c>camera-turn-not-asked</c>.</summary>
+public sealed record SequenceResumeRequestDto(bool? Recenter, bool? Refocus, bool? KeepCameraAngle = null);
 
 /// <summary>POST /api/v1/sequences/{id}/pause optional body (#2172). <c>AfterFrame</c>: true = let the
 /// exposure in progress finish and be filed, then pause; null or false = pause now (the exposure in

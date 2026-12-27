@@ -55,6 +55,8 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         private volatile bool _flipping;
         private double _nextItemSeconds;
         private Coordinates? lastFlipCoordinates;
+        // #1134 — where the mount pointed when a boundary last found it on the west side before the meridian; null once it flipped.
+        private Coordinates? _westBeforeMeridian;
         // #1589 — a flip failed and the run waits for the user. Until the mount is found connected, unparked
         // and tracking again no frame is taken: the trigger pauses the run again instead of skipping the
         // parked mount. Set and cleared on the run's flow, read by Resume on a request thread. Each
@@ -357,6 +359,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
             }
             // Record the successful flip so the dedup guard skips a redundant re-flip for the same target.
             _flipOwed = false;
+            _westBeforeMeridian = null;
             _parkedByFailedFlip = false;
             _guidingLostAfterFlip = false;
             lastFlipTime = DateTime.Now;
@@ -445,6 +448,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
 
         public override void AfterParentChanged() {
             _flipOwed = false;
+            _westBeforeMeridian = null;
             _guidingOwed = false;
             _parkedByFailedFlip = false;
             _guidingLostAfterFlip = false;
@@ -589,6 +593,11 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                 return false;
             }
 
+            if (UseSideOfPier && telescopeInfo.SideOfPier == PierSide.pierWest
+                    && OpenAstroAra.Astrometry.MeridianFlip.ExpectedPierSide(telescopeInfo.Coordinates, Angle.ByHours(telescopeInfo.SiderealTime)) == PierSide.pierWest) {
+                _westBeforeMeridian = telescopeInfo.Coordinates;
+            }
+
             // When side of pier is disabled, or the driver reports an unknown side - check if the last flip time was less than 11 hours ago and further check if the current position is similar to the last flip position. If all are true, no flip is required.
             if (AlreadyFlippedHere(telescopeInfo)) {
                 //A flip for the same target is only expected every 12 hours on planet earth and
@@ -656,6 +665,12 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                                         - TimeSpan.FromMinutes(MaxMinutesAfterMeridian)
                                         - TimeSpan.FromMinutes(PauseTimeBeforeMeridian)
                                        );
+                            // #1134, one clause past NINA: a run held for more than that hour (clouds, a pause) still owes the
+                            // flip when this trigger saw the mount on this target before the meridian. Until the flip window
+                            // ends no more than MaxMinutesAfterMeridian is left, and the flip waits for the window as always.
+                            delayedFlip |= maximumTimeRemaining > TimeSpan.FromHours(1) + TimeSpan.FromMinutes(MaxMinutesAfterMeridian)
+                                && targetSideOfPier == PierSide.pierEast && _westBeforeMeridian is { } seen
+                                && (seen - telescopeInfo.Coordinates).Distance.Degree < 1;
 
                             if (delayedFlip) {
                                 Logger.Info($"Meridian Flip - Flip seems to not have happened in time as pier side is {telescopeInfo.SideOfPier} but expected to be {targetSideOfPier}. Flip should happen now");

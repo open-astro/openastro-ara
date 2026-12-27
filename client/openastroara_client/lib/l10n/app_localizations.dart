@@ -5562,31 +5562,31 @@ abstract class AppLocalizations {
   /// **'Guide camera disconnected'**
   String get guiderStateCameraGone;
 
-  /// Guider without its guide camera (Simple and Standard): AlpacaBridge does not see the camera; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
+  /// Guider without its guide camera (Simple and Standard): AlpacaBridge does not see the camera; what happens next can follow (guideCameraLostGoesOn, guideCameraLostLiveViewWaits, guideCameraLostGuidingEnded)
   ///
   /// In en, this message translates to:
   /// **'The guide camera is disconnected. Check its USB cable and its power.'**
   String get guideCameraLostNotConnected;
 
-  /// Guider without its guide camera (Simple and Standard): its pictures failed; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
+  /// Guider without its guide camera (Simple and Standard): its pictures failed; what happens next can follow (guideCameraLostGoesOn, guideCameraLostLiveViewWaits, guideCameraLostGuidingEnded)
   ///
   /// In en, this message translates to:
   /// **'The guide camera stopped sending pictures. Check its USB cable and its power.'**
   String get guideCameraLostNoPictures;
 
-  /// Guider without its guide camera (Simple and Standard): its server did not answer; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
+  /// Guider without its guide camera (Simple and Standard): its server did not answer; what happens next can follow (guideCameraLostGoesOn, guideCameraLostLiveViewWaits, guideCameraLostGuidingEnded)
   ///
   /// In en, this message translates to:
   /// **'AlpacaBridge did not answer, so the guide camera was lost.'**
   String get guideCameraLostBridgeSilent;
 
-  /// Guider without its guide camera (Simple and Standard): several drops in a minute; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
+  /// Guider without its guide camera (Simple and Standard): several drops in a minute; what happens next can follow (guideCameraLostGoesOn, guideCameraLostLiveViewWaits, guideCameraLostGuidingEnded)
   ///
   /// In en, this message translates to:
   /// **'The guide camera disconnects again and again. Check its USB cable, the hub and the power.'**
   String get guideCameraLostKeepsDropping;
 
-  /// Guider without its guide camera (Simple and Standard): no known reason; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
+  /// Guider without its guide camera (Simple and Standard): no known reason; what happens next can follow (guideCameraLostGoesOn, guideCameraLostLiveViewWaits, guideCameraLostGuidingEnded)
   ///
   /// In en, this message translates to:
   /// **'The guide camera is disconnected.'**
@@ -5598,11 +5598,23 @@ abstract class AppLocalizations {
   /// **'Ara goes on by itself when it is back.'**
   String get guideCameraLostGoesOn;
 
-  /// Guider without its guide camera (Simple and Standard): the last sentence, after the reason, on the guider's own pages. A plan starts its guiding again itself; what a person started by hand stays stopped
+  /// Guider without its guide camera (Simple and Standard): the last sentence, after the reason, or alone in Standard's guide camera window. A person had the guide camera's looping pictures on
   ///
   /// In en, this message translates to:
-  /// **'If you started guiding or looping by hand, start it again when the camera is back.'**
-  String get guideCameraLostStartAgain;
+  /// **'The live view starts again by itself when the camera is back.'**
+  String get guideCameraLostLiveViewWaits;
+
+  /// Guider without its guide camera (Simple and Standard): the last sentence, after the reason. A person started guiding without a plan
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding has stopped. When the camera is back, start it again yourself, because it moves the mount.'**
+  String get guideCameraLostGuidingEnded;
+
+  /// The guider's own pages (Simple and Standard), once the guide camera is back, until somebody guides again
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding stopped when the guide camera was lost. The camera is back: start guiding again when you are ready.'**
+  String get guideCameraBackGuidingEnded;
 
   /// Standard, the guider page: the card of the connection
   ///
@@ -23818,6 +23830,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Related settings:'**
   String get helpRelatedSettings;
+
+  /// The question of a run that waits before the first frame of a target: the camera is not at the angle in the plan, and there is no rotator. {degrees} has one decimal
+  ///
+  /// In en, this message translates to:
+  /// **'Turn the camera {degrees}° for {target}'**
+  String cameraTurnAsk(String degrees, String target);
+
+  /// As cameraTurnAsk, for a target without a name
+  ///
+  /// In en, this message translates to:
+  /// **'Turn the camera {degrees}°'**
+  String cameraTurnAskNoName(String degrees);
+
+  /// Under cameraTurnAsk. Resume is the button planResume
+  ///
+  /// In en, this message translates to:
+  /// **'The plan has {plan}°, the camera is at {now}°. Turn it, then press Resume.'**
+  String cameraTurnDetail(String plan, String now);
+
+  /// Under cameraTurnAsk, on a rig whose rotator is not connected. Resume is the button planResume
+  ///
+  /// In en, this message translates to:
+  /// **'The rotator is not connected. Connect it or turn the camera by hand, then press Resume.'**
+  String get cameraTurnDetailRotator;
+
+  /// Button of cameraTurnAsk: the target is imaged at the angle the camera has now
+  ///
+  /// In en, this message translates to:
+  /// **'Use this angle'**
+  String get cameraTurnKeep;
+
+  /// On the Rotate camera page of a waiting run, over the button cameraTurnKeep
+  ///
+  /// In en, this message translates to:
+  /// **'Use this angle takes this target as the camera is now, and does not ask again for it.'**
+  String get cameraTurnKeepHint;
+
+  /// Where the app says what the plan does now, while cameraTurnAsk is open
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the camera to be turned'**
+  String get cameraTurnWaits;
+
+  /// Rotate camera page of a waiting run, under the name of the target
+  ///
+  /// In en, this message translates to:
+  /// **'Angle in the plan'**
+  String get cameraTurnFromPlan;
+
+  /// Rotate camera page of a waiting run, before the first frame. Start loop is the button rotateStartLoop
+  ///
+  /// In en, this message translates to:
+  /// **'The telescope is on the target. Loosen the camera, then press Start loop: each frame shows how far to turn. The mount does not move.'**
+  String get cameraTurnIntro;
+
+  /// Simple Mode's list of the night: ends the line of a target for which the camera must be turned by hand; {angle} is whole degrees
+  ///
+  /// In en, this message translates to:
+  /// **'turn camera to {angle}°'**
+  String planTurnTo(String angle);
+
+  /// Plan sheet row on a rig without a rotator; {framing} is planFraming or planFramingOffCenter
+  ///
+  /// In en, this message translates to:
+  /// **'{framing} · turn by hand'**
+  String planFramingByHand(String framing);
+
+  /// Start dialog of Standard; {targets} is a list such as M 31 (35°), M 33 (120°)
+  ///
+  /// In en, this message translates to:
+  /// **'No rotator is connected. Ara pauses at these targets if the camera is at another angle: {targets}.'**
+  String runStartTurns(String targets);
+
+  /// The person pressed cameraTurnKeep, and the run had gone on
+  ///
+  /// In en, this message translates to:
+  /// **'The plan no longer waits for the camera to be turned.'**
+  String get refusalCameraTurnNotAsked;
 }
 
 class _AppLocalizationsDelegate

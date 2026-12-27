@@ -3569,7 +3569,7 @@ paths:
     post:
       tags:
         - Sequences
-      description: 'The 409 problem carries the `reason` `dome-not-open` (ADR 0022): the bad weather paused the run, and the dome does not read fully open. `dome` is what it reads: `closed`, `not_fully_open` or `not_seen`, or `still_unsafe` while the conditions read unsafe.'
+      description: 'The 409 problem carries the `reason` `dome-not-open` (ADR 0022): the bad weather paused the run, and the dome does not read fully open. `dome` is what it reads: `closed`, `not_fully_open` or `not_seen`, or `still_unsafe` while the conditions read unsafe. `camera-turn-not-asked`: `keep_camera_angle` for a run that has no `camera_turn`.'
       operationId: ResumeSequence
       parameters:
         - name: id
@@ -13915,6 +13915,9 @@ components:
             $ref: '#/components/schemas/GuiderLiveStarDto'
         has_frame:
           type: boolean
+        live_view_waits:
+          type: boolean
+          default: false
     GuiderLiveLockDto:
       required:
         - x
@@ -16935,6 +16938,7 @@ components:
         - storage-full
         - bahtinov-focus-active
         - no-target-in-hand
+        - camera-turn-not-asked
         - frame-catalog-unavailable
         - offset-calibration-active
         - another-routine-running
@@ -17667,6 +17671,46 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SavedTargetDto'
+    SequenceCameraTurnDto:
+      required:
+        - target_name
+        - position_angle_deg
+        - camera_angle_deg
+        - turn_deg
+        - tolerance_deg
+        - rotator_not_connected
+      type: object
+      properties:
+        target_name:
+          type:
+            - 'null'
+            - string
+        position_angle_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        camera_angle_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        turn_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        tolerance_deg:
+          pattern: '^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$'
+          type:
+            - number
+            - string
+          format: double
+        rotator_not_connected:
+          type: boolean
     SequenceCreateRequestDto:
       required:
         - name
@@ -17884,6 +17928,10 @@ components:
             - 'null'
             - boolean
         refocus:
+          type:
+            - 'null'
+            - boolean
+        keep_camera_angle:
           type:
             - 'null'
             - boolean
@@ -18111,6 +18159,10 @@ components:
         gives_way:
           type: boolean
           default: false
+        camera_turn:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/SequenceCameraTurnDto'
     SequenceShareDto:
       required:
         - sequence_id

@@ -367,6 +367,36 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Notifications.Count(n => n.Title == GuidingDidNotComeBackTitle), Is.EqualTo(1), "one alert");
         }
 
+        // #1134 — the driver says "east" from the meridian on, and the guider, which asks the driver, would turn its calibration
+        // over on a mount that did not flip. What it calibrates now it keeps as "east", so the flip leaves that one wrong.
+        [Test]
+        public async Task Guiding_that_starts_again_on_a_plan_held_past_the_meridian_calibrates_there_and_again_after_the_late_flip() {
+            await using var night = await FlipNightRig.ConnectAsync(new FlipNightPlan(FakeGemBehaviour.HourAngle, TimeSpan.FromMinutes(-10)) {
+                RealGuider = true, StallAfterFrame = FramesBeforeFlip, StallUntil = TimeSpan.FromMinutes(20), PauseDuringFrame = FramesBeforeFlip,
+            });
+            await night.StartAsync();
+            await night.WaitForStateAsync(SequenceRunState.Paused);
+            Assert.That(night.Mount.SideOfPier, Is.EqualTo(PierSide.pierEast), "what the driver says");
+            Assert.That(night.Mount.MechanicalSide, Is.EqualTo(PierSide.pierWest), "where the mount is");
+            var framesBefore = night.Frames.Count;
+
+            await night.GuiderMediator!.StopGuiding(CancellationToken.None);
+            night.Guider!.ClearCommands();
+            // As the star-lost recovery and the guiding restore start it, before the run goes on.
+            Assert.That(await night.GuiderMediator.StartGuiding(false, new Progress<ApplicationStatus>(_ => { }), CancellationToken.None), Is.True);
+            night.Guider.Settled();
+            Assert.That(night.Guider.Commands[^1], Is.EqualTo(GuideWithANewCalibration), "held past the meridian");
+            night.Guider.ClearCommands();
+
+            await night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None);
+            await night.WaitForStateAsync(SequenceRunState.Completed);
+
+            Assert.That(night.Mount.GoTos, Has.Count.EqualTo(1), night.TimelineText);
+            Assert.That(night.Guider.Commands, Is.EqualTo(new[] { Stop, Loop, FindStar, GuideWithANewCalibration }), "after the late flip");
+            Assert.That(night.Frames.Skip(framesBefore).Select(f => f.MechanicalSide), Is.All.EqualTo(PierSide.pierEast));
+            Assert.That(night.Frames.Select(f => f.Guiding), Is.All.True, night.TimelineText);
+        }
+
         [Test]
         public async Task When_the_mount_is_parked_while_the_run_waits_for_guiding_Resume_takes_no_frame_until_it_is_unparked_and_then_goes_back_to_the_target() {
             // Guiding does not come back after a good flip and nobody answers: the unattended shutdown parks the

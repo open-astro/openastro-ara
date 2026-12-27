@@ -22,6 +22,7 @@ using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.TestHarness.Alpaca;
+using OpenAstroAra.TestHarness.Polling;
 using System;
 using System.Globalization;
 using System.Linq;
@@ -213,6 +214,31 @@ namespace OpenAstroAra.Test {
                 using var svc = await ConnectAsync(box, profileService);
                 Assert.That(((ITelescopeMediator)svc).DestinationSideOfPier(new Coordinates(Angle.ByHours(9.5), Angle.ByDegree(-12.0), Epoch.JNOW)),
                     Is.EqualTo(PierSide.pierUnknown));
+            }
+        }
+
+        // #1134 — the driver works its side out from the hour angle: east as soon as the target is past the meridian.
+        [Test]
+        public async Task A_go_to_that_no_read_saw_slewing_ends_the_side_kept_across_the_meridian() {
+            var ra = (LstHours() + 0.2) % 24.0;
+            var past = false;
+            var mount = Mount(ra, sideOfPier: "1", canSetPierSide: "false");
+            await using var box = ScriptedAlpacaDevice.Start(path =>
+                path.EndsWith("/sideofpier", StringComparison.Ordinal) && Volatile.Read(ref past) ? "0" : mount(path));
+            var (profile, profileService) = ProfileWith(useSideOfPier: true);
+            using (profile) {
+                using var svc = await ConnectAsync(box, profileService);
+                Assert.That(svc.GetInfo().SideOfPier, Is.EqualTo(PierSide.pierWest), "before the meridian");
+
+                svc.UtcNow = () => DateTimeOffset.UtcNow + TimeSpan.FromMinutes(30);
+                Volatile.Write(ref past, true);
+                await Poll.UntilAsync(() => Task.FromResult(svc.DriverSideOfPier == PierSide.pierEast), TimeSpan.FromSeconds(15),
+                    "the service to read the driver's new side", TimeSpan.FromMilliseconds(20));
+                Assert.That(svc.GetInfo().SideOfPier, Is.EqualTo(PierSide.pierWest), "the mount did not move");
+
+                Assert.That(await svc.MeridianFlip(new Coordinates(Angle.ByHours(ra), Angle.ByDegree(30.0), Epoch.JNOW), CancellationToken.None), Is.True);
+                await Poll.UntilAsync(() => Task.FromResult(svc.GetInfo().SideOfPier == PierSide.pierEast), TimeSpan.FromSeconds(15),
+                    "the driver's word to count again after the go-to", TimeSpan.FromMilliseconds(20));
             }
         }
 

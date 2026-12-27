@@ -3290,8 +3290,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get guideCameraLostGoesOn => 'Ara goes on by itself when it is back.';
 
   @override
-  String get guideCameraLostStartAgain =>
-      'If you started guiding or looping by hand, start it again when the camera is back.';
+  String get guideCameraLostLiveViewWaits =>
+      'The live view starts again by itself when the camera is back.';
+
+  @override
+  String get guideCameraLostGuidingEnded =>
+      'Guiding has stopped. When the camera is back, start it again yourself, because it moves the mount.';
+
+  @override
+  String get guideCameraBackGuidingEnded =>
+      'Guiding stopped when the guide camera was lost. The camera is back: start guiding again when you are ready.';
 
   @override
   String get guiderCardUnreachable =>
@@ -14822,4 +14830,59 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get helpRelatedSettings => 'Related settings:';
+
+  @override
+  String cameraTurnAsk(String degrees, String target) {
+    return 'Turn the camera $degrees° for $target';
+  }
+
+  @override
+  String cameraTurnAskNoName(String degrees) {
+    return 'Turn the camera $degrees°';
+  }
+
+  @override
+  String cameraTurnDetail(String plan, String now) {
+    return 'The plan has $plan°, the camera is at $now°. Turn it, then press Resume.';
+  }
+
+  @override
+  String get cameraTurnDetailRotator =>
+      'The rotator is not connected. Connect it or turn the camera by hand, then press Resume.';
+
+  @override
+  String get cameraTurnKeep => 'Use this angle';
+
+  @override
+  String get cameraTurnKeepHint =>
+      'Use this angle takes this target as the camera is now, and does not ask again for it.';
+
+  @override
+  String get cameraTurnWaits => 'Waiting for the camera to be turned';
+
+  @override
+  String get cameraTurnFromPlan => 'Angle in the plan';
+
+  @override
+  String get cameraTurnIntro =>
+      'The telescope is on the target. Loosen the camera, then press Start loop: each frame shows how far to turn. The mount does not move.';
+
+  @override
+  String planTurnTo(String angle) {
+    return 'turn camera to $angle°';
+  }
+
+  @override
+  String planFramingByHand(String framing) {
+    return '$framing · turn by hand';
+  }
+
+  @override
+  String runStartTurns(String targets) {
+    return 'No rotator is connected. Ara pauses at these targets if the camera is at another angle: $targets.';
+  }
+
+  @override
+  String get refusalCameraTurnNotAsked =>
+      'The plan no longer waits for the camera to be turned.';
 }

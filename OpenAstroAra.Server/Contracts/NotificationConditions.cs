@@ -35,6 +35,9 @@ public static class NotificationConditions {
     /// <summary>The manual filter wheel asks for a filter; the live event is <c>equipment.filter_wheel.manual_swap</c>.</summary>
     public const string ManualFilterSwap = "filter_wheel.manual_swap";
 
+    /// <summary>The run waits for a person to turn the camera (#2344); live, it is the run state's <c>camera_turn</c>.</summary>
+    public const string CameraTurn = "sequence.camera_turn";
+
     /// <summary>The Emergency Stop's outcome; the live event is <c>safety.emergency_stop</c>.</summary>
     public const string EmergencyStop = "safety.emergency_stop";
 

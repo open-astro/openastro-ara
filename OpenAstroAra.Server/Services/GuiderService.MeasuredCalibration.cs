@@ -41,7 +41,9 @@ public sealed partial class GuiderService {
             ForgetMeasuredCalibration();
         } else if (kind == "calibration_complete") {
             var side = MountPierSide?.Invoke();
+            var underTheWrongSide = PierSideNotAsTheDriverSays();
             lock (_gate) {
+                _calibrationUnderTheWrongSide = underTheWrongSide;
                 // Read at once: the guider turns its calibration by itself later, when it guides on the other side.
                 _measured = (guider, Task.Run(() => ReadMeasuredAsync(guider, side)));
             }

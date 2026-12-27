@@ -259,7 +259,7 @@ public static class SequenceEndpoints {
            .Accepts<SequenceResumeRequestDto>("application/json")
            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
            .ProducesProblem(StatusCodes.Status409Conflict)
-           .WithDescription("The 409 problem carries the `reason` `dome-not-open` (ADR 0022): the bad weather paused the run, and the dome does not read fully open. `dome` is what it reads: `closed`, `not_fully_open` or `not_seen`, or `still_unsafe` while the conditions read unsafe.")
+           .WithDescription("The 409 problem carries the `reason` `dome-not-open` (ADR 0022): the bad weather paused the run, and the dome does not read fully open. `dome` is what it reads: `closed`, `not_fully_open` or `not_seen`, or `still_unsafe` while the conditions read unsafe. `camera-turn-not-asked`: `keep_camera_angle` for a run that has no `camera_turn`.")
            .WithName("ResumeSequence");
 
         // §38 — skip whatever the run is currently executing (e.g. a target that's no longer
