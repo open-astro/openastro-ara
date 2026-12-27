@@ -1453,34 +1453,37 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         Justification = "Timer-callback boundary: the expired-lease stop is a blocking ASCOM MoveAxis(0) that can throw arbitrary driver/HTTP exceptions; an exception escaping a timer callback crashes the process. The failure is logged and the next axis is still stopped. CA1031's log-and-recover boundary applies.")]
     private void SendStops(ITelescopeDevice client, IReadOnlyList<AxisCommand> axes, OwedAbort? abort, TaskCompletionSource sent) {
         var stops = StopsOf(client);
-        if (abort is not null) {
-            if (abort.What is { } what) {
-                LogAbortedAgain(what, abort.Reason);
-            }
-            AbortSlewCoreAsync(client, abort.Reason, rethrow: false, counted: true).GetAwaiter().GetResult();
-            // One the mount took stopped these axes too. One it did not take is no stop: each axis still gets its own now.
-            axes = [.. axes.Select(stops.Lease.StopStillDue).OfType<AxisCommand>()];
-        }
         var taken = false;
-        foreach (var command in axes) {
-            if (!stops.Lease.IsLatest(command)) {
-                continue; // while the abort or the other axis's stop went out, this one got a newer command: a stop now would end that
-            }
-            try {
-                if (CurrentStops == stops) { // else another mount's watch and position
-                    NoteMountCommand(w => w.NoteMotionCommanded());
-                    NotePoseAxis(command.Axis, moving: false); // #2070
+        try {
+            if (abort is not null) {
+                if (abort.What is { } what) {
+                    LogAbortedAgain(what, abort.Reason);
                 }
-                client.MoveAxis((TelescopeAxis)command.Axis, 0);
-                stops.Lease.Stopped(command);
-                taken = true;
-                LogMoveAxisLeaseExpired(_logger, command.Axis);
-            } catch (Exception ex) {
-                LogMoveAxisLeaseStopFailed(_logger, ex, command.Axis);
-                OweStop(client, command, ex);
+                AbortSlewCoreAsync(client, abort.Reason, rethrow: false, counted: true).GetAwaiter().GetResult();
+                // One the mount took stopped these axes too. One it did not take is no stop: each axis still gets its own now.
+                axes = [.. axes.Select(stops.Lease.StopStillDue).OfType<AxisCommand>()];
             }
+            foreach (var command in axes) {
+                if (!stops.Lease.IsLatest(command)) {
+                    continue; // while the abort or the other axis's stop went out, this one got a newer command: a stop now would end that
+                }
+                try {
+                    if (CurrentStops == stops) { // else another mount's watch and position
+                        NoteMountCommand(w => w.NoteMotionCommanded());
+                        NotePoseAxis(command.Axis, moving: false); // #2070
+                    }
+                    client.MoveAxis((TelescopeAxis)command.Axis, 0);
+                    stops.Lease.Stopped(command);
+                    taken = true;
+                    LogMoveAxisLeaseExpired(_logger, command.Axis);
+                } catch (Exception ex) {
+                    LogMoveAxisLeaseStopFailed(_logger, ex, command.Axis);
+                    OweStop(client, command, ex);
+                }
+            }
+        } finally {
+            sent.TrySetResult(); // whatever went wrong: the moves wait for it
         }
-        sent.TrySetResult();
         if (taken) {
             RefreshCacheOnce(); // not after one that failed: the refresh would count as a miss of the mount's connection
         }

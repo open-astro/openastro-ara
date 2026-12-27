@@ -380,8 +380,16 @@ namespace OpenAstroAra.Test {
             public ConcurrentQueue<string> Lines { get; } = new();
             public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
             public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+            /// <summary>A line that holds this cannot be written: the log throws.</summary>
+            public string? Broken { get; set; }
             public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId,
-                TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Lines.Enqueue(formatter(state, exception));
+                    TState state, Exception? exception, Func<TState, Exception?, string> formatter) {
+                var line = formatter(state, exception);
+                Lines.Enqueue(line);
+                if (Broken is { } broken && line.Contains(broken, StringComparison.Ordinal)) {
+                    throw new System.IO.IOException("the disk is full");
+                }
+            }
         }
 
         // ── a stop the mount did not take ────────────────────────────────────────────────────
@@ -1031,6 +1039,26 @@ namespace OpenAstroAra.Test {
             svc.CheckLeases();
 
             Assert.That(device.Aborts, Is.EqualTo(5), "the fifth was taken: nothing is owed any more");
+        }
+
+        // Whatever goes wrong as that abort is sent again, here the log: a move that waits for it goes out, and not only after the bound.
+        [Test]
+        public async Task An_owed_abort_that_breaks_off_holds_no_later_move_up() {
+            using var device = new FakeTelescopeDevice();
+            var log = new WarningLog();
+            var (svc, clock) = await ConnectedAsync(device, log: log);
+            using var _ = svc;
+            svc.ReAbortWaitBound = TimeSpan.FromMinutes(10);
+            await RaceAStopWhoseSecondAbortFailsAsync(svc, device, "goto", new TimeoutException("no answer"));
+            device.OnAbort = null;
+            log.Broken = "is aborted again";
+            clock.Advance(TimeSpan.FromSeconds(2));
+            Assert.Throws<System.IO.IOException>(svc.CheckLeases);
+            log.Broken = null;
+
+            await svc.SlewAsync(new SlewRequestDto(7.0, 40.0), null, CancellationToken.None);
+
+            await WaitForAsync(() => device.Slews == 2, "the GoTo waits for an abort that is over");
         }
 
         [TestCase("a newer GoTo")]
