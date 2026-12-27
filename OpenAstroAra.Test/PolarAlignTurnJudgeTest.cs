@@ -158,9 +158,12 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public void A_Dec_axis_that_moves_alone_is_told_as_that_and_not_as_no_turn() =>
+        public void A_Dec_axis_that_moves_alone_is_told_as_that_and_not_as_no_turn() {
             Assert.That(Judge(GemGeometry.Home(south: false), 45.0, toldDeg: 10.0, motorDeg: 0.0, decDeg: 10.0, coneDeg: 0.5).Verdict,
                 Is.EqualTo(PolarAlignTurnVerdict.OffAxis));
+            Assert.That(Judge(GemGeometry.CounterweightDown(-30.0, 20.0, south: false), 45.0, toldDeg: 10.0, motorDeg: 0.0, decDeg: 10.0, roll: false).Verdict,
+                Is.EqualTo(PolarAlignTurnVerdict.OffAxis), "without a roll");
+        }
 
         [Test]
         public void Without_a_roll_close_to_the_pole_nothing_is_judged() =>
