@@ -269,6 +269,10 @@ namespace OpenAstroAra.Test.PolarAlign {
             }
         }
 
+        /// <summary>How many of the RA motor's MoveAxis 0 are ignored in a turn, by the number of the turn (from 1): sets
+        /// <see cref="MoveAxisStopIgnored"/> as each one starts.</summary>
+        public Func<int, int>? StopsIgnoredInTurn { get; set; }
+
         /// <summary>The next this many fresh position reads fail (a WiFi hiccup); the daemon's cache then answers the
         /// (0, 0) J2000 placeholder until a read succeeds again.</summary>
         public int FreshReadsFail {
@@ -1236,6 +1240,9 @@ namespace OpenAstroAra.Test.PolarAlign {
                     _rate[axis] = effective;
                     _runaway[axis] = false;
                     _openMotor[axis] = OpenMotionLocked(kind, rate, target: null, otherMotion);
+                    if (axis == 0 && StopsIgnoredInTurn is { } ignored) {
+                        _axisStopsToIgnore = ignored(_motions.Count(m => m.Kind == MotionKind.RaMotor));
+                    }
                 }
                 _leaseUntil[axis] = leaseMs is int ms ? _t + TimeSpan.FromMilliseconds(Math.Clamp(ms, 250, 5000)) : null;
                 _serviceLease[axis] = _leaseUntil[axis] is TimeSpan leased ? (rate, leased) : null;

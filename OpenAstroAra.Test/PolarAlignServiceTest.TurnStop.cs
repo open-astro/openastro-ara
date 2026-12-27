@@ -13,6 +13,7 @@
 #endregion "copyright"
 
 using NUnit.Framework;
+using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.Test.PolarAlign;
@@ -1140,6 +1141,79 @@ namespace OpenAstroAra.Test {
             Assert.That(RaStops(mount).Count(s => s.Index < abort.Index), Is.EqualTo(PolarAlignService.StopSends), "then the exit's AbortSlew");
             Assert.That(Math.Abs(turn.TrueDeltaHaDeg), Is.LessThan(10.0 + (3.0 * 7.0)), "given up within 7 s");
             mount.AssertEndedStopped(tracking: false);
+        }
+
+        // ── every way that turns the mount ───────────────────────────────────────────────────
+
+        /// <summary>A run from here on a mount that ignores stops as <paramref name="ignored"/> says, through
+        /// <paramref name="way"/>: only its measurement, then the check of Done (a fourth point: three turns back), or Measure
+        /// again (two turns back, two out); or a repeat test of three measurements (the last two turns bring the mount back).
+        /// Until the run is over, or adjusts after its last turn.</summary>
+        private static async Task<(FakeGemMount Mount, FrameWatchSolver Frames, WsRecorder Ws)> TurnFromHereAsync(string way, Func<int, int> ignored) {
+            var mount = GemHere(-2.0, 30.0, ClockFromNow());
+            mount.StopsIgnoredInTurn = ignored;
+            var ws = new WsRecorder();
+            var (svc, frames) = NewTurnStopService(mount, ws);
+            using var _ = svc;
+            svc.StopVerifyStillFor = TimeSpan.FromSeconds(1.5);
+            svc.StopVerifyWindow = TimeSpan.FromSeconds(8); // the exit of a run that failed confirms its stop in real time
+            if (way == "repeat test") {
+                await svc.StartPrecisionFromAsync(3, PolarAlignStartModes.Here, null, CancellationToken.None).ConfigureAwait(false);
+                await PollStateAsync(svc, 0, "checked", "failed").ConfigureAwait(false);
+                return (mount, frames, ws);
+            }
+            await svc.StartFromAsync(PolarAlignStartModes.Here, null, CancellationToken.None).ConfigureAwait(false);
+            if ((await PollStateAsync(svc, 0, "adjusting", "failed").ConfigureAwait(false)).State == "failed") {
+                return (mount, frames, ws);
+            }
+            if (way == "measure again") {
+                await svc.MeasureAgainAsync(null, CancellationToken.None).ConfigureAwait(false);
+                await ws.WhenAsync(events => events.Count(e => e.Type == WsEventCatalog.PolarAlignProgress && e.Payload.GetProperty("iteration").GetInt32() == 0) == 2
+                    || events.Any(e => e.Type == WsEventCatalog.PolarAlignError)).WaitAsync(SignalTimeout).ConfigureAwait(false);
+            }
+            if (way == "check") {
+                (svc.StopVerifyPoll, svc.StopVerifyStillFor, svc.StopVerifyNotBefore) = (TimeSpan.FromMilliseconds(1), TimeSpan.Zero, TimeSpan.Zero);
+                var mark = Mark(svc);
+                await svc.CompleteAsync(null, CancellationToken.None).ConfigureAwait(false);
+                await PollStateAsync(svc, mark, "checked", "failed").ConfigureAwait(false);
+            } else if (ws.Count(WsEventCatalog.PolarAlignError) == 0) {
+                await StopQuicklyAsync(svc).ConfigureAwait(false);
+            }
+            return (mount, frames, ws);
+        }
+
+        [TestCase("start from here", 2)]
+        [TestCase("check", 5)]
+        [TestCase("measure again", 6)]
+        [TestCase("repeat test", 8)]
+        public async Task The_stop_of_each_turn_is_sent_again_when_it_is_lost_in_every_way_that_turns_the_mount(string way, int turns) {
+            var (mount, frames, ws) = await TurnFromHereAsync(way, _ => 1).ConfigureAwait(false);
+
+            Assert.That(ws.Count(WsEventCatalog.PolarAlignError), Is.Zero, ErrorReason(ws) + " " + mount.Describe());
+            var ran = RaTurns(mount);
+            Assert.That(ran, Has.Length.EqualTo(turns), mount.Describe());
+            Assert.That(ran.Select(t => t.End), Has.All.EqualTo(MotionEnd.Stopped), "each by its second stop, not by the next turn. " + mount.Describe());
+            Assert.That(ran.Select(t => t.SentWhileSlewing), Has.All.False, "each turn starts on a mount that stands");
+            Assert.That(RaStops(mount).Count(s => !s.Honoured), Is.EqualTo(turns), "the first stop of every turn was lost");
+            Assert.That(frames.Frames.Select(f => f.Moving), Has.All.False, "no photo while it turned");
+        }
+
+        // The mount takes no MoveAxis 0 in the turn named: the run ends there, with no turn after it.
+        [TestCase("start from here", 1)]
+        [TestCase("start from here", 2)]
+        [TestCase("check", 3)]
+        [TestCase("measure again", 3)]
+        [TestCase("measure again", 4)]
+        [TestCase("repeat test", 7)]
+        [TestCase("repeat test", 8)]
+        public async Task A_turn_that_does_not_stop_ends_the_run_in_every_way_that_turns_the_mount(string way, int turn) {
+            var (mount, frames, ws) = await TurnFromHereAsync(way, n => n == turn ? int.MaxValue : 0).ConfigureAwait(false);
+
+            Assert.That(ErrorReason(ws), Is.EqualTo("slew_failed"), mount.Describe());
+            Assert.That(RaTurns(mount), Has.Length.EqualTo(turn), "no turn after it. " + mount.Describe());
+            Assert.That(RaTurns(mount)[^1].End, Is.EqualTo(MotionEnd.Aborted), "the run's exit stopped it");
+            Assert.That(frames.Frames.Select(f => f.Moving), Has.All.False, "no photo while it turned");
+            Assert.That(mount.IsMoving, Is.False);
         }
 
         [Test]
