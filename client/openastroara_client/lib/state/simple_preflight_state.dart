@@ -406,7 +406,7 @@ class SimplePreflightNotifier extends Notifier<SimplePreflightStep?> {
 
   /// The plan's Next, a Done, or Skip: on to the next step; from the last one,
   /// imaging starts (at dark when it is before dark, as the plan sheet's
-  /// green button would), or, with nothing queued, back to the plan.
+  /// main button would), or, with nothing queued, back to the plan.
   void next() {
     final s = state;
     if (s == null) return;

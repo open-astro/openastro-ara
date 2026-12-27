@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
-import '../../screens/simple/phone_sheet.dart' show PhoneLook;
+import '../../screens/simple/phone_sheet.dart' show PhoneFoot, PhoneLook;
 import '../../screens/simple/simple_shell.dart' show SimpleSegments;
 import '../../util/sky_tonight.dart' show CompassPoint;
 import '../../util/tonight_sky_local.dart' show oneRowPerTarget;
@@ -334,7 +334,13 @@ class BestChip extends StatelessWidget {
     selected: selected,
     child: Material(
       color: selected ? AraColors.selectionBg : AraColors.tileFill,
-      borderRadius: BorderRadius.circular(AraRadius.container),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AraRadius.container),
+        // On Simple's card its fill alone would not show.
+        side: !selected && PhoneLook.of(context)
+            ? PhoneFoot.quietEdge
+            : BorderSide.none,
+      ),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AraRadius.container),

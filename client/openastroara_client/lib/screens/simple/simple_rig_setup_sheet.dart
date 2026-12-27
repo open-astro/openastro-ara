@@ -174,7 +174,7 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
                 style: kSimpleText.copyWith(color: AraColors.textSecondary),
               ),
               for (final line in lines) line,
-              // The count, and Not now as plain text: the amber fixes above
+              // The count, and Not now as a quiet button: the amber fixes above
               // are the actions.
               const Divider(height: 1, color: AraColors.border),
               Row(
@@ -185,14 +185,10 @@ class _SimpleRigSetupHostState extends ConsumerState<SimpleRigSetupHost> {
                       style: AraText.caption,
                     ),
                   ),
-                  TextButton(
+                  OutlinedButton(
                     key: const Key('simple-rig-setup-not-now'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AraColors.textSecondary,
-                      minimumSize: const Size(44, 44),
-                    ),
                     onPressed: _notNow,
-                    child: Text(l10n.rigSetupNotNow, style: kSimpleText),
+                    child: Text(l10n.rigSetupNotNow),
                   ),
                 ],
               ),

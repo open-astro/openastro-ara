@@ -741,7 +741,7 @@ Ara assumes you're asleep while it works:
   and guiding, pauses the run and sends a critical alert saying why; it never slews or parks the
   mount on its own. Slew to a lower target before you turn tracking back on. The limit is off on
   a new profile and on an upgraded one, it is one value per profile (it does not follow the
-  rotator angle). Simple Mode's Mount window shows it, with a **Change** button that opens this page.
+  rotator angle). Simple Mode's Mount window shows it, on a row that opens this page.
 - **Starting guiding yourself while a run is paused:** **Guide** on the guider panel starts guiding,
   calibrating again only where a plan would, but the run stays paused. Ara says so when guiding
   works; press **Resume** to go on. The guider panels in both looks show that the run is paused, with a

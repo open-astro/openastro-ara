@@ -304,7 +304,7 @@ class _SimpleNightPlanFormState extends ConsumerState<SimpleNightPlanForm> {
           mainAxisAlignment: MainAxisAlignment.end,
           spacing: AraSpace.s8,
           children: [
-            TextButton(
+            OutlinedButton(
               key: const Key('simple-night-plan-cancel'),
               onPressed: _adding ? null : widget.onClose,
               child: Text(l10n.planCancel),

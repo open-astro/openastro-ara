@@ -220,7 +220,7 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
           _row(
             'Current temperature',
             context.l10n.deviceCurrentTemperature,
-            Text(now, style: kSimpleText),
+            Text(now, style: kSimpleValue),
           ),
         );
       }
@@ -298,7 +298,7 @@ class _SimpleCameraWindowState extends ConsumerState<SimpleCameraWindow> {
                 _row(
                   'Target',
                   context.l10n.deviceTarget,
-                  Text(simpleCelsius(context.l10n, target), style: kSimpleText),
+                  Text(simpleCelsius(context.l10n, target), style: kSimpleValue),
                 ),
               )
               ..add(slider);
@@ -820,6 +820,9 @@ Widget simpleWindowStepper({
   );
 }
 
+/// What a row says, after its name, dimmer than it as [PhoneRow.value].
+final kSimpleValue = kSimpleText.copyWith(color: AraColors.textSecondary);
+
 /// One height for every row of a device window (the 44 pt of its controls),
 /// so a text-only row keeps the rhythm. [id] (English) names its Key. Too
 /// narrow for label and control side by side, the control goes under the label.
@@ -876,7 +879,7 @@ Widget simpleSliderLevel(BuildContext context, String level, {Key? key}) {
       maxLines: 1,
       softWrap: false,
       textAlign: TextAlign.end,
-      style: kSimpleText,
+      style: kSimpleValue,
     ),
   );
 }
@@ -1785,41 +1788,29 @@ class _SimpleMountWindowState extends ConsumerState<SimpleMountWindow> {
 
   /// #1589 — the rig's clearance limit, read-only here: it is measured per rig
   /// and set on its page in All settings.
-  Widget _clearanceRow(BuildContext context, SafetyPolicies p) =>
-      simpleWindowRow(
-        context.l10n.deviceClearanceLimit,
-        id: 'Clearance limit',
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Tooltip(
-              message: context.l10n.deviceClearanceLimitHint,
-              child: Text(
-                p.clearanceLimitEnabled
-                    ? context.l10n.deviceClearanceLimitAt(
-                        _clearanceDegText(context.l10n, p.clearanceMaxAltitudeDeg),
-                      )
-                    : context.l10n.deviceOff,
-                key: const Key('simple-mount-clearance'),
-                style: kSimpleText,
-              ),
-            ),
-            TextButton(
-              key: const Key('simple-mount-clearance-change'),
-              onPressed: () {
-                ref
-                    .read(highlightedSettingProvider.notifier)
-                    .highlight('safety.policies.clearance_limit_enabled');
-                openSettingsPanel(ref, 'safety.policies');
-              },
-              child: Text(
-                context.l10n.shellChange,
-                semanticsLabel: context.l10n.deviceClearanceLimitChange,
-              ),
-            ),
-          ],
-        ),
-      );
+  Widget _clearanceRow(BuildContext context, SafetyPolicies p) => PhoneRow(
+    key: const Key('simple-mount-clearance-change'),
+    label: context.l10n.deviceClearanceLimit,
+    trailing: Tooltip(
+      message: context.l10n.deviceClearanceLimitHint,
+      child: Text(
+        p.clearanceLimitEnabled
+            ? context.l10n.deviceClearanceLimitAt(
+                _clearanceDegText(context.l10n, p.clearanceMaxAltitudeDeg),
+              )
+            : context.l10n.deviceOff,
+        key: const Key('simple-mount-clearance'),
+        textAlign: TextAlign.right,
+        style: kPhoneText.copyWith(color: AraColors.textSecondary),
+      ),
+    ),
+    onTap: () {
+      ref
+          .read(highlightedSettingProvider.notifier)
+          .highlight('safety.policies.clearance_limit_enabled');
+      openSettingsPanel(ref, 'safety.policies');
+    },
+  );
 
   Widget _policiesNotLoaded(LoadedSection<SafetyPolicies> section) =>
       SectionNotLoaded(
@@ -2118,7 +2109,7 @@ class _SimpleGainSliderState extends ConsumerState<SimpleGainSlider> {
         simpleWindowRow(
           context.l10n.deviceGain,
           id: 'Gain',
-          Text(text(gain), style: kSimpleText),
+          Text(text(gain), style: kSimpleValue),
         ),
         slider,
       ],
@@ -3468,9 +3459,9 @@ class _AngleScalePainter extends CustomPainter {
   bool shouldRepaint(_AngleScalePainter old) => old.textScaler != textScaler;
 }
 
-/// Autofocus under the knobs, full width: green to start, red with Cancel
-/// autofocus while it runs (user, 2026-11-07). Dark words on the green and
-/// white on Emergency Stop's red (5:1; Fault Red gives 4.2:1).
+/// Autofocus under the knobs, full width: blue to start, red with Cancel
+/// autofocus while it runs (user, 2026-11-07), on Emergency Stop's red (white
+/// words 5:1; Fault Red gives 4.2:1).
 class _AutofocusButton extends ConsumerWidget {
   const _AutofocusButton();
 
@@ -3483,16 +3474,9 @@ class _AutofocusButton extends ConsumerWidget {
         ? context.l10n.deviceCancelAutofocus
         : context.l10n.deviceAutofocus;
     final sideways = PhoneLook.sidewaysOf(context);
-    // Sideways blue, as a phone panel's main action.
-    final fg = running || sideways
-        ? AraColors.selectionFg
-        : AraColors.bgPrimary;
+    const fg = AraColors.selectionFg;
     return Material(
-      color: running
-          ? AraColors.emergencyStop
-          : sideways
-          ? AraColors.selectionBg
-          : AraColors.accentConnected,
+      color: running ? AraColors.emergencyStop : AraColors.selectionBg,
       borderRadius: BorderRadius.circular(AraRadius.simplePanel),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -3511,7 +3495,7 @@ class _AutofocusButton extends ConsumerWidget {
               spacing: AraSpace.s8,
               children: [
                 if (!running && !sideways)
-                  Icon(Icons.center_focus_strong, size: 22, color: fg),
+                  const Icon(Icons.center_focus_strong, size: 22, color: fg),
                 Flexible(
                   child: Text(
                     label,
@@ -3577,18 +3561,11 @@ class _SimpleGuiderWindowState extends ConsumerState<SimpleGuiderWindow> {
       ),
     );
     children.add(
-      PhoneLook.sidewaysOf(context)
-          ? PhoneRow(
-              key: const Key('simple-guider-advanced'),
-              label: context.l10n.guideAdvancedSettings,
-              onTap: advanced,
-            )
-          : TextButton(
-              key: const Key('simple-guider-advanced'),
-              style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
-              onPressed: advanced,
-              child: Text(context.l10n.guideAdvancedSettings),
-            ),
+      PhoneRow(
+        key: const Key('simple-guider-advanced'),
+        label: context.l10n.guideAdvancedSettings,
+        onTap: advanced,
+      ),
     );
     if (widget.inSettings) children.addAll(_versions(context, camera));
     if (PhoneLook.sidewaysOf(context)) {
@@ -3751,7 +3728,7 @@ class _SimpleGuideGainSliderState extends ConsumerState<SimpleGuideGainSlider> {
         slider: slider,
       );
     }
-    final value = Text('${gain.round()} %', style: kSimpleText);
+    final value = Text('${gain.round()} %', style: kSimpleValue);
     if (widget.oneLine) {
       return simpleSliderRow(
         context,
@@ -4240,7 +4217,6 @@ class SimpleWindowButton extends StatelessWidget {
     super.key,
     required this.label,
     required this.onTap,
-    this.outlined = false,
     this.accent,
     this.fill,
     this.spoken,
@@ -4255,35 +4231,30 @@ class SimpleWindowButton extends StatelessWidget {
   /// What a screen reader hears, where [label] is cut down to its verb.
   final String? spoken;
 
-  /// The second of a pair (Delete beside Rebuild): a Hairline outline, no fill.
-  final bool outlined;
-
   /// A fix for what needs attention (Rig setup): outline and label in this
   /// colour, no fill.
   final Color? accent;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    enabled: onTap != null,
-    label: spoken ?? label,
-    excludeSemantics: true,
-    child: Opacity(
-      opacity: onTap == null ? 0.4 : 1,
+  Widget build(BuildContext context) {
+    // Disabled as the theme's buttons are.
+    final off = onTap == null
+        ? Theme.of(context).colorScheme.onSurface
+        : null;
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: spoken ?? label,
+      excludeSemantics: true,
       child: Material(
-        color: outlined || accent != null
+        color: accent != null
             ? Colors.transparent
-            : fill ??
-                  // On a sideways panel's card the tile's own grey is lost.
-                  (PhoneLook.sidewaysOf(context)
-                      ? AraColors.bgInput
-                      : AraColors.tileFill),
+            : off?.withValues(alpha: 0.12) ?? fill ?? AraColors.bgInput,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AraRadius.simplePanel),
           side: switch (accent) {
             final c? => BorderSide(color: c),
-            null when outlined => const BorderSide(color: AraColors.border),
-            null => BorderSide.none,
+            null => fill == null ? PhoneFoot.quietEdge : BorderSide.none,
           },
         ),
         clipBehavior: Clip.antiAlias,
@@ -4300,14 +4271,17 @@ class SimpleWindowButton extends StatelessWidget {
               textAlign: TextAlign.center,
               style: kSimpleText.copyWith(
                 fontWeight: FontWeight.w600,
-                color: accent ?? AraColors.textPrimary,
+                color:
+                    off?.withValues(alpha: 0.38) ??
+                    accent ??
+                    (fill == null ? AraColors.textPrimary : AraColors.onFill),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// A question a sideways panel must have answered, on a card of its own.
@@ -4333,9 +4307,10 @@ class _DialHub extends StatelessWidget {
   );
 }
 
-/// The rotator dial's middle, like the shutter: Start (a play triangle,
-/// green with a target to go to, grey and taking no tap without one), which
-/// turns into Stop (the red stop square) while the rotator turns.
+/// The rotator dial's middle, like the shutter: Start (a play triangle, on
+/// blue with a target to go to, grey and taking no tap without one), which
+/// turns into Stop (the stop square on red) while the rotator turns: the
+/// colours of the buttons that it is sideways.
 class _RotatorHub extends StatelessWidget {
   const _RotatorHub({
     required this.moving,
@@ -4358,21 +4333,27 @@ class _RotatorHub extends StatelessWidget {
     label: label,
     excludeSemantics: true,
     child: Material(
-      color: AraColors.bgPrimary,
-      shape: const CircleBorder(side: BorderSide(color: AraColors.border)),
+      color: onTap == null
+          ? AraColors.bgPrimary
+          : moving
+          ? AraColors.emergencyStop
+          : AraColors.selectionBg,
+      shape: CircleBorder(
+        side: onTap == null ? PhoneFoot.quietEdge : BorderSide.none,
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: inkKey,
         onTap: onTap,
         child: Center(
           child: moving
-              ? const SimpleStopSquare()
+              ? const SimpleStopSquare(color: AraColors.onEmergencyStop)
               : Icon(
                   Icons.play_arrow,
                   size: 40,
                   color: onTap == null
                       ? AraColors.textDisabled
-                      : AraColors.accentConnected,
+                      : AraColors.selectionFg,
                 ),
         ),
       ),
@@ -6465,6 +6446,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
           SimpleWindowButton(
             key: const Key('simple-dome-stop'),
             label: l10n.deviceStop,
+            fill: AraColors.emergencyStop,
             onTap: moves ? _stop : null,
           ),
         );
@@ -6533,6 +6515,7 @@ class _SimpleDomeWindowState extends ConsumerState<SimpleDomeWindow> {
           child: SimpleWindowButton(
             key: const Key('simple-dome-stop'),
             label: l10n.deviceStop,
+            fill: AraColors.emergencyStop,
             onTap: moves ? _stop : null,
           ),
         ),
