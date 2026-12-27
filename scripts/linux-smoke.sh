@@ -4,9 +4,9 @@
 #
 #   scripts/linux-smoke.sh <family> <image> <smoke bundle> <packages folder>
 #
-# The app starts twice: from the package, as a person starts it, and from the smoke
-# bundle, one made with --dart-define=ARA_SMOKE=true, because only that one opens
-# Planning by itself. packaging/client/build.sh writes the packages folder. Needs
+# The app starts three times: from the package, as a person starts it, and twice from
+# the smoke bundle, one made with --dart-define=ARA_SMOKE=true, because only that one
+# opens Planning by itself, and an alarm on top of it the second time. packaging/client/build.sh writes the packages folder. Needs
 # docker, python3 and a C compiler. ci.yml calls this for each supported distro,
 # with the images. The same line works on any x86-64 computer with docker.
 # linux-smoke-container.sh is what runs inside; the families it knows are debian,

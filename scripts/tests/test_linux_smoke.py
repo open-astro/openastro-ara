@@ -402,6 +402,59 @@ class InstallTest(unittest.TestCase):
         self.assertIn("unknown package family 'suse'", run.stdout)
 
 
+class AlarmTest(unittest.TestCase):
+    """The two alarm checks of linux-smoke-container.sh, with an app and a GStreamer that do as told."""
+
+    SAYS = "echo \"** alarm_sound: GStreamer can't make playbin, so alarms are silent.\" >&2"
+
+    def ask(self, function, app="", lacks="nothing"):
+        script = (SCRIPTS / "linux-smoke-container.sh").read_text()
+        functions = script[script.index("# The parts of GStreamer") : script.index("# Under dbus-run-session")]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "app").write_text(f'#!/bin/sh\necho "$@" "$GST_PLUGIN_SYSTEM_PATH_1_0" >"$TOLD"\n{app}\n')
+            (root / "gst-inspect-1.0").write_text('#!/bin/sh\n[ "$1" != "$LACKS" ]\n')
+            for name in ("app", "gst-inspect-1.0"):
+                (root / name).chmod(0o755)
+            functions = functions.replace("/bundle/openastroara", str(root / "app"))
+            run = subprocess.run(
+                ["bash", "-c", f"set -euo pipefail\nsleep() {{ command sleep 0.05; }}\n{functions}\n{function}"],
+                env={"PATH": f"{root}:/usr/bin:/bin", "seen": tmp, "LACKS": lacks, "TOLD": str(root / "told")},
+                capture_output=True,
+                text=True,
+            )
+            return run.returncode, run.stdout, (root / "told").read_text() if (root / "told").exists() else ""
+
+    def test_a_missing_part_of_gstreamer_fails(self):
+        self.assertEqual(self.ask("alarm_parts")[0], 0)
+        for part in ("playbin", "audiopanorama", "pipewiresink"):
+            with self.subTest(part=part):
+                code, said, _ = self.ask("alarm_parts", lacks=part)
+                self.assertEqual(code, 1)
+                self.assertIn(f"::error::GStreamer can't make {part}", said)
+
+    def test_an_app_that_says_why_it_is_silent_and_stays_passes(self):
+        code, said, told = self.ask("silent_alarm", app=f"{self.SAYS}\nexec sleep 20")
+        self.assertEqual((code, told), (0, "--smoke-planning --smoke-alarm /nowhere\n"), said)
+
+    def test_an_app_that_ends_on_a_silent_alarm_fails(self):
+        for app in ("exit 134", f"{self.SAYS}\nexit 134"):
+            with self.subTest(app=app):
+                code, said, _ = self.ask("silent_alarm", app=app)
+                self.assertEqual(code, 1)
+                self.assertIn("::error::the app ended by itself on an alarm", said)
+
+    def test_an_app_that_does_not_say_why_it_is_silent_fails(self):
+        code, said, _ = self.ask("silent_alarm", app="exec sleep 20")
+        self.assertEqual(code, 1)
+        self.assertIn("::error::the app did not say why its alarm is silent", said)
+
+    def test_the_line_and_the_argument_looked_for_are_the_apps_own(self):
+        client = REPO_ROOT / "client/openastroara_client"
+        self.assertIn("\"alarm_sound: GStreamer can't make %s,", (client / "linux/runner/alarm_sound.cc").read_text())
+        self.assertIn("args.contains('--smoke-alarm')", (client / "lib/main.dart").read_text())
+
+
 class ContainerTest(unittest.TestCase):
     """linux-smoke.sh against a docker that writes down what it is told."""
 

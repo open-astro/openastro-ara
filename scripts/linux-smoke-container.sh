@@ -156,6 +156,42 @@ installed() {
   return 1
 }
 
+# The parts of GStreamer the safety alarm needs. The first one plays the sound, the second
+# sets its side, and the last one takes it to PipeWire. Making them needs no loudspeaker.
+alarm_parts() {
+  missing=
+  for element in playbin audiopanorama pipewiresink; do
+    gst-inspect-1.0 "$element" >/dev/null || { echo "::error::GStreamer can't make $element: the safety alarm is silent"; missing=1; }
+  done
+  [ -z "$missing" ]
+}
+
+# An alarm on a computer without GStreamer's plugins makes no sound. The app has to say so
+# and stay: the audio plugin on its own ends it there (#1204). Up to 45 s to the alarm.
+silent_alarm() {
+  HOME="$(mktemp -d)" GST_PLUGIN_SYSTEM_PATH_1_0=/nowhere GST_REGISTRY_1_0="$seen/no-plugins" \
+    /bundle/openastroara --smoke-planning --smoke-alarm >"$seen/alarm.log" 2>&1 &
+  app=$!
+  for _ in $(seq 45); do
+    sleep 1
+    if ! kill -0 "$app" 2>/dev/null || grep -q "alarm_sound: GStreamer can't make playbin" "$seen/alarm.log"; then break; fi
+  done
+  sleep 3
+  if ! kill -0 "$app" 2>/dev/null; then
+    echo "::error::the app ended by itself on an alarm without GStreamer's plugins"
+  elif ! grep -q "alarm_sound: GStreamer can't make playbin" "$seen/alarm.log"; then
+    kill "$app"
+    echo "::error::the app did not say why its alarm is silent"
+  else
+    echo "The app says why its alarm is silent, and stays up."
+    kill "$app"
+    wait "$app" || true
+    return
+  fi
+  tail -40 "$seen/alarm.log"
+  return 1
+}
+
 # Under dbus-run-session: a screen and the app. There is no Secret Service, as on
 # a small desktop (sway, Hyprland): the app must start without one.
 session() {
@@ -192,17 +228,17 @@ session() {
     echo "::error::the app ended by itself after $((SECONDS - started)) s"
     ok=
   fi
-  # The safety alarm. The first one plays the sound, the other sets its side.
-  for element in playbin audiopanorama; do
-    gst-inspect-1.0 "$element" >/dev/null || { echo "::error::GStreamer can't make $element: the safety alarm is silent"; ok=; }
-  done
+  alarm_parts || ok=
   if [ -z "$ok" ]; then
     echo "--- the app's log, without the Wayland messages"
     grep -v '^\[[ 0-9:.]*\]' "$seen/app.log" | tail -60 || true
     echo "--- weston's log"
     tail -20 "$seen/weston.log"
   fi
-  kill "$app" "$screen" 2>/dev/null || true
+  kill "$app" 2>/dev/null || true
+  wait "$app" || true
+  silent_alarm || ok=
+  kill "$screen" 2>/dev/null || true
   [ -n "$ok" ]
 }
 
@@ -217,7 +253,7 @@ case "$1" in
     # In a container only: WebKit's own sandbox needs rights that a container has not.
     export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
     # The bus and the services it starts talk a lot: shown only when something is wrong.
-    timeout 240 dbus-run-session -- "$0" session 2>"$seen/session.log" ||
+    timeout 300 dbus-run-session -- "$0" session 2>"$seen/session.log" ||
       { echo "--- the session's log"; tail -40 "$seen/session.log"; exit 1; }
     ;;
   session) session ;;
