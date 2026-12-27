@@ -2113,8 +2113,7 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         var canMoveAxis = reads.Read(nameof(c.CanMoveAxis),
             () => c.CanMoveAxis(TelescopeAxis.Primary) && c.CanMoveAxis(TelescopeAxis.Secondary), false, previous?.CanMoveAxis == true);
         // All or nothing: a list torn by a failure half way is never reported. Empty = the mount didn't say.
-        var rates = reads.Read<IReadOnlyList<string>>(nameof(c.TrackingRates),
-            () => [.. ((System.Collections.IEnumerable)c.TrackingRates).Cast<DriveRate>().Select(rate => rate.ToString())], [], previous?.SupportedSiderealRates ?? []);
+        var rates = reads.Read(nameof(c.TrackingRates), () => TrackingRateNames(c.TrackingRates), [], previous?.SupportedSiderealRates ?? []);
         var padBands = PadBandsFrom(pad);
         return new TelescopeCapabilitiesDto(
             CanSlew: canSlewAsync || canSlewSync, CanSync: canSync, CanPark: canPark, CanUnpark: canUnpark,
@@ -2129,6 +2128,11 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             // #2173 — the same once-per-connect read: does the driver's FindHome search a home sensor?
             HomeIsSensorSearch: ReadHomeIsSensorSearch(c) || previous?.HomeIsSensorSearch == true);
     }
+
+    /// <summary>The names of the rates a mount lists. Read by index (from 1): the Alpaca client's own walk of the list
+    /// keeps its place in one field for the whole process, so two walks at the same time each lose rates.</summary>
+    internal static IReadOnlyList<string> TrackingRateNames(ITrackingRates rates) =>
+        [.. Enumerable.Range(1, rates.Count).Select(i => rates[i].ToString())];
 
     /// <summary>#1971 — the connected mount's driver actions, or null when it is not connected.</summary>
     internal IDriverActions? MountActions() {
