@@ -168,9 +168,14 @@ namespace OpenAstroAra.Test {
             Assert.That(reads, Has.Count.EqualTo(2), "over at the third still read in a row");
         }
 
-        /// <summary>A device whose left move is stopped: who owns it, what its reads say, and the stops it got.</summary>
+        /// <summary>A device whose left move is stopped: who owns it, what its reads say, and the stops it got. Its clock goes
+        /// on by <see cref="LookEvery"/> with each look at it and not otherwise, so a slow machine changes no count.</summary>
         private sealed class LeftMoving {
             public static readonly TimeSpan NotBefore = TimeSpan.FromMilliseconds(150);
+            private static readonly TimeSpan LookEvery = TimeSpan.FromMilliseconds(50);
+            private readonly DeviceHealthTrackerTest.ManualClock _clock = new();
+            /// <summary>On the device's clock, since the first stop.</summary>
+            public TimeSpan Elapsed => _clock.GetElapsedTime(0);
             public volatile bool CallIsOpen;
             public volatile bool Taken;
             public volatile bool NewerOnItsWay;
@@ -189,12 +194,16 @@ namespace OpenAstroAra.Test {
 
             public DeviceCommandStop Stop() => new(
                 HasDevice: () => !Gone,
-                Turn: isDue => new DeviceCommandStopTurn(Taken, !CallIsOpen, isDue(!CallIsOpen) && !NewerOnItsWay ? StopAsync : null),
+                Turn: isDue => {
+                    var callIsOver = !CallIsOpen; // read once: the test changes it meanwhile
+                    return new DeviceCommandStopTurn(Taken, callIsOver, isDue(callIsOver) && !NewerOnItsWay ? StopAsync : null);
+                },
                 Place: (after, _) => {
                     ReadForAnEarlierStop |= after < _stopUtc;
+                    _clock.Advance(LookEvery);
                     return Task.FromResult(Place(Stops));
                 },
-                HasMoved: (a, b) => a != b, Clock: TimeProvider.System,
+                HasMoved: (a, b) => a != b, Clock: _clock,
                 Poll: TimeSpan.FromMilliseconds(5), StillFor: TimeSpan.FromMilliseconds(10), NotBefore: NotBefore, Sends: 3);
         }
 
@@ -215,12 +224,11 @@ namespace OpenAstroAra.Test {
         public async Task A_device_left_moving_gets_a_stop_until_it_stands_still(int stopsItNeeds) {
             var moves = 0.0;
             var device = new LeftMoving { Place = stops => stops < stopsItNeeds ? (++moves, 20) : (10, 20) };
-            var sw = Stopwatch.StartNew();
 
             await (await EndLeftAsync(device)).WaitAsync(TimeSpan.FromSeconds(10));
 
             Assert.That((device.Stops, device.ReadForAnEarlierStop, _faults.Faults.Count), Is.EqualTo((stopsItNeeds, false, 0)));
-            Assert.That(sw.Elapsed, Is.GreaterThanOrEqualTo(TimeSpan.FromMilliseconds(150 * stopsItNeeds)), "never at rest, nor stopped again, this soon after a stop");
+            Assert.That(device.Elapsed, Is.GreaterThanOrEqualTo(LeftMoving.NotBefore * stopsItNeeds), "never at rest, nor stopped again, this soon after a stop");
         }
 
         [TestCase("somebody has moved it since", 0)]
@@ -242,7 +250,7 @@ namespace OpenAstroAra.Test {
         public async Task A_left_move_whose_call_is_open_is_not_over_and_gets_one_more_stop_when_the_call_is_back() {
             var device = new LeftMoving { CallIsOpen = true };
             var over = await EndLeftAsync(device);
-            await Task.Delay(300);
+            await WaitForAsync(() => device.Elapsed >= LeftMoving.NotBefore * 2, "looks at the device past the time of a second stop");
             var early = (over.IsCompleted, device.Stops);
 
             device.CallIsOpen = false;
@@ -254,16 +262,11 @@ namespace OpenAstroAra.Test {
         // Rule 6: a read that fails or cannot be trusted is never "at rest". Only the limit ends the wait.
         [Test]
         public async Task A_device_left_moving_that_cannot_be_read_gets_its_stops_and_is_never_at_rest() {
-            // The limit comes when the third stop is past its time and the device was looked at again and again since: a
-            // fourth stop, or an end, would have come before that.
+            // The limit comes long after the time of a fourth stop, or of an end.
             using var limit = new CancellationTokenSource();
-            var (stopsSeen, sinceStop, looks) = (0, 0L, 0);
             var device = new LeftMoving();
-            device.Place = stops => {
-                if (stops != stopsSeen) {
-                    (stopsSeen, sinceStop, looks) = (stops, Stopwatch.GetTimestamp(), 0);
-                }
-                if (stops >= 3 && Stopwatch.GetElapsedTime(sinceStop) >= LeftMoving.NotBefore && ++looks == 10) {
+            device.Place = _ => {
+                if (device.Elapsed >= LeftMoving.NotBefore * 6) {
                     limit.Cancel();
                 }
                 return null;
