@@ -414,9 +414,8 @@ framing/focus loop when you need to point or focus by eye.
   stop. With AlpacaBridge 5 or 6 and an iOptron mount the same can happen when the mount itself
   needs more than about a second for each reply; AlpacaBridge 7.0 does not have that limit.
   The plate solves say what the mount did. When the three frames show the same field (the mount did
-  not turn, or the
-  camera looks straight down the RA axis), or a turn the frames show is under 0.3 or over 3 times
-  the turn the motor was told (a slipping clutch, a stalled motor), the run ends and says so; check
+  not turn, or the camera looks straight down the RA axis), or a turn the frames show is under 0.3 or
+  over 3 times the turn the motor was told (a slipping clutch, a stalled motor), the run ends and says so; check
   the mount and start again. A turn that ran a few degrees long because the mount was slow to take
   its stop still measures.
 - **One button starts Polar Align, one button finishes it.** **Start**: from Home, the RA motor makes

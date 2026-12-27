@@ -2909,9 +2909,9 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 **Compatibility:** an older client shows both reasons as before.
 
-**Spec ref:** `Services/PolarAlignService.Turn.cs` (`StopTurnAsync`), `Services/PolarAlignService.StopCheck.cs` (`WatchUntilStillAsync`, `StillWatch`), `Services/PolarAlignService.MountStop.cs` (`StopCommandAsync`, `MayMoveAfterLateCommandsAsync`, `RunEnd.ConfirmStopAsync`), `Services/TelescopeService.FreshReads.cs` (`ReadOneState`, `ReadTrackingNowAsync`), `Services/DeviceAdapters.Telescope.cs` (`ReadState`), `Services/MoveAxisLease.cs`, `Services/TelescopeService.cs` (`CheckLeases`, `OweStop`, `SendMotion`, `StopAgainIfOvertaken`), `Services/PolarAlignService.cs` (`FailRoutineAsync`).
+**Spec ref:** `Services/PolarAlignService.Turn.cs` (`StopTurnAsync`), `Services/PolarAlignService.StopCheck.cs` (`WatchUntilStillAsync`, `StillWatch`), `Services/PolarAlignService.MountStop.cs` (`StopCommandAsync`, `MayMoveAfterLateCommandsAsync`, `RunEnd.ConfirmStopAsync`), `Services/TelescopeService.FreshReads.cs` (`ReadOneState`, `ReadTrackingNowAsync`), `Services/DeviceAdapters.Telescope.cs` (`ReadState`), `Services/MoveAxisLease.cs`, `Services/TelescopeService.cs` (`CheckLeases`, `OweStop`, `OweLostStop`, `SendMotion`, `StopAgainIfOvertaken`), `Services/PolarAlignService.cs` (`FailRoutineAsync`).
 
-**Related:** #2067, #2192, ADR 0024 rule 5; tests `PolarAlignServiceTest` (`PolarAlignServiceTest.TurnStop.cs`), `TelescopeMoveAxisLeaseTest`, `TelescopeOwedStopTest`.
+**Related:** #2067, #2192, ADR 0024 rules 3 to 5; tests `PolarAlignServiceTest` (`PolarAlignServiceTest.TurnStop.cs`), `TelescopeMoveAxisLeaseTest`, `TelescopeOwedStopTest`.
 
 ---
 
