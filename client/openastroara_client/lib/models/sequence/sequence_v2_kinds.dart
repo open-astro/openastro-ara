@@ -141,6 +141,7 @@ const sequenceV2Kinds = <SequenceV2Kind>[
   SequenceV2Kind('switch-filter', 'SwitchFilter', _i, ['filter']),
   SequenceV2Kind('run-autofocus', 'RunAutofocus', _i),
   SequenceV2Kind('center-and-rotate', 'CenterAndRotate', _i, [
+    'angleChosen',
     'coordinates',
     'inherited',
     'positionAngle',
