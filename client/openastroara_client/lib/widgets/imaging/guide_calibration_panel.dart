@@ -28,7 +28,7 @@ class GuideCalibrationPanel extends StatelessWidget {
     final small = text.bodySmall?.copyWith(color: AraColors.textSecondary);
     final data = view.data;
     final (verdictLabel, verdictColor, verdictIcon) = verdictStyle(view);
-    return Column(
+    return LayoutBuilder(builder: (context, box) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
@@ -98,39 +98,52 @@ class GuideCalibrationPanel extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 8),
-        if (view.verdictReason != null)
-          Text(
-            view.verdictReason!,
-            style: text.bodySmall?.copyWith(color: verdictColor),
+        // At large text it scrolls, so the plot and Clear stay in view.
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: box.maxHeight / 2),
+          child: SingleChildScrollView(
+            // Why Clear is off is the last line, and must be the one in view.
+            reverse: clearWaits != null,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (view.verdictReason != null)
+                  Text(
+                    view.verdictReason!,
+                    style: text.bodySmall?.copyWith(color: verdictColor),
+                  ),
+                if (data != null && data.calibrated) ...[
+                  const SizedBox(height: 6),
+                  _fact(
+                    'RA axis',
+                    '${data.xAngleDeg?.toStringAsFixed(1) ?? '—'}°  ·  ${data.xRatePxPerSec?.toStringAsFixed(2) ?? '—'} px/s',
+                    small,
+                  ),
+                  _fact(
+                    'Dec axis',
+                    '${data.yAngleDeg?.toStringAsFixed(1) ?? '—'}°  ·  ${data.yRatePxPerSec?.toStringAsFixed(2) ?? '—'} px/s',
+                    small,
+                  ),
+                  _fact(
+                    'Orthogonality',
+                    data.orthogonalityErrorDeg == null
+                        ? '—'
+                        : '${data.orthogonalityErrorDeg!.toStringAsFixed(1)}° off square',
+                    small,
+                  ),
+                  _fact(
+                    'Declination',
+                    data.declinationDeg == null
+                        ? '—'
+                        : '${data.declinationDeg!.toStringAsFixed(1)}°',
+                    small,
+                  ),
+                ],
+                if (clearWaits case final why?) Text(why, style: small),
+              ],
+            ),
           ),
-        if (data != null && data.calibrated) ...[
-          const SizedBox(height: 6),
-          _fact(
-            'RA axis',
-            '${data.xAngleDeg?.toStringAsFixed(1) ?? '—'}°  ·  ${data.xRatePxPerSec?.toStringAsFixed(2) ?? '—'} px/s',
-            small,
-          ),
-          _fact(
-            'Dec axis',
-            '${data.yAngleDeg?.toStringAsFixed(1) ?? '—'}°  ·  ${data.yRatePxPerSec?.toStringAsFixed(2) ?? '—'} px/s',
-            small,
-          ),
-          _fact(
-            'Orthogonality',
-            data.orthogonalityErrorDeg == null
-                ? '—'
-                : '${data.orthogonalityErrorDeg!.toStringAsFixed(1)}° off square',
-            small,
-          ),
-          _fact(
-            'Declination',
-            data.declinationDeg == null
-                ? '—'
-                : '${data.declinationDeg!.toStringAsFixed(1)}°',
-            small,
-          ),
-        ],
-        if (clearWaits case final why?) Text(why, style: small),
+        ),
         Align(
           alignment: Alignment.centerRight,
           child: TextButton.icon(
@@ -140,7 +153,7 @@ class GuideCalibrationPanel extends StatelessWidget {
           ),
         ),
       ],
-    );
+    ));
   }
 
   static Widget _fact(String label, String value, TextStyle? small) => Padding(

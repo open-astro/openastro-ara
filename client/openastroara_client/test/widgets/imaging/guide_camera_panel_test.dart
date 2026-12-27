@@ -20,6 +20,7 @@ import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/state/imaging/main_camera_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/widgets/imaging/guide_calibration_panel.dart';
 import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/l10n_delegates.dart';
@@ -31,6 +32,8 @@ import 'package:openastroara/state/guider/guiding_tune_state.dart';
 import 'package:openastroara/widgets/imaging/guide_camera_panel.dart';
 import 'package:openastroara/widgets/imaging/guider_advanced_dialog.dart';
 import 'package:openastroara/widgets/imaging/guiding_assistant_dialog.dart';
+
+import '../../support/real_fonts.dart';
 
 /// Serves one live view; records the actions.
 class _FakeLive implements GuiderLiveClient {
@@ -153,6 +156,9 @@ Future<void> _pumpPanel(
   SequenceRunStateNotifier Function() run = _IdleRun.new,
   bool guidingStepRuns = false,
   Locale? locale,
+  Widget home = const Scaffold(
+    body: SizedBox(width: 1000, height: 600, child: GuideCameraPanel()),
+  ),
 }) async {
   await t.pumpWidget(
     ProviderScope(
@@ -177,9 +183,7 @@ Future<void> _pumpPanel(
         locale: locale,
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: const Scaffold(
-          body: SizedBox(width: 1000, height: 600, child: GuideCameraPanel()),
-        ),
+        home: home,
       ),
     ),
   );
@@ -234,6 +238,8 @@ class _IdleRun extends SequenceRunStateNotifier {
 }
 
 void main() {
+  setUpAll(loadRealFonts);
+
   testWidgets('a paused run shows the line and Resume; Clear calibration and Guide work (#1589)', (t) async {
     final fake = _FakeLive(GuiderLive.fromJson({'connected': true, 'app_state': 'Stopped'}));
     final guider = _FakeGuider();
@@ -256,6 +262,72 @@ void main() {
     await t.tap(find.text('Clear calibration'));
     await t.pump();
     expect(fake.calls, isNot(contains('clear_calibration')));
+  });
+
+  testWidgets('the calibration fits at large text, and shows why Clear calibration is off', (t) async {
+    addTearDown(t.view.reset);
+    t.view.devicePixelRatio = 1;
+    t.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final height in [668.0, 800.0]) {
+      for (final (locale, why) in [
+        (const Locale('en'), 'The Guiding step is running.'),
+        (const Locale('pt', 'BR'), 'A etapa de Guiagem está em andamento.'),
+      ]) {
+        t.view.physicalSize = Size(1280, height);
+        final fake = _FakeLive(_looping())
+          ..calibration = const GuiderCalibrationView(
+            connected: true,
+            runState: 'complete',
+            verdict: 'good',
+            verdictReason: 'RA and Dec axes are square and both rates are in range.',
+            data: GuiderCalibrationData(
+              calibrated: true,
+              xAngleDeg: 12.3,
+              yAngleDeg: 102.1,
+              xRatePxPerSec: 5.12,
+              yRatePxPerSec: 4.98,
+              declinationDeg: 41.2,
+              orthogonalityErrorDeg: 0.2,
+            ),
+          );
+        await _pumpPanel(
+          t,
+          fake,
+          guidingStepRuns: true,
+          locale: locale,
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showGuideCameraDialog(context),
+              child: const Text('open'),
+            ),
+          ),
+        );
+        await t.tap(find.text('open'));
+        for (var i = 0; i < 5; i++) {
+          await t.pump(const Duration(milliseconds: 100));
+        }
+        final at = '$locale, $height high';
+        expect(t.takeException(), isNull, reason: at);
+        final sentence = t.getRect(find.textContaining(why));
+        final list = t.getRect(
+          find.ancestor(
+            of: find.textContaining(why),
+            matching: find.byType(SingleChildScrollView),
+          ),
+        );
+        expect(list.contains(sentence.bottomLeft - const Offset(0, 1)), isTrue, reason: at);
+        expect(sentence.top, greaterThanOrEqualTo(list.top), reason: at);
+        final clear = t.getRect(find.text('Clear calibration'));
+        expect(clear.bottom, lessThan(t.getRect(find.byType(GuideCameraPanel)).bottom), reason: at);
+        expect(
+          t.getSize(find.byWidgetPredicate((w) => w is Container && w.color == AraColors.frameBackdrop).last).height,
+          greaterThan(20),
+          reason: 'the plot is still there: $at',
+        );
+        await t.pumpWidget(const SizedBox());
+      }
+    }
   });
 
   test('the live view parses and summarises', () {
