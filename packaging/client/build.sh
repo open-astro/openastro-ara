@@ -71,4 +71,4 @@ pack rpm fedora "$version"
 # pacman allows no ~ in a version. It sorts 1.0.0beta1 before 1.0.0 by itself.
 pack archlinux arch "${version/\~/}"
 
-(cd "$out" && sha256sum -- *)
+(cd "$out" && sha256sum openastroara-client[-_]*.{tar.gz,deb,rpm,pkg.tar.zst})

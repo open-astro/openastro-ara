@@ -140,6 +140,14 @@ class BuildTest(unittest.TestCase):
             {"openastroara-client-1.0.0-beta.2-linux-x86_64.tar.gz", *others},
         )
 
+    def test_the_checksums_are_those_of_its_own_files(self):
+        others = ("openastroara-server_1.0.0~beta1_arm64.deb", "notes")
+        run, _ = self.build(already_there=others)
+        said = next(line for line in run.stdout.splitlines() if line.startswith("sum "))
+        self.assertIn("openastroara-client-1.0.0-beta.2-linux-x86_64.tar.gz", said)
+        for other in others:
+            self.assertNotIn(other, said)
+
     def test_the_smoke_build_is_never_packed(self):
         run, root = self.build(app=b"\0--smoke-planning\0")
         self.assertNotEqual(run.returncode, 0)
