@@ -440,7 +440,7 @@ namespace OpenAstroAra.Test {
             var reconnector = new Mock<IEquipmentReconnector>();
             reconnector.Setup(r => r.IsCleanlyConnected(It.IsAny<DeviceType>())).Returns(true);
             reconnector.Setup(r => r.RecoverAsync(DeviceType.Camera, It.IsAny<CancellationToken>())).ReturnsAsync(new ReconnectOutcome(1, 1));
-            reconnector.Setup(r => r.GetConnectionStateAsync(DeviceType.Camera, It.IsAny<CancellationToken>())).ReturnsAsync(state);
+            reconnector.Setup(r => r.GetConnectionStateAsync(DeviceType.Camera, It.IsAny<CancellationToken>())).ReturnsAsync(() => state());
             return reconnector.Object;
         }
 
