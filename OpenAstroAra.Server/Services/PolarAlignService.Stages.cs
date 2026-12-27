@@ -142,18 +142,21 @@ namespace OpenAstroAra.Server.Services {
                 ? await SolveFirstPointFromHereAsync(capture, "seed-a", settings, site, gen, ct).ConfigureAwait(false)
                 : await SolveSeedFrameAsync(capture, "seed-a", PoleHint(north), settings, gen, ct).ConfigureAwait(false);
             LogSeedSolve("seed-a", a.RaDegJnow, a.DecDegJnow);
-            await TurnRaAsync(turn, gen, ct).ConfigureAwait(false);
+            JudgeTurnBackOrFail((a, aTime), settings, site, gen);
+            var toB = await TurnFromAsync(capture, "seed-a", (a, aTime), turn, settings, site, gen, ct).ConfigureAwait(false);
             var began = Stopwatch.GetTimestamp();
             var (b, bTime) = await SolveSeedFrameAsync(capture, "seed-b", (a.RaDegJnow, a.DecDegJnow), settings, gen, ct).ConfigureAwait(false);
             var pointSeconds = Stopwatch.GetElapsedTime(began).TotalSeconds;
             LogSeedSolve("seed-b", b.RaDegJnow, b.DecDegJnow);
-            await TurnRaAsync(turn, gen, ct).ConfigureAwait(false);
+            JudgeTurnOrFail(toB, (b, bTime), settings, site);
+            var toC = await TurnFromAsync(capture, "seed-b", (b, bTime), turn, settings, site, gen, ct).ConfigureAwait(false);
             began = Stopwatch.GetTimestamp();
             var (c, cTime) = await SolveSeedFrameAsync(capture, "seed-c", (b.RaDegJnow, b.DecDegJnow), settings, gen, ct).ConfigureAwait(false);
             // What a fourth point of the check would take, and how far apart its points would be.
             end.PointSeconds = Math.Max(pointSeconds, Stopwatch.GetElapsedTime(began).TotalSeconds);
             end.PointsApartArcsec = Math.Min(ApartArcsec(a, b), ApartArcsec(b, c));
             LogSeedSolve("seed-c", c.RaDegJnow, c.DecDegJnow);
+            JudgeTurnOrFail(toC, (c, cTime), settings, site);
 
             var (axis, mismatch) = FitThreePointOrFail((a, aTime), (b, bTime), (c, cTime), turn, turn, north, site);
             var sigma = FitUncertaintyFor((a, aTime), (b, bTime), (c, cTime), north, site);
@@ -208,13 +211,17 @@ namespace OpenAstroAra.Server.Services {
                 c.RaDegJnow, c.DecDegJnow, site.LatitudeDeg, site.LongitudeDeg, stoppedAt);
             NoteReadoutReference(gen, seedPointing, PolarAlignGeometry.AxisAltAz(seedAltErr, seedAzErr, site.LatitudeDeg).AzDeg);
             var shift = WatchForShift(c, stoppedAt, seedAltErr, seedAzErr, site);
+            NoteStanding(gen, c, stoppedAt, followed: false);
             ResetLiveSmoothing(gen);
             SetErrors(gen, seedAltErr, seedAzErr, "adjusting", frameId: null); // keeps the seed-c attempt's id
             await PublishProgressAsync(gen, 0, seedAltErr, seedAzErr, solved: true).ConfigureAwait(false);
             ResetAlignerBaseline();
             await SolveLoopAsync(
                 liveCapture,
-                toError: (s, at) => LiveReadout(seedAltErr, seedAzErr, seedPointing, s.RaDegJnow, s.DecDegJnow, at, site),
+                toError: (s, at) => {
+                    NoteStanding(gen, s, at, followed: false);
+                    return LiveReadout(seedAltErr, seedAzErr, seedPointing, s.RaDegJnow, s.DecDegJnow, at, site);
+                },
                 shifted: (frameId, s, at, readout) => ReadoutShifted(gen, shift, seedAltErr, seedAzErr, frameId, s, at, readout, site),
                 initialHint: (c.RaDegJnow, c.DecDegJnow), renewLeaseIfDue, gen, ct).ConfigureAwait(false);
         }
@@ -274,14 +281,18 @@ namespace OpenAstroAra.Server.Services {
             var solved = new List<(PolarAlignSolveOutcome S, DateTimeOffset At)> { (s1, t1) };
             var step = 2.0 * turnDeg / (points - 1);
             while (solved.Count < points) {
-                await TurnRaAsync(step, gen, ct).ConfigureAwait(false);
                 var before = solved[^1].S;
+                var turned = await TurnFromAsync(capture, "check-" + solved.Count.ToString(CultureInfo.InvariantCulture), solved[^1], step,
+                    settings, site, gen, ct).ConfigureAwait(false);
                 var frameId = "check-" + (solved.Count + 1).ToString(CultureInfo.InvariantCulture);
                 var point = await SolveSeedFrameAsync(capture, frameId, (before.RaDegJnow, before.DecDegJnow), settings, gen, ct).ConfigureAwait(false);
                 LogSeedSolve(frameId, point.Point.RaDegJnow, point.Point.DecDegJnow);
+                JudgeTurnOrFail(turned, point, settings, site);
                 solved.Add(point);
                 await NoteCheckSolveAsync(gen, solved.Count).ConfigureAwait(false);
             }
+
+            NoteStanding(gen, solved[^1].S, solved[^1].At, followed: true);
 
             // The last point's mean time: the fit and the axis error are referred to it.
             var at = solved[^1].At;

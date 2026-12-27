@@ -130,9 +130,10 @@ namespace OpenAstroAra.Server.Services {
         }
 
         /// <summary>The run after the tap, once the mount is stopped and confirmed: back to where the run began, by Find Home or
-        /// by the last measurement's own two turns the other way.</summary>
+        /// by the last measurement's own two turns the other way (<see cref="TurnBackAsync"/>); the next measurement's first
+        /// photo judges the second.</summary>
         private async Task ReturnToRunStartAsync(
-                IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, SiteSettingsDto site, PolarAlignSettingsDto settings,
+                IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, string workDir, SiteSettingsDto site, PolarAlignSettingsDto settings,
                 Func<Task> renewLeaseIfDue, RunEnd end, int gen, CancellationToken ct) {
             RebaselineAbortWatch(gen); // the stop may have sent AbortSlew
             if (mainCamera is null) {
@@ -144,9 +145,8 @@ namespace OpenAstroAra.Server.Services {
             }
             await renewLeaseIfDue().ConfigureAwait(false);
             await EnsureTrackingOnAsync(gen, ct).ConfigureAwait(false);
-            var turn = SignedTurnDeg(settings, site);
-            await TurnRaAsync(-turn, gen, ct).ConfigureAwait(false);
-            await TurnRaAsync(-turn, gen, ct).ConfigureAwait(false);
+            _turnToJudge = await TurnBackAsync(CaptureWith(guiderClient, mainCamera, workDir, blindFailover: true, gen), "seed-a",
+                -SignedTurnDeg(settings, site), settings, site, needsBoth: true, gen, ct).ConfigureAwait(false);
         }
 
         /// <summary>The next measurement's plan, on the run and on the status.</summary>

@@ -132,13 +132,15 @@ namespace OpenAstroAra.Server.Services {
         /// sent as the holder's own move (<see cref="IMountMotionControl.ActAsHolder"/>), so every other GoTo, park and
         /// Find Home is still refused while the mount goes Home. The run's
         /// token ends the wait (Stop); a stop from outside (Stop Mount, Emergency Stop) ends it too, and the run with it.
-        /// A Find Home the mount refuses or does not finish fails the run with <see cref="HomeFailed"/>.
+        /// A Find Home the mount refuses or does not finish fails the run with <see cref="HomeFailed"/>, one it stands still
+        /// in with <see cref="HomeStalled"/> (PolarAlignService.HomeWatch.cs).
         /// </summary>
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "Any fault of the mount's Find Home is this routine's home_failed with a recovery sentence, never internal_error.")]
         private async Task GoHomeAsync(Func<Task> renewLeaseIfDue, RunEnd end, int gen, CancellationToken ct) {
             await renewLeaseIfDue().ConfigureAwait(false);
             BeginMotion(MountMotion.Home, gen, ct);
+            TrackingOffForHome(gen);
             LogGoingHome();
             var hold = end.CurrentHold; // null only where no owner is kept (a bare mediator); a stop is caught below
             bool atHome;
@@ -150,10 +152,15 @@ namespace OpenAstroAra.Server.Services {
                     }
                     // Left behind by a stop from outside: its own end is not this run's to report.
                     _ = find.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                    var trip = new HomeTrip(this);
                     while (!find.IsCompleted) {
                         await Task.WhenAny(find, Task.Delay(HomeWatchPoll, Clock, homing.Token)).ConfigureAwait(false);
                         ThrowIfRunEnded(gen);
                         await renewLeaseIfDue().ConfigureAwait(false);
+                        if (trip.Stalled(homing.Token) && !find.IsCompleted) {
+                            LogHomeStalled(PolarAlignHomeWatch.StallAfter.TotalSeconds);
+                            throw new RoutineFailedException(HomeStalled, HomeStalledMessage);
+                        }
                     }
                     atHome = await find.ConfigureAwait(false);
                 } catch (OperationCanceledException) when (ct.IsCancellationRequested || !IsCurrent(gen)) {

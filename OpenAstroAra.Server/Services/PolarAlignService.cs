@@ -877,6 +877,7 @@ namespace OpenAstroAra.Server.Services {
             lock (_gate) {
                 _trackingTouched = false;
             }
+            BeginTurnJudging();
             var alignerRun = BeginAlignerRun(site.LatitudeDeg);
             // #2069 — the Polar Aligner's end stop, once: started beside the mount's stop (its up to 3 s of polling never
             // holds the mount's stop back) at Done, or before a failure is reported, else in the finally.
@@ -1016,7 +1017,7 @@ namespace OpenAstroAra.Server.Services {
                     if (!await alignerHeld.ConfigureAwait(false)) {
                         throw new RoutineFailedException(AlignerDidNotStop, AlignerCutPowerSentence);
                     }
-                    await ReturnToRunStartAsync(guiderClient, main, site, plan.Turning, renew, end, gen, ct).ConfigureAwait(false);
+                    await ReturnToRunStartAsync(guiderClient, main, workDir, site, plan.Turning, renew, end, gen, ct).ConfigureAwait(false);
                     plan = next;
                 }
                 settings = plan.Turning;

@@ -152,8 +152,8 @@ namespace OpenAstroAra.Server.Services {
                 await GoHomeAsync(renewLeaseIfDue, end, gen, ct).ConfigureAwait(false);
             } else if (way < 0) {
                 // An odd count left the mount one measurement's spread away from where the run started: turn it back.
-                await TurnRaAsync(-turn, gen, ct).ConfigureAwait(false);
-                await TurnRaAsync(-turn, gen, ct).ConfigureAwait(false);
+                await TurnBackAsync(CaptureWith(guiderClient, mainCamera, workDir, blindFailover: true, gen), "check-1", -turn,
+                    settings, site, needsBoth: false, gen, ct).ConfigureAwait(false);
             }
             PolarAlignPrecisionDto result;
             lock (_gate) {

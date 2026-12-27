@@ -403,7 +403,9 @@ namespace OpenAstroAra.Test {
 
             public Task<PolarAlignSolveOutcome> SolveAsync(string fitsPath, int binning, double? hintRa, double? hintDec, CancellationToken ct) {
                 var name = Path.GetFileNameWithoutExtension(fitsPath);
-                var step = name.StartsWith("seed-a", StringComparison.Ordinal) ? 0 : name.StartsWith("seed-b", StringComparison.Ordinal) ? 1 : 2;
+                // Halfway back it stands at the middle point again.
+                var step = name.StartsWith("seed-a-back", StringComparison.Ordinal) || name.StartsWith("seed-b", StringComparison.Ordinal) ? 1
+                    : name.StartsWith("seed-a", StringComparison.Ordinal) ? 0 : 2;
                 _stands = null;
                 var at = DateTimeOffset.UtcNow;
                 return Task.FromResult(Point(step, at).Photo(at));
