@@ -14,7 +14,9 @@
 
 using NUnit.Framework;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Server.Services;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -49,25 +51,16 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task MoveFocuser_when_not_connected_returns_cached_position_without_throwing() {
+        public async Task A_move_of_a_focuser_that_is_not_connected_is_refused() {
             using var svc = new FocuserService();
-            var pos = await ((IFocuserMediator)svc).MoveFocuser(1234, CancellationToken.None);
-            // Not connected → no move, reports the cached position (0), never throws into the run.
-            Assert.That(pos, Is.EqualTo(0));
-        }
-
-        [Test]
-        public async Task MoveFocuserRelative_when_not_connected_returns_cached_position() {
-            using var svc = new FocuserService();
-            var pos = await ((IFocuserMediator)svc).MoveFocuserRelative(50, CancellationToken.None);
-            Assert.That(pos, Is.EqualTo(0));
-        }
-
-        [Test]
-        public async Task MoveFocuserByTemperatureRelative_when_not_connected_returns_cached_position() {
-            using var svc = new FocuserService();
-            var pos = await ((IFocuserMediator)svc).MoveFocuserByTemperatureRelative(10.0, 2.0, CancellationToken.None);
-            Assert.That(pos, Is.EqualTo(0));
+            foreach (var move in new Func<Task<int>>[] {
+                () => ((IFocuserMediator)svc).MoveFocuser(1234, CancellationToken.None),
+                () => ((IFocuserMediator)svc).MoveFocuserRelative(50, CancellationToken.None),
+                () => ((IFocuserMediator)svc).MoveFocuserByTemperatureRelative(10.0, 2.0, CancellationToken.None),
+            }) {
+                var ex = await Assert.ThrowsAsync<EquipmentRefusedException>(() => move());
+                Assert.That(ex!.Cause, Is.EqualTo(EquipmentRefusalCause.NotConnected));
+            }
         }
 
         [Test]

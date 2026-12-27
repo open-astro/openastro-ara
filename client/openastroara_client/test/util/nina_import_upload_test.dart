@@ -271,8 +271,8 @@ void main() {
 
   test('a shared sequence names the steps Ara cannot run', () {
     expect(
-      ninaSequenceToUpload(shared('unsupported')).warnings.first,
-      startsWith('"NINA.Plugin.Example.'),
+      ninaSequenceToUpload(shared('unsupported')).warnings.first.name,
+      startsWith('NINA.Plugin.Example.'),
     );
   });
 

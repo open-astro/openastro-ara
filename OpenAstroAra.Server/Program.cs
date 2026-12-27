@@ -1629,7 +1629,8 @@ public partial class Program {
             Version: ServerIdentity.Version,
             Api: "v1",
             MdnsService: "_openastroara._tcp.local",
-            Tier: "scaffold"  // upgraded to "ready" once Phase 6-9 endpoints land
+            Tier: "scaffold", // upgraded to "ready" once Phase 6-9 endpoints land
+            SafetyLoops: true
         )));
 
         // §28 catalog init — applies PRAGMAs + creates schema before any

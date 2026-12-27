@@ -250,6 +250,7 @@ final class FilterWheelManualSwapPayload {
     this.pendingName,
     this.currentSlot,
     this.currentName,
+    this.askedAgain,
   });
 
   factory FilterWheelManualSwapPayload.fromJson(Map<String, dynamic> json) =>
@@ -259,6 +260,7 @@ final class FilterWheelManualSwapPayload {
         pendingName: json['pending_name'] as String?,
         currentSlot: json['current_slot'] as int?,
         currentName: json['current_name'] as String?,
+        askedAgain: json['asked_again'] as bool?,
       );
 
   final String deviceType;
@@ -266,6 +268,7 @@ final class FilterWheelManualSwapPayload {
   final String? pendingName;
   final int? currentSlot;
   final String? currentName;
+  final bool? askedAgain;
 }
 
 /// Payload of `switch.value_mismatch`; a missing or mistyped field throws a [TypeError].

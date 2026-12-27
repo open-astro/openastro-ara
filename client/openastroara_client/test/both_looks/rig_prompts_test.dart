@@ -174,6 +174,27 @@ void main() {
     });
   }
 
+  for (final look in Look.values) {
+    testWidgets('${look.title}: a hand swap put away with Later is asked again when the filter is wanted again', (tester) async {
+      final link = RigLink();
+      final shell = await showLook(tester, look, FakeRig({wheelPath: wheel(pending: 1)}), socket: link.call);
+      await tester.tap(find.text('Later').hitTestable());
+      await settle(tester);
+      expect(install, findsNothing);
+      link.send('equipment.filter_wheel.manual_swap', {
+        'device_type': 'filterwheel',
+        'pending_slot': 1,
+        'pending_name': 'Ha',
+        'current_slot': 0,
+        'current_name': 'L',
+        'asked_again': true,
+      });
+      await settle(tester);
+      expect(install, findsOneWidget);
+      await closeLook(tester, shell);
+    });
+  }
+
   const failed = GuideStartFailed('star did not move enough');
   final notStarted = find.textContaining("Guiding didn't start: star did not move enough.");
 

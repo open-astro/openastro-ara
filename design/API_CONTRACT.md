@@ -3372,3 +3372,38 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Services/GuiderService.cs` (`StartGuidingAsync`), `Services/RigOccupancy.cs` (`GuidingStep`); client `lib/screens/simple/simple_guide_panel.dart` (`SimpleGuideShutter`). Tests `GuiderPanelStartTest`, `CompositionRootSmokeTest`.
 
 **Related:** #1589, #1847, ADR 0022, ADR 0025
+
+---
+
+## 2026-12-26 — A hand-swapped filter that is asked for again, and the guider's calibration under the Guiding step (#1185)
+
+**Endpoint(s) or area:** `POST /api/v1/equipment/filterwheel/change` and a plan's filter change on the manual filter wheel, with the event `equipment.filter_wheel.manual_swap`; `POST /api/v1/equipment/guider/live/calibration/clear`. No new routes.
+
+**Decision:**
+- When the filter that the manual wheel already waits for is asked for again, the daemon publishes `equipment.filter_wheel.manual_swap` again, with `asked_again: true`. The key is in the payload only then. A client brings the question back, also when the user put it away with Later. Before, nothing was sent.
+- A plan that asks again posts the notification again too, as nobody may be at the screen. `POST .../filterwheel/change` does not.
+- `POST .../live/calibration/clear` answers 409 with the reason `another-routine-running` and the `routine` `guiding_step` while the Checklist's Guiding step runs: the step makes a calibration and guides on it. The daemon's own clear, for a mount or guide camera that changed, goes on.
+
+**Reasoning:** a plan that waits for a filter stands still until somebody answers, so the question must not stay away.
+
+**Compatibility:** additive. An older client reads the repeated event as the same open question and shows nothing new. It shows `detail` for the refusal, as it does for each 409 of this endpoint.
+
+**Spec ref:** `Services/ManualFilterWheelService.cs` (`RequestSwap`), `Services/EquipmentEventPublisher.cs` (`ManualFilterSwap`), `Endpoints/EquipmentEndpoints.cs` (`ClearGuiderCalibrationAsync`); client `lib/state/rig_prompts_state.dart`, `lib/widgets/imaging/guide_camera_panel.dart`. Tests `ManualFilterWheelServiceTest`, `EquipmentEndpointsGuiderCalibrationTest`, `rig_prompts_state_test`, `guide_camera_panel_test`.
+
+**Related:** #1185, #1298, ADR 0021, ADR 0022
+
+---
+
+## 2026-12-26 — `/server/info` says if plans run the loops on the safety monitor (#1185)
+
+**Endpoint(s) or area:** `GET /api/v1/server/info` (`ServerInfoDto`) gains `safety_loops` (bool, always true).
+
+**Decision:** the daemon says that its plans run `SafetyMonitorCondition` (Loop While Safe) and `LoopWhileUnsafe`. An older daemon loads them as unknown conditions and leaves out their whole block. The app reads the field when an imported NINA plan has one of the two, and warns before the upload if the field is missing, the rig does not answer, or none is connected.
+
+**Reasoning:** the version number does not tell the two daemons apart, and the older one says nothing itself.
+
+**Compatibility:** additive. A client reads a missing field as false. An older client ignores it; it warns of the two loops with every rig.
+
+**Spec ref:** `Contracts/ServerStateDtos.cs`; client `lib/services/server_api.dart`, `lib/widgets/sequencer/sequence_import.dart`; `docs/specs/sequence-v2.md`. Tests `CompositionRootSmokeTest`, `server_api_info_test`, `sequence_import_test`.
+
+**Related:** #1185, ADR 0018

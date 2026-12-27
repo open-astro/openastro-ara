@@ -1490,6 +1490,32 @@
         }
       }
     },
+    "loop-while-safe": {
+      "type": "object",
+      "x-ara-engine-class": "SafetyMonitorCondition",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "const": "loop-while-safe"
+        }
+      }
+    },
+    "loop-while-unsafe": {
+      "type": "object",
+      "x-ara-engine-class": "LoopWhileUnsafe",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "const": "loop-while-unsafe"
+        }
+      }
+    },
     "meridian-flip": {
       "type": "object",
       "x-ara-engine-class": "MeridianFlipTrigger",

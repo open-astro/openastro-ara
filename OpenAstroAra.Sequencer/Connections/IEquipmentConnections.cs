@@ -67,4 +67,9 @@ public sealed class EquipmentRefusedException : SequenceEntityFailedException {
     }
 
     public EquipmentRefusalCause Cause { get; }
+
+    /// <summary>A device answered that it did not do <paramref name="what"/>: a refusal when it is not connected, a plain failure otherwise.</summary>
+    internal static SequenceEntityFailedException NotDone(string what, string device, bool connected) => connected
+        ? new SequenceEntityFailedException($"{what}.")
+        : new EquipmentRefusedException(EquipmentRefusalCause.NotConnected, $"{what}: the {device} is not connected.");
 }

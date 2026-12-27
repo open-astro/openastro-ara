@@ -33,15 +33,18 @@ class _ManualFilterWheelBodyState extends ConsumerState<ManualFilterWheelBody> {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
     final l10n = context.l10n;
+    void sayFailed(String why) => messenger.showSnackBar(
+      SnackBar(
+        content: Text('$failure: $why'),
+        backgroundColor: AraColors.accentError,
+      ),
+    );
     try {
-      await action(ref.read(filterWheelProvider.notifier));
+      if (!await action(ref.read(filterWheelProvider.notifier))) {
+        sayFailed(l10n.filterDropdownBusy);
+      }
     } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('$failure: ${failureReason(l10n, e)}'),
-          backgroundColor: AraColors.accentError,
-        ),
-      );
+      sayFailed(failureReason(l10n, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
