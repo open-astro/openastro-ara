@@ -844,7 +844,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
     // current guider/session.
     private void HandleLinkDownLocked() {
         // #2169 — read before anything: the reconnect's dispose of this guider forgets that it guided.
-        var guided = GuidingOnLocked();
+        var guided = GuidedUntilTheLinkClosedLocked();
         _reconcileStartsAtLinkLoss = ReconcileStarts;
         _bootWait = false; // the §63.3 recovery below owns it from here
         SetStateLocked(EquipmentConnectionState.Error);
