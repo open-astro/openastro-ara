@@ -20,8 +20,8 @@ using System.Threading.Tasks;
 
 namespace OpenAstroAra.Server.Services;
 
-/// <summary>Who wants the Guide Camera. <see cref="Guiding"/> takes it from anyone; the other three are
-/// setup activities (ADR 0016).</summary>
+/// <summary>Who wants the Guide Camera. <see cref="Guiding"/> takes it from any setup activity; a dark library build
+/// (<see cref="GuideDarks"/>) keeps it; the others are setup activities (ADR 0016).</summary>
 // #2173 — PoseCheck: the plate-solve check of an unverified mount position, when there is no main camera (appended,
 // never reordered).
 public enum CameraUse { Guiding, PolarAlign, GuideFocus, LiveView, PoseCheck, GuideDarks }
@@ -40,11 +40,11 @@ public interface IGuideCameraPort {
 }
 
 /// <summary>
-/// ADR 0016 — custody of the Guide Camera, in one place. Starting Guiding takes it from any holder (the
-/// holder is stopped, not completed, then the lease released). The Polar Align Routine, guide focus and
-/// the Guider live view are refused while the Guider is busy, and between them the newer request takes it
-/// (the older one is stopped first). This is the only code that takes, renews or releases the guider
-/// program's lease. Guiding itself is not stored as a holder: the Guider's own state says it.
+/// ADR 0016 — custody of the Guide Camera, in one place. Starting Guiding takes it from any setup activity (the
+/// holder is stopped, not completed, then the lease released); a dark library build keeps it, and the Guider
+/// refuses the start. The Polar Align Routine, guide focus and the Guider live view are refused while the
+/// Guider is busy, and between them the newer request takes it (the older one is stopped first). This is the
+/// only code that takes, renews or releases the guider program's lease. Guiding itself is not stored as a holder: the Guider's own state says it.
 /// A holder hands the module its stop callback when it takes custody, so the module never references the
 /// holder services. Stop callbacks run without a module lock held; a stop must not take custody itself.
 /// Two takes racing each other are not serialised: the last one to finish holds (a stop callback that
@@ -171,7 +171,8 @@ public sealed partial class GuideCameraCustody {
     }
 
     /// <summary>
-    /// Starting Guiding takes the camera from any holder: the setup holder is stopped (not completed), then
+    /// Starting Guiding takes the camera from any setup activity (a dark library build keeps it: the Guider refuses the start
+    /// before it comes here): the setup holder is stopped (not completed), then
     /// the lease is released; a lease the guider reports while nobody here holds it is stale and released
     /// too. Best-effort: a fault is logged and never stops the guide attempt (2026-10-03, 2026-10-16).
     /// </summary>
