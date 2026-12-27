@@ -173,23 +173,24 @@ class DurationSecondsField extends StatefulWidget {
 /// 1e300 cannot overflow Duration.
 const int _kMaxExposureMs = 24 * 3600 * 1000;
 
-/// "5" for whole seconds, "0.5" / "0.001" otherwise (no trailing zeros).
-String _formatSeconds(Duration d) {
+/// "5" for whole seconds, "0.5" / "0.001" otherwise (no trailing zeros), with
+/// the language's decimal sign.
+String _formatSeconds(AppLocalizations l10n, Duration d) {
   final ms = d.inMilliseconds;
   if (ms % 1000 == 0) return (ms ~/ 1000).toString();
-  return (ms / 1000)
-      .toStringAsFixed(3)
-      .replaceFirst(RegExp(r'0+$'), '');
+  return l10n.decimal(ms / 1000, 3).replaceFirst(RegExp(r'0+$'), '');
 }
 
 class _DurationSecondsFieldState extends State<DurationSecondsField> {
-  late final TextEditingController _ctrl;
+  // Made in the first build: initState has no language yet.
+  late final _ctrl = TextEditingController(
+    text: _formatSeconds(context.l10n, widget.value),
+  );
   final FocusNode _focus = FocusNode();
 
   @override
   void initState() {
     super.initState();
-    _ctrl = TextEditingController(text: _formatSeconds(widget.value));
     // Commit on focus loss too — "type 1, click Take One" must shoot 1s, not
     // silently revert to the last submitted value (Enter alone was the only
     // commit path, so an un-submitted edit snapped back on the next rebuild).
@@ -203,7 +204,7 @@ class _DurationSecondsFieldState extends State<DurationSecondsField> {
     if (parsed == null || parsed <= 0) {
       // Zero, negative or unparseable: the controller would ignore it, so
       // show the value that is actually in force.
-      _ctrl.text = _formatSeconds(widget.value);
+      _ctrl.text = _formatSeconds(context.l10n, widget.value);
       return;
     }
     // Clamp in seconds before converting so a huge input never reaches
@@ -219,7 +220,7 @@ class _DurationSecondsFieldState extends State<DurationSecondsField> {
         (parsed.clamp(0, maxMs / 1000) * 1000).round().clamp(minMs, maxMs);
     final d = Duration(milliseconds: ms);
     widget.onChanged(d);
-    _ctrl.text = _formatSeconds(d);
+    _ctrl.text = _formatSeconds(context.l10n, d);
   }
 
   @override
@@ -227,7 +228,7 @@ class _DurationSecondsFieldState extends State<DurationSecondsField> {
     super.didUpdateWidget(old);
     // Never fight the user's in-progress edit.
     if (_focus.hasFocus) return;
-    final expected = _formatSeconds(widget.value);
+    final expected = _formatSeconds(context.l10n, widget.value);
     if (_ctrl.text != expected) _ctrl.text = expected;
   }
 

@@ -38,6 +38,7 @@ const _files = [
   'lib/state/rotation',
   'lib/services/storage_devices_api.dart',
   'lib/widgets/imaging/capture_progress_card.dart',
+  'lib/widgets/imaging/exposure_controls_panel.dart',
   'lib/widgets/imaging/exposure_timer_banner.dart',
   'lib/widgets/imaging/solve_panel.dart',
   'lib/widgets/imaging/polar_advanced_row.dart',

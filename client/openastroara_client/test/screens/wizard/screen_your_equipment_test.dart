@@ -924,6 +924,30 @@ void main() {
       expect(find.text('Digite um fator entre 0,1 e 5× (mantido 1×).'), findsOneWidget);
     });
 
+    testWidgets('what Ara fills in the reducer field has a decimal comma', (tester) async {
+      final container = await _pump(
+        tester,
+        byType: {EquipmentDeviceType.mount: rig[EquipmentDeviceType.mount]!},
+        mount: const MountProps(),
+        baseOptics: const TestOpticsSettings(reducerFactor: 0.8),
+        locale: pt,
+      );
+      String shown() => tester.widget<TextField>(key('details-mount-reducer')).controller!.text;
+      Future<void> tap(Finder f) async {
+        await tester.ensureVisible(f);
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('Detalhes'));
+      expect(shown(), '0,8', reason: 'from the profile');
+      await tap(key('details-mount-reducer-0.7'));
+      expect(shown(), '0,7', reason: 'from the chip');
+      expect(container.read(wizardControllerProvider).draft.telescope.reducerFactor, 0.7);
+      await tap(key('details-mount-reducer-1.0'));
+      expect(shown(), '1');
+    });
+
     for (final size in const [Size(360, 740), Size(390, 844)]) {
       testWidgets('the equipment page fits a ${size.width.round()} px phone in Brazilian Portuguese', (tester) async {
         // The second camera did not give its pixel size, so there is a field.

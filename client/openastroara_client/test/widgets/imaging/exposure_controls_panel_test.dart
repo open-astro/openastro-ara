@@ -1105,6 +1105,43 @@ void main() {
       expect(shown(tester), '2.5');
     });
 
+    testWidgets('the exposure keeps its decimal comma in Brazilian Portuguese (#1751)',
+        (tester) async {
+      const pt = Locale('pt', 'BR');
+      final container = await _pump(tester, locale: pt);
+      final field = find.widgetWithText(TextField, 'Exposição (s)');
+      String text() => tester.widget<TextField>(field).controller!.text;
+      await tester.enterText(field, '0,5');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(container.read(exposureControllerProvider).exposure,
+          const Duration(milliseconds: 500));
+      expect(text(), '0,5');
+
+      await tester.enterText(field, 'abc');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(text(), '0,5', reason: 'put back');
+
+      container.read(exposureControllerProvider.notifier)
+          .setExposure(const Duration(milliseconds: 2125));
+      await tester.pumpAndSettle();
+      expect(text(), '2,125', reason: 'changed elsewhere');
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          locale: pt,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: ExposureControlsPanel()),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(text(), '2,125', reason: 'opened again');
+    });
+
     testWidgets('a comma before three digits marks thousands in English',
         (tester) async {
       final container = await _pump(tester);
