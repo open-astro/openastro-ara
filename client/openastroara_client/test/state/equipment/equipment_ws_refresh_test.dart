@@ -136,6 +136,18 @@ void main() {
       },
     );
 
+    test('a state_changed that cannot be read reads nothing', () async {
+      await prime();
+      events.add(WsEvent(
+        type: 'equipment.state_changed',
+        ts: DateTime.utc(2026, 7, 6),
+        seq: 1,
+        payload: const {'device_type': 'telescope', 'state': 1},
+      ));
+      await pumpEventQueue();
+      expect(api.statusReads, 1);
+    });
+
     test('another device type does not refresh this provider', () async {
       await prime();
 

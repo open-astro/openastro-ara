@@ -115,6 +115,191 @@ abstract final class WsEventTypes {
   static const String endNightProgress = 'end_night.progress';
 }
 
+/// Payload of `equipment.state_changed`; a missing or mistyped field throws a [TypeError].
+final class EquipmentStateChangedPayload {
+  const EquipmentStateChangedPayload({
+    required this.deviceType,
+    this.deviceId,
+    this.deviceName,
+    required this.state,
+    this.detailsReady,
+    this.removed,
+  });
+
+  factory EquipmentStateChangedPayload.fromJson(Map<String, dynamic> json) =>
+      EquipmentStateChangedPayload(
+        deviceType: json['device_type'] as String,
+        deviceId: json['device_id'] as String?,
+        deviceName: json['device_name'] as String?,
+        state: json['state'] as String,
+        detailsReady: json['details_ready'] as bool?,
+        removed: json['removed'] as bool?,
+      );
+
+  final String deviceType;
+  final String? deviceId;
+  final String? deviceName;
+  final String state;
+  final bool? detailsReady;
+  final bool? removed;
+}
+
+/// Payload of `equipment.connected`; a missing or mistyped field throws a [TypeError].
+final class EquipmentConnectedPayload {
+  const EquipmentConnectedPayload({
+    required this.deviceType,
+    this.deviceId,
+    this.deviceName,
+    required this.state,
+  });
+
+  factory EquipmentConnectedPayload.fromJson(Map<String, dynamic> json) =>
+      EquipmentConnectedPayload(
+        deviceType: json['device_type'] as String,
+        deviceId: json['device_id'] as String?,
+        deviceName: json['device_name'] as String?,
+        state: json['state'] as String,
+      );
+
+  final String deviceType;
+  final String? deviceId;
+  final String? deviceName;
+  final String state;
+}
+
+/// Payload of `equipment.disconnected`; a missing or mistyped field throws a [TypeError].
+final class EquipmentDisconnectedPayload {
+  const EquipmentDisconnectedPayload({
+    required this.deviceType,
+    this.deviceId,
+    this.deviceName,
+    required this.state,
+  });
+
+  factory EquipmentDisconnectedPayload.fromJson(Map<String, dynamic> json) =>
+      EquipmentDisconnectedPayload(
+        deviceType: json['device_type'] as String,
+        deviceId: json['device_id'] as String?,
+        deviceName: json['device_name'] as String?,
+        state: json['state'] as String,
+      );
+
+  final String deviceType;
+  final String? deviceId;
+  final String? deviceName;
+  final String state;
+}
+
+/// Payload of `equipment.connection_failed`; a missing or mistyped field throws a [TypeError].
+final class EquipmentConnectionFailedPayload {
+  const EquipmentConnectionFailedPayload({
+    required this.deviceType,
+    this.deviceId,
+    this.deviceName,
+    required this.state,
+  });
+
+  factory EquipmentConnectionFailedPayload.fromJson(Map<String, dynamic> json) =>
+      EquipmentConnectionFailedPayload(
+        deviceType: json['device_type'] as String,
+        deviceId: json['device_id'] as String?,
+        deviceName: json['device_name'] as String?,
+        state: json['state'] as String,
+      );
+
+  final String deviceType;
+  final String? deviceId;
+  final String? deviceName;
+  final String state;
+}
+
+/// Payload of `equipment.fault`; a missing or mistyped field throws a [TypeError].
+final class EquipmentFaultPayload {
+  const EquipmentFaultPayload({
+    required this.deviceType,
+    this.deviceId,
+    this.deviceName,
+    required this.kind,
+    this.details,
+    required this.detectedUtc,
+  });
+
+  factory EquipmentFaultPayload.fromJson(Map<String, dynamic> json) =>
+      EquipmentFaultPayload(
+        deviceType: json['device_type'] as String,
+        deviceId: json['device_id'] as String?,
+        deviceName: json['device_name'] as String?,
+        kind: json['kind'] as String,
+        details: json['details'] as String?,
+        detectedUtc: json['detected_utc'] as String,
+      );
+
+  final String deviceType;
+  final String? deviceId;
+  final String? deviceName;
+  final String kind;
+  final String? details;
+  final String detectedUtc;
+}
+
+/// Payload of `equipment.filter_wheel.manual_swap`; a missing or mistyped field throws a [TypeError].
+final class FilterWheelManualSwapPayload {
+  const FilterWheelManualSwapPayload({
+    required this.deviceType,
+    this.pendingSlot,
+    this.pendingName,
+    this.currentSlot,
+    this.currentName,
+  });
+
+  factory FilterWheelManualSwapPayload.fromJson(Map<String, dynamic> json) =>
+      FilterWheelManualSwapPayload(
+        deviceType: json['device_type'] as String,
+        pendingSlot: json['pending_slot'] as int?,
+        pendingName: json['pending_name'] as String?,
+        currentSlot: json['current_slot'] as int?,
+        currentName: json['current_name'] as String?,
+      );
+
+  final String deviceType;
+  final int? pendingSlot;
+  final String? pendingName;
+  final int? currentSlot;
+  final String? currentName;
+}
+
+/// Payload of `switch.value_mismatch`; a missing or mistyped field throws a [TypeError].
+final class SwitchValueMismatchPayload {
+  const SwitchValueMismatchPayload({
+    required this.deviceId,
+    required this.deviceName,
+    required this.portId,
+    required this.portName,
+    required this.commanded,
+    required this.readBack,
+    required this.tolerancePct,
+  });
+
+  factory SwitchValueMismatchPayload.fromJson(Map<String, dynamic> json) =>
+      SwitchValueMismatchPayload(
+        deviceId: json['device_id'] as String,
+        deviceName: json['device_name'] as String,
+        portId: json['port_id'] as int,
+        portName: json['port_name'] as String,
+        commanded: (json['commanded'] as num).toDouble(),
+        readBack: (json['read_back'] as num).toDouble(),
+        tolerancePct: (json['tolerance_pct'] as num).toDouble(),
+      );
+
+  final String deviceId;
+  final String deviceName;
+  final int portId;
+  final String portName;
+  final double commanded;
+  final double readBack;
+  final double tolerancePct;
+}
+
 /// Payload of `camera.exposure_started`; a missing or mistyped field throws a [TypeError].
 final class CameraExposureStartedPayload {
   const CameraExposureStartedPayload({
@@ -184,6 +369,69 @@ final class CameraExposureFailedPayload {
 
   final String frameId;
   final String kind;
+  final String reason;
+}
+
+/// Payload of `telescope.slew_started`; a missing or mistyped field throws a [TypeError].
+final class TelescopeSlewStartedPayload {
+  const TelescopeSlewStartedPayload({
+    this.targetRaHours,
+    this.targetDecDegrees,
+    this.raHours,
+    this.decDegrees,
+  });
+
+  factory TelescopeSlewStartedPayload.fromJson(Map<String, dynamic> json) =>
+      TelescopeSlewStartedPayload(
+        targetRaHours: (json['target_ra_hours'] as num?)?.toDouble(),
+        targetDecDegrees: (json['target_dec_degrees'] as num?)?.toDouble(),
+        raHours: (json['ra_hours'] as num?)?.toDouble(),
+        decDegrees: (json['dec_degrees'] as num?)?.toDouble(),
+      );
+
+  final double? targetRaHours;
+  final double? targetDecDegrees;
+  final double? raHours;
+  final double? decDegrees;
+}
+
+/// Payload of `telescope.slew_complete`; a missing or mistyped field throws a [TypeError].
+final class TelescopeSlewCompletePayload {
+  const TelescopeSlewCompletePayload({
+    this.finalRaHours,
+    this.finalDecDegrees,
+    required this.durationSeconds,
+  });
+
+  factory TelescopeSlewCompletePayload.fromJson(Map<String, dynamic> json) =>
+      TelescopeSlewCompletePayload(
+        finalRaHours: (json['final_ra_hours'] as num?)?.toDouble(),
+        finalDecDegrees: (json['final_dec_degrees'] as num?)?.toDouble(),
+        durationSeconds: (json['duration_seconds'] as num).toDouble(),
+      );
+
+  final double? finalRaHours;
+  final double? finalDecDegrees;
+  final double durationSeconds;
+}
+
+/// Payload of `telescope.slew_aborted`; a missing or mistyped field throws a [TypeError].
+final class TelescopeSlewAbortedPayload {
+  const TelescopeSlewAbortedPayload({
+    this.haltedRaHours,
+    this.haltedDecDegrees,
+    required this.reason,
+  });
+
+  factory TelescopeSlewAbortedPayload.fromJson(Map<String, dynamic> json) =>
+      TelescopeSlewAbortedPayload(
+        haltedRaHours: (json['halted_ra_hours'] as num?)?.toDouble(),
+        haltedDecDegrees: (json['halted_dec_degrees'] as num?)?.toDouble(),
+        reason: json['reason'] as String,
+      );
+
+  final double? haltedRaHours;
+  final double? haltedDecDegrees;
   final String reason;
 }
 

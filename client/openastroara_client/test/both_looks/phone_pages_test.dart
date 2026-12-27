@@ -14,6 +14,7 @@ import 'package:openastroara/widgets/status_indicator.dart';
 import 'fake_rig.dart';
 import 'looks.dart';
 import 'way_in.dart';
+import '../support/equipment_events.dart';
 
 TonightSkyObject _target(
   String id,
@@ -208,7 +209,7 @@ void main() {
       final link = RigLink();
       final shell = await _phone(tester, rig: FakeRig(changes), link: link);
       if (fault != null) {
-        link.send('equipment.fault', {'device_type': 'filterwheel', 'device_name': 'EFW', 'kind': fault});
+        link.send('equipment.fault', equipmentFault('filterwheel', fault));
         await settle(tester);
       }
       final gear = _key('simple-gear-button');

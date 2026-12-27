@@ -345,6 +345,59 @@ namespace OpenAstroAra.Test {
             Assert.That(aborted.Payload, Does.Contain($"\"reason\":\"{reason ?? "user_request"}\""));
         }
 
+        // ADR 0014 — the bytes the daemon sent before the slew payloads had records: a position the mount does not
+        // give, and the target of a slew nobody aimed (park, home), are written as null.
+        [Test]
+        [Category("bench")] // loopback-only, runs in the default job too
+        public async Task The_slew_events_are_the_same_bytes_as_before_their_payloads_had_records() {
+            var slewing = "false";
+            var ra = "5.5";
+            var dec = "-20";
+            await using var mount = ScriptedAlpacaDevice.Start(path =>
+                path.EndsWith("/slewing", StringComparison.Ordinal) ? Volatile.Read(ref slewing)
+                : path.EndsWith("/tracking", StringComparison.Ordinal) ? "true"
+                : path.EndsWith("/atpark", StringComparison.Ordinal) ? "false"
+                : path.EndsWith("/athome", StringComparison.Ordinal) ? "false"
+                : path.EndsWith("/rightascension", StringComparison.Ordinal) ? Volatile.Read(ref ra)
+                : path.EndsWith("/declination", StringComparison.Ordinal) ? Volatile.Read(ref dec)
+                : null);
+            var ws = new PayloadRecordingBroadcaster();
+            using var svc = new TelescopeService(ws: ws) { RefreshPeriod = Tick };
+            var now = 100_000L;
+            svc.SlewWatch.TickMs = () => Volatile.Read(ref now);
+            var device = new DiscoveredDeviceDto(
+                UniqueId: "mount-under-test", Name: "Bench Mount", Type: DeviceType.Telescope,
+                HostName: mount.BaseUri.Host, IpAddress: mount.BaseUri.Host, IpPort: mount.BaseUri.Port,
+                AlpacaDeviceNumber: 0, UseHttps: false);
+            await svc.ConnectAsync(new ConnectRequestDto(device), idempotencyKey: null, CancellationToken.None);
+            await WaitForAsync(async () => (await svc.GetAsync(CancellationToken.None))?.State == EquipmentConnectionState.Connected,
+                TimeSpan.FromSeconds(15), "mount never connected");
+            (string Type, string Payload)[] SlewEvents() => Array.FindAll(ws.Snapshot(), e => e.Type.StartsWith("telescope.slew", StringComparison.Ordinal));
+            Task Sent(int count) => WaitForAsync(() => Task.FromResult(SlewEvents().Length >= count), TimeSpan.FromSeconds(15), $"slew event {count} never published");
+
+            svc.SlewWatch.NoteSlewTarget(9.925881, 69);
+            Volatile.Write(ref slewing, "true");
+            await Sent(1);
+            Volatile.Write(ref now, 123_456L);
+            Volatile.Write(ref slewing, "false");
+            await Sent(2);
+            Volatile.Write(ref ra, ScriptedAlpacaDevice.Error("no position"));
+            Volatile.Write(ref dec, ScriptedAlpacaDevice.Error("no position"));
+            await WaitForAsync(async () => (await svc.GetAsync(CancellationToken.None))?.Runtime is { RightAscensionHours: null, DeclinationDegrees: null },
+                TimeSpan.FromSeconds(15), "the lost position was never read");
+            Volatile.Write(ref slewing, "true");
+            await Sent(3);
+            await svc.AbortSlewAsync(CancellationToken.None);
+            await Sent(4);
+
+            Assert.That(SlewEvents(), Is.EqualTo(new[] {
+                ("telescope.slew_started", "{\"target_ra_hours\":9.925881,\"target_dec_degrees\":69,\"ra_hours\":5.5,\"dec_degrees\":-20}"),
+                ("telescope.slew_complete", "{\"final_ra_hours\":5.5,\"final_dec_degrees\":-20,\"duration_seconds\":23.456}"),
+                ("telescope.slew_started", "{\"target_ra_hours\":null,\"target_dec_degrees\":null,\"ra_hours\":null,\"dec_degrees\":null}"),
+                ("telescope.slew_aborted", "{\"halted_ra_hours\":null,\"halted_dec_degrees\":null,\"reason\":\"user_request\"}"),
+            }));
+        }
+
         private static async Task WaitForAsync(Func<Task<bool>> condition, TimeSpan timeout, string failure) {
             var deadline = DateTime.UtcNow + timeout;
             while (DateTime.UtcNow < deadline) {

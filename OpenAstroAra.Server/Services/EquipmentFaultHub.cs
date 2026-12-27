@@ -44,8 +44,8 @@ public interface IEquipmentFaultSink {
 /// <summary>
 /// §42.2 — the one place detected equipment faults converge. On every publish it logs the fault,
 /// persists it to the §42.5 fault log (fire-and-forget — the store must never slow a device
-/// path), and broadcasts the <c>equipment.fault</c> WS event (the EquipmentEventPublisher
-/// pattern: JsonObject → AOT-safe element, best-effort, never propagates); the §42.3 reaction
+/// path), and broadcasts the <c>equipment.fault</c> WS event (<see cref="EquipmentFaultPayload"/>,
+/// best-effort, never propagates); the §42.3 reaction
 /// service subscribes via <see cref="Subscribe"/> and stamps its outcome onto the same
 /// fault-log row as the episode progresses.
 /// </summary>
@@ -143,16 +143,10 @@ public sealed partial class EquipmentFaultHub : IEquipmentFaultSink {
             _ = PersistQuietlyAsync(fault);
         }
         try {
-            var payload = new JsonObject {
-                ["device_type"] = fault.DeviceType.ToString().ToLowerInvariant(),
-                ["device_id"] = fault.DeviceId,
-                ["device_name"] = fault.DeviceName,
-                ["kind"] = WireToken(fault.Kind),
-                ["details"] = fault.Details,
-                ["detected_utc"] = fault.DetectedUtc.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
-            };
-            using var doc = JsonDocument.Parse(payload.ToJsonString());
-            var element = doc.RootElement.Clone();
+            var payload = new EquipmentFaultPayload(fault.DeviceType.ToString().ToLowerInvariant(), fault.DeviceId, fault.DeviceName,
+                WireToken(fault.Kind), fault.Details,
+                fault.DetectedUtc.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+            var element = JsonSerializer.SerializeToElement(payload, AraJsonSerializerContext.Default.EquipmentFaultPayload);
             _ = _broadcaster.PublishAsync(WsEventCatalog.EquipmentFault, element, System.Threading.CancellationToken.None);
         } catch (Exception ex) {
             LogPublishFailed(ex);
