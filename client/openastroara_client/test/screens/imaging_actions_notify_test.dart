@@ -47,9 +47,8 @@ Future<ProviderContainer> _pump(WidgetTester tester, {required bool simple, Loca
 }
 
 void main() {
-  for (final simple in [true, false]) {
-    testWidgets('Take One with no rig answers in Brazilian Portuguese, ${simple ? 'Simple' : 'Standard'} (#1751)',
-        (tester) async {
+  for (final (simple, look) in [(true, 'Simple'), (false, 'Standard')]) {
+    testWidgets('Take One with no rig answers in Brazilian Portuguese, $look (#1751)', (tester) async {
       final c = await _pump(tester, simple: simple, locale: const Locale('pt', 'BR'));
       await tester.tap(find.text('Take One'));
       await tester.pump(const Duration(milliseconds: 10));
