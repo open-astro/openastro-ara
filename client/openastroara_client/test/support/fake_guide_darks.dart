@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:openastroara/models/guide_darks.dart';
 import 'package:openastroara/services/guide_darks_api.dart';
 
@@ -25,7 +24,7 @@ class FakeGuideDarks implements GuideDarksClient {
   List<int> binnings;
   String state = 'idle';
 
-  /// A server from before guide darks: 404.
+  /// A server from before guide darks.
   bool tooOld = false;
   String? message;
   String? messageReason;
@@ -65,13 +64,7 @@ class FakeGuideDarks implements GuideDarksClient {
 
   @override
   Future<GuideDarks> get() async {
-    if (tooOld) {
-      final asked = RequestOptions(path: '/guide-darks');
-      throw DioException(
-        requestOptions: asked,
-        response: Response<Object?>(requestOptions: asked, statusCode: 404),
-      );
-    }
+    if (tooOld) throw const GuideDarksUnsupported();
     return _now;
   }
 

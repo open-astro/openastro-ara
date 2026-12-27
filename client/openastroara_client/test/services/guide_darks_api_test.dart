@@ -7,9 +7,11 @@ import 'package:openastroara/models/guide_darks.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/services/guide_darks_api.dart';
 
-/// Answers every call with an idle state and keeps what was asked.
+/// Answers every call with an idle state, or [status], and keeps what was
+/// asked.
 class _StubAdapter implements HttpClientAdapter {
   RequestOptions? last;
+  int status = 200;
 
   @override
   void close({bool force = false}) {}
@@ -23,7 +25,7 @@ class _StubAdapter implements HttpClientAdapter {
     last = options;
     return ResponseBody.fromString(
       jsonEncode({'state': 'idle'}),
-      200,
+      status,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
       },
@@ -47,5 +49,21 @@ void main() {
     });
     await api.build();
     expect(adapter.last!.data, isNull);
+  });
+
+  test('a server without guide darks is told apart from a failed call', () async {
+    final adapter = _StubAdapter()..status = 404;
+    final api = GuideDarksApi(
+      const AraServer(hostname: 'x', port: 80),
+      dio: Dio()..httpClientAdapter = adapter,
+    );
+    final calls = [api.get, api.build, api.continueBuild, api.stop];
+    for (final call in calls) {
+      await expectLater(call(), throwsA(isA<GuideDarksUnsupported>()));
+    }
+    adapter.status = 409;
+    for (final call in calls) {
+      await expectLater(call(), throwsA(isA<DioException>()));
+    }
   });
 }

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import '../l10n/l10n.dart';
 import '../models/mount_status.dart' show MountStatus;
+import '../services/guide_darks_api.dart' show GuideDarksUnsupported;
 import '../services/guider_api.dart' show GuideStartFailed;
 import '../services/guider_logs_api.dart' show GuideLogsUnreadable;
 import '../services/profile_api.dart' show SectionVersionMissingException;
@@ -261,5 +262,6 @@ String? _why(AppLocalizations l, Object error) {
     return '${l.errorFile}${reason == null ? '.' : ': $reason.'}';
   }
   if (error is FormatException) return l.errorUnreadable;
+  if (error is GuideDarksUnsupported) return l.errorNotFound;
   return null;
 }

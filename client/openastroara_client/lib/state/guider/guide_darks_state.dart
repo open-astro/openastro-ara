@@ -37,10 +37,7 @@ class GuideDarksState {
 
   /// A server from before guide darks: only the guider's own dark library
   /// build is there.
-  bool get unsupported => switch (error) {
-    DioException(:final response) => response?.statusCode == 404,
-    _ => false,
-  };
+  bool get unsupported => error is GuideDarksUnsupported;
 
   const GuideDarksState({
     this.darks = GuideDarks.empty,
