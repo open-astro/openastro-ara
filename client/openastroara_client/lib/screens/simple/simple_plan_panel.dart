@@ -731,9 +731,9 @@ final simplePlanWaitsForRiseProvider = Provider.autoDispose<bool>((ref) {
   return true;
 });
 
-/// Before the first picture, what [SimpleRunShutter] starts. None while the
-/// plan runs, or waits for its target to rise; nor in Preflight, where focus
-/// and polar alignment come first.
+/// Before the first picture, what [SimpleRunShutter] starts, or when: a plan
+/// waits for its target to rise. None while the plan runs; nor in Preflight,
+/// where focus and polar alignment come first.
 String? simplePlanHint(BuildContext context, WidgetRef ref) {
   final l10n = context.l10n;
   final run = ref.watch(simpleRunProvider);
@@ -749,7 +749,10 @@ String? simplePlanHint(BuildContext context, WidgetRef ref) {
   if (run.busy) return null;
   return switch (simpleRunPhase(run, info)) {
     SimpleRunPhase.none => starts ? words : l10n.planPickTargetFirst,
-    SimpleRunPhase.ready when !waits => words,
+    SimpleRunPhase.ready when !waits || words == null => words,
+    SimpleRunPhase.ready => l10n.planWaitsForRise(
+      _hhmm(run.targets.first.rise!.toLocal()),
+    ),
     _ => null,
   };
 }
@@ -2834,9 +2837,21 @@ class _TargetCard extends StatelessWidget {
             ? l.planNotAbove30
             : l.planHoursLeft(hours.toStringAsFixed(1)),
     ].join(' · ');
+    final pick = TextButton(
+      key: const Key('simple-run-pick-in-sky'),
+      onPressed: onPickInSky,
+      // linkText pinned on the card, not left to the TextButton theme.
+      style: TextButton.styleFrom(foregroundColor: AraColors.linkText),
+      child: Text(l.planPickInSky),
+    );
     return KeyedSubtree(
       key: const Key('simple-run-target-card'),
-      child: Row(
+      child: LayoutBuilder(builder: (context, box) {
+        // Large text on a very small phone: beside the button the name would
+        // have no room.
+        final under =
+            box.maxWidth < MediaQuery.textScalerOf(context).scale(150);
+        return Row(
         spacing: AraSpace.s8,
         children: [
           SimpleTargetPicture(sel: sel, id: 'simple-run-target'),
@@ -2856,18 +2871,14 @@ class _TargetCard extends StatelessWidget {
                   style: kSimpleText.copyWith(fontWeight: FontWeight.w600),
                 ),
                 Text(status, style: kSimpleText),
+                if (under) pick,
               ],
             ),
           ),
-          TextButton(
-            key: const Key('simple-run-pick-in-sky'),
-            onPressed: onPickInSky,
-            // linkText pinned on the card, not left to the TextButton theme.
-            style: TextButton.styleFrom(foregroundColor: AraColors.linkText),
-            child: Text(l.planPickInSky),
-          ),
+          if (!under) pick,
         ],
-      ),
+      );
+      }),
     );
   }
 }

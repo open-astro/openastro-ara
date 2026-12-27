@@ -52,10 +52,7 @@ namespace OpenAstroAra.Server.Services;
 
 /// <summary>
 /// Headless implementation of <see cref="ISequencerFactory"/> for the
-/// OpenAstroAra daemon. The inherited <c>SequencerFactory</c> needs an
-/// <c>IProfileService</c> + a <c>PluginOptionsAccessor</c> + builds WPF
-/// <c>CollectionViewSource</c> wrappers for sidebar UI — none of which
-/// the daemon needs since Flutter drives the sidebar via REST + WS.
+/// OpenAstroAra daemon. Flutter drives the sidebar via REST + WS.
 /// This implementation provides just enough surface to satisfy the
 /// JSON converters: prototype lookup via <see cref="GetItem{T}"/>
 /// /etc., plus the <c>DateTimeProviders</c> list the
@@ -106,10 +103,9 @@ public sealed class HeadlessSequencerFactory : ISequencerFactory {
         TriggersView = CollectionViewSource.GetDefaultView(Triggers);
     }
 
-    // Same Clone-prototype-or-default pattern as the inherited
-    // SequencerFactory (see SequencerFactory.cs lines 144-158). Returning
-    // null when no prototype matches lets the JSON converters fall back
-    // to UnknownSequenceContainer / UnknownSequenceItem.
+    // Clone-prototype-or-default. Returning null when no prototype matches
+    // lets the JSON converters fall back to UnknownSequenceContainer /
+    // UnknownSequenceItem.
 
     public T GetContainer<T>() where T : ISequenceContainer =>
         (T)(Containers.FirstOrDefault(x => x.GetType() == typeof(T))?.Clone() ?? default(T)!);

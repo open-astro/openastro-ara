@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for scripts/check-issue-labels.py (#2093): one comment while an issue lacks a label group.
+"""Tests for scripts/check-issue-labels.py (#2093): the label comment and the needs-triage label.
 
 Run from the repo root:
 
@@ -28,6 +28,13 @@ def load():
 class FakeIssues:
     def __init__(self):
         self.calls = []
+        self.label_calls = []
+
+    def add_label(self, number, label):
+        self.label_calls.append(("add", number, label))
+
+    def remove_label(self, number, label):
+        self.label_calls.append(("remove", number, label))
 
     def create_comment(self, number, text):
         self.calls.append(("create", number))
@@ -63,6 +70,26 @@ class CheckIssueLabelsTest(unittest.TestCase):
         self.m.reconcile(8, {"state": "OPEN", "labels": ["dependencies"]}, [], "alice", "User", fake)
         self.m.reconcile(9, {"state": "OPEN", "labels": []}, [], "dependabot[bot]", "Bot", fake)
         self.assertEqual(fake.calls, [])
+        self.assertEqual(fake.label_calls, [])
+
+    def label_calls(self, labels, state="OPEN"):
+        fake = FakeIssues()
+        self.m.reconcile(7, {"state": state, "labels": labels}, [], "alice", "User", fake)
+        return fake.label_calls
+
+    def test_an_issue_with_no_triage_state_gets_needs_triage(self):
+        self.assertEqual(self.label_calls(["bug", "P2", "S"]), [("add", 7, "needs-triage")])
+        self.assertEqual(self.label_calls(["bug", "P2", "S", "needs-triage"]), [])
+        self.assertEqual(self.label_calls([], state="CLOSED"), [])
+
+    def test_another_triage_state_replaces_needs_triage(self):
+        for state in ("needs-info", "ready-for-agent", "ready-for-human", "wontfix"):
+            with self.subTest(state=state):
+                self.assertEqual(self.label_calls([state]), [])
+                self.assertEqual(self.label_calls(["needs-triage", state]), [("remove", 7, "needs-triage")])
+
+    def test_a_wayfinder_ticket_gets_no_needs_triage(self):
+        self.assertEqual(self.label_calls(["wayfinder:map"]), [])
 
     def test_self_test_passes(self):
         r = subprocess.run([sys.executable, str(SCRIPT), "--self-test"], capture_output=True, text=True)
