@@ -86,6 +86,9 @@ namespace OpenAstroAra.Test {
         /// <summary>Runs while the guider takes its darks in use, or out of use.</summary>
         public Action? OnLoad;
 
+        /// <summary>Runs once, after the copies are listed and before the caller has the list.</summary>
+        public Action? OnCopies;
+
         /// <summary>Runs just before the guide camera is claimed.</summary>
         public Action? OnClaim;
 
@@ -143,7 +146,7 @@ namespace OpenAstroAra.Test {
             return Task.FromResult<GuideDarksFacts?>(new GuideDarksFacts(CameraOff ? null : Binning, Exposures, library, KeepsCopies));
         }
 
-        public async Task<int> SetBinningAsync(int binning, CancellationToken ct) {
+        public async Task<int> SetBinningAsync(int binning, CancellationToken ct, bool quiet = false) {
             ThrowWithoutLink();
             Add($"bin {binning}");
             if (OnBinning is { } during) {
@@ -178,11 +181,14 @@ namespace OpenAstroAra.Test {
         }
 
         public Task<GuideDarksTestFrames> LightSampleAsync(int shortMs, int longMs, CancellationToken ct) {
+            if (StillBuilds) {
+                throw new GuiderRpcException("capture_single_frame", 1, "dark-frame capture in progress");
+            }
             Add("light check");
             return Task.FromResult(Frames);
         }
 
-        public IDisposable ClaimBuild() {
+        public IDisposable ClaimBuild(bool puttingBack = false) {
             OnClaim?.Invoke();
             if (Claimed) {
                 throw new CalibrationBuildInProgressException();
@@ -201,7 +207,12 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        public Task<bool> CanCancelBuildAsync(CancellationToken ct) => Task.FromResult(KnowsCancel);
+        public Task<bool> CanCancelBuildAsync(CancellationToken ct) {
+            StillBuilds &= !KnowsCancel;
+            return Task.FromResult(KnowsCancel);
+        }
+
+        public Task<bool> GuiderTakesDarksAsync(CancellationToken ct) => Task.FromResult(Connected && StillBuilds);
 
         public Task<bool> GuiderFreeAsync(CancellationToken ct) => Task.FromResult(Connected && !StillBuilds);
 
@@ -269,7 +280,11 @@ namespace OpenAstroAra.Test {
 
         public bool HasCopy(string libraryPath, string name) => Files.ContainsKey(name);
 
-        public IReadOnlyList<string> Copies(string libraryPath) => Files.Keys.Where(name => name != GuideDarksRules.GuiderFile).ToList();
+        public IReadOnlyList<string> Copies(string libraryPath) {
+            var copies = Files.Keys.Where(name => name != GuideDarksRules.GuiderFile).ToList();
+            Interlocked.Exchange(ref OnCopies, null)?.Invoke();
+            return copies;
+        }
 
         public Task RemoveCopyAsync(string libraryPath, string name) {
             Files.TryRemove(name, out _);

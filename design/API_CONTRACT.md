@@ -3246,7 +3246,7 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - The start of the Bahtinov readout answers `offset-calibration-active`, `bahtinov-focus-active` (it runs already) or `another-routine-running` (a routine holds the main camera).
 - Guide-camera focus answers `offset-calibration-active`. Its other 409s have no `reason` yet: ADR 0022 moves the guider endpoints later.
 - The start of a filter offset calibration answers `offset-calibration-active` (one runs, or the last one still finishes), `another-routine-running` (a plan or another routine holds a camera or the focuser), `no-camera`, `focuser-not-connected`, `filter-wheel-not-connected` (the first that is missing), `offset-calibration-manual-wheel`, `offset-calibration-relative-focuser` or `offset-calibration-no-filter`.
-- `another-routine-running` carries `routine`, the routine in the way: `plan`, `polar_align`, `center`, `end_night`, `guiding_step`, `position_check`, `offset_calibration`, `autofocus`, `bahtinov`, `guide_focus`, `guide_darks`, `rotation`, `live_view`, or `other` *(extended on 2026-12-26: `guiding`, #2321)*. An app takes a value it does not know as `other`.
+- `another-routine-running` carries `routine`, the routine in the way: `plan`, `polar_align`, `center`, `end_night`, `guiding_step`, `position_check`, `offset_calibration`, `autofocus`, `bahtinov`, `guide_focus`, `guide_darks`, `rotation`, `live_view`, or `other` *(extended on 2026-12-26: `guiding`, and on 2026-12-27: `guide_darks_put_back`, #2321)*. An app takes a value it does not know as `other`.
 - The three causes for a device that is not connected carry `missing` from this endpoint: every device that is missing, of `camera`, `focuser` and `filter_wheel`. `no-camera` from other endpoints has no `missing`.
 - A missing drive and a full disk were one answer. Now `storage-unavailable` means that the drive is not there, and `storage-full` that it is there and critically full. The checks behind them do not change.
 - `title` is the human title of the cause. The tokens `store_unavailable`, `bahtinov_focus_active`, `no_target_in_hand` and `offset_calibration_refused` are not sent any more. Do not match on `title`: read `reason`.
@@ -3556,3 +3556,24 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Contracts/ServerStateDtos.cs`; client `lib/services/server_api.dart`, `lib/widgets/sequencer/sequence_import.dart`; `docs/specs/sequence-v2.md`. Tests `CompositionRootSmokeTest`, `server_api_info_test`, `sequence_import_test`.
 
 **Related:** #1185, ADR 0018
+
+---
+
+## 2026-12-27 — Guide darks: a build that the guider still runs, a camera that did not come back, and a guide exposure that the guider does not have (#2321)
+
+**Endpoint(s) or area:** `GET` and `POST /api/v1/equipment/guider/guide-darks*`, `GET /api/v1/equipment/guider/darklibrary*` and the other answers with `CalibrationFilesStatusDto`, `GET /api/v1/equipment/guider/advanced`, `POST /api/v1/equipment/guider/profile/push` the connect of the guider, and the 409 of each start that a guide dark build refuses, `POST /api/v1/sequences/{id}/start` among them. No new route, field or event.
+
+**Decision:**
+- `message_reason` of the guide darks has a new value, `earlier_build`: the guider still takes the darks of a build that Ara no longer knows (Ara started again, or the link dropped). Ara ends such a build itself when the guider has `cancel_dark_build`, and the new one goes on. Only an older guider gives this answer.
+- `darks_not_back` and `binning_not_restored` now also cover a guide camera that did not connect again after the change of binning. This is not a refusal of the binning: Ara tries again once a minute while the camera is away, and at once when the guider says its binning. Only a guider that refuses the change of binning itself is not asked again. The first try that fails posts the notifications of a failed connect; the tries after it post none.
+- `dark_min_exposure_seconds_loaded` and `dark_max_exposure_seconds_loaded` are always in seconds. A guider before 3.0.0, and PHD2, put milliseconds in them. The daemon goes by the version of the guider.
+- The guider takes only the exposures on its own list. When a push sends a `guide_exposure_ms` that is not on it, the daemon sets the closest one (the longer of two that are as close), writes that value into the profile (`profile.updated`, as with each change that the rig makes itself), posts a notification of severity `warning` and lists it in `not_applied` of that push. `PUT /api/v1/profile/phd2` accepts the value as before, because the list is known only while a guider is connected. The notification has `related_entity_type` `condition`, `related_entity_id` `guider.exposure_replaced` and `payload` `{ asked_ms, used_ms }`, so that an app can say it in its own language; the unattended hours do not raise its severity. An exposure on the list that the guider refuses for another reason stays in the profile and is in `not_applied`, as before.
+- `another-routine-running` has a new `routine`, `guide_darks_put_back`: no build runs, and Ara puts back what an earlier one changed (the binning, the darks). It refuses what `guide_darks` refuses during a build, and a new build and the defect map build as well. Nothing can be stopped; it is over in seconds, or after about 15 s when the guide camera does not connect.
+
+**Reasoning:** the guider kept its old exposure, and only a log line said so. While the guide camera is away, Ara tries to put its binning back once a minute: a start that fell into such a try was told to stop a build that did not run.
+
+**Compatibility:** an app that does not know `earlier_build` shows `message`. An app that knows `profile.updated` reads the new exposure by itself. An app that does not know `guider.exposure_replaced` shows the English `title` and `message`. An app that does not know `guide_darks_put_back` takes it as `other`, with its general sentence.
+
+**Spec ref:** `Services/GuideDarksService.Build.cs` (`EndEarlierBuildAsync`, `PutBackAsync`), `Services/GuiderService.GuideDarks.cs` (`LoadedExposureSeconds`), `Services/GuiderService.ProfilePush.cs` (`OnGuideExposureReplaced`), `OpenAstroAra.Equipment/Equipment/MyGuider/PHD2/PHD2Guider.GuiderEngineConfig.cs` (`SetNearestExposureAsync`); `Contracts/NotificationConditions.cs`; client `lib/state/guider/guide_darks_state.dart`, `lib/widgets/guider/guide_darks_view.dart`, `lib/util/notice_words.dart`. Tests `GuideDarksBuildTest`, `GuideDarksOnGuiderTest`, `GuideExposureOfferedTest`, `notice_words_test`.
+
+**Related:** #2321, the 2026-12-26 entry on the one guide dark build, ADR 0016

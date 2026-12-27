@@ -483,6 +483,70 @@ void main() {
     expect(stopIsOn(tester), isTrue);
   });
 
+  // The page reads every second while a build waits or runs, every 30 s else.
+  for (final (button, state) in [
+    ('build', 'idle'),
+    ('continue', 'waiting_cap'),
+    ('stop', 'building'),
+  ]) {
+    testWidgets('why a press of $button did not get through stays there to read', (tester) async {
+      final error = Exception('Connect the guider first.');
+      final words = failureReason(lookupAppLocalizations(const Locale('en')), error);
+      final darks = FakeGuideDarks()
+        ..state = state
+        ..buildThrows = true
+        ..continueThrows = error
+        ..stopThrows = error;
+      await _pump(tester, const GuideDarksFlow(), darks: darks);
+      await tester.tap(find.byKey(Key('guide-darks-$button')));
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.text(words), findsOneWidget);
+
+      // The build went on or ended by itself: the words are old news.
+      darks.state = state == 'building' ? 'done' : 'building';
+      for (var i = 0; i < 31; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.text(words), findsNothing);
+    });
+  }
+
+  testWidgets('a press that did not get through is forgotten when the build is opened anew', (tester) async {
+    final darks = FakeGuideDarks(buildThrows: true);
+    final words = failureReason(
+      lookupAppLocalizations(const Locale('en')),
+      Exception('Connect the guider first.'),
+    );
+    await _pump(tester, const GuideDarksLine(), darks: darks);
+    await tester.tap(find.byKey(const Key('guide-darks-line-build')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('guide-darks-build')));
+    await tester.pumpAndSettle();
+    expect(find.text(words), findsOneWidget);
+    await tester.tap(find.byKey(const Key('guide-darks-later')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('guide-darks-line-build')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('guide-darks-build')), findsOneWidget);
+    expect(find.text(words), findsNothing);
+  });
+
+  testWidgets('a read that failed is forgotten with the next good one', (tester) async {
+    final error = Exception('no link');
+    final words = failureReason(lookupAppLocalizations(const Locale('en')), error);
+    final darks = FakeGuideDarks()
+      ..state = 'building'
+      ..getThrows = error;
+    await _pump(tester, const GuideDarksFlow(), darks: darks);
+    expect(find.text(words), findsOneWidget);
+    darks.getThrows = null;
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pump();
+    expect(find.text(words), findsNothing);
+  });
+
   testWidgets('after a build: its lengths, binning and day, and Build again', (
     tester,
   ) async {
@@ -555,7 +619,7 @@ void main() {
   test('how a build ended is said in the app language, else in the server words', () {
     const reasons = [
       'cover_not_closed', 'stars', 'light', 'no_copy', 'binning_not_restored', //
-      'no_bin_two', 'finished_anyway', 'profile_changed', 'cover_not_opened',
+      'no_bin_two', 'earlier_build', 'finished_anyway', 'profile_changed', 'cover_not_opened',
       'darks_not_back', 'darks_may_be_gone',
     ];
     final l10n = lookupAppLocalizations(const Locale('pt', 'BR'));

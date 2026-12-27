@@ -16697,6 +16697,12 @@ abstract class AppLocalizations {
   /// **'{routine, select, plan{A plan is running.} polar_align{Polar alignment is running.} center{Centering is running.} end_night{End Night is running.} guiding_step{The Guiding step is running.} guiding{Guiding is running.} position_check{The check of the mount\'s position is running.} offset_calibration{A focus offset calibration is running.} autofocus{Autofocus is running.} bahtinov{The Bahtinov readout is running.} guide_focus{The guide camera\'s live focus is running.} guide_darks{The guide dark build is running.} rotation{The Rotate camera readout is running.} live_view{Live View is running.} other{A plan or another routine is using a camera or the focuser.}} Stop it, or let it finish, then try again.'**
   String refusalAnotherRoutineRunning(String routine);
 
+  /// Refusal (another-routine-running, routine guide_darks_put_back): a plan, guiding or another use of the guide camera was started in the seconds in which Ara puts back what an earlier guide dark build changed (the binning, the darks). No build runs, so there is nothing to stop
+  ///
+  /// In en, this message translates to:
+  /// **'Ara is putting the guide camera\'s settings back. Try again in a moment.'**
+  String get refusalGuideCameraPutBack;
+
   /// Refusal (no-camera or focuser-not-connected, with more than one device missing): the focus offset calibration was started without them; missing is the devices joined by _, and anything else is all three
   ///
   /// In en, this message translates to:
@@ -18269,6 +18275,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Alarm'**
   String get noticesCategoryAlarm;
+
+  /// Notification: the guider does not have the guide exposure in the profile, so Ara set the closest one it has and saved that in the profile
+  ///
+  /// In en, this message translates to:
+  /// **'Guide exposure changed'**
+  String get noticeGuideExposureReplaced;
+
+  /// The text under noticeGuideExposureReplaced; both are seconds, such as 0.25
+  ///
+  /// In en, this message translates to:
+  /// **'The guider has no {asked} s guide exposure. Ara uses {used} s.'**
+  String noticeGuideExposureReplacedDetail(String asked, String used);
 
   /// Notification: the run ended after sunrise, or a paused sky-flats run was resumed then. Ara starts such flats by itself only at dawn
   ///
@@ -21152,7 +21170,7 @@ abstract class AppLocalizations {
   /// Guide darks: how a build ended
   ///
   /// In en, this message translates to:
-  /// **'The build ended early, and the darks from before are not back yet. Ara kept a copy, and puts it back when the guider is connected and the rig has free space.'**
+  /// **'The build ended early, and the darks from before are not back yet. Ara kept a copy, and puts it back when the guider and its camera are connected and the rig has free space.'**
   String get darksMsgNotBack;
 
   /// Guide darks: how a build ended
@@ -21164,7 +21182,7 @@ abstract class AppLocalizations {
   /// Guide darks: how a build ended
   ///
   /// In en, this message translates to:
-  /// **'The guide camera\'s binning is not back to what it was. If the guider is not connected, connect it, and Ara tries again.'**
+  /// **'The guide camera\'s binning is not back to what it was. If the guider or its camera is not connected, connect it, and Ara tries again.'**
   String get darksMsgBinningNotRestored;
 
   /// Guide darks: how a build ended
@@ -21172,6 +21190,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The guide camera can\'t bin 2×2. The darks are for the binning in use.'**
   String get darksMsgNoBinTwo;
+
+  /// Guide darks: how a build ended
+  ///
+  /// In en, this message translates to:
+  /// **'The guider still takes the darks of an earlier build. Try again in a few minutes.'**
+  String get darksMsgEarlierBuild;
 
   /// Guide darks: how a build ended
   ///

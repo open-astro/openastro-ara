@@ -79,9 +79,8 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 await guider.GetConnectedCameraNameAsync().ConfigureAwait(false) ?? "", @"\[[^\[\]]*\]").Value);
             var size = await guider.GetAlpacaCameraPixelSizeAsync(ep?.Host, ep?.Port, ep?.Device, ct).ConfigureAwait(false);
             // The guider's scale includes its binning; the pixel size is the sensor's, so unbin the scale.
-            // shortcut: a guider that can't say its binning counts as 1x; skip the fill instead if a binned one shows up.
-            var binning = await guider.GetCameraBinningAsync(ct).ConfigureAwait(false) ?? 1;
-            return size > 0 ? (size, scale / binning) : null;
+            // Without the binning the scale says nothing: a binned camera would give half the focal length.
+            return size > 0 && await guider.GetCameraBinningAsync(ct).ConfigureAwait(false) is int binning ? (size, scale / binning) : null;
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             return null; // not connected, or the driver can't say
         }
@@ -373,6 +372,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             // ensure re-selects (and would otherwise keep) the twin the user asked to delete.
             var connecting = guider;
             guider.BeforeAraProfileEnsureAsync = token => DrainPendingTwinDeletesAsync(connecting, reconnectEquipment: false, token);
+            guider.GuideExposureReplaced = OnGuideExposureReplaced;
             // Observe a mid-session socket drop: PHD2Guider raises PHD2ConnectionLost from its
             // listener's finally when the link dies. Without this, _state would stay Connected
             // forever and RequireConnectedGuider would keep dispatching to a dead guider.
@@ -433,7 +433,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         }
         // #2321 — and so does a dark build: guiding would take the camera from it.
         if (DarkBuildRunning) {
-            throw GuideDarksService.Refused("Guiding can't be started");
+            throw GuideDarksService.Refused("Guiding can't be started", DarksPutBackRunning);
         }
         var accepted = Accepted("guider.start", idempotencyKey);
         // Guide pressed by hand gets the same preparation as a run's Start Guiding: the custody module
@@ -850,7 +850,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Notification store faults must never mask the recovery itself (the §58.7 precedent). Log-and-recover boundary.")]
-    private async Task NotifyQuietlyAsync(NotificationSeverity severity, string title, string message, string? condition = null) {
+    private async Task NotifyQuietlyAsync(NotificationSeverity severity, string title, string message, string? condition = null, JsonObject? payload = null) {
         if (_notifications is null) {
             return;
         }
@@ -865,7 +865,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
                 Read: false,
                 Dismissed: false,
                 DismissedUtc: null,
-                Payload: null,
+                Payload: payload is null ? null : JsonElement.Parse(payload.ToJsonString()),
                 RelatedEntityType: condition is null ? null : NotificationConditions.RelatedEntityType,
                 RelatedEntityId: condition), CancellationToken.None).ConfigureAwait(false);
         } catch (Exception ex) {

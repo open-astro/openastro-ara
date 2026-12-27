@@ -80,6 +80,7 @@ String? guideDarksMessage(AppLocalizations l10n, GuideDarks d) =>
       'darks_may_be_gone' => l10n.darksMsgMayBeGone,
       'binning_not_restored' => l10n.darksMsgBinningNotRestored,
       'no_bin_two' => l10n.darksMsgNoBinTwo,
+      'earlier_build' => l10n.darksMsgEarlierBuild,
       'finished_anyway' => l10n.darksMsgFinishedAnyway,
       'profile_changed' => l10n.darksMsgProfileChanged,
       'cover_not_opened' => l10n.darksMsgCoverNotOpened,
@@ -184,7 +185,7 @@ class _GuideDarksFlowState extends ConsumerState<GuideDarksFlow> {
     super.initState();
     // Another page or app may have built or stopped since the last look.
     Future<void>.microtask(() {
-      if (mounted) ref.read(guideDarksProvider.notifier).refresh();
+      if (mounted) ref.read(guideDarksProvider.notifier).open();
     });
   }
 

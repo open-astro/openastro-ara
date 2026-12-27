@@ -1233,15 +1233,15 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             }
         }
 
-        private async Task<bool> StopCapture(CancellationToken token) {
+        private async Task<bool> StopCapture(CancellationToken token, bool notifyOnError = true) {
             if (!Connected) {
                 return false;
             }
             _stoppedByAra = true;
             var stopCapture = new Phd2StopCapture();
-            var stopCaptureResult = await SendMessage(
+            var stopCaptureResult = await SendMessage<GenericPhdMethodResponse>(
                 stopCapture,
-                10000); // triage: reported deadlock hanging of phd2+nina - 10s timeout
+                10000, notifyOnError); // triage: reported deadlock hanging of phd2+nina - 10s timeout
 
             if (stopCaptureResult == null || stopCaptureResult.error != null) {
                 return false;
@@ -1805,6 +1805,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         private async Task<bool> EnsurePHD2EquipmentConnected(bool notifyOnError = true) => await ConnectPHD2Equipment(notifyOnError) is null;
 
         /// <summary>Connects the guider's equipment when it is not; null once it is, else the error.</summary>
+        /// <param name="notifyOnError">false for a try that is made again and again: the person heard of the first one.</param>
         private async Task<PhdError?> ConnectPHD2Equipment(bool notifyOnError = true) {
             var getConnected = new Phd2GetConnected();
             var getConnectedResult = await SendMessage<GenericPhdMethodResponse>(getConnected, EquipmentRpcTimeoutMs, notifyOnError);
@@ -1831,14 +1832,16 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             return null;
         }
 
+        private Task<PhdError?> DisconnectPHD2Equipment(CancellationToken ct = default) => DisconnectPHD2Equipment(notifyOnError: true, ct);
+
         /// <summary>Returns the error when the guider did not say that its equipment is disconnected.</summary>
-        private async Task<PhdError?> DisconnectPHD2Equipment(CancellationToken ct = default) {
-            await StopCapture(ct);
+        private async Task<PhdError?> DisconnectPHD2Equipment(bool notifyOnError, CancellationToken ct) {
+            await StopCapture(ct, notifyOnError);
             ct.ThrowIfCancellationRequested();
             var setDisconnected = new Phd2SetConnected() {
                 Parameters = new bool[] { false }
             };
-            var setDisconnectedResult = await SendMessage(setDisconnected, EquipmentRpcTimeoutMs);
+            var setDisconnectedResult = await SendMessage<GenericPhdMethodResponse>(setDisconnected, EquipmentRpcTimeoutMs, notifyOnError);
             if (setDisconnectedResult.error != null) {
                 Logger.Error($"Failed to disconnect PHD2equipment: {setDisconnectedResult.error}");
             }

@@ -47,6 +47,10 @@ public static class NotificationConditions {
     /// <summary>The link to the guider service, apart from a guiding fault that pauses a run.</summary>
     public const string GuiderLink = "guider.link";
 
+    /// <summary>The guider does not offer the profile's guide exposure, and Ara set the closest one that it does (#2321). The
+    /// payload has <c>asked_ms</c> and <c>used_ms</c>.</summary>
+    public const string GuideExposureReplaced = "guider.exposure_replaced";
+
     /// <summary>Twilight sky flats that Ara starts by itself after a night were not taken: the sun was up already (#1185).</summary>
     public const string SkyFlatsTooLate = "flats.sky_too_late";
 

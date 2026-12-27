@@ -73,11 +73,17 @@ public sealed class RigOccupancy {
     /// <summary>The guide dark build's <see cref="RunningRoutine.Token"/>.</summary>
     public const string GuideDarksToken = "guide_darks";
 
+    /// <summary>The same routine while no build runs and Ara puts back what an earlier one changed on the guide camera.</summary>
+    public const string GuideDarksPutBackToken = "guide_darks_put_back";
+
     /// <summary>Guiding by itself, where it is what a refusal names. It is no routine of this register.</summary>
     public const string GuidingToken = "guiding";
 
     private sealed record Routine(string Name, RigHolding Holds, Func<bool> IsRunning,
-        Func<string, CancellationToken, Task>? Stop, string FailedRung, string BusyReason, string Token);
+        Func<string, CancellationToken, Task>? Stop, string FailedRung, string BusyReason, string Token,
+        Func<RunningRoutine?>? ReadsAs) {
+        public RunningRoutine Now => ReadsAs?.Invoke() ?? new RunningRoutine(Name, Token);
+    }
 
     /// <summary>What a stop's bound is measured on (tests; the system clock otherwise).</summary>
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
@@ -96,10 +102,12 @@ public sealed class RigOccupancy {
     /// default <c>stop_</c> and the name in snake case.</param>
     /// <param name="busyReason">Its <see cref="RigBusyReasons"/> token in <c>GET /server/busy</c>.</param>
     /// <param name="token">Its <see cref="RunningRoutine.Token"/>. The app has words for each; "other" gets a general sentence.</param>
+    /// <param name="readsAs">What a refusal names instead of the two while the routine does something else than its name says;
+    /// null then for the name and the token.</param>
     public RigOccupancy Register(string name, RigHolding holds, Func<bool> isRunning,
             Func<string, CancellationToken, Task>? stop = null, string? failedRung = null, string busyReason = RigBusyReasons.Other,
-            string token = "other") {
-        _routines = [.. _routines, new Routine(name, holds, isRunning, stop, failedRung ?? "stop_" + name.Replace(' ', '_'), busyReason, token)];
+            string token = "other", Func<RunningRoutine?>? readsAs = null) {
+        _routines = [.. _routines, new Routine(name, holds, isRunning, stop, failedRung ?? "stop_" + name.Replace(' ', '_'), busyReason, token, readsAs)];
         return this;
     }
 
@@ -138,10 +146,12 @@ public sealed class RigOccupancy {
     /// <summary>Guide darks: a build runs, from its cover closing to its cover open again. A build that only waits for the
     /// person's cap uses nothing and does not count. It registers no stop (record 0025 rule 7): guiders up to 3.1.0
     /// have no cancel for the library they shoot, and the cover opens after that, so a stop could confirm its end only minutes
-    /// later. No ladder waits for it; the build goes on and opens a cover Ara closed.</summary>
+    /// later. No ladder waits for it; the build goes on and opens a cover Ara closed. While Ara only puts back what an earlier
+    /// build changed, a refusal says that: no build runs that a person could stop.</summary>
     public RigOccupancy RegisterGuideDarks(Func<GuideDarksService?> darks) =>
         Register("the guide dark build", RigHolding.GuideCamera,
-            () => darks()?.IsRunning == true, busyReason: RigBusyReasons.Calibration, token: GuideDarksToken);
+            () => darks()?.IsRunning == true, busyReason: RigBusyReasons.Calibration, token: GuideDarksToken,
+            readsAs: () => darks()?.IsPuttingBack == true ? new RunningRoutine("the reset of the guide camera", GuideDarksPutBackToken) : null);
 
     /// <summary>#2173 — the plate-solve check of an unverified mount position: one or two frames on the main camera, or on the
     /// Guide Camera when there is no main camera. It sends the mount no motion and does not hold it: a person's Home, the
@@ -234,7 +244,7 @@ public sealed class RigOccupancy {
 
     /// <summary><see cref="Holder"/>, with the name the app knows it by: for a refusal that the app words (ADR 0022).</summary>
     public RunningRoutine? Running(RigHolding holding) =>
-        _routines.Where(r => (r.Holds & holding) != 0 && r.IsRunning()).Select(r => new RunningRoutine(r.Name, r.Token)).FirstOrDefault();
+        _routines.Where(r => (r.Holds & holding) != 0 && r.IsRunning()).Select(r => r.Now).FirstOrDefault();
 
     /// <summary>The <see cref="RigBusyReasons"/> token of the first running routine, or null when none runs. A reading that
     /// throws is thrown on: <see cref="RigBusy"/> counts it as busy.</summary>

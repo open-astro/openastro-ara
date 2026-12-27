@@ -47,7 +47,8 @@ public interface IGuideDarksRig {
     /// <summary>What the connected guider says about its camera and its darks; null without a guider that answers.</summary>
     Task<GuideDarksFacts?> FactsAsync(CancellationToken ct);
     /// <summary>Set the guide camera's binning; returns the binning the guider runs at afterwards.</summary>
-    Task<int> SetBinningAsync(int binning, CancellationToken ct);
+    /// <param name="quiet">A failure posts no notification: the person heard of the first one, and the page tells the rest.</param>
+    Task<int> SetBinningAsync(int binning, CancellationToken ct, bool quiet = false);
     /// <summary>The guide exposure the guider uses now (ms), or null when it does not say.</summary>
     Task<int?> ExposureAsync(CancellationToken ct);
     Task SetExposureAsync(int exposureMs, CancellationToken ct);
@@ -61,10 +62,13 @@ public interface IGuideDarksRig {
     /// (<see cref="GuideDarksLightCheck"/>).</summary>
     Task<GuideDarksTestFrames> LightSampleAsync(int shortMs, int longMs, CancellationToken ct);
     /// <summary>Hold the guider's one calibration build (dark library or defect map) until disposed. Throws
-    /// <see cref="CalibrationBuildInProgressException"/> while another holds it.</summary>
-    IDisposable ClaimBuild();
-    /// <summary>Does the guider know <c>cancel_dark_build</c>?</summary>
+    /// <see cref="CalibrationBuildInProgressException"/> while another holds it. <paramref name="puttingBack"/>: no darks are
+    /// taken, Ara only puts back what an earlier build changed.</summary>
+    IDisposable ClaimBuild(bool puttingBack = false);
+    /// <summary>Does the guider know <c>cancel_dark_build</c>? Asking ends a build that it still runs.</summary>
     Task<bool> CanCancelBuildAsync(CancellationToken ct);
+    /// <summary>The guider says that it takes darks now, whoever asked for them.</summary>
+    Task<bool> GuiderTakesDarksAsync(CancellationToken ct);
     /// <summary>The guider answers, it is in no dark build and no setup activity has the guide camera. A guider whose link
     /// dropped in a build finishes it.</summary>
     Task<bool> GuiderFreeAsync(CancellationToken ct);
@@ -329,8 +333,15 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
     /// that an app waits for an answer.</summary>
     internal TimeSpan StopWait { get; init; } = TimeSpan.FromSeconds(1);
 
+    /// <summary>How long a guider that can end the darks of an earlier build gets to do so.</summary>
+    internal TimeSpan EndEarlierWait { get; init; } = TimeSpan.FromSeconds(15);
+
     /// <summary>How often Ara tries again to put back what a build could not.</summary>
     internal TimeSpan PutBackRetry { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How often it does so while the guide camera does not connect again. Each try takes the guider's equipment off and
+    /// on.</summary>
+    internal TimeSpan CameraRetry { get; init; } = TimeSpan.FromMinutes(1);
 
     /// <summary>The build in flight (completed when none); tests wait on it.</summary>
     internal Task RunTask {
@@ -348,18 +359,26 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
     /// camera.</summary>
     public bool IsRunning => _puttingBack || !RunTask.IsCompleted;
 
+    /// <summary>No build runs: Ara puts back now what an earlier one could not. That is over in seconds, and there is nothing to
+    /// stop.</summary>
+    public bool IsPuttingBack => _puttingBack;
+
     /// <summary>A build runs with a cap or cover on the main optics (off-axis guider): the main camera sees nothing.</summary>
     public bool CoversMainOptics => !RunTask.IsCompleted && _rig.SharesMainOptics();
 
-    /// <summary>Refuses (ADR 0022, <c>another-routine-running</c>) what needs the guide camera while a build runs.</summary>
+    /// <summary>Refuses (ADR 0022, <c>another-routine-running</c>) what needs the guide camera while a build runs, or while
+    /// Ara puts back what an earlier one changed.</summary>
     /// <param name="what">The start of the sentence: "A plan can't start".</param>
     public void ThrowIfBuilding(string what) {
-        if (IsRunning) {
-            throw Refused(what);
+        var puttingBack = _puttingBack;
+        if (puttingBack || IsRunning) {
+            throw Refused(what, puttingBack);
         }
     }
 
-    internal static RefusalException Refused(string what) => InUseBy(RigOccupancy.GuideDarksToken, $"{what} while the guide dark build is running.");
+    internal static RefusalException Refused(string what, bool puttingBack = false) => puttingBack
+        ? InUseBy(RigOccupancy.GuideDarksPutBackToken, $"{what} while Ara puts the guide camera's settings back. Try again in a moment.")
+        : InUseBy(RigOccupancy.GuideDarksToken, $"{what} while the guide dark build is running.");
 
     private static RefusalException InUseBy(string routine, string detail) =>
         new(RefusalCatalog.AnotherRoutineRunning, detail, new Dictionary<string, object?> { ["routine"] = routine });
@@ -672,7 +691,7 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
 
     private void ThrowIfPuttingBackLocked() {
         if (_puttingBack) {
-            throw InUseBy(RigOccupancy.GuideDarksToken, "Ara is putting the darks from before back. Try again in a moment.");
+            throw Refused("Guide darks can't be built", puttingBack: true);
         }
     }
 
@@ -779,6 +798,7 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
                 }
             }
             lock (_gate) {
+                _copiesSettled++;
                 _waiting.RemoveAll(w => here.Contains(w) && (!w.Found || paths.Contains(w.Changes.Path!)));
                 if (_messageOf is { } gone && !_waiting.Contains(gone)) {
                     (_message, _messageReason, _messageOf) = (gone.Message, gone.Reason, null);

@@ -255,7 +255,8 @@ public sealed partial class SqliteNotificationService : INotificationService {
     private NotificationDto EscalateIfUnattended(NotificationDto notification) {
         try {
             if (_profiles is null || !UnattendedSeverity.IsEquipmentImpacting(notification.Category)
-                    || notification.RelatedEntityId == NotificationConditions.SkyFlatsOtherPlan) { // #1185: nothing went wrong
+                    || notification.RelatedEntityId is NotificationConditions.SkyFlatsOtherPlan // #1185: nothing went wrong
+                        or NotificationConditions.GuideExposureReplaced) { // #2321: nor here
                 return notification;
             }
             var safety = _profiles.GetSafetyPolicies();
