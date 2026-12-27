@@ -226,13 +226,15 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   none: it keeps no password and no server address, and looks for the server on
   the network at each start.
 
-  CI reads this table (#1202). On each client pull request it installs the
-  Debian/Ubuntu packages, without the optional row and without what `apt` only
-  recommends, in a clean `ubuntu:24.04` container and starts the app there, with
-  no Secret Service. It also checks that an error a plugin catches can't end the app:
-  `linux/runner/CMakeLists.txt` says why `libgcc_s` is linked first. A
-  name that `apt` does not know is a red check, and so is a missing package that
-  the app can't start without. The file picker and PipeWire packages are
+  CI reads this table (#1202). On each client pull request it starts the app in
+  three clean containers: `ubuntu:24.04`, a Fedora release and a dated Arch image
+  with the Arch packages of that date. The images are named in
+  `.github/workflows/ci.yml`, with how to raise them. Each container gets the
+  packages of its column, without the optional row and without what the package
+  only recommends, and no Secret Service. CI also checks that an error a plugin
+  catches can't end the app: `linux/runner/CMakeLists.txt` says why `libgcc_s` is
+  linked first. A name that the package manager does not know is a red check, and
+  so is a missing package that the app can't start without. The file picker and PipeWire packages are
   installed but not tried, so CI does not notice when one of them is missing,
   nor when another package in the table brings the missing one along (GTK3).
   How a cell is read is at the top of `scripts/linux-runtime-packages.py`. To
@@ -243,6 +245,12 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   scripts/linux-smoke.sh debian ubuntu:24.04 client/openastroara_client/build/linux/x64/release/bundle
   ```
 
+  For the other two, write `fedora` or `arch` and the image from `ci.yml`.
+
+  CI never draws with a graphics card: GitHub's ordinary runners have none, and
+  the ones it rents out have an NVIDIA card, which takes the separate path
+  described below. Check a change to that path on a real desktop (#1204).
+
   That build knows one more argument, `--smoke-planning`, which opens Planning
   over a made-up site with no rig. An ordinary build does not contain it.
 - **Wayland only** (#1201, #1204): the runner restricts GDK to the Wayland
@@ -252,8 +260,8 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   are on X11. The runner prints one `planetarium_overlay:` line per
   decision it makes **on stderr** (GLib messages never go to stdout; under
   systemd they land in the journal), so a blank Planning tab is diagnosable
-  from the terminal. CI looks for the first two
-  (`scripts/check-linux-smoke.py`):
+  from the terminal. CI looks for the first two, and for two of the
+  reasons (`scripts/check-linux-smoke.py`):
   - `planetarium_overlay: Wayland display, using a subsurface` — the
     expected line on Wayland. It appears at launch: the sky page loads under
     the launch screens.
@@ -265,7 +273,9 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
     GBM buffer` (VMware/virtio without 3D), `libgbm.so.1 is not loadable`
     (minimal install), or `the GBM probe did not complete` (the driver crashed
     or hung while probing, or the probe could not be forked). Setting
-    `WEBKIT_DISABLE_DMABUF_RENDERER` yourself skips the probe either way.
+    `WEBKIT_DISABLE_DMABUF_RENDERER` yourself skips the probe either way. CI
+    tries an empty `/dev/dri`, a card that refuses the buffer, and that card with
+    the variable set by hand.
   - `planetarium_overlay: the proprietary NVIDIA driver is in use, setting
     __NV_DISABLE_EXPLICIT_SYNC=1 (DMABUF renderer kept, compositing forced)` —
     NVIDIA's EGL arms Wayland explicit sync on GTK's surface, GTK3 commits
