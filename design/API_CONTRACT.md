@@ -3452,7 +3452,8 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - While it waits, `live_view_waits` is true on the live view, and each stop (`/live/stop`, `/guider/stop`, Emergency Stop) ends the wait. `/guider/stop` does so also while the link to the guider is down. `/live/loop` during the wait answers at once and changes nothing.
 - Guiding that a person started is not started again: it moves the mount, and the person can be at the telescope. `guiding_ended` stays after the camera is back, until guiding starts or a stop comes. Then the daemon also posts one notification, "Guiding is off".
 - The dither route waits for a guide or dither request that the guider has still open, and then dithers. Before, the guider's refusal gave a critical "Equipment error".
-- When several devices drop at once (one USB hub), the plan stays paused until the last of them is back, and guiding comes back first.
+- When the main camera, the mount and the guider or its camera drop together (one USB hub), the plan stays paused until the last of those that dropped is back, and guiding comes back first. When Ara gives one of them up, or the person lets it go, the plan stays paused until the person presses Resume, and a notification says so. A safety policy that ends the plan for a lost device still ends it. Every other device (focuser, filter wheel, rotator, dome, switch, flat panel) does not hold the plan, as before.
+- While the Checklist's Guiding step runs, the drop belongs to the step: it ends and says that it is to be run again. `after_camera_drop` stays null, and nothing starts again by itself.
 
 **Reasoning:** looping moves nothing, so Ara can start it again. Guiding is different.
 
