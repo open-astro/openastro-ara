@@ -9714,16 +9714,22 @@ abstract class AppLocalizations {
   /// **'Significant miscollimation — collimate before continuing'**
   String get collimationSignificant;
 
-  /// Collimation card after autofocus: the measurement. A donut is an out-of-focus star with the dark shadow of the secondary mirror in it; hour is a clock position
+  /// Collimation card after autofocus: the measurement. An out-of-focus star is a ring with the dark shadow of the secondary mirror in its middle; hour is a clock position
   ///
   /// In en, this message translates to:
-  /// **'Obstruction-shadow centroid offset {offset} % of the donut diameter toward {hour} o\'clock in the image (before any mirror flip), from {count, plural, =1{1 donut star} other{{count} donut stars}}.'**
+  /// **'The dark middle of the out-of-focus stars is {offset} % of the star\'s width off center, toward {hour} o\'clock in the picture ({count, plural, =1{1 star} other{{count} stars}}).'**
   String collimationDetail(String offset, int hour, int count);
+
+  /// Collimation card after autofocus: which picture the clock position belongs to
+  ///
+  /// In en, this message translates to:
+  /// **'Measured in the picture taken at focuser position {position}. On the other side of focus it can point the other way.'**
+  String collimationPicture(int position);
 
   /// Collimation card after autofocus: spoken name of the drawing; hour is a clock position
   ///
   /// In en, this message translates to:
-  /// **'Donut with the shadow offset {offset} percent toward {hour} o\'clock'**
+  /// **'Out-of-focus star with its dark middle {offset} percent off center, toward {hour} o\'clock'**
   String collimationSemantics(String offset, int hour);
 
   /// Collimation card after autofocus: advice

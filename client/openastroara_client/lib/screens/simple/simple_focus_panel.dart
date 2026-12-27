@@ -26,6 +26,7 @@ import '../../models/focuser_status.dart';
 import '../../models/guider_status.dart';
 import '../../widgets/focus/bahtinov_focus_card.dart'
     show BahtinovFocusCard, bahtinovHint, formatOffset;
+import '../../widgets/focus/collimation_dial.dart';
 import '../../widgets/focus/focusing_pane.dart' show MainFocusCard;
 import '../../state/focus/guide_focus_state.dart';
 import '../../state/guider/guider_state.dart';
@@ -690,6 +691,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
                   error,
                   style: kSimpleText.copyWith(color: AraColors.errorText),
                 ),
+              ?_collimation(live),
               // The run's frame with its measured stars circled, full screen
               // behind the panels; off to start.
               if (simpleStackText(context) && live.frame != null)
@@ -714,6 +716,16 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
           ],
     );
   }
+
+  /// What the finished run saw of the telescope's collimation; nothing without
+  /// a verdict.
+  Widget? _collimation(AutofocusLive live) => switch (live.collimation) {
+    final verdict? when !live.run.isRunning => CollimationCard(
+      verdict: verdict,
+      help: false,
+    ),
+    _ => null,
+  };
 
   /// The name of the tool that shows, with the way back to Autofocus.
   Widget _toolTitle(AppLocalizations l10n, bool offsets, bool locked) => Row(
@@ -908,6 +920,18 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
               onChanged: ref.read(simpleFocusStarsShownProvider.notifier).set,
             ),
           );
+    final verdict = _collimation(live);
+    // On a panel of its own: what is behind the panels is a picture.
+    final collimation = verdict == null
+        ? null
+        : PhoneGroup(
+            rows: [
+              Padding(
+                padding: const EdgeInsets.all(AraSpace.s8),
+                child: verdict,
+              ),
+            ],
+          );
     final choices = PhoneGroup(
       rows: [
         camera,
@@ -997,6 +1021,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
             right: [
               choices,
               if (notes.isNotEmpty) PhoneGroup(rows: notes),
+              ?collimation,
               PhoneGroup(
                 rows: [
                   Padding(padding: const EdgeInsets.all(AraSpace.s8), child: start),
@@ -1020,6 +1045,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
         else
           PhoneGroup(rows: [facts]),
         if (error == null && notes.isNotEmpty) PhoneGroup(rows: notes),
+        ?collimation,
         choices,
         ?preflightDone,
       ],

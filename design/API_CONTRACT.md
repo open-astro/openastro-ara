@@ -3583,3 +3583,16 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Services/GuideDarksService.Build.cs` (`EndEarlierBuildAsync`, `PutBackAsync`), `Services/GuiderService.GuideDarks.cs` (`LoadedExposureSeconds`), `Services/GuiderService.ProfilePush.cs` (`OnGuideExposureReplaced`), `OpenAstroAra.Equipment/Equipment/MyGuider/PHD2/PHD2Guider.GuiderEngineConfig.cs` (`SetNearestExposureAsync`); `Contracts/NotificationConditions.cs`; client `lib/state/guider/guide_darks_state.dart`, `lib/widgets/guider/guide_darks_view.dart`, `lib/util/notice_words.dart`. Tests `GuideDarksBuildTest`, `GuideDarksOnGuiderTest`, `GuideExposureOfferedTest`, `notice_words_test`.
 
 **Related:** #2321, the 2026-12-26 entry on the one guide dark build, ADR 0016
+## 2026-12-27 — The collimation verdict says which picture it was read from: `focuser_position` (#1134)
+
+**Endpoint(s) or area:** the event `autofocus.collimation_verdict`. No new routes.
+
+**Decision:** the payload gains `focuser_position` (int), the focuser position of the one probe that was measured. `direction_degrees` belongs to that picture. The daemon reads the probes above best focus first, from the furthest inward, and those below only after them. It publishes nothing when the profile's telescope type is `refractor`. When the seeing hides the shift of the shadow but one side of the rings is clearly brighter (coma of a tilted mirror), `offset_percent` and `direction_degrees` come from that brighter side; the size is then a cautious one. It publishes no `good` when any probe of the sweep shows rings that are brighter on one side.
+
+**Reasoning:** a shadow that sits off the axis changes sides when the focuser crosses focus, so a direction without its picture says nothing.
+
+**Compatibility:** additive. An older client ignores the field. A client that finds none leaves the sentence out.
+
+**Spec ref:** `Services/AutofocusSweepService.cs` (`EvaluateCollimationQuietlyAsync`), `Contracts/WsEvents/WsEventCatalog.cs`; client `lib/models/collimation_verdict.dart`, `lib/widgets/focus/collimation_dial.dart`. Tests `CollimationPicturesTest`, `collimation_verdict_test`, `focusing_pane_test`, `simple_focus_panel_test`.
+
+**Related:** #1134, #1139
