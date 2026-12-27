@@ -48,24 +48,29 @@ public sealed partial class SequencerService {
         return changed;
     }
 
+    // Frames this run has filed so far — the number the user watches (it was always 0 the
+    // night of 2026-10-02 while 55 frames landed on disk). True when it changed.
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "The frame count is cosmetic: a catalog read fault must never stop the live-status poll or the run. Log-and-recover boundary.")]
+    private async Task<bool> RefreshFrameCountAsync(RunState run, CancellationToken ct) {
+        if (run.CaptureSessionId is not Guid sid || _frames is null) {
+            return false;
+        }
+        try {
+            return run.SetFramesCaptured(await _frames.CountSessionFramesAsync(sid, ct));
+        } catch (OperationCanceledException) {
+            throw;
+        } catch (Exception) {
+            return false; // next tick
+        }
+    }
+
     private async Task PollLiveStatusAsync(RunState run, Action onChanged, CancellationToken ct) {
         try {
             while (!ct.IsCancellationRequested) {
                 await Task.Delay(LiveStatusPollInterval, ct);
                 var changed = RefreshLiveStatus(run);
-                // Frames this run has filed so far — the number the user watches (it was always 0 the
-                // night of 2026-10-02 while 55 frames landed on disk).
-                if (run.CaptureSessionId is Guid sid && _frames is not null) {
-                    try {
-                        changed |= run.SetFramesCaptured(await _frames.CountSessionFramesAsync(sid, ct));
-                    } catch (OperationCanceledException) {
-                        throw;
-                    } catch (Exception) {
-                        // next tick
-                    }
-                }
+                changed |= await RefreshFrameCountAsync(run, ct);
                 if (changed) {
                     onChanged();
                 }
