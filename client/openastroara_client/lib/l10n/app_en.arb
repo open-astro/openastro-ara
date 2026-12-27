@@ -756,6 +756,10 @@
       "minutes": {"type": "int"}
     }
   },
+  "deviceOpenDomeAfterSafe": "When it is safe again, open the dome and press Resume",
+  "@deviceOpenDomeAfterSafe": {
+    "description": "Safety monitor window while unsafe, on a rig with a dome: Ara closed the dome and never opens it"
+  },
   "deviceStaysPaused": "Stays paused until you resume",
   "@deviceStaysPaused": {
     "description": "Safety monitor window while unsafe: the safety policy does not resume the plan by itself"
@@ -10541,7 +10545,7 @@
   "@wizardReviewRowUnsafe": {
     "description": "Wizard step 5 (review): row label: what Ara does when the weather or safety monitor says unsafe"
   },
-  "wizardReviewUnsafePause": "Pause the plan and park",
+  "wizardReviewUnsafePause": "Pause the plan, park and close the dome",
   "@wizardReviewUnsafePause": {
     "description": "Wizard step 5 (review): row value"
   },
@@ -10561,7 +10565,7 @@
   "@wizardReviewRowSafeAgain": {
     "description": "Wizard step 5 (review): row label"
   },
-  "wizardReviewResumeAfter": "Carry on after {minutes} min",
+  "wizardReviewResumeAfter": "Carry on after {minutes} min; with a dome, only if it is open",
   "@wizardReviewResumeAfter": {
     "description": "Wizard step 5 (review): row value",
     "placeholders": {
@@ -12204,6 +12208,15 @@
   },
   "refusalBahtinovFocusActive": "The Bahtinov readout is running. Finish it and take the mask off, then try again.",
   "@refusalBahtinovFocusActive": {"description": "Refusal (bahtinov-focus-active): a plan, autofocus or a second readout was started while the Bahtinov mask readout runs, so the mask is still on the telescope"},
+  "refusalDomeNotOpen": "{dome, select, closed{The dome is closed. Open it, then press Resume.} not_seen{Ara cannot see whether the dome is open. Open it fully and connect it again, then press Resume.} still_unsafe{It is still unsafe. When it is safe again, open the dome and press Resume.} other{The dome is not fully open. Open it fully, then press Resume.}}",
+  "@refusalDomeNotOpen": {
+    "description": "Refusal (dome-not-open): Resume of a plan that bad weather paused, while the dome does not read fully open; dome is what the rig reads, or still_unsafe while the weather is still bad",
+    "placeholders": {"dome": {"type": "String"}}
+  },
+  "safetyAutoResumeDomeHint": "With a dome, the plan goes on by itself only if the dome reads fully open. Ara never opens it: open it yourself, then press Resume.",
+  "@safetyAutoResumeDomeHint": {
+    "description": "Settings, Unattended running: under Auto-resume when safe"
+  },
   "refusalNoTargetInHand": "The plan is not on a target right now, so there is none to skip.",
   "@refusalNoTargetInHand": {"description": "Refusal (no-target-in-hand): Skip this target was pressed while the plan is in its start or end steps, between two targets, or not running"},
   "refusalFrameCatalogUnavailable": "Ara on your rig cannot add frames to its library right now. Restart Ara on your rig, then try again.",

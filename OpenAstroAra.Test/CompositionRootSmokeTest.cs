@@ -489,6 +489,14 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public void The_weather_reaction_reaches_the_live_dome_the_emergency_stop_count_and_the_shutdown_ladder() {
+            // #1901 — without the dome "Pause + park + close dome" would close nothing and say nothing.
+            var safety = app.Services.GetRequiredService<SafetyReactionService>();
+            Assert.That(safety.DomeForWeather, Is.SameAs(app.Services.GetRequiredService<DomeService>()));
+            Assert.That(safety.KnowsEmergencyStopAndLadder, Is.True);
+        }
+
+        [Test]
         public void The_guider_hands_the_camera_over_through_the_one_custody_module() {
             // 2026-10-16 — a run with an abandoned Polar Align step paused at "Guiding did not start". The
             // hand-over is no longer wired by functions set in Program.cs: the guider takes the one

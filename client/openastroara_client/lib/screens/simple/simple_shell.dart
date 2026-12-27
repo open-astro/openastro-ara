@@ -5463,6 +5463,11 @@ class _GearRow<T extends EquipmentDeviceStatus> extends ConsumerWidget {
         type: deviceType,
         name: status.name.isEmpty ? type : status.name,
         onStopWaiting: status.isWaiting ? notifier.disconnect : null,
+        onDisconnect:
+            deviceType.watchesWeather &&
+                status.connectionState == EquipmentConnectionState.error
+            ? notifier.disconnect
+            : null,
         onRemove: status.isConnected || status.isConnecting || status.isWaiting
             ? null
             : notifier.forget,
@@ -5656,7 +5661,7 @@ class _GuiderGearRow extends ConsumerWidget {
 }
 
 /// What a device row's ⋯ folds out: Stop waiting while the rig waits for it,
-/// whether the rig connects it when it starts and, while it is not connected,
+/// Disconnect for a lost weather source, whether the rig connects it when it starts and, while it is not connected,
 /// Remove (a dead or replaced device).
 class _GearMore extends ConsumerWidget {
   const _GearMore({
@@ -5664,6 +5669,7 @@ class _GearMore extends ConsumerWidget {
     required this.type,
     this.name = '',
     this.onStopWaiting,
+    this.onDisconnect,
     this.onRemove,
   });
 
@@ -5673,6 +5679,9 @@ class _GearMore extends ConsumerWidget {
 
   /// Null: the rig does not wait for it.
   final Future<bool> Function()? onStopWaiting;
+
+  /// Null: the row has the button, or there is nothing to disconnect.
+  final Future<bool> Function()? onDisconnect;
 
   /// Null: nothing to remove now.
   final Future<bool> Function()? onRemove;
@@ -5705,16 +5714,20 @@ class _GearMore extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: AraSpace.s8,
       children: [
-        if (onStopWaiting case final stop?)
-          TextButton(
-            key: Key('simple-gear-$id-stop-waiting'),
-            style: TextButton.styleFrom(
-              minimumSize: const Size(0, 44),
-              alignment: Alignment.centerLeft,
+        for (final (key, label, go) in [
+          ('stop-waiting', l10n.equipmentStopWaiting, onStopWaiting),
+          ('disconnect', l10n.shellDisconnect, onDisconnect),
+        ])
+          if (go != null)
+            TextButton(
+              key: Key('simple-gear-$id-$key'),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 44),
+                alignment: Alignment.centerLeft,
+              ),
+              onPressed: () => _try(context, label, go),
+              child: Text(label),
             ),
-            onPressed: () => _try(context, l10n.equipmentStopWaiting, stop),
-            child: Text(l10n.equipmentStopWaiting),
-          ),
         Text(l10n.gearConnectAtStart, style: kSimpleText),
         // Not loaded: no choice shown as made, and why (ADR 0015).
         if (section.value == null)

@@ -53,7 +53,8 @@ enum RefusalCause {
   autofocusNotRunning('autofocus-not-running'),
   notManualFilterWheel('not-manual-filter-wheel'),
   manualWheelNoFilters('manual-wheel-no-filters'),
-  guideCameraInUse('guide-camera-in-use');
+  guideCameraInUse('guide-camera-in-use'),
+  domeNotOpen('dome-not-open');
 
   const RefusalCause(this.token);
 

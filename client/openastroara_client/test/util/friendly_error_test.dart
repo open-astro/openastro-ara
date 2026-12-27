@@ -26,6 +26,33 @@ void main() {
         "Ara on your rig is not allowed to read the guider's logs.");
   });
 
+  test('a Resume behind a dome that is not open says what to do, in both languages', () {
+    for (final (dome, en, pt) in [
+      ('closed', 'The dome is closed. Open it, then press Resume.',
+          'A cúpula está fechada. Abra-a e toque em Retomar.'),
+      ('not_fully_open', 'The dome is not fully open. Open it fully, then press Resume.',
+          'A cúpula não está totalmente aberta. Abra-a por completo e toque em Retomar.'),
+      ('not_seen', 'Ara cannot see whether the dome is open. Open it fully and connect it again, then press Resume.',
+          'O Ara não consegue ver se a cúpula está aberta. Abra-a por completo, conecte-a de novo e toque em Retomar.'),
+      ('still_unsafe', 'It is still unsafe. When it is safe again, open the dome and press Resume.',
+          'Ainda está inseguro. Quando ficar seguro de novo, abra a cúpula e toque em Retomar.'),
+    ]) {
+      final request = RequestOptions(path: '/api/v1/sequences/s/resume');
+      final e = DioException(
+        requestOptions: request,
+        type: DioExceptionType.badResponse,
+        response: Response(requestOptions: request, statusCode: 409, data: {
+          'title': 'The dome is not open',
+          'reason': 'dome-not-open',
+          'detail': 'THE DAEMON SENTENCE',
+          'dome': dome,
+        }),
+      );
+      expect(friendlyError(_en, e, action: 'resume'), en);
+      expect(friendlyError(lookupAppLocalizations(const Locale('pt', 'BR')), e, action: 'resume'), pt);
+    }
+  });
+
   test('connection timeout reads as an actionable sentence, not raw Dio text',
       () {
     final e = DioException(
