@@ -7963,6 +7963,19 @@ class AppLocalizationsEn extends AppLocalizations {
       'This phone sounds and vibrates until you silence the alarm.';
 
   @override
+  String alarmSoundNoPlugins(String plugins) {
+    return 'No alarm sound. Install GStreamer\'s $plugins plugins on this computer.';
+  }
+
+  @override
+  String get alarmSoundNoOutput =>
+      'No alarm sound. This computer has no speaker or other sound output.';
+
+  @override
+  String get alarmSoundFailed =>
+      'No alarm sound. This device could not play it.';
+
+  @override
   String get safetyAlarmEmergencyAbort => 'Emergency Abort';
 
   @override

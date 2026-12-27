@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,7 +10,10 @@ import 'package:path_provider/path_provider.dart';
 import '../settings/notifications_settings_state.dart';
 import '../simple_mode_state.dart' show companionModeProvider;
 import '../ws/ws_providers.dart';
+import 'alarm_sound_state.dart';
 import 'local_emergency_stop_state.dart';
+
+export 'alarm_sound_state.dart' show SafetyAlarmPlayer, AudioplayersAlarmPlayer;
 
 /// §35.5 bundled tones (generated sine-synth loops shipped in assets/audio/).
 const safetyAlarmTones = <String, String>{
@@ -19,33 +21,6 @@ const safetyAlarmTones = <String, String>{
   'beeps': 'audio/alarm_beeps.wav',
   'chime': 'audio/alarm_chime.wav',
 };
-
-/// The audio surface the controller drives — a seam so tests assert plays
-/// without real audio output.
-abstract interface class SafetyAlarmPlayer {
-  Future<void> playLoop(String assetPath);
-  Future<void> stop();
-  void dispose();
-}
-
-/// Production player: audioplayers at forced-max volume, looping until
-/// stopped — a safety alarm that respects a muted mixer defeats its purpose.
-class AudioplayersAlarmPlayer implements SafetyAlarmPlayer {
-  final AudioPlayer _player = AudioPlayer();
-
-  @override
-  Future<void> playLoop(String assetPath) async {
-    await _player.setReleaseMode(ReleaseMode.loop);
-    await _player.setVolume(1.0);
-    await _player.play(AssetSource(assetPath));
-  }
-
-  @override
-  Future<void> stop() => _player.stop();
-
-  @override
-  void dispose() => _player.dispose();
-}
 
 /// The vibration surface (§41.1, a phone only) — a seam beside
 /// [SafetyAlarmPlayer] so tests assert it without a device motor.
@@ -350,11 +325,13 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
     if (ref.read(companionModeProvider)) {
       ref.read(safetyAlarmHapticsProvider).start();
     }
-    _player ??= (playerFactory ?? AudioplayersAlarmPlayer.new)();
+    final player = _player ??=
+        (playerFactory ?? AudioplayersAlarmPlayer.new)();
+    final tone = safetyAlarmTones[state.tone] ?? safetyAlarmTones['siren']!;
     unawaited(
-      _player!
-          .playLoop(safetyAlarmTones[state.tone] ?? safetyAlarmTones['siren']!)
-          .catchError((Object e) => debugPrint('safety alarm play failed: $e')),
+      ref
+          .read(alarmSoundProblemProvider.notifier)
+          .ring(() => player.playLoop(tone)),
     );
   }
 

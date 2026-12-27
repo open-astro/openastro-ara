@@ -2,8 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/l10n.dart';
+import '../state/alarm/alarm_sound_state.dart';
 import '../state/alarm/safety_alarm_state.dart';
 import '../theme/ara_colors.dart';
+import '../theme/ara_metrics.dart';
+import 'alarm_sound_text.dart';
 import 'emergency_stop_button.dart'
     show EmergencyStopButton, emergencyStopInFlightProvider;
 import 'keyboard_keeper.dart';
@@ -144,8 +147,15 @@ class FullSafetyAlarm extends ConsumerWidget {
         size: 32,
       ),
       title: Text(context.l10n.safetyAlertTitle),
-      content: Text(
-        alarm.reason.isEmpty ? context.l10n.safetyUnsafe : alarm.reason,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AraSpace.s12,
+        children: [
+          Text(alarm.reason.isEmpty ? context.l10n.safetyUnsafe : alarm.reason),
+          if (ref.watch(alarmSoundProblemProvider) case final silent?)
+            Text(alarmSoundText(context.l10n, silent)),
+        ],
       ),
       actions: [
         // The tall one: the status bar's is too thin to hold at 3 a.m., and it

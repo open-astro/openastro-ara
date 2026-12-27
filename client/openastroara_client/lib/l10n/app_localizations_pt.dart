@@ -7963,6 +7963,19 @@ class AppLocalizationsPt extends AppLocalizations {
       'This phone sounds and vibrates until you silence the alarm.';
 
   @override
+  String alarmSoundNoPlugins(String plugins) {
+    return 'No alarm sound. Install GStreamer\'s $plugins plugins on this computer.';
+  }
+
+  @override
+  String get alarmSoundNoOutput =>
+      'No alarm sound. This computer has no speaker or other sound output.';
+
+  @override
+  String get alarmSoundFailed =>
+      'No alarm sound. This device could not play it.';
+
+  @override
   String get safetyAlarmEmergencyAbort => 'Emergency Abort';
 
   @override
@@ -22705,6 +22718,19 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get safetyAlarmPhoneNote =>
       'Este celular toca e vibra até você silenciar o alarme.';
+
+  @override
+  String alarmSoundNoPlugins(String plugins) {
+    return 'Sem som de alarme. Instale os plugins $plugins do GStreamer neste computador.';
+  }
+
+  @override
+  String get alarmSoundNoOutput =>
+      'Sem som de alarme. Este computador não tem alto-falante nem outra saída de som.';
+
+  @override
+  String get alarmSoundFailed =>
+      'Sem som de alarme. Este aparelho não conseguiu tocar.';
 
   @override
   String get safetyAlarmEmergencyAbort => 'Abortar em emergência';

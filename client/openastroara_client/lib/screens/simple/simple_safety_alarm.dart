@@ -5,11 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/simple_monitor_state.dart' show monitorShowingProvider;
+import '../../state/alarm/alarm_sound_state.dart';
 import '../../state/alarm/safety_alarm_state.dart';
 import '../../state/settings/notifications_settings_state.dart';
 import '../../state/simple_messages_state.dart';
 import '../../state/simple_mode_state.dart';
 import '../../theme/ara_colors.dart';
+import '../../widgets/alarm_sound_text.dart';
 import '../../widgets/emergency_stop_button.dart' show EmergencyStopButton;
 import '../../widgets/safety_alarm.dart';
 import '../../widgets/shutdown_window.dart';
@@ -272,9 +274,12 @@ class _SimpleAlarmFace extends ConsumerWidget {
             ),
             Text(
               // Pending: the silent delay (or the tone is muted).
-              alarm.ringing
-                  ? context.l10n.safetyRinging
-                  : context.l10n.safetySilenceBefore,
+              switch (ref.watch(alarmSoundProblemProvider)) {
+                final silent? => alarmSoundText(context.l10n, silent),
+                null when alarm.ringing => context.l10n.safetyRinging,
+                null => context.l10n.safetySilenceBefore,
+              },
+              textAlign: TextAlign.center,
               style: kSimpleText.copyWith(
                 color: AraColors.textSecondary,
               ),

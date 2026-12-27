@@ -9394,6 +9394,19 @@
   "@safetyAlarmPhoneNote": {
     "description": "Safety alarm on a phone: says the alarm uses sound and vibration"
   },
+  "alarmSoundNoPlugins": "No alarm sound. Install GStreamer's {plugins} plugins on this computer.",
+  "@alarmSoundNoPlugins": {
+    "description": "On an alarm, and on the page with the alarm tone, on Linux: why the alarm is silent. plugins is base or good, as in the package name gst-plugins-base",
+    "placeholders": {"plugins": {"type": "String"}}
+  },
+  "alarmSoundNoOutput": "No alarm sound. This computer has no speaker or other sound output.",
+  "@alarmSoundNoOutput": {
+    "description": "Same place as alarmSoundNoPlugins: nothing to play the sound on"
+  },
+  "alarmSoundFailed": "No alarm sound. This device could not play it.",
+  "@alarmSoundFailed": {
+    "description": "Same place as alarmSoundNoPlugins, on any device: any other error of the player"
+  },
   "safetyAlarmEmergencyAbort": "Emergency Abort",
   "@safetyAlarmEmergencyAbort": {
     "description": "Safety alarm on a phone: the hold-to-confirm abort button, same hold and fill as STOP"

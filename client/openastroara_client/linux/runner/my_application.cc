@@ -2,6 +2,7 @@
 
 #include <flutter_linux/flutter_linux.h>
 
+#include "alarm_sound.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "planetarium_overlay.h"
 
@@ -146,6 +147,8 @@ static void my_application_activate(GApplication* application) {
   planetarium_overlay_register(
       overlay, view,
       fl_engine_get_binary_messenger(fl_view_get_engine(view)));
+
+  alarm_sound_register(fl_engine_get_binary_messenger(fl_view_get_engine(view)));
 
   // Wire the launchpad/workstation window-mode channel. The channel ref is
   // deliberately leaked for the window's lifetime (same as the app runs).

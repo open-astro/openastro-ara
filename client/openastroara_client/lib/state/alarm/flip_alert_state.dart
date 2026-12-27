@@ -12,6 +12,7 @@ import '../sequencer/sequence_list_state.dart';
 import '../settings/notifications_settings_state.dart';
 import '../simple_mode_state.dart' show companionModeProvider;
 import '../ws/ws_providers.dart';
+import 'alarm_sound_state.dart';
 import 'safety_alarm_state.dart';
 
 /// How far the flip alert has got.
@@ -409,7 +410,12 @@ class FlipAlertNotifier extends Notifier<FlipAlert?> {
     // §41.1 — a phone also vibrates; desktops only ring.
     if (ref.read(companionModeProvider)) _haptics.start();
     final tone = safetyAlarmTones[ref.read(safetyAlarmProvider).tone];
-    _play((player) => player.playLoop(tone ?? safetyAlarmTones['siren']!));
+    final sound = ref.read(alarmSoundProblemProvider.notifier);
+    _play(
+      (player) => sound.ring(
+        () => player.playLoop(tone ?? safetyAlarmTones['siren']!),
+      ),
+    );
   }
 
   /// One command after the other, so a stop never lands before its start.

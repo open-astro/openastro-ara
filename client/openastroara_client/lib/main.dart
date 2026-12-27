@@ -56,13 +56,16 @@ Future<void> main(List<String> args) async {
 }
 
 /// What the app starts with. [args] are the command line's, which the
-/// desktop runners pass on; the one there is counts in the smoke
+/// desktop runners pass on; the two there are count in the smoke
 /// build alone ([kSmokeBuild]). In every other build the check is a constant
 /// `false`, so the compiler leaves it and [SmokePlanning] out.
 @visibleForTesting
 Widget rootFor(List<String> args, ClientErrorLog errorLog) =>
     kSmokeBuild && args.contains('--smoke-planning')
-    ? SmokePlanning(errorLog: errorLog)
+    ? SmokePlanning(
+        errorLog: errorLog,
+        alarm: args.contains('--smoke-alarm'),
+      )
     : ProviderScope(
         overrides: [clientErrorLogProvider.overrideWithValue(errorLog)],
         child: const OpenAstroAraApp(),
