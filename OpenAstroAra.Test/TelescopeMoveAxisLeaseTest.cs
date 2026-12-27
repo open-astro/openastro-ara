@@ -977,18 +977,19 @@ namespace OpenAstroAra.Test {
                     sentAgain = watch.Elapsed;
                     await svc.MoveAxisAsync(0, 0, null, CancellationToken.None);
                 }
-                // Not the line of the first command, whose own read-back the slow answer held up.
+                // Not a line where the other half was the slow one: a poll or the first command's read-back held it up.
                 line = log.Messages.LastOrDefault(m => m.Contains("MoveAxis on axis 0 at 0°/s was slow", StringComparison.Ordinal)
-                    && (!driverHangs || !m.Contains("took it in 0.0", StringComparison.Ordinal)));
+                    && Seconds(m, driverHangs ? 1 : 2) > Seconds(m, driverHangs ? 2 : 1));
             }
             Volatile.Write(ref slow, false);
 
-            Assert.That(line, Is.Not.Null, "no line about the slow command");
-            var took = System.Text.RegularExpressions.Regex.Match(line!, @"driver took it in (\d+\.\d+) s, the read-back took (\d+\.\d+) s");
-            Assert.That(took.Success, Is.True, line);
-            double Seconds(int group) => double.Parse(took.Groups[group].Value, System.Globalization.CultureInfo.InvariantCulture);
-            Assert.That(Seconds(driverHangs ? 1 : 2), Is.GreaterThanOrEqualTo(0.55), line);
-            Assert.That(Seconds(driverHangs ? 2 : 1), Is.LessThan(Seconds(driverHangs ? 1 : 2)), line);
+            Assert.That(line, Is.Not.Null, "no line says that the half that hung was the slow one: " + string.Join(" | ", log.Messages));
+            Assert.That(Seconds(line!, driverHangs ? 1 : 2), Is.GreaterThanOrEqualTo(0.55), line);
+
+            static double Seconds(string message, int half) {
+                var took = System.Text.RegularExpressions.Regex.Match(message, @"driver took it in (\d+\.\d+) s, the read-back took (\d+\.\d+) s");
+                return took.Success ? double.Parse(took.Groups[half].Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
+            }
         }
 
         private sealed class CapturingWarnings : Microsoft.Extensions.Logging.ILogger<TelescopeService> {
