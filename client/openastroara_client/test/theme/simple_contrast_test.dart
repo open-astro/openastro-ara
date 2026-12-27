@@ -1,9 +1,9 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
-import 'package:material_ui/material_ui.dart' show FilterChip, InkWell, MaterialApp, Scaffold, TargetPlatform, Text, ThemeData, VisualDensity;
+import 'package:material_ui/material_ui.dart' show ButtonStyle, FilterChip, InkWell, MaterialApp, Scaffold, TargetPlatform, Text, ThemeData, VisualDensity;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openastroara/screens/simple/simple_shell.dart' show kSimpleGoStyle, simpleTheme;
+import 'package:openastroara/screens/simple/simple_shell.dart' show simpleTheme;
 import 'package:openastroara/theme/ara_colors.dart';
 
 /// [fg] over [bg], WCAG ratio.
@@ -48,11 +48,25 @@ void main() {
     expect(_contrast(AraColors.selectionFg, AraColors.selectionBg), greaterThanOrEqualTo(4.5));
   });
 
-  test('the green go buttons (Start Preflight, Done, Create and start) read at 4.5:1', () {
-    final fg = kSimpleGoStyle.foregroundColor!.resolve({})!;
-    final bg = kSimpleGoStyle.backgroundColor!.resolve({})!;
-    expect(bg, AraColors.accentConnected);
-    expect(_contrast(fg, bg), greaterThanOrEqualTo(4.5));
+  group('the main button (blue) and the others (grey)', () {
+    final theme = simpleTheme(ThemeData.dark());
+    final main = theme.filledButtonTheme.style!;
+    final quiet = theme.outlinedButtonTheme.style!;
+    Color fill(ButtonStyle s) => s.backgroundColor!.resolve({})!;
+
+    test('read at 4.5:1, and only the main one is blue', () {
+      expect(fill(main), AraColors.selectionBg);
+      expect(fill(quiet), AraColors.bgInput);
+      for (final s in [main, quiet]) {
+        expect(_contrast(s.foregroundColor!.resolve({})!, fill(s)), greaterThanOrEqualTo(4.5));
+      }
+    });
+
+    test('are told apart in Night mode, where only brightness is left', () {
+      // The weights of kNightColorFilter.
+      double night(Color c) => 0.30 * c.r + 0.59 * c.g + 0.11 * c.b;
+      expect(night(fill(main)), greaterThan(1.8 * night(fill(quiet))));
+    });
   });
 
   test('on desktop Simple Mode keeps standard density, so buttons stay 44 px', () {

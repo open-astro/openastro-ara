@@ -756,6 +756,10 @@
       "minutes": {"type": "int"}
     }
   },
+  "deviceOpenDomeAfterSafe": "When it is safe again, open the dome and press Resume",
+  "@deviceOpenDomeAfterSafe": {
+    "description": "Safety monitor window while unsafe, on a rig with a dome: Ara closed the dome and never opens it"
+  },
   "deviceStaysPaused": "Stays paused until you resume",
   "@deviceStaysPaused": {
     "description": "Safety monitor window while unsafe: the safety policy does not resume the plan by itself"
@@ -2670,7 +2674,7 @@
   },
   "shellChangeRig": "Change rig",
   "@shellChangeRig": {
-    "description": "Simple Mode Settings › Rig: screen reader label of the Change button beside the rig name"
+    "description": "Simple Mode Settings › Rig: screen reader label of the row that shows the rig and changes it"
   },
   "shellProfile": "Profile",
   "@shellProfile": {
@@ -2678,7 +2682,7 @@
   },
   "shellChangeProfile": "Change profile",
   "@shellChangeProfile": {
-    "description": "Simple Mode Settings › Rig: screen reader label of the Change button beside the profile"
+    "description": "Simple Mode Settings › Rig: screen reader label of the row that shows the profile and changes it"
   },
   "shellPlanRunning": "A plan is running. It keeps running on the rig; pick this profile again to come back to it.",
   "@shellPlanRunning": {
@@ -3239,19 +3243,6 @@
   "planStartsAt": "Starts at {time}",
   "@planStartsAt": {
     "description": "Plan sheet: the run starts at a picked time (HH:MM)",
-    "placeholders": {
-      "time": {
-        "type": "String"
-      }
-    }
-  },
-  "planStartNowInstead": "Start now instead",
-  "@planStartNowInstead": {
-    "description": "Plan sheet button: don't wait, start right away"
-  },
-  "planWaitForDark": "Wait for dark ({time})",
-  "@planWaitForDark": {
-    "description": "Plan sheet button: wait for dark to start (HH:MM)",
     "placeholders": {
       "time": {
         "type": "String"
@@ -5298,15 +5289,15 @@
   },
   "preflightNextFocus": "Next: Focus",
   "@preflightNextFocus": {
-    "description": "Preflight plan step: green button, on to focusing"
+    "description": "Preflight plan step: main button, on to focusing"
   },
   "preflightNextPolarAlign": "Next: Polar align",
   "@preflightNextPolarAlign": {
-    "description": "Preflight plan step: green button, on to polar alignment"
+    "description": "Preflight plan step: main button, on to polar alignment"
   },
   "preflightStartImaging": "Start imaging",
   "@preflightStartImaging": {
-    "description": "Preflight plan step: green button when focus and polar alignment are done already"
+    "description": "Preflight plan step: main button when focus and polar alignment are done already"
   },
   "preflightImagingStartsAfter": "Imaging starts after focus and polar alignment.",
   "@preflightImagingStartsAfter": {
@@ -5314,7 +5305,7 @@
   },
   "preflightDoneStartImaging": "Done · Start imaging",
   "@preflightDoneStartImaging": {
-    "description": "Preflight: the last setup step's green Done, which starts imaging"
+    "description": "Preflight: the last setup step's Done, which starts imaging"
   },
   "shellGuideFocalLength": "Guide scope focal length",
   "shellGuidePixelSize": "Guide camera pixel size",
@@ -10573,7 +10564,7 @@
   "@wizardReviewRowUnsafe": {
     "description": "Wizard step 5 (review): row label: what Ara does when the weather or safety monitor says unsafe"
   },
-  "wizardReviewUnsafePause": "Pause the plan and park",
+  "wizardReviewUnsafePause": "Pause the plan, park and close the dome",
   "@wizardReviewUnsafePause": {
     "description": "Wizard step 5 (review): row value"
   },
@@ -10593,7 +10584,7 @@
   "@wizardReviewRowSafeAgain": {
     "description": "Wizard step 5 (review): row label"
   },
-  "wizardReviewResumeAfter": "Carry on after {minutes} min",
+  "wizardReviewResumeAfter": "Carry on after {minutes} min; with a dome, only if it is open",
   "@wizardReviewResumeAfter": {
     "description": "Wizard step 5 (review): row value",
     "placeholders": {
@@ -11617,7 +11608,7 @@
   },
   "polarAlignerResume": "Resume",
   "@polarAlignerResume": {
-    "description": "Polar Aligner block: green button that corrects with the motors again after a stop"
+    "description": "Polar Aligner block: main button that corrects with the motors again after a stop"
   },
   "polarAlignerLinkLostCaption": "Resume once it answers again. Home comes back then.",
   "@polarAlignerLinkLostCaption": {
@@ -12236,6 +12227,15 @@
   },
   "refusalBahtinovFocusActive": "The Bahtinov readout is running. Finish it and take the mask off, then try again.",
   "@refusalBahtinovFocusActive": {"description": "Refusal (bahtinov-focus-active): a plan, autofocus or a second readout was started while the Bahtinov mask readout runs, so the mask is still on the telescope"},
+  "refusalDomeNotOpen": "{dome, select, closed{The dome is closed. Open it, then press Resume.} not_seen{Ara cannot see whether the dome is open. Open it fully and connect it again, then press Resume.} still_unsafe{It is still unsafe. When it is safe again, open the dome and press Resume.} other{The dome is not fully open. Open it fully, then press Resume.}}",
+  "@refusalDomeNotOpen": {
+    "description": "Refusal (dome-not-open): Resume of a plan that bad weather paused, while the dome does not read fully open; dome is what the rig reads, or still_unsafe while the weather is still bad",
+    "placeholders": {"dome": {"type": "String"}}
+  },
+  "safetyAutoResumeDomeHint": "With a dome, the plan goes on by itself only if the dome reads fully open. Ara never opens it: open it yourself, then press Resume.",
+  "@safetyAutoResumeDomeHint": {
+    "description": "Settings, Unattended running: under Auto-resume when safe"
+  },
   "refusalNoTargetInHand": "The plan is not on a target right now, so there is none to skip.",
   "@refusalNoTargetInHand": {"description": "Refusal (no-target-in-hand): Skip this target was pressed while the plan is in its start or end steps, between two targets, or not running"},
   "refusalFrameCatalogUnavailable": "Ara on your rig cannot add frames to its library right now. Restart Ara on your rig, then try again.",
@@ -13186,10 +13186,6 @@
   "searchWordsSettingsAll": "advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats software updates versions",
   "@searchWordsSettingsAll": {
     "description": "Simple Mode search panel: never shown: space-separated lower-case words that also find All settings; translate as search words people might type"
-  },
-  "deviceClearanceLimitChange": "Change the clearance limit",
-  "@deviceClearanceLimitChange": {
-    "description": "Simple Mode Mount window: what a screen reader hears for the Change button beside the clearance limit; it opens the page with the limit"
   },
   "searchWordsSwitchLook": "standard full ui advanced simple mode design layout",
   "@searchWordsSwitchLook": {

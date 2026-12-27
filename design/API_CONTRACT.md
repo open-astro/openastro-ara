@@ -3343,6 +3343,30 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 ---
 
+## 2026-12-26 — #1901 Bad weather closes the dome; Resume behind a dome that is not open answers `dome-not-open`
+
+**Endpoint(s) or area:** the 409 of `POST /api/v1/sequences/{id}/resume`; the `RefusalReason` schema; `safety_policies.on_unsafe` = `pause_and_park`; the notices with the condition `unsafe`. No new route and no new field.
+
+**Decision:**
+- With `pause_and_park` and a connected dome with a shutter, the daemon closes the shutter after the mount reads parked. The first unsafe notice does not wait for it. A second notice says that the dome closed, that it stayed open because the mount is not known to be parked, or that it did not close. The last two are `critical`.
+- The daemon never opens the shutter. When it is safe again and the dome does not read fully open, the run stays `paused`, the mount does not move, and a notice asks the person to open the dome and press Resume. When the dome reads fully open, `auto_resume_when_safe` works as before.
+- Resume of a run that the bad weather paused answers 409 `dome-not-open` while the dome does not read fully open, and nothing moves. `dome` is what it reads: `closed`, `not_fully_open` or `not_seen` (no contact). While the conditions still read unsafe, `dome` is `still_unsafe`: nobody opens the dome yet. An app takes a value it does not know as `not_fully_open`.
+- When the dome reads fully open, Resume of such a run answers 202 as before. The daemon then unparks the mount, turns tracking on, centers the target again and lets the run go on. If that fails, the run is `paused_awaiting_user` with the reason.
+- A run that the weather did not pause does not change. A rig without a dome, or with a dome without a shutter, changes only in the points about the sources below. So do `park_only` and `abort_and_park`, which send none of the notices about a source: no plan waits for it.
+- A weather sensor that read over its limit and then gives no reading keeps the conditions unsafe, until it reads within its limit or the person disconnects the station. A safety monitor that read unsafe and is then lost does the same, until it reads safe or the person disconnects it. A notice names what to disconnect.
+- When the person takes away the last source that read unsafe (they disconnect it, or switch the weather limits off) and no other source gives a reading, `safety.safe` is sent so that the alarm ends, and a notice says that nothing watches the weather. The daemon then resumes nothing by itself, with or without a dome. The person's Resume unparks the mount and goes on. A source that comes back and reads unsafe starts a new reaction.
+- A weather station that gives none of the numbers with a limit counts as no reading, not as safe.
+
+**Reasoning:** the app promised to close the dome and the daemon did not. A roof that closes on a mount that is up breaks it, so only a mount that reads parked counts. Only a person can see that it is right to open, so the daemon does not open.
+
+**Compatibility:** an app from before this change shows `detail`, which says the same in English.
+
+**Spec ref:** `Services/SafetyReactionService.Dome.cs`, `Services/SafetyReactionService.Sensors.cs`, `Services/SequencerService.WeatherResume.cs`, `Contracts/Refusals/RefusalCatalog.cs` (`DomeNotOpen`); client `lib/util/friendly_error.dart`. Tests `SafetyReactionDomeTest`, `DomeInBadWeatherEndToEndTest`.
+
+**Related:** #1901, #1689, ADR 0011, ADR 0022, ADR 0025
+
+---
+
 ## 2026-12-26 — End Night: the warm-up ends early only when the sensor stands still
 
 **Endpoint(s) or area:** when the step `warm_cooler` of End Night, and the warm-up of the unattended shutdown (§58.12), end sooner. No route and no field changes. This corrects the third point of the entry of 2026-12-25 (#1901).

@@ -883,12 +883,13 @@ class PhonePick extends StatelessWidget {
             child: PhoneRow(
               label: label,
               sub: sub,
+              picked: on,
               trailing: Padding(
                 padding: const EdgeInsets.only(right: AraSpace.s8),
                 child: Icon(
                   Icons.check,
                   size: 20,
-                  color: on ? AraColors.linkText : Colors.transparent,
+                  color: on ? AraColors.selectionFg : Colors.transparent,
                 ),
               ),
             ),

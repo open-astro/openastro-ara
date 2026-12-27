@@ -580,6 +580,10 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get deviceOpenDomeAfterSafe =>
+      'When it is safe again, open the dome and press Resume';
+
+  @override
   String get deviceStaysPaused => 'Stays paused until you resume';
 
   @override
@@ -2657,14 +2661,6 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String planStartsAt(String time) {
     return 'Starts at $time';
-  }
-
-  @override
-  String get planStartNowInstead => 'Start now instead';
-
-  @override
-  String planWaitForDark(String time) {
-    return 'Wait for dark ($time)';
   }
 
   @override
@@ -8810,7 +8806,8 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wizardReviewRowUnsafe => 'When it turns unsafe';
 
   @override
-  String get wizardReviewUnsafePause => 'Pause the plan and park';
+  String get wizardReviewUnsafePause =>
+      'Pause the plan, park and close the dome';
 
   @override
   String get wizardReviewUnsafePark => 'Park; the plan carries on';
@@ -8826,7 +8823,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String wizardReviewResumeAfter(int minutes) {
-    return 'Carry on after $minutes min';
+    return 'Carry on after $minutes min; with a dome, only if it is open';
   }
 
   @override
@@ -10190,6 +10187,21 @@ class AppLocalizationsPt extends AppLocalizations {
       'The Bahtinov readout is running. Finish it and take the mask off, then try again.';
 
   @override
+  String refusalDomeNotOpen(String dome) {
+    String _temp0 = intl.Intl.selectLogic(dome, {
+      'closed': 'The dome is closed. Open it, then press Resume.',
+      'not_seen': 'Ara cannot see whether the dome is open. Open it fully and connect it again, then press Resume.',
+      'still_unsafe': 'It is still unsafe. When it is safe again, open the dome and press Resume.',
+      'other': 'The dome is not fully open. Open it fully, then press Resume.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get safetyAutoResumeDomeHint =>
+      'With a dome, the plan goes on by itself only if the dome reads fully open. Ara never opens it: open it yourself, then press Resume.';
+
+  @override
   String get refusalNoTargetInHand =>
       'The plan is not on a target right now, so there is none to skip.';
 
@@ -11350,9 +11362,6 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get searchWordsSettingsAll =>
       'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats software updates versions';
-
-  @override
-  String get deviceClearanceLimitChange => 'Change the clearance limit';
 
   @override
   String get searchWordsSwitchLook =>
@@ -15229,6 +15238,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
+  String get deviceOpenDomeAfterSafe =>
+      'Quando voltar a ser seguro, abra a cúpula e toque em Retomar';
+
+  @override
   String get deviceStaysPaused => 'Fica pausado até você retomar';
 
   @override
@@ -17328,14 +17341,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String planStartsAt(String time) {
     return 'Começa às $time';
-  }
-
-  @override
-  String get planStartNowInstead => 'Começar agora';
-
-  @override
-  String planWaitForDark(String time) {
-    return 'Esperar escurecer ($time)';
   }
 
   @override
@@ -23549,7 +23554,8 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wizardReviewRowUnsafe => 'Quando ficar inseguro';
 
   @override
-  String get wizardReviewUnsafePause => 'Pausar o plano e estacionar';
+  String get wizardReviewUnsafePause =>
+      'Pausar o plano, estacionar e fechar a cúpula';
 
   @override
   String get wizardReviewUnsafePark => 'Estacionar; o plano continua';
@@ -23565,7 +23571,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String wizardReviewResumeAfter(int minutes) {
-    return 'Continuar após $minutes min';
+    return 'Continuar após $minutes min; com cúpula, só se ela estiver aberta';
   }
 
   @override
@@ -24938,6 +24944,21 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'A leitura de Bahtinov está em andamento. Conclua-a, tire a máscara e tente de novo.';
 
   @override
+  String refusalDomeNotOpen(String dome) {
+    String _temp0 = intl.Intl.selectLogic(dome, {
+      'closed': 'A cúpula está fechada. Abra-a e toque em Retomar.',
+      'not_seen': 'O Ara não consegue ver se a cúpula está aberta. Abra-a por completo, conecte-a de novo e toque em Retomar.',
+      'still_unsafe': 'Ainda está inseguro. Quando ficar seguro de novo, abra a cúpula e toque em Retomar.',
+      'other': 'A cúpula não está totalmente aberta. Abra-a por completo e toque em Retomar.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get safetyAutoResumeDomeHint =>
+      'Com cúpula, o plano só continua sozinho se a cúpula estiver totalmente aberta. O Ara nunca a abre: abra-a você e toque em Retomar.';
+
+  @override
   String get refusalNoTargetInHand =>
       'O plano não está em um alvo agora, então não há nenhum para pular.';
 
@@ -26117,9 +26138,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get searchWordsSettingsAll =>
       'avançado segurança inseguro limites clima tempo sem vigilância folga notificações alertas alarme som push plate solving autofoco foco polar nomes filtros arquivos calibração cúpula backup servidor reiniciar log estatísticas configurações software atualizações versões';
-
-  @override
-  String get deviceClearanceLimitChange => 'Alterar o limite de folga';
 
   @override
   String get searchWordsSwitchLook =>

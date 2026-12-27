@@ -587,7 +587,7 @@ void main() {
   );
 
   testWidgets(
-    'Autofocus is green to start; while it runs the button is red, reads Cancel autofocus, and has no stop square',
+    'Autofocus is blue to start; while it runs the button is red, reads Cancel autofocus, and has no stop square',
     (tester) async {
       await _pump(tester, _wire());
       Color fill() => tester
@@ -600,7 +600,7 @@ void main() {
                 .first,
           )
           .color!;
-      expect(fill(), AraColors.accentConnected);
+      expect(fill(), AraColors.selectionBg);
       _live.running();
       await tester.pump();
       expect(

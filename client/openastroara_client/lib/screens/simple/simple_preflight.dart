@@ -74,9 +74,9 @@ class SimplePreflightStrip extends ConsumerWidget {
                 onPressed: pilot.back,
                 icon: const Icon(Icons.chevron_left),
               ),
-            TextButton(
+            OutlinedButton(
               key: const Key('preflight-skip'),
-              style: TextButton.styleFrom(
+              style: OutlinedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: AraSpace.s8),
                 minimumSize: const Size(48, 48),
               ),

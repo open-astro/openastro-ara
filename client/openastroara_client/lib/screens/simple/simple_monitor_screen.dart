@@ -10,6 +10,7 @@ import '../../models/guider_status.dart' show guideCameraLostWhy;
 import '../../services/monitor_device_service.dart';
 import '../../state/night_mode_state.dart';
 import '../../state/simple_messages_state.dart';
+import '../../state/simple_mode_state.dart';
 import '../../state/simple_monitor_state.dart';
 import '../../state/simple_run_state.dart';
 import '../../state/sequencer/sequence_list_state.dart'
@@ -597,15 +598,26 @@ class _Battery extends StatelessWidget {
 /// enlarged one; a long press opens [window]'s window (#2014).
 class _Ctl {
   const _Ctl({
+    required this.simple,
     required this.big,
     required this.onTap,
     required this.onOpen,
     required this.window,
   });
 
+  /// Simple has the cards that it has sideways, without a hairline.
+  final bool simple;
   final bool big;
   final VoidCallback onTap;
   final VoidCallback onOpen;
+
+  Color get fill => simple ? AraColors.bgPanel : AraColors.tileFill;
+
+  /// The outline of a tile in the colour of its state.
+  BorderSide side(Color color, double width) =>
+      simple && color == AraColors.border
+      ? BorderSide.none
+      : BorderSide(color: color, width: width);
 
   /// The window's name, for a screen reader's "Open ..." action.
   final String window;
@@ -615,7 +627,7 @@ class _Ctl {
 /// flexible left columns and two fixed right ones, Safety a strip over them.
 /// Without it, four equal columns. A tile for gear the rig lacks is not
 /// built and the grid reflows (#1875); on a phone, one column.
-class _Grid extends StatelessWidget {
+class _Grid extends ConsumerWidget {
   const _Grid({
     required this.s,
     required this.onOpen,
@@ -631,9 +643,11 @@ class _Grid extends StatelessWidget {
   final ValueChanged<String?> onBig;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    final simple = ref.watch(simpleModeActiveProvider);
     _Ctl ctl(String id, MonitorDestination to, String window) => _Ctl(
+      simple: simple,
       big: big == id,
       onTap: () => onBig(big == id ? null : id),
       onOpen: () => onOpen(to),
@@ -657,6 +671,7 @@ class _Grid extends StatelessWidget {
         'safety': _SafetyTile(
           s: s,
           ctl: _Ctl(
+            simple: simple,
             big: false,
             onTap: () => onOpen(MonitorDestination.safety),
             onOpen: () => onOpen(MonitorDestination.safety),
@@ -1006,10 +1021,10 @@ class _Tile extends StatelessWidget {
       },
       child: Material(
         key: Key('simple-monitor-$tileKey'),
-        color: AraColors.tileFill,
+        color: ctl.fill,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AraRadius.simplePanel),
-          side: BorderSide(color: outline, width: outline == AraColors.border ? 1 : 1.5),
+          side: ctl.side(outline, outline == AraColors.border ? 1 : 1.5),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -1735,16 +1750,16 @@ class _SafetyTile extends StatelessWidget {
       onTap: ctl.onTap,
       child: Material(
         key: const Key('simple-monitor-safety'),
-        color: AraColors.tileFill,
+        color: ctl.fill,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AraRadius.simplePanel),
-          side: BorderSide(
-            color: switch (safety.status) {
+          side: ctl.side(
+            switch (safety.status) {
               MonitorStatus.warning => AraColors.accentWarning,
               MonitorStatus.fault => AraColors.accentError,
               _ => AraColors.border,
             },
-            width: safety.status == MonitorStatus.normal ? 1 : 1.5,
+            safety.status == MonitorStatus.normal ? 1 : 1.5,
           ),
         ),
         clipBehavior: Clip.antiAlias,

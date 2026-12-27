@@ -43,7 +43,7 @@ import 'simple_guide_panel.dart'
     show SimpleToolRow, SimpleToolStatus;
 import 'simple_device_windows.dart' show simpleCelsius, simpleSigned;
 import 'simple_shell.dart'
-    show SimpleSegments, kSimpleGoStyle, simpleStackText;
+    show SimpleSegments, simpleStackText;
 import '../../util/friendly_error.dart';
 import 'sideways_routine.dart';
 
@@ -525,9 +525,24 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
     // Auto or Manual, whichever focused.
     final sideways = PhoneLook.sidewaysOf(context);
     final focused = ref.watch(nightFocusStateProvider) == SetupStepState.done;
+    // What a tool still asks for comes before it: Done is a quiet button then.
+    final results = offsets.isRunning ? null : offsets.calibration;
+    final doneIsQuiet =
+        scope == SimpleFocusScope.main &&
+        (askMask ||
+            (offsetsPicked
+                ? results != null && _offsetsToSave(results)
+                : method == MainFocusMethod.bahtinov &&
+                      bahtinov.status.hasMeasurement &&
+                      !bahtinov.finished));
     Widget done() => FilledButton(
       key: const Key('simple-focus-preflight-done'),
-      style: sideways ? RoutineBody.mainStyle : kSimpleGoStyle,
+      style: switch ((sideways, doneIsQuiet)) {
+        (true, true) => RoutineBody.quietStyle,
+        (true, false) => RoutineBody.mainStyle,
+        (false, true) => PhoneFoot.quietColors,
+        (false, false) => null,
+      },
       onPressed: ref.read(simplePreflightProvider.notifier).next,
       child: Text(l10n.preflightDoneStartImaging),
     );
@@ -760,10 +775,13 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
             trailing: const SimpleFocusScopePicker(expand: false),
           )
         : null;
-    // In few words, as the shutter beside it has none.
+    // In few words, as the shutter beside it has none. Once it has focused in
+    // Preflight, Done is the main button.
     final start = FilledButton(
       key: const Key('simple-focus-go'),
-      style: action.running ? RoutineBody.quietStyle : RoutineBody.mainStyle,
+      style: action.running || preflightDone != null
+          ? RoutineBody.quietStyle
+          : RoutineBody.mainStyle,
       onPressed: action.onPressed,
       child: Semantics(
         label: action.label,
@@ -1204,7 +1222,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
                 ),
               ),
               if (_offsetsToSave(cal))
-                Expanded(child: _saveOffsets(l10n, live, kSimpleGoStyle)),
+                Expanded(child: _saveOffsets(l10n, live)),
             ],
           ),
       ];
@@ -1284,9 +1302,9 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
 
   Widget _saveOffsets(
     AppLocalizations l10n,
-    FilterOffsetLive live,
-    ButtonStyle style,
-  ) => FilledButton(
+    FilterOffsetLive live, [
+    ButtonStyle? style,
+  ]) => FilledButton(
     key: const Key('simple-offsets-save'),
     style: style,
     onPressed: live.busy
@@ -1393,7 +1411,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
         spacing: AraSpace.s8,
         children: [
           Expanded(child: _maskNotYet(l10n)),
-          Expanded(child: _maskRemoved(l10n, kSimpleGoStyle)),
+          Expanded(child: _maskRemoved(l10n)),
         ],
       ),
   ];
@@ -1406,7 +1424,7 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
         : FilledButton(style: quiet, onPressed: close, child: label);
   }
 
-  Widget _maskRemoved(AppLocalizations l10n, ButtonStyle style) => FilledButton(
+  Widget _maskRemoved(AppLocalizations l10n, [ButtonStyle? style]) => FilledButton(
     style: style,
     onPressed: () async {
       final then = ref.read(simpleMaskQuestionProvider)?.then;
@@ -1539,16 +1557,12 @@ class _SimpleFocusPanelState extends ConsumerState<SimpleFocusPanel> {
         ),
       if (measured && !PhoneLook.sidewaysOf(context))
         PhoneCell(
-          child: _finish(
-            l10n,
-            live,
-            steady?.withinZone == true ? kSimpleGoStyle : null,
-          ),
+          child: _finish(l10n, live),
         ),
     ];
   }
 
-  Widget _finish(AppLocalizations l10n, BahtinovFocusLive live, ButtonStyle? style) =>
+  Widget _finish(AppLocalizations l10n, BahtinovFocusLive live, [ButtonStyle? style]) =>
       FilledButton(
         key: const Key('simple-bahtinov-finish'),
         style: style,
