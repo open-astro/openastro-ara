@@ -148,6 +148,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(night.Frames[0].Ran, Is.EqualTo(1));
             Assert.That(night.Camera.CenteredOn, Has.Count.EqualTo(2), "one solve per look; Resume centers again, as the turn can move the telescope");
+            Assert.That(night.Gate.CameraTurns.Pending, Is.Null, "a later pause of another kind does not ask it again");
         }
 
         [TestCase(35.0)]

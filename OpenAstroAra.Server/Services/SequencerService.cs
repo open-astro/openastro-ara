@@ -425,16 +425,13 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
         }
         var asksForTheCamera = asked.CameraTurn is not null;
-        if (request?.KeepCameraAngle == true && !asksForTheCamera) {
-            throw CameraTurnNotAsked();
-        }
         var leavesTheWeatherPark = AskTheDome(asked, out var settleTheClosing); // #1901 — refuses before anything changes
         try {
-            if (IsPaused(asked.State)) {
-                await StopTheRotationReadoutAsync(id).ConfigureAwait(false);
-            }
             if (request?.KeepCameraAngle == true && !asked.Gate.CameraTurns.KeepAngle()) {
                 throw CameraTurnNotAsked();
+            }
+            if (IsPaused(asked.State)) {
+                await StopTheRotationReadoutAsync(id).ConfigureAwait(false);
             }
             return await ResumeRunAsync(id, leavesTheWeatherPark, asksForTheCamera, request, idempotencyKey).ConfigureAwait(false);
         } finally {
