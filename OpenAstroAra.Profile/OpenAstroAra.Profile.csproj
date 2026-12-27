@@ -30,24 +30,6 @@
       <PackagePath>\</PackagePath>
     </None>
   </ItemGroup>
-  <ItemGroup>
-    <Service Include="{508349B6-6B84-4DF5-91F0-309BEEBAD82D}" />
-  </ItemGroup>
-  <ItemGroup>
-  </ItemGroup>
-  <ItemGroup>
-    <Compile Update="PluginSettingsTemplate.cs">
-      <DesignTime>True</DesignTime>
-      <AutoGen>True</AutoGen>
-      <DependentUpon>PluginSettingsTemplate.tt</DependentUpon>
-    </Compile>
-  </ItemGroup>
-  <ItemGroup>
-    <None Update="PluginSettingsTemplate.tt">
-      <Generator>TextTemplatingFileGenerator</Generator>
-      <LastGenOutput>PluginSettingsTemplate.cs</LastGenOutput>
-    </None>
-  </ItemGroup>
   <PropertyGroup>
     <Description>Profile components of OpenAstro Ara (forked from N.I.N.A.).</Description>
     <Title>$(AssemblyName)</Title>
