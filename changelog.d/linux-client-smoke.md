@@ -1,0 +1,2 @@
+### Added (CI)
+- **CI starts the Linux app and looks at it** (#1202, #1204): each client pull request builds the Linux app a second time with a start that opens Planning over a made-up site, and runs it in a clean `ubuntu:24.04` container with only the runtime packages of `docs/RUNNING.md`, no GPU and no network. The check fails if a library is missing, the app ends by itself, the sky or the app's bars are blank, the log has an overlay or GDK fault, or GStreamer can't make the safety alarm. The release build does not contain that start, and a step proves it.

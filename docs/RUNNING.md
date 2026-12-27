@@ -222,6 +222,21 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   Serial GPS needs the user in `dialout` (Debian, Fedora) or `uucp` (Arch).
   Minimal wlroots desktops (sway, Hyprland) lack a Secret Service and a
   FileChooser portal unless installed.
+
+  CI reads this table (#1202). On each client pull request it installs the
+  Debian/Ubuntu packages, without the optional row and without what `apt` only
+  recommends, in a clean `ubuntu:24.04` container and starts the app there, so
+  a name that is wrong or missing is a red check. How a cell is read is at the
+  top of `scripts/linux-runtime-packages.py`. To run the same on an x86-64
+  computer with Docker:
+
+  ```bash
+  (cd client/openastroara_client && flutter build linux --release --dart-define=ARA_SMOKE=true)
+  scripts/linux-smoke.sh debian ubuntu:24.04 client/openastroara_client/build/linux/x64/release/bundle
+  ```
+
+  That build knows one more argument, `--smoke-planning`, which opens Planning
+  over a made-up site with no rig. An ordinary build does not contain it.
 - **Wayland only** (#1201, #1204): the runner restricts GDK to the Wayland
   backend and exits with "OpenAstro Ara needs a Wayland session" when
   `WAYLAND_DISPLAY` is unset. Run the bundle as is; do not set
@@ -229,7 +244,8 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   are on X11. The runner prints one `planetarium_overlay:` line per
   decision it makes **on stderr** (GLib messages never go to stdout; under
   systemd they land in the journal), so a blank Planning tab is diagnosable
-  from the terminal:
+  from the terminal. CI looks for the first two
+  (`scripts/check-linux-smoke.py`):
   - `planetarium_overlay: Wayland display, using a subsurface` — the
     expected line on Wayland. It appears at launch: the sky page loads under
     the launch screens.

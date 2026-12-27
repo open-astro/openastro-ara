@@ -35,8 +35,9 @@ The two buckets are not symmetrical, on purpose:
           test or build. Root-level FILES are not covered by that argument:
           `.gitattributes` can rewrite the bytes of `client/**` at checkout,
           so an unrecognised root file sets both buckets.
-          `.github/workflows/ci.yml` and SHARED_FIXTURES are the
-          directory-path exceptions.
+          `.github/workflows/ci.yml`, SHARED_FIXTURES and what the Linux
+          smoke of `client-build` reads (its scripts and docs/RUNNING.md,
+          #1202) are the directory-path exceptions.
 """
 
 from __future__ import annotations
@@ -75,13 +76,17 @@ INERT_DIRS = (
     "changelog.d/",
 )
 
-# Files under an INERT_DIRS prefix that a .NET test reads: they run the dotnet
-# jobs and are not docs_only. SequenceV2FieldTableTest compares the checked-in
+# Files under an INERT_DIRS prefix that a job reads: they run that job's bucket
+# and are not docs_only. SequenceV2FieldTableTest compares the checked-in
 # v2 schema with the one the daemon generates from its tables, and the v2
 # tests read the kind and field rows of the spec through SequenceV2Spec (#2025).
-INERT_DIR_BUILD_INPUTS = frozenset(
-    {"docs/specs/sequence-v2.md", "docs/specs/sequence-v2.schema.json"}
-)
+INERT_DIR_BUILD_INPUTS = {
+    "docs/specs/sequence-v2.md": frozenset({"dotnet"}),
+    "docs/specs/sequence-v2.schema.json": frozenset({"dotnet"}),
+    # The Linux smoke in client-build installs the packages its table names
+    # (#1202). Without this a wrong name would first fail somebody else's PR.
+    "docs/RUNNING.md": frozenset({"client"}),
+}
 
 # What the client uploads for its NINA sample files. The client's
 # nina_import_upload_test.dart and the daemon's NinaImportUploadTest are both
@@ -140,6 +145,11 @@ SCRIPT_RULES = {
     # Produces 3rd-party-licenses.txt, which server-build diffs; server-build
     # runs on docs_only regardless, so this is stated, not load-bearing.
     "scripts/generate-3rd-party-licenses.py": frozenset({"dotnet"}),
+    # The Linux smoke in client-build (#1202).
+    "scripts/linux-smoke.sh": frozenset({"client"}),
+    "scripts/linux-smoke-container.sh": frozenset({"client"}),
+    "scripts/linux-runtime-packages.py": frozenset({"client"}),
+    "scripts/check-linux-smoke.py": frozenset({"client"}),
     # Standalone tooling, unit-tested by the Sanity job, read by nothing else.
     "scripts/check-flutter-release.py": NONE,
     # PR-body and decision-record gates: run by pr-body.yml, decision-records.yml,
@@ -217,7 +227,7 @@ def buckets_for(path: str) -> frozenset:
         return SCRIPT_RULES[path]
 
     if path in INERT_DIR_BUILD_INPUTS:
-        return frozenset({"dotnet"})
+        return INERT_DIR_BUILD_INPUTS[path]
     if path.startswith(SHARED_FIXTURES):
         return ALL
 
