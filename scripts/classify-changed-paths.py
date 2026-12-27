@@ -154,6 +154,8 @@ SCRIPT_RULES = {
     "scripts/linux-smoke.sh": frozenset({"client"}),
     "scripts/linux-smoke-container.sh": frozenset({"client"}),
     "scripts/linux-smoke-gbm.c": frozenset({"client"}),
+    "scripts/linux-smoke-close.py": frozenset({"client"}),
+    "scripts/linux-smoke-exit.c": frozenset({"client"}),
     "scripts/linux-runtime-packages.py": frozenset({"client"}),
     "scripts/check-linux-smoke.py": frozenset({"client"}),
     # packaging/client/build.sh in client-build asks it for the version of the packages

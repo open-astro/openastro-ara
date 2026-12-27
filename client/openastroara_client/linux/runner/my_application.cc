@@ -199,8 +199,8 @@ static void my_application_startup(GApplication* application) {
 
 // Implements GApplication::shutdown.
 static void my_application_shutdown(GApplication* application) {
-  // Tear the WebKit view down before the process exits so WebKitWebProcess
-  // is told to quit instead of being orphaned (see planetarium_overlay.cc).
+  // End WebKitWebProcess here: left to exit by itself it crashes on NVIDIA
+  // (see planetarium_overlay.cc).
   planetarium_overlay_shutdown();
 
   G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);

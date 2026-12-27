@@ -9,9 +9,12 @@ says nothing.
 import importlib.util
 import os
 import random
+import socket
 import struct
 import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 import zlib
 from pathlib import Path
@@ -29,6 +32,7 @@ def load(name):
 
 check = load("check-linux-smoke")
 runtime = load("linux-runtime-packages")
+close = load("linux-smoke-close")
 
 WIDTH, HEIGHT = 480, 360
 SKY = (30, 40, 450, 300)
@@ -453,6 +457,116 @@ class AlarmTest(unittest.TestCase):
         client = REPO_ROOT / "client/openastroara_client"
         self.assertIn("\"alarm_sound: GStreamer can't make %s,", (client / "linux/runner/alarm_sound.cc").read_text())
         self.assertIn("args.contains('--smoke-alarm')", (client / "lib/main.dart").read_text())
+
+
+class CloseTest(unittest.TestCase):
+    """linux-smoke-close.py with an app that does as told, and a screen that only listens."""
+
+    # It has a window and a sky, and ends with 0 at a press on the close button or a SIGTERM.
+    APP = """
+        import os, signal, socket, struct, subprocess, sys, time
+        CLOSE = struct.pack("=II", 31, 8 << 16 | 1)
+        def end(*_):
+            {last}
+            sys.exit({code})
+        signal.signal(signal.SIGTERM, end)
+        screen = socket.socket(socket.AF_UNIX)
+        screen.connect(os.environ["WAYLAND_DISPLAY"])
+        name = b"org.openastro.openastroara".ljust(28, b"\\0")
+        screen.sendall(struct.pack("=III", 31, 40 << 16 | 3, 27) + name)
+        time.sleep(0.2)
+        {first}
+        print("{said}", flush=True)
+        if screen.recv(100) == CLOSE:
+            end()
+        sys.exit(9)
+    """
+    SAID = f"{close.UP}\\n** Message: {close.DRAWN}9.6 frames/s"
+
+    def close(self, way="window", patience=20, **app):
+        app = {"first": "", "last": "", "code": 0, "said": self.SAID} | app
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "app.py").write_text(textwrap.dedent(self.APP).format(**app))
+            screen = socket.socket(socket.AF_UNIX)
+            screen.bind(f"{tmp}/real")
+            screen.listen()
+            self.addCleanup(screen.close)
+            before = {k: os.environ.get(k) for k in ("HOME", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY")}
+            os.environ.update(HOME=tmp, XDG_RUNTIME_DIR=tmp, WAYLAND_DISPLAY="real")
+            try:
+                return close.faults(way, root / "log", [sys.executable, str(root / "app.py")], patience, after=2)
+            finally:
+                for name, value in before.items():
+                    os.environ.pop(name) if value is None else os.environ.update({name: value})
+
+    def test_an_app_that_ends_its_web_process_passes(self):
+        for way in ("window", "SIGTERM"):
+            with self.subTest(way=way):
+                self.assertEqual(self.close(way), [])
+
+    def test_a_web_process_that_took_itself_down_fails(self):
+        faults = self.close(last=f"print('{close.ITSELF}', flush=True)")
+        self.assertEqual(faults, ["window: the sky's web process was told to exit, which crashes on NVIDIA"])
+
+    def test_an_app_that_ends_badly_or_takes_the_end_for_a_crash_fails(self):
+        self.assertEqual(self.close("SIGTERM", code=3), ["SIGTERM: the app ended with 3"])
+        marker = "f = os.environ['HOME'] + '/.config/openastroara'; os.makedirs(f); open(f + '/webkit-no-dmabuf', 'w')"
+        for last in (f"print('{close.CRASHED}', flush=True)", marker):
+            with self.subTest(last=last):
+                self.assertEqual(self.close(last=last), ["window: the app took its own end of the web process for a crash"])
+
+    @unittest.skipUnless(Path("/proc/self/stat").exists(), "needs Linux")
+    def test_a_process_left_behind_fails(self):
+        faults = self.close(first="subprocess.Popen(['sleep', '60'])")
+        self.assertEqual(faults, ["window: a process of the app stayed behind"])
+
+    def test_an_app_without_a_sky_or_that_ends_too_soon_fails(self):
+        self.assertEqual(self.close(patience=1, said="no sky"), ["window: no window with a sky in it to close"])
+        self.assertEqual(self.close(first="sys.exit(4)"), ["window: the app ended by itself with 4"])
+
+    def test_the_press_never_lands_inside_a_message(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            screen = socket.socket(socket.AF_UNIX)
+            screen.bind(f"{tmp}/real")
+            screen.listen()
+            between = close.Between(f"{tmp}/between", f"{tmp}/real")
+            app = socket.socket(socket.AF_UNIX)
+            app.settimeout(5)
+            app.connect(f"{tmp}/between")
+            named = struct.pack("=I", 31) + close.SET_APP_ID
+            app.sendall(named)
+            for _ in range(3):
+                between.step(0.2)
+            server = screen.accept()[0]
+            server.settimeout(5)
+            self.assertEqual(server.recv(200), named)
+            message = struct.pack("=III", 5, 12 << 16, 77)
+            server.sendall(message + message[:6])
+            between.step(0.2)
+            between.press()
+            server.sendall(message[6:])
+            between.step(0.2)
+            expected = message + struct.pack("=II", 31, 8 << 16 | 1) + message
+            got = b""
+            while len(got) < len(expected) and (more := app.recv(200)):
+                got += more
+            self.assertEqual(got, expected)
+            for one in (app, server, screen, between):
+                one.close()
+
+    def test_the_smoke_closes_the_app_both_ways(self):
+        script = (SCRIPTS / "linux-smoke-container.sh").read_text()
+        session = script[script.index("session() {") :]
+        for way in ("window", "SIGTERM"):
+            self.assertIn(f"\n  closes {way} || ok=\n", session)
+
+    def test_the_lines_looked_for_are_the_ones_written(self):
+        overlay = (REPO_ROOT / "client/openastroara_client/linux/runner/planetarium_overlay.cc").read_text()
+        for line in (close.DRAWN, close.CRASHED + "%s; reloading "):
+            self.assertIn(f'"{line}', overlay)
+        for line in (close.UP, close.ITSELF):
+            self.assertIn(f'"{line}\\n"', (SCRIPTS / "linux-smoke-exit.c").read_text())
 
 
 class ContainerTest(unittest.TestCase):

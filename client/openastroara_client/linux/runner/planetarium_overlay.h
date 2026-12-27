@@ -23,8 +23,8 @@ void planetarium_overlay_register(GtkOverlay* overlay,
                                   FlView* view,
                                   FlBinaryMessenger* messenger);
 
-// Tears the WebKit view down so its web process exits cleanly. Called from
-// the application's shutdown path and the SIGTERM/SIGINT handler.
+// Ends WebKit's web process outright and destroys the view. Called from the
+// application's shutdown, which every way of closing the app goes through.
 void planetarium_overlay_shutdown();
 
 // Decides WebKit's renderer before any thread exists: probes GBM on the DRM

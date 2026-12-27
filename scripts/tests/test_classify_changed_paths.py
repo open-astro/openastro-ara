@@ -165,6 +165,8 @@ class ClassifyTest(unittest.TestCase):
             "scripts/linux-smoke.sh",
             "scripts/linux-smoke-container.sh",
             "scripts/linux-smoke-gbm.c",
+            "scripts/linux-smoke-close.py",
+            "scripts/linux-smoke-exit.c",
             "scripts/linux-runtime-packages.py",
             "scripts/check-linux-smoke.py",
             "scripts/version.py",

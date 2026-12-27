@@ -4,10 +4,11 @@
 #
 #   scripts/linux-smoke.sh <family> <image> <smoke bundle> <packages folder>
 #
-# The app starts three times: from the package, as a person starts it, and twice from
-# the smoke bundle, one made with --dart-define=ARA_SMOKE=true, because only that one
-# opens Planning by itself, and an alarm on top of it the second time. packaging/client/build.sh writes the packages folder. Needs
-# docker, python3 and a C compiler. ci.yml calls this for each supported distro,
+# The app starts from the package, as a person starts it, and then from the smoke
+# bundle, one made with --dart-define=ARA_SMOKE=true, because only that one opens
+# Planning by itself: to look at the sky, for an alarm on top of it, and to be closed
+# by its window and by a signal. packaging/client/build.sh writes the packages folder.
+# Needs docker, python3 and a C compiler. ci.yml calls this for each supported distro,
 # with the images. The same line works on any x86-64 computer with docker.
 # linux-smoke-container.sh is what runs inside; the families it knows are debian,
 # fedora and arch.
@@ -37,6 +38,7 @@ fi
 stub="$(mktemp -d)"
 trap 'rm -r "$stub"' EXIT
 cc -shared -fPIC -o "$stub/gbm.so" "$here/linux-smoke-gbm.c"
+cc -shared -fPIC -o "$stub/exit.so" "$here/linux-smoke-exit.c"
 # A download can fail for a moment. If this one does three times, docker run says why.
 for pause in 5 20 0; do
   if docker pull --quiet "$image"; then break; fi

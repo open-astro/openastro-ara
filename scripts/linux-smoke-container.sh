@@ -7,8 +7,8 @@
 #   linux-smoke-container.sh run                                                                   as the user "smoke"
 #
 # The packages are in /packages, the smoke build of the app is in /bundle, these scripts are in
-# /smoke, the library of the probes is in /stub, the AUR recipe is in /aur, and what they see is
-# left in /tmp/smoke.
+# /smoke, the libraries that the app is started with are in /stub, the AUR recipe is in /aur,
+# and what they see is left in /tmp/smoke.
 set -euo pipefail
 export LC_ALL=C.UTF-8
 seen=/tmp/smoke
@@ -192,6 +192,14 @@ silent_alarm() {
   return 1
 }
 
+# The app closes well with the sky up, by [$1]: its window's button or a signal.
+closes() {
+  HOME="$(mktemp -d)" LD_PRELOAD=/stub/exit.so \
+    python3 "$here/linux-smoke-close.py" "$1" "$seen/close.log" /bundle/openastroara --smoke-planning && return
+  tail -40 "$seen/close.log"
+  return 1
+}
+
 # Under dbus-run-session: a screen and the app. There is no Secret Service, as on
 # a small desktop (sway, Hyprland): the app must start without one.
 session() {
@@ -238,6 +246,8 @@ session() {
   kill "$app" 2>/dev/null || true
   wait "$app" || true
   silent_alarm || ok=
+  closes window || ok=
+  closes SIGTERM || ok=
   kill "$screen" 2>/dev/null || true
   [ -n "$ok" ]
 }
@@ -253,7 +263,7 @@ case "$1" in
     # In a container only: WebKit's own sandbox needs rights that a container has not.
     export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
     # The bus and the services it starts talk a lot: shown only when something is wrong.
-    timeout 300 dbus-run-session -- "$0" session 2>"$seen/session.log" ||
+    timeout 450 dbus-run-session -- "$0" session 2>"$seen/session.log" ||
       { echo "--- the session's log"; tail -40 "$seen/session.log"; exit 1; }
     ;;
   session) session ;;

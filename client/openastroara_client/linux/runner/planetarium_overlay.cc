@@ -550,6 +550,8 @@ namespace {
 void webview_widget_destroyed_cb(GtkWidget* widget, gpointer user_data) {
   (void)widget;
   OverlayState* state = static_cast<OverlayState*>(user_data);
+  // The view inside is destroyed after this handler.
+  webkit_web_view_terminate_web_process(state->webview);
   state->webview_widget = nullptr;
   state->webview = nullptr;
 }
@@ -596,7 +598,9 @@ gboolean pinch_event_cb(GtkWidget* widget, GdkEvent* event, gpointer user_data) 
 // the NVIDIA failure above (or a cousin of it): record it so the next launch
 // starts on the shm renderer, tell the user plainly, and reload the page once
 // so the current session isn't left blank. The env var can't be flipped here
-// (threads exist now), so a second crash in the same session just logs.
+// (threads exist now), so a second crash in the same session just logs. Ara's
+// own end of the process at the close (planetarium_overlay_shutdown) comes here
+// as TERMINATED_BY_API and is no crash.
 void web_process_terminated_cb(WebKitWebView* view,
                                WebKitWebProcessTerminationReason reason,
                                gpointer user_data) {
@@ -647,9 +651,9 @@ void ensure_webview(OverlayState* state) {
   GtkWidget* sky_surface =
       GTK_WIDGET(g_object_new(ara_sky_surface_get_type(), nullptr));
   gtk_widget_set_can_focus(sky_surface, FALSE);
-  // The overlay owns the container: a normal window close destroys it before
-  // GApplication::shutdown runs, so drop our pointers then and
-  // planetarium_overlay_shutdown becomes a no-op instead of a use-after-free.
+  // The overlay owns the container. If GTK destroys the window before
+  // GApplication::shutdown runs, end the web process and drop our pointers
+  // then, so that planetarium_overlay_shutdown has nothing left to do.
   g_signal_connect(sky_surface, "destroy", G_CALLBACK(webview_widget_destroyed_cb),
                    state);
   gtk_container_add(GTK_CONTAINER(sky_surface), GTK_WIDGET(state->webview));
@@ -784,15 +788,19 @@ namespace {
 OverlayState* g_registered_state = nullptr;
 }  // namespace
 
-// Destroys the WebKit view so its web process is told to exit. Without this a
-// SIGTERM to the app orphans WebKitWebProcess, which then segfaults inside
-// NVIDIA's EGL during its own teardown (Kubuntu, 2026-10-05) and leaves a
-// coredump behind. Safe to call more than once.
+// Ends the sky's web process and destroys its view. Each way out comes here:
+// the window's close button (Flutter turns it into a quit), a quit, SIGTERM and
+// SIGINT. The process is killed first: when it exits by itself, orphaned or
+// told to by the view's end, NVIDIA's EGL segfaults in its teardown and the
+// desktop shows a crash report (Kubuntu, 2026-10-05 and 2026-12-27). The page
+// keeps nothing that this could lose: what it remembers, Dart has stored. Safe
+// to call more than once.
 void planetarium_overlay_shutdown() {
   OverlayState* state = g_registered_state;
   if (state == nullptr || state->webview_widget == nullptr) return;
+  webkit_web_view_terminate_web_process(state->webview);
   // Destroys the child webview too; webview_widget_destroyed_cb clears the
-  // pointers. After a normal window close they are already null.
+  // pointers.
   gtk_widget_destroy(state->webview_widget);
 }
 
