@@ -13149,7 +13149,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get darksMsgBinningNotRestored =>
-      'The guide camera\'s binning could not be put back. Reconnect the guider.';
+      'The guide camera\'s binning is not back to what it was. If the guider is not connected, connect it, and Ara tries again.';
 
   @override
   String get darksMsgNoBinTwo =>
@@ -28063,7 +28063,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get darksMsgBinningNotRestored =>
-      'O binning da câmera de guiagem não pôde ser restaurado. Reconecte o guia.';
+      'O binning da câmera de guiagem não voltou ao que era. Se o guia não estiver conectado, conecte-o, e o Ara tenta de novo.';
 
   @override
   String get darksMsgNoBinTwo =>

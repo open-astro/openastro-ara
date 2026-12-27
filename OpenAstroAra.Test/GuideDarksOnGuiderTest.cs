@@ -224,6 +224,49 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        // Ara or the computer can end in the middle of a copy.
+        [Test]
+        public async Task A_copy_has_its_name_only_once_it_is_whole() {
+            var folder = Directory.CreateTempSubdirectory("ara-darks-").FullName;
+            try {
+                var library = Path.Combine(folder, "PHD2_dark_lib_1.fit");
+                await File.WriteAllTextAsync(library, "new darks");
+                await using var b = await Bench.StartAsync(knowsCancel: true, library);
+                var rig = new GuideDarksRig(b.Guider, Mock.Of<IPolarAlignFrameFetcher>(), Mock.Of<IGuideFrameDecoder>(), Mock.Of<IFlatDeviceService>(), b.Store);
+                await File.WriteAllTextAsync(GuideDarksRig.UnfinishedCopy(library), "half a co");
+                Assert.That(rig.Copies(library), Is.Empty, "half a copy is no copy");
+
+                // Whoever has the earlier copy open goes on reading all of it: the new one is another file.
+                var copy = GuideDarksRig.CopyPath(library, "bin1");
+                await File.WriteAllTextAsync(copy, "old darks");
+                using (var earlier = new StreamReader(new FileStream(copy, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))) {
+                    Assert.That(await rig.CopyAsync(library, GuideDarksRules.GuiderFile, "bin1"), Is.True);
+                    Assert.That(await earlier.ReadToEndAsync(), Is.EqualTo("old darks"));
+                }
+                Assert.That(await File.ReadAllTextAsync(copy), Is.EqualTo("new darks"));
+                Assert.That(Directory.GetFiles(folder), Is.EquivalentTo(new[] { library, copy }), "the half copy is gone");
+
+                Directory.CreateDirectory(Path.Combine(GuideDarksRig.CopyPath(library, "bin2"), "in the way"));
+                Assert.That(await rig.CopyAsync(library, GuideDarksRules.GuiderFile, "bin2"), Is.False);
+                Assert.That(Directory.GetFiles(folder), Is.EquivalentTo(new[] { library, copy }), "nor does one stay after a fault");
+            } finally {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+
+        // What Ara does next hangs on it: a guider that refused is not asked again, one that is gone is.
+        [Test]
+        public async Task A_refused_binning_does_not_read_as_no_answer() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            b.Fake.OnRpc("get_connected", true);
+            b.Fake.OnRawRpc("set_profile_setup", id => $"{{\"jsonrpc\":\"2.0\",\"error\":{{\"code\":1,\"message\":\"not now\"}},\"id\":{id}}}");
+            await Assert.ThatAsync(() => b.Guider.SetGuideCameraBinningAsync(2, CancellationToken.None),
+                Throws.InstanceOf<GuiderRpcException>().With.Property(nameof(GuiderRpcException.Code)).EqualTo(1).And.Message.Contains("not now"));
+            b.Fake.OnRawRpc("set_profile_setup", _ => { b.Fake.DropConnections(); return "{}"; });
+            await Assert.ThatAsync(() => b.Guider.SetGuideCameraBinningAsync(2, CancellationToken.None),
+                Throws.InstanceOf<GuiderRpcException>().With.Property(nameof(GuiderRpcException.Code)).EqualTo(PHD2Guider.NoAnswerCode));
+        }
+
         // The guider goes on with a build whose link dropped, and writes its file at the end of it.
         [Test]
         public async Task A_link_lost_in_a_build_does_not_cost_the_darks_from_before() {

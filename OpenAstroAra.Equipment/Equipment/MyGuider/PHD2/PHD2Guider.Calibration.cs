@@ -167,11 +167,10 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             await DisconnectPHD2Equipment(ct).ConfigureAwait(false);
             var response = await SendMessage(new Phd2SetProfileSetup { Parameters = new() { CameraBinning = binning } }).ConfigureAwait(false);
             var reconnected = await EnsurePHD2EquipmentConnected().ConfigureAwait(false);
-            if (response.error != null) {
-                throw new GuiderRpcException("set_profile_setup", -1, response.error.ToString());
-            }
+            // Its own code, so that no answer (NoAnswerCode) does not read as a refusal.
+            ThrowOnError("set_profile_setup", response);
             if (!reconnected) {
-                throw new GuiderRpcException("set_connected", -1, "the binning was set, but the guider's equipment did not reconnect.");
+                throw new GuiderRpcException("set_connected", 1, "the binning was set, but the guider's equipment did not reconnect.");
             }
             await SetPixelScale().ConfigureAwait(false);
             return await GetCameraBinningAsync(ct).ConfigureAwait(false);

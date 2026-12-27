@@ -78,6 +78,12 @@ namespace OpenAstroAra.Test {
         /// <summary>Runs while the guider changes its binning.</summary>
         public Func<Task>? OnBinning;
 
+        /// <summary>Runs while the guider takes its darks in use, or out of use.</summary>
+        public Action? OnLoad;
+
+        /// <summary>Runs just before the guide camera is claimed.</summary>
+        public Action? OnClaim;
+
         /// <summary>Another Ara profile is opened, and the guider profile that goes with it, with its own files.</summary>
         public void OpenOther(Guid profile, string libraryPath, ConcurrentDictionary<string, Darks> files, int binning) {
             (Active, LibraryPath, Files, Binning) = (profile, libraryPath, files, binning);
@@ -169,6 +175,7 @@ namespace OpenAstroAra.Test {
         }
 
         public IDisposable ClaimBuild() {
+            OnClaim?.Invoke();
             if (Claimed) {
                 throw new CalibrationBuildInProgressException();
             }
@@ -226,6 +233,7 @@ namespace OpenAstroAra.Test {
 
         public Task SetLoadedAsync(bool darks, bool defectMap, CancellationToken ct) {
             ThrowWithoutLink();
+            OnLoad?.Invoke();
             InUse = darks && File is { } file && file.Binning == Binning ? file : null;
             DefectMapInUse = defectMap;
             return Task.CompletedTask;

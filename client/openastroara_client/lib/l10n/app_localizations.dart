@@ -21122,7 +21122,7 @@ abstract class AppLocalizations {
   /// Guide darks: how a build ended
   ///
   /// In en, this message translates to:
-  /// **'The guide camera\'s binning could not be put back. Reconnect the guider.'**
+  /// **'The guide camera\'s binning is not back to what it was. If the guider is not connected, connect it, and Ara tries again.'**
   String get darksMsgBinningNotRestored;
 
   /// Guide darks: how a build ended

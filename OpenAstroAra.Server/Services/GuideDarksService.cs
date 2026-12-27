@@ -368,11 +368,8 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
     /// Are there guide darks for this binning and exposure, on the guide camera, gain and cooler setpoint now?
     /// </summary>
     public async Task<GuideDarksMatchDto> MatchAsync(int binning, int exposureMs, CancellationToken ct) {
-        var settings = _rig.Settings();
-        var setpoint = await SetpointQuietlyAsync(ct).ConfigureAwait(false);
         var record = Record();
-        var reason = GuideDarksRules.Mismatch(record, GuideDarksRules.CameraKey(settings), settings?.GuideCameraGain ?? 0,
-            setpoint, _clock(), binning, exposureMs);
+        var reason = await RecordMismatchAsync(record, binning, exposureMs, ct).ConfigureAwait(false);
         if (reason is null && binning == record!.LiveBinning) {
             // The guider's own file has the last word on what is in it.
             var facts = IsRunning ? _facts : await FactsQuietlyAsync(ct).ConfigureAwait(false);
@@ -381,21 +378,31 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
         return new GuideDarksMatchDto(reason is null, reason, binning, exposureMs);
     }
 
+    private async Task<string?> RecordMismatchAsync(GuideDarksRecordDto? record, int binning, int exposureMs, CancellationToken ct) {
+        var settings = _rig.Settings();
+        var setpoint = await SetpointQuietlyAsync(ct).ConfigureAwait(false);
+        return GuideDarksRules.Mismatch(record, GuideDarksRules.CameraKey(settings), settings?.GuideCameraGain ?? 0,
+            setpoint, _clock(), binning, exposureMs);
+    }
+
     /// <summary>
     /// The rule for every guide binning or exposure switch Ara makes by itself: call this first. Allowed when guide
     /// darks match the new binning and exposure; for another binning, the kept dark file for it is put in place of the
     /// guider's first (the caller then changes the binning, which makes the guider load it). Not allowed: keep the
     /// current binning and exposure; a dark build for the new one now waits (<see cref="GuideDarksDto.Missing"/>), unless
-    /// the person chose what the darks cover: Ara then stays within it.
+    /// the person chose what the darks cover (Ara then stays within it), or the darks are only not put back yet.
     /// </summary>
     public async Task<GuideDarksSwitchDto> BeforeSwitchAsync(int binning, int exposureMs, CancellationToken ct) {
         var match = await MatchAsync(binning, exposureMs, ct).ConfigureAwait(false);
         var record = Record();
+        var waits = false;
         if (match.Matching && record is not null) {
             if (binning == record.LiveBinning) {
                 return new GuideDarksSwitchDto(true, null, false);
             }
-            if (record.LibraryPath is { } path && !WaitsForThisProfile() && await FactsQuietlyAsync(ct).ConfigureAwait(false) is { KeepsCopies: true }
+            var facts = await FactsQuietlyAsync(ct).ConfigureAwait(false);
+            waits = WaitsForThisProfile();
+            if (record.LibraryPath is { } path && !waits && facts is { KeepsCopies: true }
                     && await _rig.CopyAsync(path, GuideDarksRules.BinningCopy(binning), GuideDarksRules.GuiderFile).ConfigureAwait(false)) {
                 Save(record with { LiveBinning = binning });
                 _facts = null; // what the guider said of the file before it
@@ -403,13 +410,17 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
                 return new GuideDarksSwitchDto(true, null, false);
             }
             match = match with { Matching = false, Reason = "not_kept" };
+        } else if (WaitsForThisProfile()) {
+            // The guider's file is not what the record says until the darks are put back.
+            waits = await RecordMismatchAsync(record, binning, exposureMs, ct).ConfigureAwait(false) is null;
         }
         var chosen = match.Reason is "binning" or "exposure" && record is not null && record.Sets.Any(s => s.Chosen);
-        if (!chosen) {
+        var build = !chosen && !waits;
+        if (build) {
             ScheduleBuild(binning);
         }
         LogSwitchRefused(binning, exposureMs, match.Reason ?? "none");
-        return new GuideDarksSwitchDto(false, match.Reason, !chosen);
+        return new GuideDarksSwitchDto(false, match.Reason, build);
     }
 
     /// <summary>A build for <paramref name="binning"/> waits: the Guiding step and Rig setup offer it.</summary>

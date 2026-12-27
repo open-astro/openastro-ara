@@ -13149,7 +13149,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get darksMsgBinningNotRestored =>
-      'The guide camera\'s binning could not be put back. Reconnect the guider.';
+      'The guide camera\'s binning is not back to what it was. If the guider is not connected, connect it, and Ara tries again.';
 
   @override
   String get darksMsgNoBinTwo =>

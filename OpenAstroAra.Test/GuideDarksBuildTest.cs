@@ -326,6 +326,183 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        // Changing the binning takes the guider's equipment off and on, and the late put-back runs only after a link that has
+        // dropped once already.
+        [Test]
+        public async Task A_link_that_drops_while_Ara_puts_back_leaves_it_waiting([Values] bool late, [Values] bool keepsCopies,
+                [Values("the binning", "its answer", "no answer, link up", "the loading")] string lostIn) {
+            var (svc, rig, _) = Make(focal: 2000);
+            using (svc) {
+                rig.KeepsCopies = keepsCopies;
+                var had = rig.Has(1, "old", AraLengths);
+                var drops = 0;
+                void Drop() {
+                    drops++;
+                    (rig.OnBinning, rig.OnLoad) = (null, null);
+                    rig.Connected = lostIn == "no answer, link up";
+                    throw new GuiderRpcException("set_profile_setup", PHD2Guider.NoAnswerCode, "Unable to get response from phd2");
+                }
+                void DropInPutBack() {
+                    if (lostIn == "the loading") {
+                        rig.OnLoad = Drop;
+                        return;
+                    }
+                    rig.OnBinning = () => {
+                        if (rig.Binning == 2) {
+                            rig.Binning = lostIn == "its answer" ? 1 : 2;
+                            Drop();
+                        }
+                        return Task.CompletedTask;
+                    };
+                }
+                if (late) {
+                    DropLinkIn(rig, at: 3);
+                    await BuildAsync(svc, new GuideDarksBuildRequestDto(Binnings: OnlyTwo)).ConfigureAwait(false);
+                    DropInPutBack();
+                    rig.Connected = true;
+                    await UntilAsync(() => drops > 0 && !svc.IsRunning, "the link never dropped again");
+                } else {
+                    DropInPutBack();
+                    await StopInAsync(svc, rig, after: 2, new GuideDarksBuildRequestDto(Binnings: OnlyTwo)).ConfigureAwait(false);
+                }
+                Assert.That(drops, Is.EqualTo(1));
+                if (lostIn != "no answer, link up") {
+                    Assert.That(rig.Files.ContainsKey(Before), Is.EqualTo(keepsCopies), "the copy stays until binning and darks are back");
+                    var dto = await StateAsync(svc);
+                    Assert.That(dto.Message ?? "", keepsCopies ? Does.Contain("Ara kept a copy") : Does.Not.Contain("kept a copy"));
+                    Assert.That(dto.Message ?? "", lostIn == "the loading" ? Does.Not.Contain("binning") : Does.Contain("puts it back when the guider is connected"));
+                }
+
+                (rig.OnExposure, rig.Connected) = (null, true);
+                await UntilAsync(() => rig.Binning == 1 && !rig.Files.ContainsKey(Before) && !svc.IsRunning, "nothing was tried again");
+                Assert.That(rig.File, Is.EqualTo(had));
+                if (keepsCopies) {
+                    Assert.That(rig.InUse, Is.EqualTo(had));
+                }
+                await UntilAsync(() => StateAsync(svc).Result.Message?.Contains("back", StringComparison.Ordinal) != true, "the page still says that something is not back");
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task A_binning_that_the_guider_refused_is_not_asked_for_again(bool fullDisk) {
+            var (svc, rig, _) = Make(focal: 2000);
+            using (svc) {
+                rig.KnowsCancel = false;
+                var had = rig.Has(1, "old", AraLengths);
+                rig.OnBinning = () => rig.Binning == 1 ? Task.CompletedTask : throw new GuiderRpcException("set_profile_setup", 1, "not now");
+                rig.OnExposure = _ => {
+                    rig.CopiesWork = !fullDisk;
+                    throw new InvalidOperationException("the camera is gone");
+                };
+                await BuildAsync(svc).ConfigureAwait(false);
+                await Task.Delay(200);
+                Assert.That(rig.Files.ContainsKey(Before), Is.EqualTo(fullDisk));
+                rig.CopiesWork = true;
+                await UntilAsync(() => !rig.Files.ContainsKey(Before) && !svc.IsRunning, "the darks never came back");
+                Assert.That(rig.File, Is.EqualTo(had));
+                Assert.That(rig.Calls.Count(c => c == "bin 1"), Is.EqualTo(1));
+                await UntilAsync(() => StateAsync(svc).Result.Message?.Contains("kept a copy", StringComparison.Ordinal) != true, "the page still says that the darks are not back");
+                Assert.That((await StateAsync(svc)).Message, Does.EndWith("The guider did not put the guide camera's binning back to 1×1."));
+            }
+        }
+
+        [Test]
+        public async Task A_new_build_that_waits_for_the_binning_alone_does_not_speak_of_a_copy() {
+            var rig = new FakeGuideDarksRig { KeepsCopies = false };
+            using var svc = new GuideDarksService(rig, new InMemoryProfileStore(), () => Now) { FactsAge = TimeSpan.Zero, PutBackRetry = TimeSpan.FromHours(1) };
+            rig.Has(1, "old", AraLengths);
+            DropLinkIn(rig, at: 3);
+            await BuildAsync(svc, new GuideDarksBuildRequestDto(Binnings: OnlyTwo)).ConfigureAwait(false);
+            (rig.Connected, rig.StillBuilds) = (true, false);
+            rig.OnBinning = () => {
+                rig.Connected = false;
+                throw new InvalidOperationException("no answer from the guider");
+            };
+            var built = rig.Built().Count;
+            await BuildAsync(svc).ConfigureAwait(false);
+            var dto = await StateAsync(svc);
+            Assert.That((dto.State, dto.MessageReason, rig.Built().Count), Is.EqualTo((GuideDarksService.Failed, "binning_not_restored", built)));
+            Assert.That(dto.Message, Does.Not.Contain("copy"));
+        }
+
+        // A profile is opened between the first look at what waits and the claim. After the claim none is.
+        [Test]
+        public async Task A_profile_opened_just_before_the_put_back_is_left_alone() {
+            var (svc, rig, _) = Make(focal: 2000);
+            using (svc) {
+                var had = rig.Has(1, "old", AraLengths);
+                DropLinkIn(rig, at: 3);
+                await BuildAsync(svc).ConfigureAwait(false);
+                var (first, path, files) = (rig.Active, rig.LibraryPath, rig.Files);
+                var others = new FakeGuideDarksRig.Darks(2, AraLengths.ToDictionary(ms => ms, _ => "theirs"));
+                var calls = rig.Calls.Count;
+                var opened = false;
+                rig.OnClaim = () => {
+                    rig.OnClaim = null;
+                    rig.OpenOther(Guid.NewGuid(), "/darks/PHD2_dark_lib_2.fit", new() { [GuideDarksRules.GuiderFile] = others }, binning: 2);
+                    opened = true;
+                };
+                rig.Connected = true;
+                await UntilAsync(() => opened && !svc.IsRunning, "putting back never began");
+                await Task.Delay(100);
+                Assert.That((rig.Binning, rig.File, rig.InUse, rig.Claimed), Is.EqualTo((2, others, others, false)));
+                Assert.That(rig.Calls.Skip(calls), Is.Empty, "nothing was asked of the guider");
+
+                rig.OpenOther(first, path, files, binning: 2);
+                await UntilAsync(() => rig.Binning == 1 && !rig.Files.ContainsKey(Before) && !svc.IsRunning, "the first profile never got back what it had");
+                Assert.That((rig.File, rig.InUse), Is.EqualTo((had, had)));
+            }
+        }
+
+        // The darks are all there: only putting them back is not done yet.
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Darks_that_wait_to_be_put_back_ask_for_no_build(bool fullDisk) {
+            RunningRoutine? holder = null;
+            var (svc, rig, _) = Make(focal: 2000, running: _ => holder);
+            using (svc) {
+                await BuildAsync(svc).ConfigureAwait(false);
+                if (fullDisk) {
+                    // The binning is back, and the guider's file still holds the darks of the other one.
+                    rig.KnowsCancel = false;
+                    var taken = 0;
+                    rig.OnExposure = _ => {
+                        if (++taken < 3) {
+                            return Task.CompletedTask;
+                        }
+                        rig.CopiesWork = false;
+                        throw new InvalidOperationException("the camera is gone");
+                    };
+                } else {
+                    DropLinkIn(rig, at: 3);
+                }
+                await BuildAsync(svc).ConfigureAwait(false);
+                holder = new("a sequence", "plan");
+                rig.Connected = true;
+
+                var binning = fullDisk ? 1 : 2;
+                var answer = await svc.BeforeSwitchAsync(binning, 3000, CancellationToken.None);
+                Assert.That((answer.Allowed, answer.BuildScheduled), Is.EqualTo((false, false)));
+
+                (holder, rig.CopiesWork) = (null, true);
+                await UntilAsync(() => !rig.Files.ContainsKey(Before) && !svc.IsRunning, "the darks never came back");
+                Assert.That((await StateAsync(svc)).MissingReason, Is.Null);
+                Assert.That((await svc.BeforeSwitchAsync(binning, 3000, CancellationToken.None)).Allowed, Is.True);
+            }
+        }
+
+        [Test]
+        public async Task An_exposure_without_darks_asks_for_a_build_also_while_darks_wait() {
+            var (svc, rig, _) = Make(focal: 2000, running: _ => new("a sequence", "plan"));
+            using (svc) {
+                rig.Has(1, "old", AraLengths);
+                rig.Files[Before] = rig.File!;
+                await StateAsync(svc);
+                Assert.That((await svc.BeforeSwitchAsync(1, 9000, CancellationToken.None)).BuildScheduled, Is.True);
+            }
+        }
+
         // ── a guider whose file Ara cannot copy (the packages) ──
 
         [TestCase(true)]

@@ -3500,7 +3500,7 @@
   "darksMsgNoCopy": "O Ara não conseguiu guardar uma cópia dos darks que o guia tem. Verifique o espaço livre no setup e tente de novo.",
   "darksMsgNotBack": "O processo terminou antes da hora, e os darks de antes ainda não voltaram. O Ara guardou uma cópia e a coloca de volta quando o guia estiver conectado e o setup tiver espaço livre.",
   "darksMsgMayBeGone": "O processo terminou antes da hora, e os darks de antes podem ter se perdido. O Ara não consegue guardar uma cópia deles neste setup.",
-  "darksMsgBinningNotRestored": "O binning da câmera de guiagem não pôde ser restaurado. Reconecte o guia.",
+  "darksMsgBinningNotRestored": "O binning da câmera de guiagem não voltou ao que era. Se o guia não estiver conectado, conecte-o, e o Ara tenta de novo.",
   "darksMsgNoBinTwo": "A câmera de guiagem não faz binning 2×2. Os darks são para o binning em uso.",
   "darksMsgFinishedAnyway": "Era tarde para parar: os darks estão prontos.",
   "darksMsgProfileChanged": "Outro perfil foi aberto durante a montagem, então o Ara não anotou estes darks para ele.",

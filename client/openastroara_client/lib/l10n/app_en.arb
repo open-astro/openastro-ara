@@ -14212,7 +14212,7 @@
   "@darksMsgNotBack": {"description": "Guide darks: how a build ended"},
   "darksMsgMayBeGone": "The build ended early, and the darks from before may be gone. Ara can't keep a copy of them on this rig.",
   "@darksMsgMayBeGone": {"description": "Guide darks: how a build ended"},
-  "darksMsgBinningNotRestored": "The guide camera's binning could not be put back. Reconnect the guider.",
+  "darksMsgBinningNotRestored": "The guide camera's binning is not back to what it was. If the guider is not connected, connect it, and Ara tries again.",
   "@darksMsgBinningNotRestored": {"description": "Guide darks: how a build ended"},
   "darksMsgNoBinTwo": "The guide camera can't bin 2×2. The darks are for the binning in use.",
   "@darksMsgNoBinTwo": {"description": "Guide darks: how a build ended"},
