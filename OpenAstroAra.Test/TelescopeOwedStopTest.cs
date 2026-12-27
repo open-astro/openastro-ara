@@ -853,7 +853,7 @@ namespace OpenAstroAra.Test {
             answer.Set();
             await checking.WaitAsync(Limit);
             if (plan is not null) {
-                await Assert.ThatAsync(() => plan.WaitAsync(Limit), Throws.InstanceOf<SequenceEntityFailedException>(), "the plan's step fails: the mount was stopped");
+                await Assert.ThatAsync(() => plan.WaitAsync(Limit), Throws.InstanceOf<MountStoppedException>(), "the plan's step fails: the mount was stopped");
             }
             await Task.Delay(300);
 
@@ -901,7 +901,7 @@ namespace OpenAstroAra.Test {
             answer.Set();
             await stop.WaitAsync(Limit);
             if (plan is not null) {
-                await Assert.ThatAsync(() => plan.WaitAsync(Limit), Throws.InstanceOf<SequenceEntityFailedException>(), "the plan's step fails: the mount was stopped");
+                await Assert.ThatAsync(() => plan.WaitAsync(Limit), Throws.InstanceOf<MountStoppedException>(), "the plan's step fails: the mount was stopped");
             }
             await Task.Delay(300);
 

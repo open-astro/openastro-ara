@@ -725,7 +725,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
                     action(client);
                 } else if (!SendMotion(token, client, op, () => action(client), tracks: op != "telescope.findhome")) {
                     // No op fault: a fault parks the mount, and the mount was just told to stop.
-                    throw new SequenceEntityFailedException($"mount op {op} not sent: the mount was stopped while it waited");
+                    throw new MountStoppedException();
                 }
             }, isDone, LeftStop), ct).ConfigureAwait(false);
             arrived = true;

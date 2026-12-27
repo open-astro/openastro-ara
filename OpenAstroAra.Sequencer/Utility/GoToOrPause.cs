@@ -109,7 +109,7 @@ namespace OpenAstroAra.Sequencer.Utility {
                             }
                             reason = focusFailure;
                         }
-                    } else if (!retried && ex is not (TargetBelowHorizonException or RotatorRangeException)) {
+                    } else if (!retried && ex is not (TargetBelowHorizonException or RotatorRangeException or MountStoppedException)) {
                         retried = true;
                         Logger.Warning($"Go to target: {reason} — trying once more before pausing");
                         continue;

@@ -154,6 +154,24 @@ namespace OpenAstroAra.Test {
             Assert.That(plan.Frame.Ran, Is.EqualTo(1));
         }
 
+        // The user pressed Stop Mount while the go-to waited to go out: a second try at once would move the mount after that stop.
+        [Test]
+        public async Task A_slew_that_a_stop_dropped_is_not_tried_again_before_Resume() {
+            var tries = 0;
+            var plan = TwoTargets(Slew(() => ++tries == 1 ? throw new MountStoppedException() : Task.FromResult(true)));
+            var said = new Said();
+
+            var run = plan.Root.Run(said, CancellationToken.None);
+            await UntilPaused(plan.Gate);
+            Assert.That(tries, Is.EqualTo(1));
+            Assert.That(plan.Frame.Ran, Is.Zero);
+            Assert.That(said.Last, Is.EqualTo("The mount did not reach the target. The mount was stopped before it moved. Press Resume to try again"));
+            plan.Gate.Resume();
+            await run.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That((tries, plan.Frame.Ran), Is.EqualTo((2, 1)));
+        }
+
         [Test]
         public async Task A_target_the_rotator_limits_do_not_allow_pauses_at_once_with_the_reason() {
             var tries = 0;
