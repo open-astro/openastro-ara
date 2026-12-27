@@ -718,6 +718,29 @@ void main() {
         }
       });
 
+      testWidgets('only what ends the night warms the camera: the list for a restart says so', (tester) async {
+        final cold = _device('/api/v1/equipment/camera', 'runtime', {'cooler_on': true});
+        final lost = {
+          '/api/v1/equipment/camera': {'device_id': 'd', 'name': 'ASI2600MC', 'state': 'error'},
+        };
+        final warms = _in(find.textContaining('up to 30 minutes'));
+        final stays = _in(find.textContaining('The camera is not warmed up before a restart.'));
+        final cannot = _in(find.textContaining('cannot warm it up'));
+        for (final (camera, word) in [(cold, warms), (lost, cannot)]) {
+          final shell = await showLook(tester, look, _rig(camera));
+          await _closeDialog(tester);
+          await _open(tester);
+          expect(word, findsOneWidget);
+          expect(stays, findsNothing);
+          await _press(tester, 'shutdown-instead-restart');
+          expect(word, findsNothing);
+          expect(stays, camera == cold ? findsOneWidget : findsNothing);
+          await _press(tester, 'shutdown-instead-keepOn');
+          expect(word, findsOneWidget);
+          await closeLook(tester, shell);
+        }
+      });
+
       testWidgets('a parked mount is offered no move', (tester) async {
         final rig = _rig(_device('/api/v1/equipment/telescope', 'runtime', {'parked': true, 'tracking': false}));
         final shell = await showLook(tester, look, rig);

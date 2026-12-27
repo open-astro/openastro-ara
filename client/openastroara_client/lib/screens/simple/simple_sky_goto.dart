@@ -337,7 +337,7 @@ class _PhoneSkyPickState extends ConsumerState<PhoneSkyPick> {
               _object(
                 off == null
                     ? l10n.skyGoToArrived(selection.name)
-                    : l10n.skyThereOff((off * 60).toStringAsFixed(1)),
+                    : l10n.skyThereOff(l10n.decimal(off * 60, 1)),
                 AraColors.textSecondary,
                 label: mount?.tracking ?? false
                     ? l10n.skyThereTracking

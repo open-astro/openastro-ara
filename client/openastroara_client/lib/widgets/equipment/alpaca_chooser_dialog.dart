@@ -164,7 +164,7 @@ class _AlpacaDeviceChooserState extends ConsumerState<AlpacaDeviceChooser> {
       );
     }
     return AlertDialog(
-      title: Row(children: [title, const Spacer(), rescan]),
+      title: Row(children: [Expanded(child: title), rescan]),
       content: SizedBox(width: 480, height: 320, child: _list()),
       actions: [TextButton(onPressed: _close, child: Text(l10n.planCancel))],
     );
@@ -191,7 +191,7 @@ class _DeviceTile extends StatelessWidget {
         device.isManualFilterWheel
             ? context.l10n.deviceChooserManualWheel
             : '$scheme://${device.hostName.isNotEmpty ? device.hostName : device.ipAddress}:${device.ipPort}'
-                ' ·  device #${device.alpacaDeviceNumber}',
+                ' ·  ${context.l10n.switchNumber(device.alpacaDeviceNumber)}',
         style: Theme.of(context).textTheme.bodySmall?.copyWith(
               color: AraColors.textSecondary,
             ),
@@ -237,8 +237,8 @@ class _EmptyState extends StatelessWidget {
                 borderRadius: BorderRadius.circular(4),
               ),
               child: Text(
-                'sudo apt install alpaca-bridge\n'
-                'systemctl status alpaca-bridge',
+                'sudo apt install alpaca-bridge\n' // l10n-ok
+                'systemctl status alpaca-bridge', // l10n-ok
                 style: theme.textTheme.bodySmall
                     ?.copyWith(fontFamily: 'monospace'),
               ),
@@ -269,7 +269,7 @@ class _ErrorState extends StatelessWidget {
     final message = switch (error) {
       _NotConnected() => context.l10n.deviceChooserNotConnected,
       Object e => friendlyError(context.l10n, e, action: context.l10n.deviceChooserFindAction),
-      _ => 'Unknown error',
+      _ => context.l10n.errorUnknown,
     };
     return Center(
       child: SingleChildScrollView(

@@ -32,8 +32,8 @@ import '../../util/reduce_motion.dart';
 
 TextStyle get _dim => kSimpleText.copyWith(color: AraColors.textSecondary);
 
-String _secs(double s) =>
-    formatExposure(Duration(milliseconds: (s * 1000).round()));
+String _secs(AppLocalizations l, double s) =>
+    formatExposure(l, Duration(milliseconds: (s * 1000).round()));
 
 /// The filters of [session] whose lights have no flats.
 List<String> _noFlats(CalibrationSession session) => [
@@ -355,7 +355,7 @@ SimpleCalibrationJob simpleCalibrationJob(BuildContext context, WidgetRef ref) {
         return idle(l.calibrationChipReady, l.calibrationNothingMissing);
       }
       final what = [
-        if (exposures.isNotEmpty) exposures.map(_secs).join(' · '),
+        if (exposures.isNotEmpty) exposures.map((s) => _secs(l, s)).join(' · '),
         if (cover.biasMissing) l.calibrationBias.toLowerCase(),
       ].join(' + ');
       final chip = cover.missing.isNotEmpty
@@ -1193,7 +1193,7 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
     Widget darkRow(String id, DarkLibraryEntry d, {required bool withSettings}) =>
         _setRow(
           [
-            _secs(d.exposureSeconds),
+            _secs(l, d.exposureSeconds),
             if (withSettings) settings(d.gain, d.temperatureC),
           ].where((s) => s.isNotEmpty).join(' · '),
           [
@@ -1215,7 +1215,7 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
         (
           l.calibrationLibraryNeeds(
             [
-              if (m.isNotEmpty) m.map(_secs).join(' · '),
+              if (m.isNotEmpty) m.map((s) => _secs(l, s)).join(' · '),
               if (b) l.calibrationBias.toLowerCase(),
             ].join(' + '),
           ),
@@ -1223,13 +1223,13 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
           false,
         ),
       (missing: _, old: final o, biasMissing: _) when o.isNotEmpty => (
-        l.calibrationLibraryOld(o.map(_secs).join(' · ')),
+        l.calibrationLibraryOld(o.map((s) => _secs(l, s)).join(' · ')),
         l.calibrationLibraryOldNote,
         false,
       ),
       _ => (
         l.calibrationLibraryCovers,
-        '${planExposures.map(_secs).join(' · ')} · ${settings(need!.gain, temp)}',
+        '${planExposures.map((s) => _secs(l, s)).join(' · ')} · ${settings(need!.gain, temp)}',
         true,
       ),
     };
@@ -1315,7 +1315,7 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
                       settings(sets.first.gain, sets.first.temperatureC),
                       [
                         l.calibrationDarkGroupCount(sets.length),
-                        '${_secs(sets.last.exposureSeconds)}–${_secs(sets.first.exposureSeconds)}',
+                        '${_secs(l, sets.last.exposureSeconds)}–${_secs(l, sets.first.exposureSeconds)}',
                         _age(l, sets.map((d) => d.capturedUtc).reduce((a, b) => a.isAfter(b) ? a : b)),
                       ].join(' · '),
                       covered: !sets.any(old.contains),
@@ -1359,7 +1359,7 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
         for (final s in {..._choices, ...planExposures}.toList()..sort())
           chip(
             Key('simple-calibration-exposure-${s.round()}'),
-            _secs(s),
+            _secs(l, s),
             picked.contains(s),
             (on) => setState(
               () => _picked = on ? {...picked, s} : ({...picked}..remove(s)),
@@ -1442,7 +1442,7 @@ class _DarksTabState extends ConsumerState<_DarksTab> {
                 id: 'simple-calibration-build',
                 label: l.calibrationLibraryBuildSection,
                 value: [
-                  ...(picked.toList()..sort()).map(_secs),
+                  ...(picked.toList()..sort()).map((s) => _secs(l, s)),
                   if (biasOn) l.calibrationBias,
                 ].join(' · '),
                 open: _buildOpen,
@@ -1668,9 +1668,9 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
     // The guider reports 9999 / -9999 with nothing loaded.
     final ranged = min != null && max != null && min <= max;
     final covers = ranged
-        ? l.calibrationGuideCovers(_secs(min), _secs(max))
+        ? l.calibrationGuideCovers(_secs(l, min), _secs(l, max))
         : l.calibrationGuideReady;
-    final range = ranged ? '${_secs(min)}–${_secs(max)}' : null;
+    final range = ranged ? '${_secs(l, min)}–${_secs(l, max)}' : null;
     // Building covers the guide scope and shoots with it: never under guiding.
     VoidCallback? build(Future<void> Function() action) => busy || guiding || unknown
         ? null

@@ -75,9 +75,9 @@ class _ImagingPolarPanelState extends ConsumerState<ImagingPolarPanel>
       label: label,
       helpKey: helpKey,
       hint: hint,
-      currentValue: polarKnobText(current),
+      currentValue: polarKnobText(l10n, current),
       getCanonical: () =>
-          polarKnobText(read(ref.read(polarAlignSettingsProvider).value ?? s)),
+          polarKnobText(l10n, read(ref.read(polarAlignSettingsProvider).value ?? s)),
       parse: (text) {
         final v = context.l10n.readNumber(text);
         final now = ref.read(polarAlignSettingsProvider).value ?? s;

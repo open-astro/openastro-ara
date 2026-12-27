@@ -140,10 +140,10 @@ public sealed partial class EquipmentEventPublisher {
     /// prompt and re-read the wheel.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Event publication is best-effort UX freshness: serialization or channel faults must be logged and dropped, never propagated into a filter change. CA1031's log-and-recover boundary applies.")]
-    public void ManualFilterSwap(int? pendingSlot, string? pendingName, int? currentSlot, string? currentName) {
+    public void ManualFilterSwap(int? pendingSlot, string? pendingName, int? currentSlot, string? currentName, bool askedAgain = false) {
         try {
             var payload = new FilterWheelManualSwapPayload(DeviceType.FilterWheel.ToString().ToLowerInvariant(),
-                pendingSlot, pendingName, currentSlot, currentName);
+                pendingSlot, pendingName, currentSlot, currentName, askedAgain ? true : null);
             Publish(WsEventCatalog.FilterWheelManualSwap, JsonSerializer.SerializeToElement(payload, AraJsonSerializerContext.Default.FilterWheelManualSwapPayload));
         } catch (Exception ex) {
             LogPublishFailed(ex, WsEventCatalog.FilterWheelManualSwap);

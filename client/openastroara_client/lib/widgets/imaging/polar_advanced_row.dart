@@ -106,8 +106,8 @@ class _PolarAdvancedRowState extends ConsumerState<PolarAdvancedRow> {
                       Flexible(
                         child: Text(
                           l10n.paAdvancedSummary(
-                            polarKnobText(s.turnSpreadDeg),
-                            polarKnobText(s.coarseExposureSeconds),
+                            polarKnobText(l10n, s.turnSpreadDeg),
+                            polarKnobText(l10n, s.coarseExposureSeconds),
                           ),
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -218,14 +218,14 @@ class _PolarAdvancedRowState extends ConsumerState<PolarAdvancedRow> {
         _KnobField(
           key: key,
           label: label,
-          value: polarKnobText(read(current)),
+          value: polarKnobText(l10n, read(current)),
           onCommit: (text) {
             final v = context.l10n.readNumber(text);
             if (v == null || v < range.min || v > range.max) {
               return l10n.polarAdvancedOutOfRange(
                 l10n.polarAdvancedRange(
-                  polarKnobText(range.min),
-                  polarKnobText(range.max),
+                  polarKnobText(l10n, range.min),
+                  polarKnobText(l10n, range.max),
                 ),
               );
             }

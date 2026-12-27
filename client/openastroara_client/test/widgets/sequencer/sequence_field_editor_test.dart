@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/models/sequence/condition_catalog.dart';
 import 'package:openastroara/models/sequence/instruction_catalog.dart';
@@ -72,6 +74,7 @@ Future<ProviderContainer> _pump(
   bool connectedWheel = false,
   List<SwitchDevice>? switches,
   bool switchListFails = false,
+  Locale locale = const Locale('en'),
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -92,7 +95,12 @@ Future<ProviderContainer> _pump(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: const MaterialApp(home: Scaffold(body: SequenceFieldEditor())),
+      child: MaterialApp(
+        locale: locale,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const Scaffold(body: SequenceFieldEditor()),
+      ),
     ),
   );
   return container;
@@ -797,6 +805,30 @@ void main() {
       await tester.pump();
       // Default is Custom time (null provider) → H/M/S editable (enabled).
       expect(_hoursDisabled(tester), isFalse);
+    });
+
+    testWidgets("the two safety loops of an imported plan have a name, in the app's language",
+        (tester) async {
+      Map<String, dynamic> loop(String type) => {
+        r'$type': 'OpenAstroAra.Sequencer.Conditions.$type, OpenAstroAra.Sequencer',
+        'Parent': null,
+      };
+      final detail = SequenceDetail(id: 's', body: {
+        ...sampleDetail().body,
+        'Conditions': {
+          r'$type': conditionsWrapperType,
+          r'$values': [loop('SafetyMonitorCondition'), loop('LoopWhileUnsafe')],
+        },
+      });
+      for (final (locale, safe, unsafe) in const [
+        (Locale('en'), 'Loop While Safe', 'Loop While Unsafe'),
+        (Locale('pt', 'BR'), 'Repetir enquanto seguro', 'Repetir enquanto inseguro'),
+      ]) {
+        await _pump(tester, detail: detail, select: const [], locale: locale);
+        await tester.pumpAndSettle();
+        expect(find.text(safe), findsOneWidget);
+        expect(find.text(unsafe), findsOneWidget);
+      }
     });
 
     testWidgets('removing a condition deletes it from the body', (tester) async {

@@ -52,12 +52,12 @@ class _EquipmentMountPanelState extends ConsumerState<EquipmentMountPanel> {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const SettingsSectionHeader('Connection'),
+        SettingsSectionHeader(context.l10n.wizardReviewSecConnection),
         EquipmentConnectionCard<MountStatus>(
           status: status,
           deviceType: EquipmentDeviceType.mount,
-          deviceTypeLabel: 'mount',
-          emptyLabel: 'No mount connected.',
+          deviceTypeLabel: context.l10n.equipmentTypeWord('mount'),
+          emptyLabel: context.l10n.equipmentNone('mount'),
           onConnect: notifier.connect,
           onDisconnect: notifier.disconnect,
           onReconnect: notifier.reconnect,
@@ -80,7 +80,7 @@ class _EquipmentMountPanelState extends ConsumerState<EquipmentMountPanel> {
         // its own section above — gate it on canSlew alone, or a MoveAxis-only
         // mount gets a "Manual control" header with nothing under it.
         if (mount != null && (mount.capabilities?.canSlew ?? false)) ...[
-          const SettingsSectionHeader('Manual control'),
+          SettingsSectionHeader(context.l10n.mountPanelManualControl),
           _ManualControl(status: mount),
         ],
       ],
@@ -98,13 +98,13 @@ class _MountBody extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.listen(planOnRigProvider, (_, _) {}); // known by the time of a tap
     final s = status;
-    if (s.isConnecting) return const Text('Reading…');
+    if (s.isConnecting) return Text(context.l10n.domePanelReadingSettings);
     if (s.connectionState == EquipmentConnectionState.error) {
-      return const Row(
+      return Row(
         children: [
-          Icon(Icons.error_outline, color: AraColors.accentError, size: 20),
-          SizedBox(width: 8),
-          Expanded(child: Text('Mount read failed — check the device.')),
+          const Icon(Icons.error_outline, color: AraColors.accentError, size: 20),
+          const SizedBox(width: 8),
+          Expanded(child: Text(context.l10n.equipmentReadFailed('mount'))),
         ],
       );
     }
@@ -113,23 +113,33 @@ class _MountBody extends ConsumerWidget {
     final site = ref.watch(siteSettingsProvider).value;
     final hasSite =
         site != null && (site.latitudeDeg != 0 || site.longitudeDeg != 0);
+    final l10n = context.l10n;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _row('RA (Right Ascension)', formatRaHours(s.rightAscensionHours)),
-        _row('Dec (Declination)', formatDecDegrees(s.declinationDegrees)),
+        _row(l10n.mountPanelRa, formatRaHours(s.rightAscensionHours)),
+        _row(l10n.mountPanelDec, formatDecDegrees(s.declinationDegrees)),
         // Where the last slew/sync was aimed — the mount's own target
         // bookkeeping (— when none set or the mount can't report it).
-        _row('Target RA', formatRaHours(s.targetRightAscensionHours)),
-        _row('Target Dec', formatDecDegrees(s.targetDeclinationDegrees)),
+        _row(l10n.mountPanelTargetRa, formatRaHours(s.targetRightAscensionHours)),
+        _row(l10n.mountPanelTargetDec, formatDecDegrees(s.targetDeclinationDegrees)),
         // The observing site from the profile (set in the wizard / Options →
         // Safety → Site) — handy next to the mount's live position.
         if (hasSite) ...[
-          _row('Latitude', _formatLatitude(site.latitudeDeg)),
-          _row('Longitude', _formatLongitude(site.longitudeDeg)),
+          _row(l10n.shellLatitude, _formatLatitude(l10n, site.latitudeDeg)),
+          _row(
+            l10n.shellLongitude,
+            _formatLongitude(l10n, site.longitudeDeg),
+          ),
         ],
-        _row('Parked', s.parked ? 'Yes' : 'No'),
-        _row('At home', s.atHome ? 'Yes' : 'No'),
+        _row(
+          l10n.deviceParked,
+          s.parked ? l10n.wizardReviewYes : l10n.wizardReviewNo,
+        ),
+        _row(
+          l10n.deviceAtHome,
+          s.atHome ? l10n.wizardReviewYes : l10n.wizardReviewNo,
+        ),
         // #2070 — the rig does not trust the mount's position (it may have
         // lost power): GoTo, Park and Polar Align are refused until the user
         // confirms Home (#2173: or, after an unconfirmed stop only, a Home
@@ -143,7 +153,9 @@ class _MountBody extends ConsumerWidget {
             child: StatusBlink(
               on: s.runtimeState != 'unparking',
               child: Text(
-                s.runtimeState == 'unparking' ? 'Unparking…' : 'Slewing…',
+                s.runtimeState == 'unparking' // l10n-ok
+                    ? l10n.deviceUnparking
+                    : l10n.mountPanelSlewing,
                 style: TextStyle(
                   color: s.runtimeState == 'unparking'
                       ? AraColors.accentInfo
@@ -155,7 +167,7 @@ class _MountBody extends ConsumerWidget {
         if (caps?.canSetTracking ?? false)
           Row(
             children: [
-              const Text('Tracking'),
+              Text(l10n.deviceTracking),
               HelpIcon(helpKey: 'eq.mount.tracking', device: s.name),
               const Spacer(),
               Switch(
@@ -166,7 +178,7 @@ class _MountBody extends ConsumerWidget {
                     : (v) => _run(
                         context,
                         ref,
-                        'set tracking',
+                        l10n.actionSetTracking,
                         () => ref.read(mountProvider.notifier).setTracking(v),
                       ),
               ),
@@ -199,7 +211,7 @@ class _MountBody extends ConsumerWidget {
                           _run(
                             context,
                             ref,
-                            'set the tracking speed',
+                            l10n.actionSetTrackingSpeed,
                             () => ref
                                 .read(mountProvider.notifier)
                                 .setTrackingRate(v.first),
@@ -222,10 +234,10 @@ class _MountBody extends ConsumerWidget {
                         context,
                         ref,
                         GearMove.parkMount,
-                        'park',
+                        l10n.actionParkIt,
                         () => ref.read(mountProvider.notifier).park(),
                       ),
-                child: const Text('Park'),
+                child: Text(l10n.devicePark),
               ),
             if ((caps?.canUnpark ?? false) && s.parked)
               OutlinedButton(
@@ -234,10 +246,10 @@ class _MountBody extends ConsumerWidget {
                     : () => _run(
                         context,
                         ref,
-                        'unpark',
+                        l10n.actionUnparkIt,
                         () => ref.read(mountProvider.notifier).unpark(),
                       ),
-                child: const Text('Unpark'),
+                child: Text(l10n.polarUnpark),
               ),
             // Home slews to the mount's homing switch — disabled while parked (must
             // unpark first) or busy. Shown only when the mount supports FindHome.
@@ -254,19 +266,19 @@ class _MountBody extends ConsumerWidget {
                         context,
                         ref,
                         GearMove.homeMount,
-                        'home',
+                        l10n.actionHomeIt,
                         () => ref.read(mountProvider.notifier).findHome(),
                       ),
-                child: const Text('Home'),
+                child: Text(l10n.deviceHome),
               ),
             OutlinedButton(
               onPressed: () => _run(
                 context,
                 ref,
-                'stop',
+                l10n.actionStopIt,
                 () => ref.read(mountProvider.notifier).abortSlew(),
               ),
-              child: const Text('Stop'),
+              child: Text(l10n.deviceStop),
             ),
           ],
         ),
@@ -279,11 +291,13 @@ class _MountBody extends ConsumerWidget {
       if (caps?.trackingRates.contains(r) ?? false) r,
   ];
 
-  static String _formatLatitude(double v) =>
-      '${v.abs().toStringAsFixed(2)}° ${v >= 0 ? 'N' : 'S'}';
+  static String _formatLatitude(AppLocalizations l10n, double v) =>
+      '${l10n.decimal(v.abs(), 2)}° '
+      '${v >= 0 ? l10n.shellHemiNorth : l10n.shellHemiSouth}';
 
-  static String _formatLongitude(double v) =>
-      '${v.abs().toStringAsFixed(2)}° ${v >= 0 ? 'E' : 'W'}';
+  static String _formatLongitude(AppLocalizations l10n, double v) =>
+      '${l10n.decimal(v.abs(), 2)}° '
+      '${v >= 0 ? l10n.shellHemiEast : l10n.shellHemiWest}';
 
   Widget _row(String label, String value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 2),
@@ -334,13 +348,13 @@ class _MountBody extends ConsumerWidget {
       final performed = await action();
       if (!performed) {
         messenger.showSnackBar(
-          const SnackBar(content: Text('Another action is still in progress.')),
+          SnackBar(content: Text(l10n.filterDropdownBusy)),
         );
       }
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(
-          content: Text("Couldn't $verb: ${failureReason(l10n, e)}"),
+          content: Text('${l10n.errorCouldnt(verb)}: ${failureReason(l10n, e)}'),
           backgroundColor: AraColors.accentError,
         ),
       );
@@ -497,9 +511,9 @@ class _ManualControlState extends ConsumerState<_ManualControl> {
           child: TextField(
             controller: _ra,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               isDense: true,
-              labelText: 'RA (h)',
+              labelText: context.l10n.mountPanelRaField,
             ),
           ),
         ),
@@ -511,15 +525,15 @@ class _ManualControlState extends ConsumerState<_ManualControl> {
               signed: true,
               decimal: true,
             ),
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               isDense: true,
-              labelText: 'Dec (°)',
+              labelText: context.l10n.mountPanelDecField,
             ),
           ),
         ),
         FilledButton(
           onPressed: busy ? null : _dispatchGoTo,
-          child: const Text('GoTo'),
+          child: Text(context.l10n.mountPanelGoTo),
         ),
         HelpIcon(
           helpKey: 'eq.mount.goto',
@@ -540,7 +554,7 @@ class _ManualControlState extends ConsumerState<_ManualControl> {
         dec < -90 ||
         dec > 90) {
       messenger.showSnackBar(
-        const SnackBar(content: Text('Enter RA 0–24 h and Dec −90 to 90°.')),
+        SnackBar(content: Text(context.l10n.mountPanelEnterRaDec)),
       );
       return;
     }
@@ -554,13 +568,15 @@ class _ManualControlState extends ConsumerState<_ManualControl> {
       );
       if (!performed) {
         messenger.showSnackBar(
-          const SnackBar(content: Text('Another action is still in progress.')),
+          SnackBar(content: Text(l10n.filterDropdownBusy)),
         );
       }
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(
-          content: Text("Couldn't slew: ${failureReason(l10n, e)}"),
+          content: Text(
+            '${l10n.errorCouldnt(l10n.actionSlewIt)}: ${failureReason(l10n, e)}',
+          ),
           backgroundColor: AraColors.accentError,
         ),
       );
@@ -579,20 +595,17 @@ class _ManualControlState extends ConsumerState<_ManualControl> {
       final go = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('A run is in progress'),
-          content: const Text(
-            'Slewing now stops guiding and pauses the run; it waits for you '
-            'to resume it afterwards.',
-          ),
+          title: Text(context.l10n.mountPanelRunTitle),
+          content: Text(context.l10n.mountPanelRunBody),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Leave the run'),
+              child: Text(context.l10n.mountPanelLeaveRun),
             ),
             FilledButton(
               key: const Key('mount-goto-anyway'),
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Slew anyway'),
+              child: Text(context.l10n.mountPanelSlewAnyway),
             ),
           ],
         ),
@@ -640,7 +653,10 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
         if (mounted) setState(() {});
       },
       onRefused: (e) =>
-          _say("Couldn't nudge the mount: ${failureReason(context.l10n, e)}"),
+          _say(
+        '${context.l10n.errorCouldnt(context.l10n.actionNudgeMount)}: '
+        '${failureReason(context.l10n, e)}',
+      ),
       onStopFailed: (_) => _say(context.l10n.estopFailStopMount),
     );
   }
@@ -690,9 +706,9 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
         if (_rateOptions.isNotEmpty)
           _speedPicker(_rateOptions)
         else
-          const Text(
-            'This mount reports no manual slew rates.',
-            style: TextStyle(color: AraColors.textSecondary),
+          Text(
+            context.l10n.mountPanelNoRates,
+            style: const TextStyle(color: AraColors.textSecondary),
           ),
         const SizedBox(height: 10),
         _directionPad(rate),
@@ -703,7 +719,7 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
               Flexible(
                 child: Text(
                   blocker ??
-                      'Hold a direction to move; release to stop. Centre stops all motion.',
+                      context.l10n.mountPanelPadHint,
                   key: const Key('mount_pad_hint'),
                   style: const TextStyle(
                     color: AraColors.textSecondary,
@@ -730,10 +746,10 @@ class _ManualMovePadState extends ConsumerState<_ManualMovePad> {
       runSpacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        const Text('Speed'),
+        Text(context.l10n.padSpeed),
         for (final o in options)
           ChoiceChip(
-            label: Text(o.label),
+            label: Text(context.l10n.decimalSign(o.label)),
             selected: _rate == o.rateDegPerSec,
             onSelected: (_) => setState(() => _rate = o.rateDegPerSec),
           ),

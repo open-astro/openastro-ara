@@ -12,6 +12,7 @@ import 'package:openastroara/services/saved_server_service.dart';
 import 'package:openastroara/services/client_gps_prefs_service.dart';
 import 'package:openastroara/services/serial_gps_source.dart';
 import 'package:openastroara/services/time_sync_api.dart';
+import 'package:openastroara/state/app_locale_state.dart';
 import 'package:openastroara/state/client_gps_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/time_sync_state.dart';
@@ -88,6 +89,13 @@ class _MemoryPrefs extends ClientGpsPrefsService {
   Future<void> save(ClientGpsPrefs prefs) async => _prefs = prefs;
 }
 
+class _Language extends AppLocaleController {
+  _Language(this.locale);
+  final Locale locale;
+  @override
+  Locale? build() => locale;
+}
+
 void main() {
   Future<ProviderContainer> pumpPanel(WidgetTester tester,
       {SerialGpsSource? dongle, ClientGpsPrefsService? donglePrefs, TimeSyncClient? server, Locale? locale}) async {
@@ -103,6 +111,7 @@ void main() {
           savedServerServiceProvider.overrideWithValue(_NoServers()),
           // The site as the rig's copy (ADR 0015): the fields show.
           siteFromRig(),
+          if (locale != null) appLocaleProvider.overrideWith(() => _Language(locale)),
           // No server → no dongle fix → the Mac fallback path runs (unless a test passes one).
           timeSyncApiProvider.overrideWithValue(server),
           if (dongle != null) serialGpsSourceProvider.overrideWithValue(dongle),
@@ -244,6 +253,29 @@ void main() {
     final saved = await prefs.load();
     expect(saved.enabled, isTrue);
     expect(saved.port, '/dev/cu.usbserial-1');
+  });
+
+  testWidgets('Fill from GPS speaks Brazilian Portuguese, found or not (#1751)', (tester) async {
+    addTearDown(() => debugMacLocationProvider = null);
+    const pt = Locale('pt', 'BR');
+    final l = lookupAppLocalizations(pt);
+    final here = thisDeviceLabel(l, clientPlatform);
+    for (final (found, says) in [
+      (null, 'Sem servidor conectado, e $here não informou uma localização. ${permissionHint(l, clientPlatform)}'),
+      (
+        const (lat: 30.5, lng: -97.75, alt: null),
+        'Preenchido com a localização que $here informou. Toque em Salvar para manter.',
+      ),
+    ]) {
+      debugMacLocationProvider = () async => found;
+      await pumpPanel(tester, locale: pt);
+      final button = find.text('Preencher pelo GPS');
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text(says), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('Mac fallback unavailable → clear message, fields untouched',

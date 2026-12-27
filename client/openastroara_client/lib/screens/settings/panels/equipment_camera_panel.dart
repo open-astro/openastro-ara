@@ -33,12 +33,12 @@ class EquipmentCameraPanel extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const SettingsSectionHeader('Connection'),
+        SettingsSectionHeader(context.l10n.wizardReviewSecConnection),
         EquipmentConnectionCard<CameraStatus>(
           status: status,
           deviceType: EquipmentDeviceType.camera,
-          deviceTypeLabel: 'camera',
-          emptyLabel: 'No camera connected.',
+          deviceTypeLabel: context.l10n.equipmentTypeWord('camera'),
+          emptyLabel: context.l10n.equipmentNone('camera'),
           onConnect: notifier.connect,
           onDisconnect: notifier.disconnect,
           onReconnect: notifier.reconnect,
@@ -72,14 +72,15 @@ class _CameraBodyState extends ConsumerState<_CameraBody> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final s = widget.status;
-    if (s.isConnecting) return const Text('Reading…');
+    if (s.isConnecting) return Text(context.l10n.domePanelReadingSettings);
     if (s.connectionState == EquipmentConnectionState.error) {
-      return const Row(
+      return Row(
         children: [
-          Icon(Icons.error_outline, color: AraColors.accentError, size: 20),
-          SizedBox(width: 8),
-          Expanded(child: Text('Camera read failed — check the device.')),
+          const Icon(Icons.error_outline, color: AraColors.accentError, size: 20),
+          const SizedBox(width: 8),
+          Expanded(child: Text(context.l10n.equipmentReadFailed('camera'))),
         ],
       );
     }
@@ -95,8 +96,8 @@ class _CameraBodyState extends ConsumerState<_CameraBody> {
               on: true,
               child: Text(
                 s.exposureProgressPct == null
-                    ? 'Exposing…'
-                    : 'Exposing… ${s.exposureProgressPct!.toStringAsFixed(0)}%',
+                    ? '${l10n.deviceExposing}…'
+                    : '${l10n.deviceExposing}… ${s.exposureProgressPct!.toStringAsFixed(0)}%',
                 style: const TextStyle(color: AraColors.accentConnected),
               ),
             ),
@@ -117,23 +118,25 @@ class _CameraBodyState extends ConsumerState<_CameraBody> {
 
         const Divider(height: 20, color: AraColors.border),
         if (caps != null) ...[
-          _row('Sensor', '${caps.sensorWidth} × ${caps.sensorHeight}'),
+          _row(l10n.monitorSensor, '${caps.sensorWidth} × ${caps.sensorHeight}'),
           if (caps.pixelSizeUm > 0)
             _row(
-              'Pixel size',
+              l10n.wizardReviewRowPixelSize,
               caps.pixelSizeUmY > 0 && caps.pixelSizeUmY != caps.pixelSizeUm
-                  ? '${caps.pixelSizeUm.toStringAsFixed(2)} × ${caps.pixelSizeUmY.toStringAsFixed(2)} μm'
-                  : '${caps.pixelSizeUm.toStringAsFixed(2)} μm',
+                  ? '${l10n.decimal(caps.pixelSizeUm, 2)} × ${l10n.decimal(caps.pixelSizeUmY, 2)} μm'
+                  : '${l10n.decimal(caps.pixelSizeUm, 2)} μm',
             ),
           _row(
-            'Sensor type',
-            caps.isColor ? 'Colour (${caps.bayerPattern})' : 'Mono',
+            l10n.cameraPanelSensorType,
+            caps.isColor
+                ? l10n.cameraPanelColor('${caps.bayerPattern}')
+                : l10n.cameraPanelMono,
           ),
           if (caps.maxGain > caps.minGain)
-            _row('Gain range', '${caps.minGain}–${caps.maxGain}'),
+            _row(l10n.cameraPanelGainRange, '${caps.minGain}–${caps.maxGain}'),
           if (caps.maxOffset > caps.minOffset)
-            _row('Offset range', '${caps.minOffset}–${caps.maxOffset}'),
-          _row('Max binning', '${caps.maxBinX}×${caps.maxBinY}'),
+            _row(l10n.cameraPanelOffsetRange, '${caps.minOffset}–${caps.maxOffset}'),
+          _row(l10n.cameraPanelMaxBinning, '${caps.maxBinX}×${caps.maxBinY}'),
           // §25.5.5 — readout-mode picker (driver-defined list; select by
           // index) as chips, matching the cooler preset chips.
           if (caps.readoutModes.isNotEmpty)
@@ -144,7 +147,7 @@ class _CameraBodyState extends ConsumerState<_CameraBody> {
                 children: [
                   Row(
                     children: [
-                      const Text('Readout mode'),
+                      Text(l10n.cameraPanelReadoutMode),
                       HelpIcon(
                         helpKey: 'eq.camera.readout_mode',
                         device: s.name,
@@ -208,13 +211,13 @@ class _CameraBodyState extends ConsumerState<_CameraBody> {
       final performed = await action();
       if (!performed) {
         messenger.showSnackBar(
-          const SnackBar(content: Text('Another action is still in progress.')),
+          SnackBar(content: Text(l10n.filterDropdownBusy)),
         );
       }
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(
-          content: Text("Couldn't change that: ${failureReason(l10n, e)}"),
+          content: Text('${l10n.errorCouldnt(l10n.actionChangeThat)}: ${failureReason(l10n, e)}'),
           backgroundColor: AraColors.accentError,
         ),
       );

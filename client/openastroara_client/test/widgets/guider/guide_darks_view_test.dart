@@ -103,6 +103,13 @@ void main() {
     expect(guideDarksSummary(l10n, GuideDarks.empty), 'Guide darks: none yet');
   });
 
+  test('the guide darks line has the day and the range as Brazilian Portuguese writes them (#1751)', () {
+    final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
+    final built = DateTime(2026, 12, 18, 21);
+    final line = guideDarksSummary(pt, GuideDarks(sets: [GuideDarkSet(1, 500, 4000, built)]));
+    expect(line, allOf(contains('0,5–4 s'), contains('18 de dez.')));
+  });
+
   testWidgets('the build asks for the cap, and Continue goes on', (
     tester,
   ) async {

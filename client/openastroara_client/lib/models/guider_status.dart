@@ -162,7 +162,10 @@ class GuiderStatus {
   String? calibrationText(AppLocalizations l) {
     final dir = calibrationDirection;
     if (dir == null || dir.isEmpty) return null;
-    final moved = calibrationDistancePx?.toStringAsFixed(1);
+    final moved = switch (calibrationDistancePx) {
+      final px? => l.decimal(px, 1),
+      null => null,
+    };
     final target = calibrationTargetPx;
     final parts = [
       calibrationStep == null ? dir : l.guiderStateCalibrationStep(dir, '$calibrationStep'),
@@ -171,7 +174,7 @@ class GuiderStatus {
             ? '$moved px'
             : l.guiderStateCalibrationDistanceOf(
                 moved,
-                target.toStringAsFixed(target % 1 == 0 ? 0 : 1),
+                l.decimal(target, target % 1 == 0 ? 0 : 1),
               ),
     ];
     return parts.join(' · ');

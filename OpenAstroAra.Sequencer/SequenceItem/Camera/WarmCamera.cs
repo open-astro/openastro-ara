@@ -16,6 +16,7 @@ using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
@@ -59,8 +60,10 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Camera {
             }
         }
 
-        public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            return cameraMediator.WarmCamera(TimeSpan.FromMinutes(Duration), progress, token);
+        public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            if (!await cameraMediator.WarmCamera(TimeSpan.FromMinutes(Duration), progress, token)) {
+                throw EquipmentRefusedException.NotDone("The camera was not warmed up", "camera", cameraMediator.GetInfo().Connected);
+            }
         }
 
         public bool Validate() {

@@ -13,11 +13,13 @@
 #endregion "copyright"
 
 using NUnit.Framework;
+using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Sequencer.Conditions;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem.SafetyMonitor;
+using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Serialization;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
@@ -256,6 +258,69 @@ namespace OpenAstroAra.Test {
 
             _device!.Safe = true;
             await WaitForAsync(() => step.Validate() && step.IsSafe, "the live monitor to read safe through the step");
+        }
+
+        private static SequentialContainer Block(SequenceRootContainer root) => (SequentialContainer)root.Items.Single();
+
+        private SequenceRootContainer StoredBlock(string origin, string loop, string item) {
+            var strategy = $$"""{ "$type": "{{origin}}.Sequencer.Container.ExecutionStrategy.SequentialStrategy, {{origin}}.Sequencer" }""";
+            var root = (SequenceRootContainer)new SequenceJsonConverter(HeadlessSequencerFactory.WithDefaults(_service)).Deserialize($$"""
+            {
+              "$type": "{{origin}}.Sequencer.Container.SequenceRootContainer, {{origin}}.Sequencer",
+              "Strategy": {{strategy}}, "Name": "Root", "Conditions": [], "Triggers": [],
+              "Items": [ {
+                "$type": "{{origin}}.Sequencer.Container.SequentialContainer, {{origin}}.Sequencer",
+                "Strategy": {{strategy}}, "Name": "Guarded", "Triggers": [],
+                "Conditions": [ { "$type": "{{origin}}.Sequencer.Conditions.{{loop}}, {{origin}}.Sequencer" } ],
+                "Items": [ { "$type": "{{origin}}.Sequencer.SequenceItem.Utility.{{item}}, {{origin}}.Sequencer" } ]
+              } ]
+            }
+            """);
+            ((SequenceCondition)Block(root).Conditions.Single()).ConditionWatchdog!.Delay = TimeSpan.FromMilliseconds(10);
+            return root;
+        }
+
+        [TestCase("OpenAstroAra", "SafetyMonitorCondition", true)]
+        [TestCase("NINA", "SafetyMonitorCondition", true)]
+        [TestCase("OpenAstroAra", "LoopWhileUnsafe", false)]
+        [TestCase("NINA", "LoopWhileUnsafe", false)]
+        public async Task A_stored_safety_loop_repeats_its_block_until_the_live_monitor_turns(string origin, string loop, bool goesOnWhenSafe) {
+            await ConnectedAsync(safe: goesOnWhenSafe);
+            var root = StoredBlock(origin, loop, "Annotation");
+
+            var run = root.Run(new CountedProgress(() => { }), CancellationToken.None);
+            await WaitForAsync(() => run.IsCompleted || Block(root).Iterations >= 3, "three rounds");
+            Assert.That(run.IsCompleted, Is.False, "the block goes on");
+
+            _device!.Safe = !goesOnWhenSafe;
+            await run.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        [TestCase("SafetyMonitorCondition", Situation.ReadsUnsafe)]
+        [TestCase("SafetyMonitorCondition", Situation.NothingSelected)]
+        [TestCase("SafetyMonitorCondition", Situation.StoppedAnsweringAfterSafe)]
+        [TestCase("LoopWhileUnsafe", Situation.ReadsSafe)]
+        public async Task A_stored_safety_loop_that_is_not_met_leaves_its_block_out(string loop, Situation situation) {
+            await ReachAsync(situation);
+            var root = StoredBlock("NINA", loop, "Annotation");
+            Assert.That(Block(root).Conditions.Single().GetType().Name, Is.EqualTo(loop));
+
+            await root.Run(new CountedProgress(() => { }), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.That(Block(root).Iterations, Is.Zero);
+        }
+
+        [Test]
+        public async Task A_stored_loop_while_safe_stops_the_step_in_progress_when_the_monitor_turns_unsafe() {
+            await ConnectedAsync(safe: true);
+            var root = StoredBlock("NINA", "SafetyMonitorCondition", "WaitForTimeSpan");
+            ((WaitForTimeSpan)Block(root).Items.Single()).Time = 600;
+
+            var run = root.Run(new CountedProgress(() => { }), CancellationToken.None);
+            await WaitForAsync(() => Block(root).Items.Single().Status == SequenceEntityStatus.RUNNING, "the wait to start");
+            _device!.Safe = false;
+
+            await run.WaitAsync(TimeSpan.FromSeconds(10));
         }
 
         [Test]

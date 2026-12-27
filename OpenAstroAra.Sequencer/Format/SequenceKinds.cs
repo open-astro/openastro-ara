@@ -130,6 +130,8 @@ public static class SequenceKinds {
             new("loop-while-above-horizon", typeof(AboveHorizonCondition), SequenceNodeRole.Condition, NeedsAstrometryNatives: true),
             new("loop-while-altitude", typeof(AltitudeCondition), SequenceNodeRole.Condition, NeedsAstrometryNatives: true),
             new("loop-until-time", typeof(TimeCondition), SequenceNodeRole.Condition),
+            new("loop-while-safe", typeof(SafetyMonitorCondition), SequenceNodeRole.Condition),
+            new("loop-while-unsafe", typeof(LoopWhileUnsafe), SequenceNodeRole.Condition),
             new("meridian-flip", typeof(MeridianFlipTrigger), SequenceNodeRole.Trigger),
             new("dither-after-exposures", typeof(DitherAfterExposures), SequenceNodeRole.Trigger),
             new("autofocus-after-exposures", typeof(AutofocusAfterExposures), SequenceNodeRole.Trigger),

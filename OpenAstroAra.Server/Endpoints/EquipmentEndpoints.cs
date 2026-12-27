@@ -137,6 +137,15 @@ public static partial class EquipmentEndpoints {
         }
     }
 
+    /// <summary><c>POST /equipment/guider/live/calibration/clear</c>, a person's: refused while the Checklist's Guiding step
+    /// runs, which makes a calibration and guides on it. Ara's own clear for a changed mount or guide camera goes to the
+    /// service: that calibration is of the old device whatever runs.</summary>
+    internal static Task<IResult> ClearGuiderCalibrationAsync(IGuiderLiveService live, RigOccupancy occupancy, CancellationToken ct) =>
+        GuiderLiveActionAsync(() => occupancy.Holders(RigHolding.Mount).Contains(RigOccupancy.GuidingStep)
+            ? throw new RefusalException(RefusalCatalog.AnotherRoutineRunning, $"The guider's calibration can't be cleared while {RigOccupancy.GuidingStep} is running.",
+                new Dictionary<string, object?> { ["routine"] = RigOccupancy.GuidingStepToken })
+            : live.ClearCalibrationAsync(ct));
+
     /// <summary>#1364 item 5 — <c>GET /equipment/guider/history</c>: the guider's recent guide steps,
     /// default 400 points. The query name is the contract's snake-case <c>max_points</c>: without the
     /// explicit name minimal APIs bind only <c>?maxPoints=</c> and the documented one was ignored.</summary>
@@ -771,8 +780,9 @@ public static partial class EquipmentEndpoints {
             .Produces<GuiderCalibrationViewDto>(StatusCodes.Status200OK)
             .WithName("GetGuiderCalibrationView")
             .WithSummary("This session's calibration run (steps, outcome), the stored calibration and Ara's verdict.");
-        guider.MapPost("/live/calibration/clear", (IGuiderLiveService live, CancellationToken ct) => GuiderLiveActionAsync(() => live.ClearCalibrationAsync(ct)))
+        guider.MapPost("/live/calibration/clear", ClearGuiderCalibrationAsync)
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithDescription("While the Checklist's Guiding step runs, the 409 problem carries the `reason` `another-routine-running` with the `routine` `guiding_step` (ADR 0022).")
             .WithName("ClearGuiderCalibration").WithSummary("Drop the stored calibration; the next guide start calibrates again.");
         // #1364 item 5 — the guider's recent guide steps for a client that connects mid-session.
         guider.MapGet("/history", GetGuiderHistoryAsync)

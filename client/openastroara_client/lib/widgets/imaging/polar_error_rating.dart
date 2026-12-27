@@ -16,21 +16,31 @@ Color zoneColor(double? totalErrorArcmin) {
 
 /// Total polar error in the unit people read most easily: arcseconds under
 /// 10′ (`48″`), arcminutes under 1° (`24′`), degrees above (`1.5°`), with
-/// the unit spelled out. Pure — unit-tested.
-(String, String) formatPoleOffset(double arcmin) {
+/// the unit spelled out. English without [l]. Pure — unit-tested.
+(String, String) formatPoleOffset(double arcmin, [AppLocalizations? l]) {
+  l ??= lookupAppLocalizations(const Locale('en'));
   final a = arcmin.abs();
   // Compare the ROUNDED figure, so 59.7′ reads 1.0° rather than "60′".
   final arcsec = (a * 60).round();
-  if (arcsec < 600) return ('$arcsec″', 'arcseconds from the pole');
+  if (arcsec < 600) return ('$arcsec″', l.polarOffsetArcseconds);
   final arcminutes = a.round();
-  if (arcminutes < 60) return ('$arcminutes′', 'arcminutes from the pole');
-  return ('${(a / 60).toStringAsFixed(1)}°', 'degrees from the pole');
+  if (arcminutes < 60) return ('$arcminutes′', l.polarOffsetArcminutes);
+  return ('${l.decimal(a / 60, 1)}°', l.polarOffsetDegrees);
 }
 
 /// Plain-English verdict for a total polar error (label, what it means): the
 /// Polar Align quality card's bands, shared with the guiding strip's
-/// residual-from-guiding readout. Pure — unit-tested.
-(String, String) polarErrorRating(double arcmin) => _ratingByVerdict[polarVerdictFor(arcmin)]!;
+/// residual-from-guiding readout. English without [l]. Pure — unit-tested.
+(String, String) polarErrorRating(double arcmin, [AppLocalizations? l]) {
+  l ??= lookupAppLocalizations(const Locale('en'));
+  return switch (polarVerdictFor(arcmin)) {
+    'excellent' => (l.polarVerdictExcellent, l.polarVerdictExcellentMeaning),
+    'very_good' => (l.polarVerdictVeryGood, l.polarVerdictVeryGoodMeaning),
+    'good' => (l.polarVerdictGood, l.polarRatingGoodMeaning),
+    'rough' => (l.polarVerdictRough, l.polarRatingRoughMeaning),
+    _ => (l.polarVerdictFarOff, l.polarRatingFarOffMeaning),
+  };
+}
 
 /// The daemon's verdict token for a total error — the same bands as
 /// `PolarAlignService.VerdictFor` (`excellent` ≤1′, `very_good` ≤3′, `good`
@@ -61,16 +71,10 @@ double _hundredths(double arcmin) => (arcmin * 100).round() / 100;
 String polarCheckVerdict(PolarAlignCheckResult r) {
   final sigma = r.totalSigmaArcmin;
   if (sigma != null) return polarVerdictFor(polarRatedArcmin(r.totalErrorArcmin, sigma));
-  return _ratingByVerdict.containsKey(r.verdict) ? r.verdict : polarVerdictFor(r.totalErrorArcmin);
+  return _verdicts.contains(r.verdict) ? r.verdict : polarVerdictFor(r.totalErrorArcmin);
 }
 
-const _ratingByVerdict = <String, (String, String)>{
-  'excellent': ('Excellent', "Polar alignment won't limit your exposures."),
-  'very_good': ('Very good', 'Plenty for guided imaging.'),
-  'good': ('Good', 'Fine with guiding; keep unguided exposures short.'),
-  'rough': ('Rough', 'Keep adjusting — stars will drift in longer exposures.'),
-  'far_off': ('Far off', 'Keep turning the knobs toward the arrows.'),
-};
+const _verdicts = {'excellent', 'very_good', 'good', 'rough', 'far_off'};
 
 /// The icon for [polarErrorRating]'s band.
 IconData polarErrorRatingIcon(double arcmin) {
@@ -98,18 +102,19 @@ String _localTime(DateTime utc) {
 /// and tonight's Polar Align result to compare. When the two disagree, both
 /// causes are named. For tooltips.
 String paResidualDetail(AppLocalizations l, PaResidual r) {
-  final error = formatPoleOffset(r.paErrorMinArcmin ?? 0).$1;
+  final error = formatPoleOffset(r.paErrorMinArcmin ?? 0, l).$1;
   final uncertainty = r.uncertaintyArcmin;
   final duration = _clock(r.sampleSeconds);
-  final drift = r.driftArcsecPerMin?.abs().toStringAsFixed(2);
+  final driftRate = r.driftArcsecPerMin?.abs();
+  final drift = driftRate == null ? null : l.decimal(driftRate, 2);
   final ha = r.hourAngleHours;
-  final hours = ha == null ? null : '${ha < 0 ? '−' : '+'}${ha.abs().toStringAsFixed(1)}';
+  final hours = ha == null ? null : '${ha < 0 ? '−' : '+'}${l.decimal(ha.abs(), 1)}';
   final align = r.alignErrorArcmin;
-  final alignText = align == null ? null : formatPoleOffset(align).$1;
+  final alignText = align == null ? null : formatPoleOffset(align, l).$1;
   final lines = <String>[
     uncertainty == null
         ? l.paResidualDetailFigure(duration, error)
-        : l.paResidualDetailFigureSigma(duration, error, formatPoleOffset(uncertainty).$1),
+        : l.paResidualDetailFigureSigma(duration, error, formatPoleOffset(uncertainty, l).$1),
     if (drift != null && hours != null)
       l.paResidualDetailDriftAtHourAngle(drift, hours)
     else if (drift != null)
@@ -120,7 +125,7 @@ String paResidualDetail(AppLocalizations l, PaResidual r) {
     // #2072 both figures with their 1σ when Align carries its own.
     if (r.aboveAlign && alignText != null && r.alignSigmaArcmin != null && uncertainty != null)
       l.paResidualDetailDisagreeSigma(
-          alignText, formatPoleOffset(r.alignSigmaArcmin!).$1, error, formatPoleOffset(uncertainty).$1)
+          alignText, formatPoleOffset(r.alignSigmaArcmin!, l).$1, error, formatPoleOffset(uncertainty, l).$1)
     else if (r.aboveAlign && alignText != null)
       l.paResidualDetailDisagree(alignText, error)
     else if (r.backlash)

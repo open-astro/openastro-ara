@@ -186,7 +186,7 @@ class _SimpleSolvePanelState extends ConsumerState<SimpleSolvePanel> {
 
 String _solvedWords(AppLocalizations l10n, Duration? took) => took == null
     ? l10n.solveFrameSolved
-    : l10n.solveFrameSolvedIn((took.inMilliseconds / 1000).toStringAsFixed(1));
+    : l10n.solveFrameSolvedIn(l10n.decimal(took.inMilliseconds / 1000, 1));
 
 /// The solve's outcome in words: the figures with how long it took and how
 /// far from the plan's target, or why there are none.
@@ -240,18 +240,18 @@ class _Outcome extends StatelessWidget {
         t.framingRaDeg ?? t.raDeg,
         t.framingDecDeg ?? t.decDeg,
       );
-      from = l10n.solveFrameFromTarget(simpleSeparation(off), t.name);
+      from = l10n.solveFrameFromTarget(simpleSeparation(l10n, off), t.name);
     }
     final cells = [
       (l10n.shellRa, r.ra == null ? '—' : formatRaHms(r.ra!)),
       (l10n.shellDec, r.dec == null ? '—' : formatDecDms(r.dec!)),
       (
         l10n.solveFrameAngle,
-        r.orientation == null ? '—' : '${r.orientation!.toStringAsFixed(1)}°',
+        r.orientation == null ? '—' : '${l10n.decimal(r.orientation!, 1)}°',
       ),
       (
         l10n.solveFrameScale,
-        r.pixelScale == null ? '—' : '${r.pixelScale!.toStringAsFixed(2)}″/px',
+        r.pixelScale == null ? '—' : '${l10n.decimal(r.pixelScale!, 2)}″/px',
       ),
     ];
     if (PhoneLook.sidewaysOf(context)) {

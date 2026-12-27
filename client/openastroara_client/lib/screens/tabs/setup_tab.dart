@@ -43,81 +43,91 @@ class SetupTab extends ConsumerWidget {
     ref.listen(setupPreSleepRequestProvider, (prev, next) {
       if (next != prev) select(SetupStep.preSleep);
     });
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(
-          width: 280,
-          child: Container(
-            // Border only — the fill comes from the Material below, so the
-            // ListTiles' selection/ink paint on it instead of being hidden.
-            decoration: const BoxDecoration(
-              border: Border(right: BorderSide(color: AraColors.border)),
-            ),
-            child: Material(
-              color: AraColors.bgPanel,
-              child: ListView(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                children: [
-                  // Gap 2 (ADR 0027): what the rig still needs, until done.
-                  RigSetupList(
-                    compact: true,
-                    onlyMissing: true,
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                    onFix: (gap) => openStandardRigSetupFix(context, ref, gap),
-                  ),
-                  _ChecklistRow(
-                    step: SetupStep.connect,
-                    selected: shown,
-                    title: context.l10n.checklistConnect,
-                    onTap: select,
-                  ),
-                  _ChecklistRow(
-                    step: SetupStep.focus,
-                    selected: shown,
-                    title: 'Smart Focus', // l10n-ok
-                    onTap: select,
-                  ),
-                  _ChecklistRow(
-                    step: SetupStep.polarAlign,
-                    selected: shown,
-                    title: context.l10n.polarKnobSection,
-                    onTap: select,
-                  ),
-                  _ChecklistRow(
-                    step: SetupStep.guiding,
-                    selected: shown,
-                    title: context.l10n.gsTitle,
-                    onTap: select,
-                  ),
-                  _ChecklistRow(
-                    step: SetupStep.calibration,
-                    selected: shown,
-                    title: context.l10n.checklistCalibration,
-                    onTap: select,
-                  ),
-                  _ChecklistRow(
-                    step: SetupStep.preSleep,
-                    selected: shown,
-                    title: context.l10n.preSleepTitle,
-                    onTap: select,
-                  ),
-                ],
-              ),
-            ),
+    final list = Material(
+      color: AraColors.bgPanel,
+      child: ListView(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        children: [
+          // Gap 2 (ADR 0027): what the rig still needs, until done.
+          RigSetupList(
+            compact: true,
+            onlyMissing: true,
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+            onFix: (gap) => openStandardRigSetupFix(context, ref, gap),
           ),
-        ),
-        Expanded(
-          child: switch (shown) {
-            SetupStep.connect => const _ConnectPane(),
-            SetupStep.focus => const FocusingPane(),
-            SetupStep.polarAlign => const _PolarAlignPane(),
-            SetupStep.guiding => const _GuidingPane(),
-            SetupStep.calibration => const _CalibrationPane(),
-            SetupStep.preSleep => const _PreSleepPane(),
-          },
-        ),
-      ],
+          _ChecklistRow(
+            step: SetupStep.connect,
+            selected: shown,
+            title: context.l10n.checklistConnect,
+            onTap: select,
+          ),
+          _ChecklistRow(
+            step: SetupStep.focus,
+            selected: shown,
+            title: 'Smart Focus', // l10n-ok
+            onTap: select,
+          ),
+          _ChecklistRow(
+            step: SetupStep.polarAlign,
+            selected: shown,
+            title: context.l10n.polarKnobSection,
+            onTap: select,
+          ),
+          _ChecklistRow(
+            step: SetupStep.guiding,
+            selected: shown,
+            title: context.l10n.gsTitle,
+            onTap: select,
+          ),
+          _ChecklistRow(
+            step: SetupStep.calibration,
+            selected: shown,
+            title: context.l10n.checklistCalibration,
+            onTap: select,
+          ),
+          _ChecklistRow(
+            step: SetupStep.preSleep,
+            selected: shown,
+            title: context.l10n.preSleepTitle,
+            onTap: select,
+          ),
+        ],
+      ),
+    );
+    final pane = switch (shown) {
+      SetupStep.connect => const _ConnectPane(),
+      SetupStep.focus => const FocusingPane(),
+      SetupStep.polarAlign => const _PolarAlignPane(),
+      SetupStep.guiding => const _GuidingPane(),
+      SetupStep.calibration => const _CalibrationPane(),
+      SetupStep.preSleep => const _PreSleepPane(),
+    };
+    // Border only — the fill comes from the Material, so the ListTiles'
+    // selection/ink paint on it instead of being hidden.
+    const line = BorderSide(color: AraColors.border);
+    return LayoutBuilder(
+      builder: (context, size) {
+        // Beside the list a narrow window leaves the step no room: the list
+        // then stands above it and scrolls.
+        final beside = size.maxWidth >= AraBreakpoints.sideBySideWidthShort;
+        return Flex(
+          direction: beside ? Axis.horizontal : Axis.vertical,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              width: beside ? 280 : null,
+              height: beside ? null : size.maxHeight * 0.4,
+              decoration: BoxDecoration(
+                border: beside
+                    ? const Border(right: line)
+                    : const Border(bottom: line),
+              ),
+              child: list,
+            ),
+            Expanded(child: pane),
+          ],
+        );
+      },
     );
   }
 }
@@ -296,23 +306,21 @@ class _ConnectPane extends ConsumerWidget {
     final mount = ref.watch(mountProvider).asData?.value;
     final camera = ref.watch(cameraStatusProvider).asData?.value;
     return _PaneScaffold(
-      title: 'Connect equipment',
+      title: context.l10n.checklistConnect,
       subtitle:
-          'A session needs at least the mount and the main camera. Use the '
-          'equipment chips along the top bar to connect; each row below jumps '
-          'to that device\'s settings.',
+          context.l10n.checklistConnectAbout,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _DeviceRow(
-            label: 'Mount',
+            label: context.l10n.equipmentChipName('mount'),
             device: EquipmentDeviceType.mount,
             state: mount?.connectionState,
             detail: mount?.name,
             onConfigure: () => openSettingsPanel(ref, 'eq.mount'),
           ),
           _DeviceRow(
-            label: 'Camera',
+            label: context.l10n.equipmentChipName('camera'),
             device: EquipmentDeviceType.camera,
             state: camera?.connectionState,
             detail: camera?.name,
@@ -358,11 +366,8 @@ class _GuiderSectionState extends ConsumerState<_GuiderSection> {
       children: [
         Text(
           unconfigured
-              ? 'The guider hasn\'t been set up yet — polar alignment and '
-                  'guiding both need it. The wizard walks through camera, '
-                  'optics, mount and darks in a couple of minutes.'
-              : 'Polar alignment also needs the guide camera (through the '
-                  'guider).',
+              ? context.l10n.checklistGuiderNotSetUp
+              : context.l10n.checklistGuiderNeeded,
           style: Theme.of(
             context,
           ).textTheme.bodySmall?.copyWith(color: AraColors.textSecondary),
@@ -376,18 +381,18 @@ class _GuiderSectionState extends ConsumerState<_GuiderSection> {
               FilledButton.icon(
                 onPressed: () => showGuiderSetupWizard(context),
                 icon: const Icon(Icons.auto_fix_high, size: 16),
-                label: const Text('Set up the guider…'),
+                label: Text(context.l10n.checklistGuiderSetUp),
               )
             else
               TextButton.icon(
                 onPressed: () => showGuiderSetupWizard(context),
                 icon: const Icon(Icons.auto_fix_high, size: 16),
-                label: const Text('Re-run guider wizard…'),
+                label: Text(context.l10n.checklistGuiderAgain),
               ),
             TextButton.icon(
               onPressed: () => openSettingsPanel(ref, 'eq.guider'),
               icon: const Icon(Icons.tune, size: 16),
-              label: const Text('All guider settings…'),
+              label: Text(context.l10n.checklistGuiderSettings),
             ),
           ],
         ),
@@ -412,21 +417,22 @@ class _DeviceRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final (color, text) = switch (state) {
       EquipmentConnectionState.connected => (
         AraColors.accentConnected,
-        detail == null || detail!.isEmpty ? 'Connected' : detail!,
+        detail == null || detail!.isEmpty ? l10n.shellConnected : detail!,
       ),
       EquipmentConnectionState.connecting => (
         AraColors.accentInfo,
-        'Connecting…',
+        l10n.checklistConnecting,
       ),
       EquipmentConnectionState.waiting => (
         AraColors.accentInfo,
-        context.l10n.equipmentWaiting(device.name),
+        l10n.equipmentWaiting(device.name),
       ),
-      EquipmentConnectionState.error => (AraColors.accentError, 'Error'),
-      _ => (AraColors.textDisabled, 'Not connected'),
+      EquipmentConnectionState.error => (AraColors.accentError, l10n.equipmentErrorChip),
+      _ => (AraColors.textDisabled, l10n.shellNotConnected),
     };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -434,20 +440,38 @@ class _DeviceRow extends StatelessWidget {
         children: [
           Icon(Icons.circle, size: 10, color: color),
           const SizedBox(width: 8),
-          SizedBox(
-            width: 72,
-            child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
-          ),
+          // The button goes under the words where the line is too short.
           Expanded(
-            child: Text(
-              text,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: AraColors.textSecondary),
-              overflow: TextOverflow.ellipsis,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 72),
+                      child: Text(
+                        label,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                    Text(
+                      text,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AraColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+                TextButton(
+                  onPressed: onConfigure,
+                  child: Text(l10n.checklistConfigure),
+                ),
+              ],
             ),
           ),
-          TextButton(onPressed: onConfigure, child: const Text('Configure…')),
         ],
       ),
     );
@@ -502,11 +526,9 @@ class _CalibrationPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _PaneScaffold(
-      title: 'Calibration frames',
+      title: context.l10n.checklistCalibration,
       subtitle:
-          'Darks, flats and the dark library live in the calibration screen. '
-          'A good library is reusable across nights — capture when your '
-          'optical train or camera settings change.',
+          context.l10n.checklistCalibrationPane,
       child: Align(
         alignment: Alignment.centerLeft,
         child: FilledButton.icon(
@@ -514,7 +536,7 @@ class _CalibrationPane extends StatelessWidget {
             AraPageRoute<void>(builder: (_) => const CalibrationScreen()),
           ),
           icon: const Icon(Icons.flare_outlined, size: 16),
-          label: const Text('Open Calibration'),
+          label: Text(context.l10n.checklistOpenCalibration),
         ),
       ),
     );
