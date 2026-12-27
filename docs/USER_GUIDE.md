@@ -404,12 +404,21 @@ framing/focus loop when you need to point or focus by eye.
   closer, then run again); over 10°, check the site location and that the mount turned only in RA.
 - **Polar Align does not steer by the mount's readings.** A turn is timed: the RA motor runs at the
   fastest speed the mount offers at or below 3°/s (never faster) for as long as the turn takes at
-  that speed, then stops, and the mount gets a moment to settle. Nothing reads the mount's position
-  during or after a turn, so a slow, stale or wrong reading cannot end a run. The plate solves say
-  what the mount did. When the three frames show the same field (the mount did not turn, or the
-  camera looks straight down the RA axis), or a turn the frames show is under 0.3 or over 3 times
-  the turn the motor was told (a slipping clutch, a stalled motor), or the Dec axis moved too, the run
-  ends and says so; check the mount and start again. Each turn is judged by the frame after it, so a
+  that speed, then stops. Before the next frame Ara watches the mount until it stands still, and
+  sends the stop again if it does not. Only movement counts there, not where the mount says it is,
+  and a slow or failed reading is asked for again, so a wrong or late reading does not end a run. A
+  mount that keeps turning, whose connection is lost during the turn, or that Ara cannot see stand
+  still within 25 seconds of the stop, ends the run with no frame taken. An answer of the mount that
+  takes longer than 12 seconds does not count: on a link that is always that slow, Polar Align
+  cannot finish, and Stop ends with the message to cut the mount's power even when the mount did
+  stop. With AlpacaBridge 5 or 6 and an iOptron mount the same can happen when the mount itself
+  needs more than about a second for each reply, or when it is slow to reply and AlpacaBridge was
+  connected to it for more than half a minute before Ara was (then disconnect the mount in every
+  program and connect it again in Ara). AlpacaBridge 7.0 does not have that limit.
+  The plate solves say what the mount did. When the three frames show the same field (the mount did
+  not turn, or the camera looks straight down the RA axis), or a turn the frames show is under 0.3 or
+  over 3 times the turn the motor was told (a slipping clutch, a stalled motor), or the Dec axis moved
+  too, the run ends and says so; check the mount and start again. Each turn is judged by the frame after it, so a
   mount that goes wrong turns once and no more. Started away from Home, a mount that turns the other way
   is stopped too; start again, and Ara turns it the right way. A turn that ran a few degrees long because the mount was slow to take
   its stop still measures; away from Home, Ara makes the turns after it shorter, so the scope ends where

@@ -35,6 +35,8 @@ public sealed partial class TelescopeService {
 
     private sealed class LeftMotion(PendingMotion note, bool arrived) {
         public PendingMotion Note => note;
+        /// <summary>The mount the move was sent to: a newer command to it waits for this move's stop (#2067).</summary>
+        public MountStops Stops { get; } = note.OnTheWireTo!;
         /// <summary>The move ended by itself: only its tracking may still be on.</summary>
         public bool Arrived => arrived;
         /// <summary>The count of tracking writes at the last one that belongs to this move.</summary>
@@ -72,7 +74,7 @@ public sealed partial class TelescopeService {
             if (!isDue(callIsOver) || _pendingMotions.Values.Any(n => n.Order > left.Note.Order)) {
                 return new DeviceCommandStopTurn(IsOver: false, callIsOver);
             }
-            var stopping = ReAbortOnItsWayLocked();
+            var stopping = ReAbortOnItsWayLocked(left.Stops);
             return new DeviceCommandStopTurn(IsOver: false, callIsOver, () => SendLeftMotionStopAsync(left, callIsOver, stopping));
         }
     }

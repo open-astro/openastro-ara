@@ -17,6 +17,7 @@ import '../../state/settings/settings_nav.dart';
 import '../../state/setup/setup_readiness.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
+import '../../util/polar_align_error_text.dart';
 import '../../widgets/fit_pane.dart';
 import '../../widgets/focus/focusing_pane.dart';
 import '../../widgets/guider/guider_setup_wizard.dart';
@@ -256,7 +257,7 @@ class _ChecklistRow extends ConsumerWidget {
       SetupStepState.done => l10n.checklistAligned,
       SetupStepState.inProgress => l10n.checklistAligning,
       SetupStepState.problem =>
-        live.errorMessage ?? l10n.checklistAlignFailed,
+        polarAlignErrorText(l10n, live) ?? l10n.checklistAlignFailed,
       SetupStepState.pending => l10n.checklistNotAligned,
     };
   }

@@ -453,6 +453,25 @@ void main() {
 
   for (final look in Look.values) {
     testWidgets(
+      '${look.title}: a turn that failed is told in the words of the app, not in those of the rig',
+      (tester) async {
+        final link = RigLink();
+        final c = await showLook(tester, look, _rig(), socket: link.call);
+        await _open(tester, look);
+        link.send('polar_align.error', {
+          'reason': 'slew_failed',
+          'message': "the rig's own sentence",
+          'cause': 'connection_lost',
+        });
+        await settle(tester);
+        expect(find.textContaining('The connection to the mount was lost while it turned'), findsWidgets);
+        // Nor on the Checklist's own row, in Full.
+        expect(find.textContaining("the rig's own sentence"), findsNothing);
+        await closeLook(tester, c);
+      },
+    );
+
+    testWidgets(
       '${look.title}: in Single the polar align screen says to turn a knob and tap Take frame',
       (tester) async {
         final link = RigLink();

@@ -90,36 +90,52 @@ namespace OpenAstroAra.Server.Services {
             } finally {
                 _ownTrackingWrites = _mount.TrackingWriteCount; // a refused or thrown write is still ours
             }
-            var info = _mount.GetInfo();
-            if (!accepted && (!info.Connected || info.TrackingEnabled)) {
-                LogTrackingOffRefused(info.Connected);
-                throw new RoutineFailedException(TrackingNotOff, info.Connected ? TrackingRefusedMessage : MountGoneMessage);
-            }
             var deadline = DateTimeOffset.UtcNow + TrackingConfirmTimeout;
-            while (!info.Connected || info.TrackingEnabled || info.Slewing) {
+            while (true) {
+                var (connected, tracking, slewing) = await ReadMountForReadoutAsync(ct).ConfigureAwait(false);
+                if (!accepted && (!connected || tracking)) {
+                    LogTrackingOffRefused(connected);
+                    throw new RoutineFailedException(TrackingNotOff, connected ? TrackingRefusedMessage : MountGoneMessage);
+                }
+                if (connected && !tracking && !slewing) {
+                    LogTrackingOffConfirmed();
+                    return stoppedAt;
+                }
                 if (DateTimeOffset.UtcNow >= deadline) {
-                    LogTrackingStayedOn(TrackingConfirmTimeout.TotalSeconds, info.Connected, info.TrackingEnabled, info.Slewing);
+                    LogTrackingStayedOn(TrackingConfirmTimeout.TotalSeconds, connected, tracking, slewing);
                     throw new RoutineFailedException(TrackingNotOff,
-                        !info.Connected ? MountGoneMessage : info.TrackingEnabled ? TrackingStayedOnMessage : MountMovingMessage);
+                        !connected ? MountGoneMessage : tracking ? TrackingStayedOnMessage : MountMovingMessage);
                 }
                 await Task.Delay(TrackingConfirmPoll, ct).ConfigureAwait(false);
-                info = _mount.GetInfo();
             }
-            LogTrackingOffConfirmed();
-            return stoppedAt;
         }
+
+        /// <summary>What the live readout needs of the mount: connected, not tracking and not slewing, as the daemon's cache has
+        /// it. Where that says otherwise the driver is asked now: on a slow link the cache is from before the last write or the
+        /// last turn for many seconds. A driver that does not answer leaves the cache's word.</summary>
+        private async Task<(bool Connected, bool Tracking, bool Slewing)> ReadMountForReadoutAsync(CancellationToken ct) {
+            var info = _mount.GetInfo();
+            var now = info.Connected && (info.TrackingEnabled || info.Slewing)
+                ? await _motionControl.ReadTrackingNowAsync(ct).WaitAsync(ct).ConfigureAwait(false)
+                : (Tracking: null, Slewing: null);
+            return (info.Connected, now.Tracking ?? info.TrackingEnabled, now.Slewing ?? info.Slewing);
+        }
+
+        /// <summary>The mount tracks: the cache says so, or the driver does, asked now (as <see cref="ReadMountForReadoutAsync"/>).</summary>
+        private async Task<bool> IsTrackingAsync(CancellationToken ct) =>
+            _mount.GetInfo().TrackingEnabled || (await _motionControl.ReadTrackingNowAsync(ct).WaitAsync(ct).ConfigureAwait(false)).Tracking == true;
 
         /// <summary>Every live frame: the mount must still read tracking off and not slewing (an iOptron reads tracking off
         /// while it slews, so tracking alone would miss a hand-pad slew). A mount that dropped its connection mid-loop is not
         /// failed here: it cannot change its own tracking while disconnected, and the first frame after the reconnect reads
         /// it again. Returns the tracking state read (false) for the log.</summary>
-        private bool RequireTrackingOff(string frameId) {
-            var info = _mount.GetInfo();
-            if (info.TrackingEnabled) {
+        private async Task<bool> RequireTrackingOffAsync(string frameId, CancellationToken ct) {
+            var (_, tracking, slewing) = await ReadMountForReadoutAsync(ct).ConfigureAwait(false);
+            if (tracking) {
                 LogTrackingCameOn(frameId);
                 throw new RoutineFailedException(TrackingNotOff, TrackingCameOnMessage);
             }
-            if (info.Slewing) {
+            if (slewing) {
                 LogMountMovedInReadout(frameId);
                 throw new RoutineFailedException(TrackingNotOff, MountMovingMessage);
             }

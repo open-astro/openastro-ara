@@ -152,12 +152,12 @@ public sealed partial class TelescopeService {
     /// <summary><see cref="TryBeginMotionDispatch"/> for the user's park or Find Home, once its checks are done: refused
     /// (<see cref="MotionOwnedRefusal"/>) when a routine took the mount during them; its move <paramref name="motion"/> is
     /// settled as failed then, as it moved nothing.</summary>
-    private Dispatch BeginRestMotionDispatchOrRefuse(string op, string what, long motion, ITelescopeDevice client) {
+    private Dispatch BeginRestMotionDispatchOrRefuse(string op, string what, long motion) {
         var dispatch = TryBeginMotionDispatch(out var owner);
         if (dispatch is not null) {
             return dispatch;
         }
-        NoteMotionFailed(motion, client);
+        NoteMotionFailed(motion);
         LogMountOpRejectedOwned(op, owner!);
         throw MotionOwnedRefusal(owner!, what);
     }

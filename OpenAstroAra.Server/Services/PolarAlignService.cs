@@ -144,7 +144,7 @@ namespace OpenAstroAra.Server.Services {
         private int _generation;
 
         /// <summary>True while the routine runs, and while a run's exit still stops the mount (#2048): a failed run is
-        /// <c>failed</c> at once but sends its stop commands and its tracking write for up to 8 s more. A sequence start
+        /// <c>failed</c> at once but sends its stop commands and its tracking write for up to 20 s more. A sequence start
         /// or Emergency Stop then ends it and waits for that exit, so a resent AbortSlew or the tracking-off write never
         /// lands on the slew or the tracking that comes after it.</summary>
         public bool IsActive {
@@ -457,7 +457,7 @@ namespace OpenAstroAra.Server.Services {
                     _liveRun = null; // that run ended by itself (failed or checked): its exit stopped the mount
                 }
                 if (priorRun is not null) {
-                    await AwaitRunUnwindAsync(priorRun).ConfigureAwait(false);
+                    await AwaitRunUnwindAsync(priorRun, priorEnd).ConfigureAwait(false);
                 }
                 priorEnd?.ReleaseHold(); // a run that never unwound gives the mount's motion owner back here
                 priorCts?.Dispose();
@@ -669,15 +669,15 @@ namespace OpenAstroAra.Server.Services {
                 if (cts is not null) {
                     await cts.CancelAsync().ConfigureAwait(false);
                 }
-                var unwound = run is null || await AwaitRunUnwindAsync(run).ConfigureAwait(false);
+                var unwound = run is null || await AwaitRunUnwindAsync(run, end).ConfigureAwait(false);
                 cts?.Dispose();
                 if (!unwound && end is { MountStopped: null } && endRequest != TakenOver) {
-                    // The run is stuck in a call that ignores cancellation and never reached its exit: confirm the stop here,
-                    // and set tracking now as the exit would (it may never unwind; a mount left tracking runs on toward the
-                    // pier). #2066 — Guiding's hand-back is done here too: this end fences the run
+                    // The run is stuck in a call that ignores cancellation and never reached its exit: confirm the stop here (or
+                    // take the exit's answer, when it did so and got stuck after it), and set tracking now as the exit would (it
+                    // may never unwind; a mount left tracking runs on toward the pier). #2066 — Guiding's hand-back is done here too: this end fences the run
                     // below, so its exit writes nothing when it unwinds. A takeover that gave up waiting fenced the run's
                     // stops meanwhile (null): the mount is its own, nothing is written.
-                    var stopped = await StopMountMotionAsync(outcome, end.Fence).ConfigureAwait(false);
+                    var stopped = await end.ConfirmStopAsync(() => StopMountMotionAsync(outcome, end.Fence)).ConfigureAwait(false);
                     if (stopped is not null) {
                         NotePoseUnverifiedAfterRun(end, stopped);
                     }
@@ -797,7 +797,7 @@ namespace OpenAstroAra.Server.Services {
         /// during one: the iOptron reports tracking off while it moves.</summary>
         private async Task KeepTrackingOnForTurnAsync(int gen, CancellationToken ct) {
             ThrowIfStoppedFromOutside(gen); // a stop from outside since the Start: no switch-on, no turn
-            if (_mount.GetInfo().TrackingEnabled) {
+            if (await IsTrackingAsync(ct).ConfigureAwait(false)) {
                 return;
             }
             LogTrackingDropped();
@@ -837,7 +837,7 @@ namespace OpenAstroAra.Server.Services {
                 return false;
             }
             var deadline = DateTimeOffset.UtcNow + TrackingConfirmTimeout;
-            while (!_mount.GetInfo().TrackingEnabled) {
+            while (!await IsTrackingAsync(ct).ConfigureAwait(false)) {
                 if (DateTimeOffset.UtcNow >= deadline) {
                     return false;
                 }
@@ -852,7 +852,8 @@ namespace OpenAstroAra.Server.Services {
         /// task is reported as reason <c>internal_error</c>.</summary>
         [SuppressMessage("Design", "CA1032:Implement standard exception constructors",
             Justification = "Private, never serialized or thrown without a reason code; the standard ctors would allow constructing it without one.")]
-        private sealed class RoutineFailedException(string reason, string message, bool mountTakenOver = false, string? stoppedBy = null) : Exception(message) {
+        private sealed class RoutineFailedException(string reason, string message, bool mountTakenOver = false, string? stoppedBy = null,
+                bool mountNotStopped = false, string? cause = null) : Exception(message) {
             public string Reason { get; } = reason;
             /// <summary>#2066 — the stop that ended the run handed the mount to its sender (Emergency Stop, a park, a Find
             /// Home): the exit leaves the mount to it.</summary>
@@ -860,6 +861,12 @@ namespace OpenAstroAra.Server.Services {
             /// <summary>#2107 — for <see cref="SlewAbortedExternally"/>: the reason the stop from outside was counted with
             /// (<see cref="MountStopReasons"/>), sent as the error event's <c>stopped_by</c>; null when not known.</summary>
             public string? StoppedBy { get; } = stoppedBy;
+            /// <summary>#2067 — the mount was not seen still after a turn. When the exit cannot confirm its own stop either,
+            /// the run is reported as <see cref="MountDidNotStop"/> (<see cref="FailRoutineAsync"/>).</summary>
+            public bool MountNotStopped { get; } = mountNotStopped;
+            /// <summary>#2067 — which of the causes of <see cref="Reason"/> it was (<see cref="CauseKeptTurning"/>, …), sent as the
+            /// error event's <c>cause</c>; null when the reason has no token for it.</summary>
+            public string? Cause { get; } = cause;
         }
 
         /// <param name="settings">What the run turns by: <paramref name="asked"/>, the profile's, with the start's planned
@@ -905,7 +912,7 @@ namespace OpenAstroAra.Server.Services {
                 if (takenOver || end.Requested == TakenOver || StopsFenced(end.Fence)) {
                     // #2066 — Emergency Stop, the safety park, a park or a Find Home owns the mount now: it stops and checks
                     // the mount itself (Emergency Stop's second pass), or moves it on purpose. A stop round from here would
-                    // abort the park, and the confirmation (up to 8 s) would hold Emergency Stop's rung past its bound. A
+                    // abort the park, and the confirmation (up to 20 s) would hold Emergency Stop's rung past its bound. A
                     // fenced run (a takeover gave up waiting for it, or an end abandoned it) is in the same place.
                     LogExitLeftToTakeover(why);
                     return null;
@@ -914,7 +921,14 @@ namespace OpenAstroAra.Server.Services {
                     _exitsInFlight++;
                 }
                 try {
-                    exitStopped = await StopMountMotionAsync(why, end.Fence).ConfigureAwait(false);
+                    // Done's check is a step of the run: once a Stop comes it makes way for the one that ends the run.
+                    exitStopped = exitGoesOn
+                        ? await StopMountMotionAsync(why, end.Fence, handedOn: () => !IsCurrent(gen)).ConfigureAwait(false)
+                        : await end.ConfirmStopAsync(() => StopMountMotionAsync(why, end.Fence)).ConfigureAwait(false);
+                    if (exitStopped is null && exitGoesOn && !StopsFenced(end.Fence)) {
+                        (exited, exitGoesOn) = (false, false);
+                        return null;
+                    }
                     if (exitStopped is null) {
                         // Fenced while it stopped the mount: the mount is a takeover's now, no tracking write.
                         LogExitLeftToTakeover(why);
@@ -1163,7 +1177,7 @@ namespace OpenAstroAra.Server.Services {
                 var s = await capture(frameId, hint, settings, timing, ct).ConfigureAwait(false);
                 // #2072 — the readout below assumes a camera fixed in alt/az: every frame, solved or not, ends the run
                 // when the mount reads tracking on.
-                var tracking = RequireTrackingOff(frameId);
+                var tracking = await RequireTrackingOffAsync(frameId, ct).ConfigureAwait(false);
                 if (!s.Success) {
                     consecutiveFailures++;
                     ClearSteady(gen);
@@ -1865,12 +1879,20 @@ namespace OpenAstroAra.Server.Services {
             if (!claimed) {
                 return;
             }
+            var message = ex.Message;
+            var cause = (ex as RoutineFailedException)?.Cause;
+            if (mountStopped == false && ex is RoutineFailedException { MountNotStopped: true }) {
+                // #2067 — a turn's stop was not confirmed and the exit's is not either: one cause, told in its own plain sentence.
+                (reason, message, cause) = (MountDidNotStop, CutPowerSentence, null);
+            }
             var notStopped = mountStopped == false && reason != MountDidNotStop;
-            var message = notStopped ? ex.Message + " " + CutPowerSentence : ex.Message;
+            if (notStopped) {
+                message += " " + CutPowerSentence;
+            }
             if (!alignerStopped && reason != AlignerDidNotStop) {
                 message += " " + AlignerCutPowerSentence;
             }
-            await PublishErrorAsync(reason, message, stoppedBy, stopUnconfirmed: notStopped).ConfigureAwait(false);
+            await PublishErrorAsync(reason, message, stoppedBy, stopUnconfirmed: notStopped, cause: cause).ConfigureAwait(false);
             await WriteSessionRowBestEffortAsync("failed", CancellationToken.None).ConfigureAwait(false);
             await ReleaseLeaseBestEffortAsync().ConfigureAwait(false);
         }
@@ -1925,13 +1947,21 @@ namespace OpenAstroAra.Server.Services {
 
         // Stop cancelled the loop; the unwind is bounded by the loop's own timeouts, but Stop must
         // not hang forever behind a wedged capture — after a grace period the task is abandoned
-        // (its finally still runs whenever the underlying call returns).
+        // (its finally still runs whenever the underlying call returns). #2067 — the time the run's exit takes to confirm
+        // the mount's stop does not count.
         /// <returns>False when the run did not unwind within the grace and was abandoned.</returns>
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "Stop must always complete; the run task's own boundary already logged any failure.")]
-        private async Task<bool> AwaitRunUnwindAsync(Task run) {
+        private async Task<bool> AwaitRunUnwindAsync(Task run, RunEnd? end) {
             try {
-                await run.WaitAsync(RunUnwindGrace, RunUnwindClock).ConfigureAwait(false);
+                var began = RunUnwindClock.GetTimestamp();
+                await Task.WhenAny(run, end?.StopCheckBegan ?? run).WaitAsync(RunUnwindGrace, RunUnwindClock).ConfigureAwait(false);
+                var left = RunUnwindGrace - RunUnwindClock.GetElapsedTime(began);
+                if (!run.IsCompleted) {
+                    // The run's exit is confirming its stop, inside its own time limits: that is no run that hangs.
+                    await end!.ConfirmStopAsync(static () => Task.FromResult<bool?>(null)).ConfigureAwait(false);
+                }
+                await run.WaitAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero, RunUnwindClock).ConfigureAwait(false);
             } catch (TimeoutException) {
                 LogRunUnwindTimedOut();
                 return false;
@@ -2096,7 +2126,10 @@ namespace OpenAstroAra.Server.Services {
         /// <param name="stopUnconfirmed">#2066 — the run's exit could not confirm its stop, and this error carries the
         /// cut-power sentence itself (no <c>mount_did_not_stop</c> follows): an app that words the end from
         /// <paramref name="stoppedBy"/> keeps the warning. Sent only when true.</param>
-        private Task PublishErrorAsync(string reason, string message, string? stoppedBy = null, bool stopUnconfirmed = false) {
+        /// <param name="cause">#2067 — for <c>slew_failed</c>: which of its causes it was (<see cref="CauseKeptTurning"/>, …), so the
+        /// app words the end in its own language; left out when there is no token for it.</param>
+        private Task PublishErrorAsync(string reason, string message, string? stoppedBy = null, bool stopUnconfirmed = false,
+                string? cause = null) {
             var payload = new JsonObject {
                 ["reason"] = reason,
                 ["message"] = message,
@@ -2106,6 +2139,9 @@ namespace OpenAstroAra.Server.Services {
             }
             if (stopUnconfirmed) {
                 payload["stop_unconfirmed"] = true;
+            }
+            if (cause is not null) {
+                payload["cause"] = cause;
             }
             return PublishAsync(WsEventCatalog.PolarAlignError, payload);
         }

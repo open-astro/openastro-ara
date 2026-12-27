@@ -395,6 +395,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     // are checked for the position limits too (lowest altitude, counterweight); a refusal fails the instruction carrying the
     // Refusal and posts a notice. Target recenter and the resume refinement still ask the horizon up front and skip.
     private Task<bool> GotoAsync(Coordinates coords, MoveAsker asker, CancellationToken token) {
+        var abortEpoch = AbortEpoch; // #2067 — a stop from here on wins over this GoTo, however long its checks take
         var parkedBinds = MoveAdmission.Binds(asker, MoveKind.Slew, MoveRule.Parked);
         ITelescopeDevice client;
         bool parked;
@@ -480,15 +481,13 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             }
             try {
                 return await RunMountCommandAsync(SlewCommandPolicy, "telescope.slew", (asker, MoveKind.Slew),
-                    c => {
-                        TryEnableTracking(c);
-                        // Async goto: returns immediately, Slewing goes true; the settle-wait
-                        // confirms arrival. Same call the REST SlewInBackground path uses.
-                        c.SlewToCoordinatesAsync(targetRa, targetDec);
-                    },
+                    // Async goto: returns immediately, Slewing goes true; the settle-wait
+                    // confirms arrival. Same call the REST SlewInBackground path uses.
+                    c => c.SlewToCoordinatesAsync(targetRa, targetDec),
                     c => !ReadSlewing(c) && PointingNear(c, targetRa, targetDec),
                     token,
-                    gotoTargetDecDeg: targetDec).ConfigureAwait(false);
+                    gotoTargetDecDeg: targetDec,
+                    askedAt: abortEpoch).ConfigureAwait(false);
             } finally {
                 // Consume-or-clear (#836 r2/r5): when the op returns — success, failure, or throw —
                 // this command's episode is over. Either the poll consumed the target (clear is a
@@ -524,9 +523,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     }
 
     public Task<bool> ParkTelescope(IProgress<ApplicationStatus> progress, MoveAsker asker, CancellationToken token) =>
-        // TryEnableTracking before Park here too (not just the REST path): some mounts (iOptron) won't
-        // park from a stationary state, so an end-of-sequence auto-park would silently no-op otherwise.
-        RunMountCommandAsync(CommandPolicy, "telescope.park", (asker, MoveKind.Park), c => { TryEnableTracking(c); c.Park(); },
+        RunMountCommandAsync(CommandPolicy, "telescope.park", (asker, MoveKind.Park), c => c.Park(),
             c => ReadAtPark(c) && !ReadSlewing(c), token);
 
     public Task<bool> UnparkTelescope(IProgress<ApplicationStatus> progress, CancellationToken token) =>
@@ -588,9 +585,13 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         // abort gets the same lifecycle events as the panic button — tagged reason=watchdog,
         // so a watchdog-killed flip slew no longer reads as a normal slew_complete (the
         // #836 r4 follow-up from PORT_TODO).
-        _ = Task.Run(
-            () => AbortSlewCoreAsync(client, reason: MountStopReasons.Watchdog, rethrow: false),
-            CancellationToken.None);
+        // #2067 — counted and on its way before this returns: the park that follows it is the newer command, so this stop
+        // neither drops it nor reaches the mount after it (SendMotion).
+        var stops = StopsOf(client);
+        lock (_abortReasonsGate) {
+            stops.Abort = new OwedAbort(BumpAbortEpoch(MountStopReasons.Watchdog), MountStopReasons.Watchdog, what: null);
+        }
+        SendDueStops(stops);
     }
 
     public async Task WaitForSlew(CancellationToken token) {
@@ -652,7 +653,8 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     // #2139 — move: who moves the mount and how, explicit (null only for an unpark, which is not a move Move Admission
     // admits); the owner and position checks run where the table binds the asker (record 0026).
     private async Task<bool> RunMountCommandAsync(DeviceCommandPolicy policy, string op, (MoveAsker Asker, MoveKind Kind)? move, Action<ITelescopeDevice> action, Func<ITelescopeDevice, bool> isDone, CancellationToken ct,
-            double? gotoTargetDecDeg = null) {
+            double? gotoTargetDecDeg = null, long? askedAt = null) {
+        var abortEpoch = askedAt ?? AbortEpoch; // #2067 — a stop since then drops the move
         bool Binds(MoveRule rule) => move is { } m && MoveAdmission.Binds(m.Asker, m.Kind, rule);
         if (move is { } asked) {
             _ = MoveAdmission.RulesFor(asked.Asker, asked.Kind); // an asker with no row for this move cannot ask for it
@@ -680,9 +682,9 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             "telescope.findhome" => BeginMotionDispatchOrThrow(op, "Find Home"),
             _ => null,
         };
-        // #2066 — a raced REST GoTo's second abort must not stop this move: noted here, it counts from its send (SendMotion,
-        // which first waits for a second abort already on its way) and is settled when its call returns or throws.
-        long? motion = op is "telescope.slew" or "telescope.park" or "telescope.findhome" ? NoteMotionDispatched(abortEpoch: null) : null;
+        // #2066 — a raced move's second abort must not stop this one: noted here, settled when its call returns or throws.
+        // SendMotion first waits for a second abort already on its way.
+        long? motion = op is "telescope.slew" or "telescope.park" or "telescope.findhome" ? NoteMotionDispatched(abortEpoch) : null;
         // #2070 — a park or a model Home from a position that is not trusted is refused before the module
         // runs: inside it the refusal would publish an op fault, and op faults escalate to an abort-and-park.
         if (op is "telescope.park" or "telescope.findhome" && Binds(MoveRule.Pose)) {
@@ -692,7 +694,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
                     // unattended on a model whose limits may be wrong too: tracking stops, as the safety park's does.
                     stopTrackingOnRefusal: op == "telescope.park").ConfigureAwait(false);
             } catch {
-                NoteMotionFailed(motion!.Value, client);
+                NoteMotionFailed(motion!.Value);
                 throw;
             }
         }
@@ -707,7 +709,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         // on the call's thread, waits first for one already on its way).
         PendingMotion? noted = null;
         if (motion is long sending) {
-            _ = NoteMotionOnTheWire(sending);
+            _ = NoteMotionOnTheWire(sending, client);
             noted = PendingMotionOf(sending);
         }
         // #2173 — the move (its call and the wait for its end) is Ara's own: no change it makes reads as a jump,
@@ -719,10 +721,11 @@ public sealed partial class TelescopeService : ITelescopeMediator {
         var arrived = false;
         try {
             await Command(policy).RunAsync(MountRequest(client, op, () => {
-                if (motion is long token) {
-                    SendMotion(token, client, () => action(client));
-                } else {
+                if (motion is not long token) {
                     action(client);
+                } else if (!SendMotion(token, client, op, () => action(client), tracks: op != "telescope.findhome")) {
+                    // No op fault: a fault parks the mount, and the mount was just told to stop.
+                    throw new SequenceEntityFailedException($"mount op {op} not sent: the mount was stopped while it waited");
                 }
             }, isDone, LeftStop), ct).ConfigureAwait(false);
             arrived = true;

@@ -494,6 +494,7 @@ namespace OpenAstroAra.Test {
 
         public bool Slewing {
             get {
+                OnRead?.Invoke("slewing");
                 ThrowIfLatched();
                 if (SlewingReadFails) {
                     throw new InvalidOperationException("Slewing read timed out");
@@ -501,21 +502,24 @@ namespace OpenAstroAra.Test {
                 return SlewingScript?.Invoke() ?? IsSlewing;
             }
         }
+        /// <summary>#2067 — runs on each read of RA, Dec, Slewing, Tracking and the pier side (<c>ra</c>, <c>dec</c>,
+        /// <c>slewing</c>, <c>tracking</c>, <c>pier</c>), before it answers: a test holds the answer back.</summary>
+        public volatile Action<string>? OnRead;
         /// <summary>#2173 — the Slewing read throws (a slow link mid-slew), while every other read answers.</summary>
         public volatile bool SlewingReadFails;
         /// <summary>#2173 — runs on each GoTo with its target (RA hours, Dec degrees), after it is counted.</summary>
         public volatile Action<double, double>? OnSlew;
-        public double RightAscension { get { ThrowIfLatched(); ThrowIfReadFails(); return Ra; } }
+        public double RightAscension { get { OnRead?.Invoke("ra"); ThrowIfLatched(); ThrowIfReadFails(); return Ra; } }
         /// <summary>The RA the mount reports (5 h unless a test points it elsewhere).</summary>
         public double Ra { get => Volatile.Read(ref _ra); set => Volatile.Write(ref _ra, value); }
         private double _ra = 5.0;
-        public double Declination { get { ThrowIfLatched(); return DecReads.TryDequeue(out var once) ? once : Dec; } }
+        public double Declination { get { OnRead?.Invoke("dec"); ThrowIfLatched(); return DecReads.TryDequeue(out var once) ? once : Dec; } }
         /// <summary>#2173 — Dec values the next reads answer once each (a bad read), before <see cref="Dec"/> again.</summary>
         public System.Collections.Concurrent.ConcurrentQueue<double> DecReads { get; } = new();
         public double TargetRightAscension => throw new InvalidOperationException("no target set");
         public double TargetDeclination => throw new InvalidOperationException("no target set");
         public DriveRate TrackingRate { get => DriveRate.Sidereal; set { } }
-        public bool Tracking { get { ThrowIfLatched(); return TrackingReadThrows is { } thrown ? throw thrown : TrackingOn; } set { TrackingOn = value; OnTrackingWrite?.Invoke(value); } }
+        public bool Tracking { get { OnRead?.Invoke("tracking"); ThrowIfLatched(); return TrackingReadThrows is { } thrown ? throw thrown : TrackingOn; } set { TrackingOn = value; OnTrackingWrite?.Invoke(value); } }
         /// <summary>The Tracking read throws this, while every other read answers.</summary>
         public volatile Exception? TrackingReadThrows;
         /// <summary>#2173 review — runs on each Tracking write, after it lands (a stop that races the GoTo's enable).</summary>
@@ -532,11 +536,18 @@ namespace OpenAstroAra.Test {
         }
         /// <summary>#2173 review — the AtHome read throws (a slow link, or a mount that lost power), while the others answer.</summary>
         public volatile bool AtHomeReadFails;
+        /// <summary>#2067 — reads this mount's state, as the Alpaca adapter does; null: a driver that has none.</summary>
+        public MountStateReader? States { get; set; }
+        public ASCOM.Common.DeviceStateClasses.TelescopeState? ReadState(out bool valuesAlone) {
+            valuesAlone = false;
+            return States?.Read(out valuesAlone);
+        }
+        public void RefreshTook(TimeSpan took) => States?.RefreshTook(took);
         // #2071 — opt-in: Park and FindHome report arriving, so a sequencer park or home completes.
         public volatile bool ReportsArrival;
         private volatile bool _atPark, _atHome;
         public bool IsPulseGuiding => false;
-        public PointingState SideOfPier { get => Side; set { Interlocked.Increment(ref _pierSideWrites); OnSideOfPierWrite?.Invoke(); } }
+        public PointingState SideOfPier { get { OnRead?.Invoke("pier"); return Side; } set { Interlocked.Increment(ref _pierSideWrites); OnSideOfPierWrite?.Invoke(); } }
         /// <summary>#2173 — the pier side the mount reports (Normal = pierEast unless a test turns it).</summary>
         public volatile PointingState Side = PointingState.Normal;
         public EquatorialCoordinateType EquatorialSystem => CoordinateSystem;
@@ -605,15 +616,43 @@ namespace OpenAstroAra.Test {
                 : throw new ASCOM.NotImplementedException(name);
         }
         public PointingState DestinationSideOfPier(double raHours, double decDegrees) => PointingState.Normal;
-        public void MoveAxis(TelescopeAxis axis, double rate) { if (rate == 0) { Interlocked.Increment(ref _moveAxisStops); } else { Interlocked.Increment(ref _moveAxisStarts); } }
-        public override void Stop() => AbortSlew();
-        public void AbortSlew() { Interlocked.Increment(ref _aborts); OnAbort?.Invoke(); }
-        /// <summary>#1185 — runs on each AbortSlew, after it is counted (a mount that comes to rest, or does not).</summary>
+        /// <summary>#2067 — a MoveAxis that starts an axis throws this, after it is counted (the driver refused it, or its answer never came).</summary>
+        public volatile Exception? MoveAxisThrows;
+        /// <summary>#2067 — runs on each MoveAxis with its axis and rate, after it is counted: a test holds the answer back, or
+        /// throws what the driver answers.</summary>
+        public volatile Action<int, double>? OnMoveAxis;
+        /// <summary>#2067 — runs on each AbortSlew, after it is counted; it may throw.</summary>
         public volatile Action? OnAbort;
-        public void Park() { _atPark = true; Interlocked.Increment(ref _parks); OnCommand?.Invoke(); }
+        public void MoveAxis(TelescopeAxis axis, double rate) {
+            CountMoveAxis(rate);
+            OnMoveAxis?.Invoke((int)axis, rate);
+            if (rate != 0 && MoveAxisThrows is { } thrown) {
+                throw thrown;
+            }
+        }
+        private void CountMoveAxis(double rate) { if (rate == 0) { Interlocked.Increment(ref _moveAxisStops); } else { Interlocked.Increment(ref _moveAxisStarts); } }
+        public override void Stop() => AbortSlew();
+        public void AbortSlew() {
+            Interlocked.Increment(ref _aborts);
+            OnAbort?.Invoke();
+        }
+        public void Park() {
+            Interlocked.Increment(ref _parks);
+            OnPark?.Invoke();
+            if (ParkThrows is { } thrown) {
+                throw thrown;
+            }
+            _atPark = true;
+            OnCommand?.Invoke();
+        }
+        /// <summary>#2067 — runs on each Park and each FindHome, after it is counted: a test holds the answer back.</summary>
+        public volatile Action? OnPark, OnFindHome;
+        /// <summary>#2067 — Park throws this (counted first).</summary>
+        public volatile Exception? ParkThrows;
         public void Unpark() => OnCommand?.Invoke();
         public void FindHome() {
             Interlocked.Increment(ref _homes);
+            OnFindHome?.Invoke();
             if (FindHomeThrows is { } thrown) {
                 throw thrown; // #2173 — the driver's FindHome failed: the mount did not home
             }

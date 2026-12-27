@@ -254,6 +254,19 @@ void main() {
       )!;
       expect(next.errorStopUnconfirmed, isFalse);
     });
+
+    test('the cause of a failed turn rides on the error, and the next error drops it', () {
+      final lost = foldPolarAlignEvent(
+        const PolarAlignLive(phase: PolarAlignStates.seeding),
+        _event(PolarAlignWsEvents.error, {'reason': 'slew_failed', 'message': 'why', 'cause': 'connection_lost'}),
+      )!;
+      expect(lost.errorCause, 'connection_lost');
+      final next = foldPolarAlignEvent(
+        lost,
+        _event(PolarAlignWsEvents.error, {'reason': 'slew_failed', 'message': 'the mount refused'}),
+      )!;
+      expect(next.errorCause, isNull);
+    });
   });
 
   group('liveFromStatus', () {
