@@ -9922,6 +9922,12 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get sequenceLoopWhileSafe => 'Loop While Safe';
+
+  @override
+  String get sequenceLoopWhileUnsafe => 'Loop While Unsafe';
+
+  @override
   String get sequenceImportConfirm => 'Import';
 
   @override

@@ -9922,6 +9922,12 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get sequenceLoopWhileSafe => 'Loop While Safe';
+
+  @override
+  String get sequenceLoopWhileUnsafe => 'Loop While Unsafe';
+
+  @override
   String get sequenceImportConfirm => 'Import';
 
   @override
@@ -23682,6 +23688,12 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String sequenceImportDevice(String device, String step) {
     return 'O dispositivo \"$device\" de \"$step\" não é um dos deste setup. Ele ficou como estava; atribua-o no editor.';
   }
+
+  @override
+  String get sequenceLoopWhileSafe => 'Repetir enquanto seguro';
+
+  @override
+  String get sequenceLoopWhileUnsafe => 'Repetir enquanto inseguro';
 
   @override
   String get sequenceImportConfirm => 'Importar';

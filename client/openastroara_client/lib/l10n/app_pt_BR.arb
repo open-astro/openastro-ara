@@ -2672,6 +2672,8 @@
   "sequenceImportLoop": "O Ara não conhece a condição de repetição \"{type}\", então \"{set}\" não roda: tudo o que há ali é pulado. Remova a condição no editor ou use outra.",
   "sequenceImportSafetyLoop": "\"{set}\" segue o seu monitor de segurança. Se o software do setup for antigo demais para isso, ele pula tudo o que há em \"{set}\". Atualize o software do setup antes de rodar esta sequência.",
   "sequenceImportDevice": "O dispositivo \"{device}\" de \"{step}\" não é um dos deste setup. Ele ficou como estava; atribua-o no editor.",
+  "sequenceLoopWhileSafe": "Repetir enquanto seguro",
+  "sequenceLoopWhileUnsafe": "Repetir enquanto inseguro",
   "sequenceImportConfirm": "Importar",
   "sequenceImportCancel": "Cancelar",
   "paResidualChipMeasuring": "Resíduo de PA · medindo {elapsed} / {target}",

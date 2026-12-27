@@ -11585,6 +11585,10 @@
   "@sequenceImportSafetyLoop": {"description": "Sequencer, Import NINA: a warning; the instruction set named has a loop on the safety monitor, and the rig is older, not connected or does not answer", "placeholders": {"set": {"type": "String"}}},
   "sequenceImportDevice": "The device \"{device}\" of \"{step}\" is not one of this rig's equipment roles. It was kept as found; assign it in the editor.",
   "@sequenceImportDevice": {"description": "Sequencer, Import NINA: a warning; a step names a device that is not on this rig", "placeholders": {"device": {"type": "String"}, "step": {"type": "String"}}},
+  "sequenceLoopWhileSafe": "Loop While Safe",
+  "@sequenceLoopWhileSafe": {"description": "Sequencer editor, Conditions: the loop condition that repeats a set while the safety monitor reads safe"},
+  "sequenceLoopWhileUnsafe": "Loop While Unsafe",
+  "@sequenceLoopWhileUnsafe": {"description": "Sequencer editor, Conditions: the loop condition that repeats a set while the safety monitor reads unsafe"},
   "sequenceImportConfirm": "Import",
   "@sequenceImportConfirm": {
     "description": "Sequencer, Import NINA: the button that uploads after the warnings"

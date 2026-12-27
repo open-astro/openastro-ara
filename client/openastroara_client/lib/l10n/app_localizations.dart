@@ -16137,6 +16137,18 @@ abstract class AppLocalizations {
   /// **'The device \"{device}\" of \"{step}\" is not one of this rig\'s equipment roles. It was kept as found; assign it in the editor.'**
   String sequenceImportDevice(String device, String step);
 
+  /// Sequencer editor, Conditions: the loop condition that repeats a set while the safety monitor reads safe
+  ///
+  /// In en, this message translates to:
+  /// **'Loop While Safe'**
+  String get sequenceLoopWhileSafe;
+
+  /// Sequencer editor, Conditions: the loop condition that repeats a set while the safety monitor reads unsafe
+  ///
+  /// In en, this message translates to:
+  /// **'Loop While Unsafe'**
+  String get sequenceLoopWhileUnsafe;
+
   /// Sequencer, Import NINA: the button that uploads after the warnings
   ///
   /// In en, this message translates to:
