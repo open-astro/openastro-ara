@@ -4039,23 +4039,23 @@
   },
   "guideCameraLostNotConnected": "The guide camera is disconnected. Check its USB cable and its power.",
   "@guideCameraLostNotConnected": {
-    "description": "Guider without its guide camera (Simple and Standard): AlpacaBridge does not see the camera; guideCameraLostGoesOn follows"
+    "description": "Guider without its guide camera (Simple and Standard): AlpacaBridge does not see the camera; guideCameraLostGoesOn or guideCameraLostStartAgain can follow"
   },
   "guideCameraLostNoPictures": "The guide camera stopped sending pictures. Check its USB cable and its power.",
   "@guideCameraLostNoPictures": {
-    "description": "Guider without its guide camera (Simple and Standard): its pictures failed; guideCameraLostGoesOn follows"
+    "description": "Guider without its guide camera (Simple and Standard): its pictures failed; guideCameraLostGoesOn or guideCameraLostStartAgain can follow"
   },
   "guideCameraLostBridgeSilent": "AlpacaBridge did not answer, so the guide camera was lost.",
   "@guideCameraLostBridgeSilent": {
-    "description": "Guider without its guide camera (Simple and Standard): its server did not answer; guideCameraLostGoesOn follows"
+    "description": "Guider without its guide camera (Simple and Standard): its server did not answer; guideCameraLostGoesOn or guideCameraLostStartAgain can follow"
   },
   "guideCameraLostKeepsDropping": "The guide camera disconnects again and again. Check its USB cable, the hub and the power.",
   "@guideCameraLostKeepsDropping": {
-    "description": "Guider without its guide camera (Simple and Standard): several drops in a minute; guideCameraLostGoesOn follows"
+    "description": "Guider without its guide camera (Simple and Standard): several drops in a minute; guideCameraLostGoesOn or guideCameraLostStartAgain can follow"
   },
   "guideCameraLostUnknown": "The guide camera is disconnected.",
   "@guideCameraLostUnknown": {
-    "description": "Guider without its guide camera (Simple and Standard): no known reason; guideCameraLostGoesOn follows"
+    "description": "Guider without its guide camera (Simple and Standard): no known reason; guideCameraLostGoesOn or guideCameraLostStartAgain can follow"
   },
   "guideCameraLostGoesOn": "Ara goes on by itself when it is back.",
   "@guideCameraLostGoesOn": {

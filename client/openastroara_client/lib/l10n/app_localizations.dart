@@ -5562,31 +5562,31 @@ abstract class AppLocalizations {
   /// **'Guide camera disconnected'**
   String get guiderStateCameraGone;
 
-  /// Guider without its guide camera (Simple and Standard): AlpacaBridge does not see the camera; guideCameraLostGoesOn follows
+  /// Guider without its guide camera (Simple and Standard): AlpacaBridge does not see the camera; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
   ///
   /// In en, this message translates to:
   /// **'The guide camera is disconnected. Check its USB cable and its power.'**
   String get guideCameraLostNotConnected;
 
-  /// Guider without its guide camera (Simple and Standard): its pictures failed; guideCameraLostGoesOn follows
+  /// Guider without its guide camera (Simple and Standard): its pictures failed; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
   ///
   /// In en, this message translates to:
   /// **'The guide camera stopped sending pictures. Check its USB cable and its power.'**
   String get guideCameraLostNoPictures;
 
-  /// Guider without its guide camera (Simple and Standard): its server did not answer; guideCameraLostGoesOn follows
+  /// Guider without its guide camera (Simple and Standard): its server did not answer; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
   ///
   /// In en, this message translates to:
   /// **'AlpacaBridge did not answer, so the guide camera was lost.'**
   String get guideCameraLostBridgeSilent;
 
-  /// Guider without its guide camera (Simple and Standard): several drops in a minute; guideCameraLostGoesOn follows
+  /// Guider without its guide camera (Simple and Standard): several drops in a minute; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
   ///
   /// In en, this message translates to:
   /// **'The guide camera disconnects again and again. Check its USB cable, the hub and the power.'**
   String get guideCameraLostKeepsDropping;
 
-  /// Guider without its guide camera (Simple and Standard): no known reason; guideCameraLostGoesOn follows
+  /// Guider without its guide camera (Simple and Standard): no known reason; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
   ///
   /// In en, this message translates to:
   /// **'The guide camera is disconnected.'**
