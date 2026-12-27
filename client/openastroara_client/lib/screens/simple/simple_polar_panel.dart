@@ -392,8 +392,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
             style: kSimpleText.copyWith(
               color: note.error ? AraColors.errorText : AraColors.textSecondary,
             ),
-            maxLines: 6,
-            overflow: TextOverflow.ellipsis,
+            // Never cut: its end says what to do.
           ),
         ?failure,
         PolarReadyControl(

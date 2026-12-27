@@ -26,7 +26,8 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Server.Services;
 
 // §63.6 (guider-e-4b-2 / e-4c-b-2) — surface the guider-client calibration builds (dark library + defect map)
-// over the §6 REST/WS surface. Both build_dark_library and build_defect_map_darks are BLOCKING RPCs (they
+// over the §6 REST/WS surface. #2321: the dark library itself is built by GuideDarksService, through
+// GuiderService.GuideDarks.cs; the gate, the progress poll and the events here serve both. Both build_dark_library and build_defect_map_darks are BLOCKING RPCs (they
 // answer only when the whole capture stack is done), so this follows the §60.5 202-Accepted pattern: validate
 // synchronously, dispatch the build on a background task, and report start/finish over the §60.9 WS stream.
 // §63.8: the daemon yields between frames, so a SEPARATE poll of get_dark_build_progress drives a granular
@@ -68,6 +69,8 @@ public sealed partial class GuiderService {
     private bool _calibrationBuildInProgress;
     private string? _calibrationBuildKey;
     private string? _calibrationBuildOp;
+    // One warning per build: a dark build of several calls polls each of them.
+    private volatile bool _buildPollWarned;
 
     /// <summary>The guider builds a dark library or a defect map: from the calibration screens, or as a part of the guide
     /// darks. It reports "Stopped" meanwhile.</summary>
@@ -98,44 +101,6 @@ public sealed partial class GuiderService {
         }
     }
 
-    public Task<OperationAcceptedDto> BuildDarkLibraryAsync(
-            BuildDarkLibraryRequestDto request, string? idempotencyKey, CancellationToken ct) {
-        ArgumentNullException.ThrowIfNull(request);
-        // Validate the request synchronously so a bad request is a 4xx now, not a background failure later. The
-        // static builder throws ArgumentOutOfRangeException / ArgumentException, which the endpoint maps to 400.
-        var rpcRequest = PHD2Guider.BuildDarkLibraryRequest(
-            request.FrameCount, request.MinExposureMs, request.MaxExposureMs,
-            request.ClearExisting, request.Notes, request.LoadAfter);
-        // Reject up front if no guider is connected (throws InvalidOperationException → 409) — same as the other
-        // guide ops; do NOT accept a 202 we can't honor.
-        var guider = RequireConnectedGuider();
-        ThrowIfOutOfStep("The dark library build");
-        const string op = "guider.dark_library.build";
-        lock (_gate) {
-            switch (ResolveBuildAdmission(_calibrationBuildInProgress, _calibrationBuildKey, _calibrationBuildOp, idempotencyKey, op)) {
-                case BuildAdmission.IdempotentAccept:
-                    // Retry of the in-flight build with the same key + op → re-accept (§60.5 at-least-once).
-                    return Task.FromResult(Accepted(op, idempotencyKey));
-                case BuildAdmission.Reject:
-                    throw new CalibrationBuildInProgressException();
-                default: // Start
-                    _calibrationBuildInProgress = true;
-                    _calibrationBuildKey = idempotencyKey;
-                    _calibrationBuildOp = op;
-                    break;
-            }
-        }
-        // Capture the token NOW (struct, safe to hold past CTS dispose) — evaluating
-        // _shutdownCts.Token inside the deferred lambda would race a concurrent Dispose
-        // and throw ObjectDisposedException in the background task, leaking the gate.
-        var darkToken = _shutdownCts.Token;
-        // Capture the active profile NOW too: the build's calibration-state stamp belongs to the
-        // profile the build was started under, not whichever profile is active minutes later (#823 r1).
-        var profileAtStart = _activeProfileIdResolver?.Invoke();
-        DispatchCalibrationBuild(() => BuildDarkLibraryInBackground(guider, rpcRequest, profileAtStart, darkToken));
-        return Task.FromResult(Accepted(op, idempotencyKey));
-    }
-
     internal enum BuildAdmission { Start, IdempotentAccept, Reject }
 
     /// <summary>Pure decision for the concurrent-build gate (so the guard logic is unit-testable without a live
@@ -152,61 +117,6 @@ public sealed partial class GuiderService {
             return BuildAdmission.IdempotentAccept;
         }
         return BuildAdmission.Reject;
-    }
-
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Background build boundary: guider.BuildDarkLibraryAsync can throw arbitrary socket/IO/protocol exceptions (and GuiderRpcException) over a 2-hour blocking RPC. The 202 already returned, so any escape must surface as the failed WS event and be contained — it must not become an unobserved task exception. Log-and-recover.")]
-    private async Task BuildDarkLibraryInBackground(PHD2Guider guider, Phd2BuildDarkLibrary rpcRequest, Guid? profileAtStart, CancellationToken ct) {
-        var p = rpcRequest.Parameters!;
-        // §63.8: cancel the progress poll the moment the build settles (complete OR failed), independently of the
-        // build's own cancellation — a linked source so shutdown still tears both down together.
-        using var pollCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var pollTask = Task.CompletedTask;
-        try {
-            LogDarkLibraryBuildStarted(p.FrameCount, p.ClearExisting);
-            await EmitCalibrationEventAsync(DarkLibraryStartedEvent, new JsonObject {
-                ["frame_count"] = p.FrameCount,
-                ["clear_existing"] = p.ClearExisting,
-                ["load_after"] = p.LoadAfter,
-            });
-            pollTask = PollBuildProgressAsync(guider, DarkLibraryProgressEvent, pollCts.Token);
-            var result = await guider.BuildDarkLibraryAsync(
-                p.FrameCount, p.MinExposureMs, p.MaxExposureMs, p.ClearExisting, p.Notes, p.LoadAfter,
-                ct).ConfigureAwait(false);
-            var exposures = new JsonArray();
-            if (result.ExposuresMs is not null) {
-                foreach (var ms in result.ExposuresMs) {
-                    exposures.Add(ms);
-                }
-            }
-            // Drain the poll BEFORE the terminal event so no late progress tick can land after complete.
-            await StopProgressPollAsync(pollCts, pollTask).ConfigureAwait(false);
-            await EmitCalibrationEventAsync(DarkLibraryCompleteEvent, new JsonObject {
-                ["profile_id"] = result.ProfileId,
-                ["dark_library_path"] = result.DarkLibraryPath,
-                ["frame_count"] = result.FrameCount,
-                ["exposure_count"] = result.ExposureCount,
-                ["exposures_ms"] = exposures,
-            });
-            // §63.6 step 6 / §30.7.4 (e-4b-2): stamp calibration_state.guider.dark_library in the active
-            // profile so "when did I last build darks?" survives restarts. AFTER the complete event —
-            // the profile write must never delay or fail the client-visible completion signal.
-            RecordCalibrationBuilt(darkLibrary: true, profileAtStart);
-        } catch (Exception ex) {
-            LogDarkLibraryBuildFailed(ex);
-            await StopProgressPollAsync(pollCts, pollTask).ConfigureAwait(false);
-            await EmitCalibrationEventAsync(DarkLibraryFailedEvent, new JsonObject {
-                ["error"] = ex.Message,
-            });
-        } finally {
-            // Safety net — the poll is already drained on both the success and failure paths; this covers any
-            // future path that skips them. Idempotent (PollBuildProgressAsync swallows its own cancellation, so
-            // the await never throws). Then release the single-build gate whether the build completed or failed.
-            await StopProgressPollAsync(pollCts, pollTask).ConfigureAwait(false);
-            lock (_gate) {
-                ReleaseCalibrationGateLocked();
-            }
-        }
     }
 
     public async Task<CalibrationFilesStatusDto?> GetCalibrationFilesStatusAsync(CancellationToken ct) {
@@ -306,7 +216,8 @@ public sealed partial class GuiderService {
     // faults; the loop never disturbs the build or escapes as an unobserved task exception.
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Progress polling is best-effort telemetry running alongside the build: a poll RPC can throw arbitrary socket/IO/protocol exceptions (or the guider can drop mid-build), and none of that must disturb the build or surface as an unobserved task exception. Each fault is contained to its tick so the next tick can recover; cancellation (build done) ends the loop cleanly.")]
-    private async Task PollBuildProgressAsync(PHD2Guider guider, OpenAstroAra.Server.Contracts.WsEvents.WsEvent progressEvent, CancellationToken ct) {
+    private async Task PollBuildProgressAsync(PHD2Guider guider, OpenAstroAra.Server.Contracts.WsEvents.WsEvent progressEvent,
+            Func<Phd2DarkBuildProgress, Task> onProgress, CancellationToken ct) {
         // #770 round-2 — per-build failure accounting behind the deliberate per-tick swallow: one Warning when
         // failures run to BuildProgressPollWarnAfterFailures consecutive ticks, and one on exit when the WHOLE
         // build produced no successful read (a build shorter than the streak threshold would otherwise stay
@@ -314,7 +225,6 @@ public sealed partial class GuiderService {
         var consecutiveFailures = 0;
         var failedAttempts = 0;
         var succeededOnce = false;
-        var warned = false;
         Exception? lastFailure = null;
         try {
             while (!ct.IsCancellationRequested) {
@@ -328,13 +238,7 @@ public sealed partial class GuiderService {
                     // draining this loop BEFORE it publishes complete/failed — guarantees no progress event lands on
                     // the WS stream after the build's terminal event.
                     if (progress.Active && !ct.IsCancellationRequested) {
-                        await EmitCalibrationEventAsync(progressEvent, new JsonObject {
-                            ["exposure_index"] = progress.ExposureIndex,
-                            ["exposure_count"] = progress.ExposureCount,
-                            ["exposure_ms"] = progress.ExposureMs,
-                            ["frame"] = progress.Frame,
-                            ["frame_count"] = progress.FrameCount,
-                        });
+                        await onProgress(progress).ConfigureAwait(false);
                     }
                 } catch (OperationCanceledException) {
                     // Linked token cancelled → the build finished (or shutdown). Normal loop termination.
@@ -345,14 +249,15 @@ public sealed partial class GuiderService {
                     failedAttempts++;
                     consecutiveFailures++;
                     lastFailure = ex;
-                    if (!warned && consecutiveFailures >= BuildProgressPollWarnAfterFailures) {
-                        warned = true;
+                    if (!_buildPollWarned && consecutiveFailures >= BuildProgressPollWarnAfterFailures) {
+                        _buildPollWarned = true;
                         LogBuildProgressPollFailing(progressEvent, consecutiveFailures, ex);
                     }
                 }
             }
         } finally {
-            if (!warned && !succeededOnce && failedAttempts > 0) {
+            if (!_buildPollWarned && !succeededOnce && failedAttempts > 0) {
+                _buildPollWarned = true;
                 LogBuildProgressPollNeverSucceeded(progressEvent, failedAttempts, lastFailure);
             }
         }
@@ -383,7 +288,7 @@ public sealed partial class GuiderService {
     [LoggerMessage(Level = LogLevel.Warning, Message = "Build progress poll ({ProgressEvent}) never succeeded across the whole build ({FailedAttempts} failed attempt(s)) — the progress RPC may be unsupported or unreachable on this guider daemon")]
     partial void LogBuildProgressPollNeverSucceeded(string progressEvent, int failedAttempts, Exception? ex);
 
-    // ── §63.6 guider-e-4c-b-2: defect-map (bad-pixel) build — mirrors the dark-library build above, sharing the
+    // ── §63.6 guider-e-4c-b-2: defect-map (bad-pixel) build — sharing the
     // single calibration-build gate + the calibration WS-emit helper. ──
 
     public static readonly OpenAstroAra.Server.Contracts.WsEvents.WsEvent DefectMapStartedEvent = WsEventCatalog.GuiderDefectMapStarted;
@@ -412,13 +317,14 @@ public sealed partial class GuiderService {
                     _calibrationBuildInProgress = true;
                     _calibrationBuildKey = idempotencyKey;
                     _calibrationBuildOp = op;
+                    _buildPollWarned = false;
                     break;
             }
         }
-        // Capture the token NOW (see BuildDarkLibraryAsync) so the deferred lambda can't
-        // race Dispose and throw ObjectDisposedException reading _shutdownCts.Token.
+        // Capture the token NOW (struct, safe to hold past CTS dispose): evaluating _shutdownCts.Token inside the
+        // deferred lambda would race Dispose and throw ObjectDisposedException, leaking the gate.
         var defectToken = _shutdownCts.Token;
-        // Same as the dark-library path: the stamp belongs to the profile the build started under.
+        // The stamp belongs to the profile the build was started under, not whichever is active minutes later (#823 r1).
         var profileAtStart = _activeProfileIdResolver?.Invoke();
         DispatchCalibrationBuild(() => BuildDefectMapDarksInBackground(guider, rpcRequest, profileAtStart, defectToken));
         return Task.FromResult(Accepted(op, idempotencyKey));
@@ -439,7 +345,13 @@ public sealed partial class GuiderService {
                 ["frame_count"] = p.FrameCount,
                 ["load_after"] = p.LoadAfter,
             });
-            pollTask = PollBuildProgressAsync(guider, DefectMapProgressEvent, pollCts.Token);
+            pollTask = PollBuildProgressAsync(guider, DefectMapProgressEvent, p => EmitCalibrationEventAsync(DefectMapProgressEvent, new JsonObject {
+                ["exposure_index"] = p.ExposureIndex,
+                ["exposure_count"] = p.ExposureCount,
+                ["exposure_ms"] = p.ExposureMs,
+                ["frame"] = p.Frame,
+                ["frame_count"] = p.FrameCount,
+            }), pollCts.Token);
             var result = await guider.BuildDefectMapDarksAsync(
                 p.ExposureMs, p.FrameCount, p.Notes, p.LoadAfter, ct).ConfigureAwait(false);
             // Drain the poll BEFORE the terminal event so no late progress tick can land after complete.
@@ -452,7 +364,7 @@ public sealed partial class GuiderService {
                 ["frame_count"] = result.FrameCount,
             });
             // §30.7.4 (e-4b-2): same stamp as the dark-library path, defect_map entry.
-            RecordCalibrationBuilt(darkLibrary: false, profileAtStart);
+            RecordDefectMapBuilt(profileAtStart);
         } catch (Exception ex) {
             LogDefectMapBuildFailed(ex);
             await StopProgressPollAsync(pollCts, pollTask).ConfigureAwait(false);
@@ -470,8 +382,8 @@ public sealed partial class GuiderService {
     }
 
     /// <summary>§30.7.4 (e-4b-2): best-effort write of the guider calibration-state entry after a build
-    /// completes. Read-modify-write is safe from concurrent stamps without extra locking (both build paths
-    /// run under the shared single-build gate), but a PROFILE SWITCH mid-build swaps the live store's
+    /// completes (<see cref="GuideDarksService"/> writes the dark library's). Read-modify-write is safe from concurrent stamps
+    /// without extra locking (both build paths run under the shared single-build gate), but a PROFILE SWITCH mid-build swaps the live store's
     /// contents entirely (POST /profiles/{id}/select never touches the guider — the ProfileLifecycle
     /// gotcha), so the stamp would land on a profile the build never ran for. Hence
     /// <paramref name="profileAtStart"/>: skip when the active profile changed between build start and
@@ -480,11 +392,11 @@ public sealed partial class GuiderService {
     /// fully would need a cross-service lock spanning the repository and the store.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort boundary: a profile-store write failure (disk full, IO error mid-persist) must not fail the already-completed build or become an unobserved task exception — the build itself succeeded. Log-and-recover.")]
-    private void RecordCalibrationBuilt(bool darkLibrary, Guid? profileAtStart) {
+    private void RecordDefectMapBuilt(Guid? profileAtStart) {
         if (_profileStore is null) {
             return;
         }
-        var subsystem = darkLibrary ? "dark_library" : "defect_map";
+        const string subsystem = "defect_map";
         try {
             var profileNow = _activeProfileIdResolver?.Invoke();
             if (profileNow != profileAtStart) {
@@ -493,9 +405,7 @@ public sealed partial class GuiderService {
             }
             var entry = new GuiderCalibrationEntryDto(Valid: true, LastBuiltAt: DateTimeOffset.UtcNow);
             var state = _profileStore.GetCalibrationState();
-            _profileStore.PutCalibrationState(darkLibrary
-                ? state with { DarkLibrary = entry }
-                : state with { DefectMap = entry });
+            _profileStore.PutCalibrationState(state with { DefectMap = entry });
             LogCalibrationStateRecorded(subsystem);
         } catch (Exception ex) {
             LogCalibrationStateWriteFailed(subsystem, ex);

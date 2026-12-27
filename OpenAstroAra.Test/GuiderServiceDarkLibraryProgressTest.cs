@@ -68,8 +68,9 @@ namespace OpenAstroAra.Test {
 
             var events = new ConcurrentQueue<string>();
             using var svc = await ConnectGuiderAsync(fake, events).ConfigureAwait(false);
+            using var darks = DarksOnGuider.Service(svc);
             try {
-                _ = await svc.BuildDarkLibraryAsync(new BuildDarkLibraryRequestDto(FrameCount: 5), null, CancellationToken.None)
+                _ = await darks.BuildLibraryAsync(new BuildDarkLibraryRequestDto(FrameCount: 5), null, CancellationToken.None)
                     .ConfigureAwait(false);
 
                 // The progress event can only arrive while build_dark_library is still blocked on the gate.
@@ -134,6 +135,7 @@ namespace OpenAstroAra.Test {
                 return new JsonObject { ["profile_id"] = 3 };
             });
             using var svc = await ConnectGuiderAsync(fake, new ConcurrentQueue<string>()).ConfigureAwait(false);
+            using var darks = DarksOnGuider.Service(svc);
             var camera = new Mock<ICameraService>();
             camera.Setup(c => c.IsFreeToCapture(It.IsAny<object>())).Returns(true);
             var busy = new RigBusy(new RigOccupancy(), camera.Object, svc, () => svc.CalibrationBuildRunning,
@@ -141,7 +143,7 @@ namespace OpenAstroAra.Test {
             Assert.That(busy.Read(), Is.EqualTo(new ServerBusyDto(false, null)));
             try {
                 _ = rpc == "build_dark_library"
-                    ? await svc.BuildDarkLibraryAsync(new BuildDarkLibraryRequestDto(FrameCount: 5), null, CancellationToken.None).ConfigureAwait(false)
+                    ? await darks.BuildLibraryAsync(new BuildDarkLibraryRequestDto(FrameCount: 5), null, CancellationToken.None).ConfigureAwait(false)
                     : await svc.BuildDefectMapDarksAsync(new BuildDefectMapDarksRequestDto(ExposureMs: 2000, FrameCount: 10), null, CancellationToken.None).ConfigureAwait(false);
                 Assert.That(busy.Read(), Is.EqualTo(new ServerBusyDto(true, "calibration")));
             } finally {
@@ -174,8 +176,9 @@ namespace OpenAstroAra.Test {
             var events = new ConcurrentQueue<string>();
             var logger = new RecordingLogger();
             using var svc = await ConnectGuiderAsync(fake, events, logger).ConfigureAwait(false);
+            using var darks = DarksOnGuider.Service(svc);
             try {
-                _ = await svc.BuildDarkLibraryAsync(new BuildDarkLibraryRequestDto(FrameCount: 5), null, CancellationToken.None)
+                _ = await darks.BuildLibraryAsync(new BuildDarkLibraryRequestDto(FrameCount: 5), null, CancellationToken.None)
                     .ConfigureAwait(false);
                 // Hold the build open until the poll has demonstrably failed at least once, so the drain path
                 // sees a zero-success build with a non-zero attempt count.
@@ -218,8 +221,9 @@ namespace OpenAstroAra.Test {
             var events = new ConcurrentQueue<string>();
             var logger = new RecordingLogger();
             using var svc = await ConnectGuiderAsync(fake, events, logger).ConfigureAwait(false);
+            using var darks = DarksOnGuider.Service(svc);
             try {
-                _ = await svc.BuildDarkLibraryAsync(new BuildDarkLibraryRequestDto(FrameCount: 5), null, CancellationToken.None)
+                _ = await darks.BuildLibraryAsync(new BuildDarkLibraryRequestDto(FrameCount: 5), null, CancellationToken.None)
                     .ConfigureAwait(false);
                 // Hold the build open past the streak threshold (5 consecutive failures at the 1 s poll cadence)
                 // so the MID-BUILD warning fires while the build is still running — the headline behavior, as
@@ -266,8 +270,9 @@ namespace OpenAstroAra.Test {
             var store = new InMemoryProfileStore();
             var events = new ConcurrentQueue<string>();
             using var svc = await ConnectGuiderAsync(fake, events, profileStore: store).ConfigureAwait(false);
+            using var darks = DarksOnGuider.Service(svc, store);
 
-            _ = await svc.BuildDarkLibraryAsync(new BuildDarkLibraryRequestDto(FrameCount: 5), null, CancellationToken.None)
+            _ = await darks.BuildLibraryAsync(new BuildDarkLibraryRequestDto(FrameCount: 5), null, CancellationToken.None)
                 .ConfigureAwait(false);
             var sawDarkComplete = await WaitForEventAsync(events, GuiderService.DarkLibraryCompleteEvent).ConfigureAwait(false);
             Assert.That(sawDarkComplete, Is.True, "the dark build should complete against the fake");
@@ -312,8 +317,9 @@ namespace OpenAstroAra.Test {
             var events = new ConcurrentQueue<string>();
             using var svc = await ConnectGuiderAsync(fake, events, profileStore: store,
                 activeProfileIdResolver: () => activeProfile).ConfigureAwait(false);
+            using var darks = DarksOnGuider.Service(svc, store);
             try {
-                _ = await svc.BuildDarkLibraryAsync(new BuildDarkLibraryRequestDto(FrameCount: 5), null, CancellationToken.None)
+                _ = await darks.BuildLibraryAsync(new BuildDarkLibraryRequestDto(FrameCount: 5), null, CancellationToken.None)
                     .ConfigureAwait(false);
                 // The switch: a different profile becomes active while the build is still blocked.
                 activeProfile = Guid.NewGuid();
@@ -340,8 +346,9 @@ namespace OpenAstroAra.Test {
             var store = new InMemoryProfileStore();
             var events = new ConcurrentQueue<string>();
             using var svc = await ConnectGuiderAsync(fake, events, profileStore: store).ConfigureAwait(false);
+            using var darks = DarksOnGuider.Service(svc, store);
 
-            _ = await svc.BuildDarkLibraryAsync(new BuildDarkLibraryRequestDto(FrameCount: 5), null, CancellationToken.None)
+            _ = await darks.BuildLibraryAsync(new BuildDarkLibraryRequestDto(FrameCount: 5), null, CancellationToken.None)
                 .ConfigureAwait(false);
             var sawFailed = await WaitForEventAsync(events, GuiderService.DarkLibraryFailedEvent).ConfigureAwait(false);
             Assert.That(sawFailed, Is.True, "the build should fail against the erroring fake");

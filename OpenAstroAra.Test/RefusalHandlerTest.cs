@@ -83,6 +83,7 @@ namespace OpenAstroAra.Test {
             new object[] { "offset-calibration-no-results", 409, Array.Empty<string>() },
             new object[] { "autofocus-not-running", 409, Array.Empty<string>() },
             new object[] { "dome-not-open", 409, new[] { "dome" } },
+            new object[] { "guide-binning-unknown", 409, Array.Empty<string>() },
         };
 
         private static readonly string[] BothOptics = { "focal_length", "pixel_size" };

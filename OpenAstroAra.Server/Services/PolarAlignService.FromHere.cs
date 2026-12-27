@@ -292,25 +292,27 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary>The plan of a start from here from where the mount points now, or the refusal sentence.
         /// <paramref name="laterHours"/>: from that much hour angle on instead (where a measurement turned back begins), with
-        /// <paramref name="roomDeg"/> to spare for where the way back ends.</summary>
-        private async Task<(FromHerePlan? Plan, string? Refusal, FromHereRisk Risks)> PlanFromHereNowCoreAsync(
-                PolarAlignSettingsDto settings, SiteSettingsDto site, int measurements, CancellationToken ct, double laterHours = 0.0, double roomDeg = 0.0) {
+        /// <paramref name="roomDeg"/> to spare for where the way back ends. <paramref name="side"/>: the pier side there, null
+        /// for the one the mount says now.</summary>
+        private async Task<(FromHerePlan? Plan, string? Refusal, FromHereRisk Risks, Pointing? From)> PlanFromHereNowCoreAsync(
+                PolarAlignSettingsDto settings, SiteSettingsDto site, int measurements, CancellationToken ct, double laterHours = 0.0, double roomDeg = 0.0,
+                PierSide? side = null) {
             if (await ReadPointingAsync(site, ct).ConfigureAwait(false) is not { } here) {
                 return (null, "Polar Align cannot start from here: the mount did not say where it points. Check the mount's connection, then start again.",
-                    FromHereRisk.None);
+                    FromHereRisk.None, null);
             }
             var haHours = WrapHours(here.HaHours + laterHours);
-            var plan = PlanFromHere(haHours, here.DecDeg, here.Side, _motionControl.MountAlignmentMode, site,
+            var plan = PlanFromHere(haHours, here.DecDeg, side ?? here.Side, _motionControl.MountAlignmentMode, site,
                 az => HorizonGuard.HorizonLimitDeg(_profileStore, site, az),
                 ClearanceGuard.LimitDeg(_profileStore.GetSafetyPolicies()), settings, measurements, roomDeg);
             LogFromHerePlan(haHours, here.DecDeg, here.Side, plan.Plan?.East, plan.Plan?.SpreadDeg, plan.Refusal ?? plan.Plan?.Note);
-            return plan;
+            return (plan.Plan, plan.Refusal, plan.Risks, here);
         }
 
         /// <summary>A start from here: the plan, or the <c>polar-align-not-safe-here</c> refusal with its reason and where
         /// to point instead. Nothing has moved.</summary>
         private async Task<FromHerePlan> PlanFromHereNowAsync(PolarAlignSettingsDto settings, SiteSettingsDto site, int measurements, CancellationToken ct) {
-            var (plan, refusal, risks) = await PlanFromHereNowCoreAsync(settings, site, measurements, ct).ConfigureAwait(false);
+            var (plan, refusal, risks, _) = await PlanFromHereNowCoreAsync(settings, site, measurements, ct).ConfigureAwait(false);
             return plan ?? throw new RefusalException(RefusalCatalog.PolarAlignNotSafeHere, refusal!,
                 new Dictionary<string, object?> { ["risks"] = RisksParameter(risks) });
         }
@@ -364,6 +366,7 @@ namespace OpenAstroAra.Server.Services {
         private async Task<(PolarAlignSolveOutcome Point, DateTimeOffset At)> SolveAndCheckFirstPointFromHereAsync(
                 LiveCapture capture, string frameId, PolarAlignSettingsDto settings, SiteSettingsDto site, int gen, CancellationToken ct) {
             (PolarAlignSolveOutcome Point, DateTimeOffset At)? point = null;
+            _sweepFrom = [];
             var reason = await _motionControl.PositionUnverifiedReasonAsync(ct).ConfigureAwait(false);
             if (reason is not null) {
                 var check = _poseCheck?.Invoke() ?? throw new RoutineFailedException(PoseMismatch,
@@ -405,11 +408,14 @@ namespace OpenAstroAra.Server.Services {
                 }
             }
             var measurements = MeasurementsNow();
-            var (plan, refusal, _) = await PlanFromHereNowCoreAsync(settings, site, measurements, ct).ConfigureAwait(false);
+            var (plan, refusal, _, from) = await PlanFromHereNowCoreAsync(settings, site, measurements, ct).ConfigureAwait(false);
             if (plan is null || plan.Note is not null || plan.SpreadDeg != settings.TurnSpreadDeg
                     || plan.East != (PolarAlignEastDirection.Sign(settings.EastDirection, site.LatitudeDeg) > 0)) {
                 throw new RoutineFailedException(NotSafeHere, refusal
                     ?? "The mount was moved since Start, and the planned turn is no longer safe from where it points, so Ara did not turn it. Start again.");
+            }
+            if (from is { } at) {
+                _sweepFrom = [.. _sweepFrom, (at.HaHours, at.DecDeg, at.Side)];
             }
             return point!.Value;
         }
@@ -439,6 +445,7 @@ namespace OpenAstroAra.Server.Services {
                 throw new RoutineFailedException(NotSafeHere, string.Create(CultureInfo.InvariantCulture,
                     $"The first plate solve is {apartDeg:0.0}° from where the mount says it points, and from where the scope really points the planned turn is not safe, so Ara did not turn it. Point the scope higher in the sky, or start from Home."));
             }
+            _sweepFrom = [(solvedHa, solved.DecDegJnow, read.Side)];
         }
 
         [LoggerMessage(Level = LogLevel.Information, Message = "§45 polar-align from here: the first solve is {ApartDeg:F2}° from the mount's reading; the turn checked from the solve (HA {HaHours:F2} h, Dec {DecDeg:F1}°): east {East}, spread {SpreadDeg}°; {Note}")]

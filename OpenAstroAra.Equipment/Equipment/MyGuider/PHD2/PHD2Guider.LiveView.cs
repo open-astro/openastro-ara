@@ -58,12 +58,19 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             return (size[0], size[1]);
         }
 
-        /// <summary>The binning the guider runs its camera at, or null when it can't say (no camera, or a
-        /// guider without <c>get_camera_binning</c>).</summary>
-        public async Task<int?> GetCameraBinningAsync(CancellationToken ct) {
+        /// <summary>The binning the guider runs its camera at, or null when it can't say, as while its camera is not
+        /// connected. A guider without <c>get_camera_binning</c> is taken for 1. With <paramref name="noAnswerThrows"/>, no
+        /// answer at all throws (<see cref="NoAnswerCode"/>).</summary>
+        public async Task<int?> GetCameraBinningAsync(CancellationToken ct, bool noAnswerThrows = false) {
             ct.ThrowIfCancellationRequested();
             RequireConnectedForLive();
             var response = await SendMessage<Phd2IntResponse>(new Phd2NamedGetter("get_camera_binning"), LiveRpcTimeoutMs, notifyOnError: false).ConfigureAwait(false);
+            if (noAnswerThrows && response.error is { code: NoAnswerCode }) {
+                ThrowOnError("get_camera_binning", response);
+            }
+            if (response.error is { code: MethodNotFoundCode }) {
+                return 1;
+            }
             return response.error == null && response.result is > 0 ? response.result : null;
         }
 

@@ -3512,7 +3512,8 @@ namespace OpenAstroAra.Test {
 
             var (svc, _) = await OutOfStepAgainstAsync(fake).ConfigureAwait(false);
             using (svc) {
-                var result = await OpenAstroAra.Server.Endpoints.EquipmentEndpoints.BuildDarkLibraryAsync(new BuildDarkLibraryRequestDto(), null, svc, CancellationToken.None).ConfigureAwait(false);
+                using var darks = DarksOnGuider.Service(svc);
+                var result = await OpenAstroAra.Server.Endpoints.EquipmentEndpoints.BuildDarkLibraryAsync(new BuildDarkLibraryRequestDto(), null, darks, CancellationToken.None).ConfigureAwait(false);
 
                 var problem = result as Microsoft.AspNetCore.Http.HttpResults.ProblemHttpResult;
                 Assert.That(problem?.StatusCode, Is.EqualTo(409));
