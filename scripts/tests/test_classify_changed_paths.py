@@ -167,6 +167,7 @@ class ClassifyTest(unittest.TestCase):
             "scripts/linux-smoke-gbm.c",
             "scripts/linux-runtime-packages.py",
             "scripts/check-linux-smoke.py",
+            "scripts/version.py",
             "packaging/client/build.sh",
             "packaging/client/nfpm.yaml",
             "packaging/client/aur/PKGBUILD",
@@ -332,7 +333,6 @@ class ClassifyTest(unittest.TestCase):
             "scripts/merge-gate.sh",
             "scripts/auto-queue.sh",
             # #2093 release tooling: no job gated on dotnet or client reads it.
-            "scripts/version.py",
             "scripts/release-tag.py",
             "scripts/release-tag-cases.txt",
             "scripts/changelog-section.py",

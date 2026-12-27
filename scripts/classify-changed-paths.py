@@ -36,8 +36,9 @@ The two buckets are not symmetrical, on purpose:
           `.gitattributes` can rewrite the bytes of `client/**` at checkout,
           so an unrecognised root file sets both buckets.
           `.github/workflows/ci.yml`, SHARED_FIXTURES and what the Linux
-          smoke of `client-build` reads (its scripts, docs/RUNNING.md and
-          packaging/client/, #1202, #1203) are the directory-path exceptions.
+          smoke of `client-build` reads (its scripts, scripts/version.py,
+          docs/RUNNING.md and packaging/client/, #1202, #1203) are the
+          directory-path exceptions.
 """
 
 from __future__ import annotations
@@ -155,6 +156,9 @@ SCRIPT_RULES = {
     "scripts/linux-smoke-gbm.c": frozenset({"client"}),
     "scripts/linux-runtime-packages.py": frozenset({"client"}),
     "scripts/check-linux-smoke.py": frozenset({"client"}),
+    # packaging/client/build.sh in client-build asks it for the version of the packages
+    # (#1203). It also names server-build's .deb, as nightly-version.py below does.
+    "scripts/version.py": frozenset({"client"}),
     # Standalone tooling, unit-tested by the Sanity job, read by nothing else.
     "scripts/check-flutter-release.py": NONE,
     # PR-body and decision-record gates: run by pr-body.yml, decision-records.yml,
@@ -177,11 +181,10 @@ SCRIPT_RULES = {
     "scripts/auto-queue.sh": NONE,
     # Release tooling (#2093, docs/RELEASES.md): run by release.yml,
     # issue-labels.yml, close-linked-issues.yml, pr-body.yml (merge-down.py via
-    # check-falsified-by.py) and the Sanity job's tests. version.py and
-    # nightly-version.py (which reads changelog-fragments.py) also name
-    # server-build's .deb; server-build is gated on docs_only, not dotnet, so
-    # it runs for them regardless. No job gated on dotnet or client reads them.
-    "scripts/version.py": NONE,
+    # check-falsified-by.py) and the Sanity job's tests. nightly-version.py
+    # (which reads changelog-fragments.py) also names server-build's .deb;
+    # server-build is gated on docs_only, not dotnet, so it runs for it
+    # regardless. No job gated on dotnet or client reads them.
     "scripts/release-tag.py": NONE,
     "scripts/release-tag-cases.txt": NONE,
     "scripts/changelog-section.py": NONE,
