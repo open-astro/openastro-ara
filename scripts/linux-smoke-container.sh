@@ -31,6 +31,9 @@ install() {
   # library along that a person's computer would lack.
   find /bundle -type f \( -name '*.so' -o -name '*.so.*' -o -perm -u+x \) -print0 |
     LD_LIBRARY_PATH=/bundle/lib xargs -0 ldd >"$seen/ldd.txt" 2>&1 || true
+  # Load the app without running it, and say which library each unwind function comes from.
+  LD_TRACE_LOADED_OBJECTS=1 LD_WARN=yes LD_BIND_NOW=1 LD_DEBUG=bindings /bundle/openastroara 2>&1 |
+    grep _Unwind_ >"$seen/unwind.txt" || true
 
   add_packages weston python3-minimal gstreamer1.0-tools
   python3 "$here/check-linux-smoke.py" libraries "$seen"
@@ -38,9 +41,13 @@ install() {
   chown -R smoke "$seen"
 }
 
-# Under dbus-run-session: an unlocked Secret Service, a screen, and the app.
+# Under dbus-run-session: a screen and the app. There is no Secret Service, as on
+# a small desktop (sway, Hyprland): the app must start without one.
 session() {
-  printf smoke | gnome-keyring-daemon --unlock --components=secrets >"$seen/keyring.log" 2>&1
+  if grep -rl org.freedesktop.secrets /usr/share/dbus-1/services; then
+    echo "::error::a package brought a Secret Service along, so this start does not show that the app needs none"
+    return 1
+  fi
   weston --backend=headless --renderer=pixman --width=1600 --height=1000 --shell=kiosk \
     --socket=wayland-smoke --idle-time=0 --debug >"$seen/weston.log" 2>&1 &
   screen=$!

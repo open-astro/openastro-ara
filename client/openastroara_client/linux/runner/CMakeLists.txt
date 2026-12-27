@@ -26,6 +26,12 @@ add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 pkg_check_modules(WEBKIT REQUIRED IMPORTED_TARGET webkit2gtk-4.1)
 
 # Add dependency libraries. Add any application-specific dependencies here.
+# libgcc_s stands before flutter. libflutter_linux_gtk.so exports some of the
+# _Unwind_* functions, and the first library in this list wins: C++ then gets
+# half of them from there and half from libgcc_s, and an error that a plugin
+# throws and catches ends the app. scripts/check-linux-smoke.py checks this.
+target_link_libraries(${BINARY_NAME} PRIVATE
+  "-Wl,--push-state,--no-as-needed,-lgcc_s,--pop-state")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::WEBKIT)
