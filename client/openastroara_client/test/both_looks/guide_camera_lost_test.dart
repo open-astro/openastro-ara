@@ -183,7 +183,7 @@ void main() {
     });
 
     if (simple) {
-      testWidgets('${look.title}: a Guiding step that ended without its camera is not told to go on by itself', (tester) async {
+      testWidgets('${look.title}: after a Guiding step that failed, a lost camera still says that guiding started by hand waits', (tester) async {
         final link = RigLink();
         const tuning = '$_guider/tuning';
         final rig = FakeRig({
@@ -191,12 +191,12 @@ void main() {
           tuning: {
             ...rigAnswers()[tuning]! as Map<String, Object?>,
             'state': 'failed',
-            'error': 'The guide camera was gone. Run the step again once it is back.',
+            'error': 'No star to guide on.', // an earlier failure, and nothing to do with the camera
           },
         });
         final c = await show(tester, rig, link, const Way(['section:guide'], shows: '#simple-guide-panel'));
         await _drop(tester, rig, link);
-        expect(find.text(_reason), findsOneWidget);
+        expect(find.text(_again), findsOneWidget);
         await closeLook(tester, c);
       });
 

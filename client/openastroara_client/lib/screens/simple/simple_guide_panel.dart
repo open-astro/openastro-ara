@@ -291,12 +291,8 @@ class SimpleGuidePanel extends ConsumerWidget {
         simplePreflightNext(ref, after: SimplePreflightStep.guide) == null;
     // Before it runs, once connected: what comes next, or what is wrong. The
     // Guiding step's own card says what that does.
-    // Without its guide camera nothing else counts (#1871). A Guiding step that
-    // ended with it says on its own card what to do next.
-    final stepEnded = ref.watch(
-      guidingTuneProvider.select((s) => s.tune.state == 'failed'),
-    );
-    final line = guideCameraLostText(l10n, g, next: stepEnded ? null : l10n.guideCameraLostStartAgain) ?? (connected && !active && pending == null
+    // Without its guide camera nothing else counts (#1871).
+    final line = guideCameraLostText(l10n, g, next: l10n.guideCameraLostStartAgain) ?? (connected && !active && pending == null
         ? g.outOfStepReason ??
               (byItself
                   ? l10n.preflightGuidingWithImaging
