@@ -161,7 +161,7 @@ namespace OpenAstroAra.Test {
         private sealed class TurnedMountSolver(FakeGemMount mount, double turnedDeg) : IPolarAlignFrameSolver {
             public Task<PolarAlignSolveOutcome> SolveAsync(string fitsPath, int binning, double? hintRaDegJnow, double? hintDecDegJnow, CancellationToken ct) {
                 var (ra, dec) = mount.TrueSky;
-                var lst = SiteAstrometry.LocalSiderealTimeDeg(DateTimeOffset.UtcNow, SiteLonDeg);
+                var lst = SiteAstrometry.LocalSiderealTimeDeg(mount.Clock.GetUtcNow(), SiteLonDeg);
                 var (az, alt) = SkyAndHorizon(lst - ra, dec);
                 var (ha, turnedDec) = SkyAndHorizon(az + turnedDeg, alt);
                 return Task.FromResult(new PolarAlignSolveOutcome(true, GemGeometry.Wrap360(lst - ha), turnedDec));
@@ -186,7 +186,9 @@ namespace OpenAstroAra.Test {
         [TestCase(77.0, 4.0, null)]
         public async Task The_altitude_weak_caution_of_a_run_counts_from_the_mount_axis_not_from_the_pole(double fromAxisDeg, double axisAzDeg, string? caution) {
             var (ha, dec) = SkyAndHorizon(fromAxisDeg, 40.0);
-            var mount = GemHere((ha + 20.0) / 15.0, dec); // the measurement's two turns of 10° east end there
+            // The measurement's two turns of 10° east end there. No real time: a busy machine stops a motor late, and 2.5° too
+            // far is over the limit.
+            var mount = GemHere((ha + 20.0) / 15.0, dec, ClockFromNow());
             var ws = new WsRecorder();
             using var svc = NewHereService(mount, ws, TenDegreeStore(), solver: new TurnedMountSolver(mount, axisAzDeg));
 

@@ -1330,7 +1330,8 @@ namespace OpenAstroAra.Test {
             lock (published) {
                 Assert.That(published.Select(e => e.Type), Does.Contain(WsEventCatalog.EquipmentFault.Token));
             }
-            Assert.That(posted.Select(n => n.Title), Does.Contain("Guide star lost — sequence paused"));
+            // The action goes out first, the notification follows.
+            Assert.That(await WaitUntilAsync(() => { lock (posted) { return posted.Any(n => n.Title == "Guide star lost — sequence paused"); } }), Is.True);
         }
 
         [Test]

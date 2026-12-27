@@ -232,6 +232,14 @@ namespace OpenAstroAra.Test.PolarAlign {
         /// <summary>A timer's wait passes as soon as it is set (the clock jumps to its due time).</summary>
         public bool AutoAdvance { get; set; }
 
+        /// <summary>With <see cref="AutoAdvance"/>: a wait longer than this does not pass at once. A routine's pause between
+        /// two looks then takes no real time, and its limit on one device call never runs out, however long this machine
+        /// takes to start that call.</summary>
+        public TimeSpan AutoAdvanceUpTo { get; set; } = TimeSpan.MaxValue;
+
+        /// <summary>The time that passes at each look at the clock, as on a machine that stalls between two of them.</summary>
+        public TimeSpan LookTakes { get; set; }
+
         /// <summary>Completes when the next timer is set on a clock that does not advance by itself: a routine waits on
         /// this clock (a turn's motor runs), and a test can act in the middle of that wait.</summary>
         public TaskCompletionSource TimerSet { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -255,7 +263,7 @@ namespace OpenAstroAra.Test.PolarAlign {
 
         public override long GetTimestamp() {
             lock (_lock) {
-                return _ticks;
+                return _ticks += LookTakes.Ticks;
             }
         }
 
@@ -280,6 +288,7 @@ namespace OpenAstroAra.Test.PolarAlign {
 
         private void Set(ManualTimer timer, TimeSpan dueTime) {
             TaskCompletionSource? set = null;
+            var passes = AutoAdvance && dueTime <= AutoAdvanceUpTo;
             lock (_lock) {
                 _timers.Remove(timer);
                 if (dueTime == Timeout.InfiniteTimeSpan) {
@@ -287,13 +296,13 @@ namespace OpenAstroAra.Test.PolarAlign {
                 }
                 timer.DueTicks = _ticks + dueTime.Ticks;
                 _timers.Add(timer);
-                if (!AutoAdvance) {
+                if (!passes) {
                     set = TimerSet;
                     TimerSet = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 }
             }
             set?.TrySetResult();
-            if (AutoAdvance) {
+            if (passes) {
                 Advance(dueTime);
             }
         }

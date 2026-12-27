@@ -48,7 +48,9 @@ namespace OpenAstroAra.Test {
 
         // Built from the production declaration, so the device type and the required-flag rule under test
         // are the Dome's own; only the timings shrink to milliseconds.
-        private static DeviceCommandPolicy Policy(int maxPolls = 40, double hardTimeoutMs = 100, double pollMs = 1) =>
+        // A test about a call that never returns sets a short hard timeout. The others make calls that return at once, and a
+        // short one can run out on a busy machine before such a call has even started.
+        private static DeviceCommandPolicy Policy(int maxPolls = 40, double hardTimeoutMs = 10_000, double pollMs = 1) =>
             DomeService.DomePolicy with {
                 HardTimeout = TimeSpan.FromMilliseconds(hardTimeoutMs),
                 PollInterval = TimeSpan.FromMilliseconds(pollMs),
@@ -112,7 +114,7 @@ namespace OpenAstroAra.Test {
             using var dome = new FakeDomeDevice {
                 OnCommand = () => { release.Wait(TimeSpan.FromSeconds(10)); thrown.Set(); throw new InvalidOperationException(Marker); },
             };
-            using var svc = await ConnectedAsync(dome, Policy());
+            using var svc = await ConnectedAsync(dome, Policy(hardTimeoutMs: 100));
             try {
                 await Assert.ThrowsAsync<SequenceEntityFailedException>(() => Park(svc));
                 Assert.That(_faults.Faults.Single().Kind, Is.EqualTo(EquipmentFaultKind.StallTimeout));

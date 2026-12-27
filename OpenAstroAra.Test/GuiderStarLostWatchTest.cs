@@ -153,6 +153,19 @@ namespace OpenAstroAra.Test {
             return condition();
         }
 
+        // The guider's answer to get_app_state follows its events, as the real one's does: the daemon asks every few
+        // seconds, and an answer that still said "Guiding" after the star was lost took the client back to Guiding
+        // when the test ran for longer than the first ping (10 s on a busy machine).
+        private static Task LoseTheStarAsync(FakeGuider fake, string status = "low SNR") {
+            fake.OnRpc("get_app_state", JsonValue.Create("LostLock"));
+            return fake.BroadcastAsync(PhdEvents.StarLost(status: status));
+        }
+
+        private static Task GuideStepAsync(FakeGuider fake, double ra, double dec) {
+            fake.OnRpc("get_app_state", JsonValue.Create("Guiding"));
+            return fake.BroadcastAsync(PhdEvents.GuideStep(ra, dec));
+        }
+
         private static async Task<FakeGuider> GuidingFakeAsync(Rig rig) {
             var fake = FakeGuider.Start();
             fake.SetOnConnectEvents(PhdEvents.Version(subver: "openastroara-fake"), PhdEvents.AppState("Guiding"));
@@ -184,7 +197,7 @@ namespace OpenAstroAra.Test {
                 fake.OnRpc("get_app_state", JsonValue.Create("Guiding"));
                 await fake.BroadcastAsync(PhdEvents.AppState("Guiding")).ConfigureAwait(false);
                 await fake.BroadcastAsync(PhdEvents.StartGuiding()).ConfigureAwait(false);
-                await fake.BroadcastAsync(PhdEvents.GuideStep(0.02, 0.02)).ConfigureAwait(false);
+                await GuideStepAsync(fake, 0.02, 0.02).ConfigureAwait(false);
                 // Real PHD2's settle wait is long enough for its events to land; the fake makes sure.
                 await WaitUntilAsync(() => guider.AppState?.State == "Guiding").ConfigureAwait(false);
             };
@@ -193,7 +206,7 @@ namespace OpenAstroAra.Test {
             Assert.That(await WaitUntilAsync(() => rig.Service.GetAsync(CancellationToken.None).Result?.State == EquipmentConnectionState.Connected).ConfigureAwait(false),
                 Is.True, "the guider never reached Connected against the fake");
             // A guide step: the watch only concerns a star lost from a GUIDING session.
-            await fake.BroadcastAsync(PhdEvents.GuideStep(0.05, 0.05)).ConfigureAwait(false);
+            await GuideStepAsync(fake, 0.05, 0.05).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Service.GetAsync(CancellationToken.None).Result?.Runtime.RmsTotal is not null).ConfigureAwait(false),
                 Is.True, "the guide step never landed");
             return fake;
@@ -208,13 +221,13 @@ namespace OpenAstroAra.Test {
             fake.OnRpc("guiding_assistant_start", _ => new JsonObject { ["state"] = "measuring", ["duration_s"] = 60 });
             await rig.Service.RequireConnectedGuider().StartGuidingAssistantAsync(60, measureBacklash: false, CancellationToken.None).ConfigureAwait(false);
 
-            await fake.BroadcastAsync(PhdEvents.StarLost(status: "low SNR")).ConfigureAwait(false);
+            await LoseTheStarAsync(fake).ConfigureAwait(false);
             await Task.Delay(Grace * 4).ConfigureAwait(false);
             Assert.That(rig.Paused(), Is.EqualTo(0), "a star lost during the assistant pauses nothing");
 
             await fake.BroadcastAsync(new JsonObject { ["Event"] = "GuidingAssistantDone", ["state"] = "done" }).ConfigureAwait(false);
-            await fake.BroadcastAsync(PhdEvents.GuideStep(0.05, 0.05)).ConfigureAwait(false);
-            await fake.BroadcastAsync(PhdEvents.StarLost(status: "low SNR")).ConfigureAwait(false);
+            await GuideStepAsync(fake, 0.05, 0.05).ConfigureAwait(false);
+            await LoseTheStarAsync(fake).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Paused() == 1).ConfigureAwait(false), Is.True, "after the assistant the watch pauses the run again");
         }
 
@@ -223,7 +236,7 @@ namespace OpenAstroAra.Test {
             using var rig = new Rig(runActive: true);
             await using var fake = await GuidingFakeAsync(rig).ConfigureAwait(false);
 
-            await fake.BroadcastAsync(PhdEvents.StarLost(status: "low SNR")).ConfigureAwait(false);
+            await LoseTheStarAsync(fake).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Paused() == 1).ConfigureAwait(false), Is.True, "the run was not paused after the grace");
             rig.Sequencer.Verify(s => s.PauseActiveRunsAsync(true, It.IsAny<CancellationToken>()), Times.Once, "a star-lost pause is adoptable by a later daemon pause");
             Assert.That(await WaitUntilAsync(() => rig.Notifications.Count == 1).ConfigureAwait(false), Is.True);
@@ -240,18 +253,18 @@ namespace OpenAstroAra.Test {
 
             // Resumes only after a settled stretch: the error under the settle distance for the settle time.
             rig.Profile.ActiveProfile.GuiderSettings.SettleTime = 1;
-            await fake.BroadcastAsync(PhdEvents.GuideStep(0.1, -0.1)).ConfigureAwait(false);
+            await GuideStepAsync(fake, 0.1, -0.1).ConfigureAwait(false);
             await Task.Delay(Grace).ConfigureAwait(false);
             Assert.That(rig.Resumed(), Is.Zero, "one settled step is not a settled stretch");
             await Task.Delay(TimeSpan.FromMilliseconds(1300)).ConfigureAwait(false);
-            await fake.BroadcastAsync(PhdEvents.GuideStep(0.1, -0.1)).ConfigureAwait(false);
+            await GuideStepAsync(fake, 0.1, -0.1).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Resumed() == 1).ConfigureAwait(false), Is.True, "a settled stretch must resume the paused run");
             rig.Sequencer.Verify(s => s.ResumeRunsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Single() == rig.RunId), It.IsAny<CancellationToken>()), Times.Once);
             Assert.That(await WaitUntilAsync(() => rig.Notifications.Count == 2).ConfigureAwait(false), Is.True);
             Assert.That(rig.Notifications[1].Title, Does.StartWith("Guide star back"));
 
             // A second episode in the same session reacts again: clouds pass more than once a night.
-            await fake.BroadcastAsync(PhdEvents.StarLost(status: "low SNR")).ConfigureAwait(false);
+            await LoseTheStarAsync(fake).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Paused() == 2).ConfigureAwait(false), Is.True, "the watch is not one-shot per connect");
         }
 
@@ -259,7 +272,7 @@ namespace OpenAstroAra.Test {
         public async Task A_relock_far_from_the_lock_position_does_not_resume_the_run() {
             using var rig = new Rig(runActive: true, recoverAfter: TimeSpan.FromMinutes(10));
             await using var fake = await LostStarPastTheGraceAsync(rig).ConfigureAwait(false);
-            await fake.BroadcastAsync(PhdEvents.GuideStep(40.0, 40.0)).ConfigureAwait(false);
+            await GuideStepAsync(fake, 40.0, 40.0).ConfigureAwait(false);
             await Task.Delay(Grace * 3).ConfigureAwait(false);
             Assert.That(rig.Resumed(), Is.Zero, "a guide step 40 px from lock is not settled guiding");
         }
@@ -274,13 +287,13 @@ namespace OpenAstroAra.Test {
             using var rig = new Rig(runActive: true, grace: TimeSpan.FromMinutes(10), recoverAfter: TimeSpan.FromMinutes(10));
             await using var fake = await GuidingFakeAsync(rig).ConfigureAwait(false);
             var guider = rig.Service.RequireConnectedGuider();
-            await fake.BroadcastAsync(PhdEvents.StarLost(status: "mass changed")).ConfigureAwait(false);
+            await LoseTheStarAsync(fake, "mass changed").ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => GraceTimer(rig.Service) is not null).ConfigureAwait(false), Is.True, "the first loss never armed the grace");
             var armed = GraceTimer(rig.Service);
 
-            await fake.BroadcastAsync(PhdEvents.GuideStep(66.0, 94.0)).ConfigureAwait(false);
+            await GuideStepAsync(fake, 66.0, 94.0).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => guider.AppState?.State == "Guiding").ConfigureAwait(false), Is.True, "the far step never landed");
-            await fake.BroadcastAsync(PhdEvents.StarLost(status: "mass changed")).ConfigureAwait(false);
+            await LoseTheStarAsync(fake, "mass changed").ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => guider.AppState?.State == "LostLock").ConfigureAwait(false), Is.True, "the second loss never landed");
 
             Assert.That(GraceTimer(rig.Service), Is.SameAs(armed), "the grace counts from the first loss: a second loss must not restart it");
@@ -295,9 +308,9 @@ namespace OpenAstroAra.Test {
             using var rig = new Rig(runActive: true, grace: RoomyWindow, recoverAfter: TimeSpan.FromMinutes(10));
             await using var fake = await GuidingFakeAsync(rig).ConfigureAwait(false);
             var guider = rig.Service.RequireConnectedGuider();
-            await fake.BroadcastAsync(PhdEvents.StarLost(status: "mass changed")).ConfigureAwait(false);
+            await LoseTheStarAsync(fake, "mass changed").ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => guider.AppState?.State == "LostLock").ConfigureAwait(false), Is.True, "the loss never landed");
-            await fake.BroadcastAsync(PhdEvents.GuideStep(40.0, 40.0)).ConfigureAwait(false);
+            await GuideStepAsync(fake, 40.0, 40.0).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => guider.AppState?.State == "Guiding").ConfigureAwait(false), Is.True, "the far step never landed");
 
             Assert.That(await WaitUntilAsync(() => rig.Paused() == 1).ConfigureAwait(false), Is.True,
@@ -311,16 +324,16 @@ namespace OpenAstroAra.Test {
             rig.Profile.ActiveProfile.GuiderSettings.SettleTime = 1;
             await using var fake = await LostStarPastTheGraceAsync(rig).ConfigureAwait(false);
 
-            await fake.BroadcastAsync(PhdEvents.GuideStep(0.1, 0.1)).ConfigureAwait(false);
+            await GuideStepAsync(fake, 0.1, 0.1).ConfigureAwait(false);
             await Task.Delay(TimeSpan.FromMilliseconds(800)).ConfigureAwait(false);
-            await fake.BroadcastAsync(PhdEvents.GuideStep(3.0, 0.0)).ConfigureAwait(false); // out of the 1.5 px: the stretch starts over
+            await GuideStepAsync(fake, 3.0, 0.0).ConfigureAwait(false); // out of the 1.5 px: the stretch starts over
             await Task.Delay(TimeSpan.FromMilliseconds(800)).ConfigureAwait(false);
-            await fake.BroadcastAsync(PhdEvents.GuideStep(0.1, 0.1)).ConfigureAwait(false);
+            await GuideStepAsync(fake, 0.1, 0.1).ConfigureAwait(false);
             await Task.Delay(Grace).ConfigureAwait(false); // the step must land before the check
             Assert.That(rig.Resumed(), Is.Zero, "1.6 s since the first settled step, but the stretch was broken");
 
             await Task.Delay(TimeSpan.FromMilliseconds(1300)).ConfigureAwait(false);
-            await fake.BroadcastAsync(PhdEvents.GuideStep(0.1, 0.1)).ConfigureAwait(false);
+            await GuideStepAsync(fake, 0.1, 0.1).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Resumed() == 1).ConfigureAwait(false), Is.True, "a whole second settled resumes the run");
         }
 
@@ -348,8 +361,8 @@ namespace OpenAstroAra.Test {
             await using var fake = await GuidingFakeAsync(rig).ConfigureAwait(false);
             var rmsBefore = (await rig.Service.GetAsync(CancellationToken.None).ConfigureAwait(false))?.Runtime.RmsTotal;
 
-            await fake.BroadcastAsync(PhdEvents.StarLost(status: "low SNR")).ConfigureAwait(false);
-            await fake.BroadcastAsync(PhdEvents.GuideStep(0.1, -0.1)).ConfigureAwait(false);
+            await LoseTheStarAsync(fake).ConfigureAwait(false);
+            await GuideStepAsync(fake, 0.1, -0.1).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Service.GetAsync(CancellationToken.None).Result?.Runtime.RmsTotal != rmsBefore).ConfigureAwait(false),
                 Is.True, "the settled step never landed");
             rig.Service.OnStarLostGraceElapsed(null);
@@ -364,9 +377,9 @@ namespace OpenAstroAra.Test {
             using var rig = new Rig(runActive: true, grace: RoomyWindow);
             await using var fake = await GuidingFakeAsync(rig).ConfigureAwait(false);
 
-            await fake.BroadcastAsync(PhdEvents.StarLost(status: "low SNR")).ConfigureAwait(false);
+            await LoseTheStarAsync(fake).ConfigureAwait(false);
             await Task.Delay(Grace / 3).ConfigureAwait(false);
-            await fake.BroadcastAsync(PhdEvents.GuideStep(0.1, -0.1)).ConfigureAwait(false);
+            await GuideStepAsync(fake, 0.1, -0.1).ConfigureAwait(false);
             // Past the grace, so a timer the guide step failed to disarm would have fired.
             await Task.Delay(RoomyWindow + Grace).ConfigureAwait(false);
 
@@ -388,7 +401,7 @@ namespace OpenAstroAra.Test {
             await rig.Service.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Service.GetAsync(CancellationToken.None).Result?.State == EquipmentConnectionState.Connected).ConfigureAwait(false), Is.True);
 
-            await fake.BroadcastAsync(PhdEvents.StarLost(status: "low SNR")).ConfigureAwait(false);
+            await LoseTheStarAsync(fake).ConfigureAwait(false);
             await Task.Delay(Grace * 3).ConfigureAwait(false);
 
             Assert.That(rig.Paused(), Is.Zero, "no guiding session was lost");
@@ -400,9 +413,9 @@ namespace OpenAstroAra.Test {
             using var rig = new Rig(runActive: false);
             await using var fake = await GuidingFakeAsync(rig).ConfigureAwait(false);
 
-            await fake.BroadcastAsync(PhdEvents.StarLost(status: "low SNR")).ConfigureAwait(false);
+            await LoseTheStarAsync(fake).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Paused() == 1).ConfigureAwait(false), Is.True);
-            await fake.BroadcastAsync(PhdEvents.GuideStep(0.1, -0.1)).ConfigureAwait(false);
+            await GuideStepAsync(fake, 0.1, -0.1).ConfigureAwait(false);
             await Task.Delay(Grace).ConfigureAwait(false);
 
             Assert.That(rig.Resumed(), Is.Zero, "nothing was parked, nothing to resume");
@@ -416,7 +429,7 @@ namespace OpenAstroAra.Test {
 
         private static async Task<FakeGuider> LostStarPastTheGraceAsync(Rig rig) {
             var fake = await GuidingFakeAsync(rig).ConfigureAwait(false);
-            await fake.BroadcastAsync(PhdEvents.StarLost(status: "low SNR")).ConfigureAwait(false);
+            await LoseTheStarAsync(fake).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Paused() == 1).ConfigureAwait(false), Is.True, "the run was not paused after the grace");
             return fake;
         }
@@ -441,13 +454,13 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Notifications[1].Severity, Is.EqualTo(NotificationSeverity.Info));
 
             // Guide steps from the restarted guider are not a second relock: nothing resumes twice.
-            await fake.BroadcastAsync(PhdEvents.GuideStep(0.1, -0.1)).ConfigureAwait(false);
+            await GuideStepAsync(fake, 0.1, -0.1).ConfigureAwait(false);
             await Task.Delay(Grace).ConfigureAwait(false);
             Assert.That(rig.Resumed(), Is.EqualTo(1));
             Assert.That(rig.Notifications, Has.Count.EqualTo(2));
 
             // A second cloud later in the night is a new episode: it escalates again.
-            await fake.BroadcastAsync(PhdEvents.StarLost(status: "low SNR")).ConfigureAwait(false);
+            await LoseTheStarAsync(fake).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Paused() == 2).ConfigureAwait(false), Is.True);
             Assert.That(await WaitUntilAsync(() => rig.Resumed() == 2).ConfigureAwait(false), Is.True, "the second episode recovered too");
             Assert.That(rig.Centered(), Is.EqualTo(2));
@@ -515,7 +528,7 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Notifications, Has.Count.EqualTo(1), "only the pause was announced");
 
             // The guider's own relock still resumes, as before.
-            await fake.BroadcastAsync(PhdEvents.GuideStep(0.1, -0.1)).ConfigureAwait(false);
+            await GuideStepAsync(fake, 0.1, -0.1).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Resumed() == 1).ConfigureAwait(false), Is.True);
             var probes = fake.ReceivedMethods.Count(m => m == "get_star_centroids");
             await Task.Delay(Grace * 3).ConfigureAwait(false);
@@ -529,7 +542,7 @@ namespace OpenAstroAra.Test {
             await using var fake = await LostStarPastTheGraceAsync(rig).ConfigureAwait(false);
             fake.OnRpc("get_star_centroids", _ => Stars());
 
-            await fake.BroadcastAsync(PhdEvents.GuideStep(0.1, -0.1)).ConfigureAwait(false);
+            await GuideStepAsync(fake, 0.1, -0.1).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Resumed() == 1).ConfigureAwait(false), Is.True);
             // Past the recovery wait, so a recovery the relock failed to disarm would have probed.
             await Task.Delay(RoomyWindow + Grace).ConfigureAwait(false);
@@ -575,8 +588,15 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Restarts, Is.EqualTo(1));
             Assert.That(fake.ReceivedMethods, Does.Not.Contain("loop"), "a guiding PHD2 is left guiding");
 
-            await fake.BroadcastAsync(PhdEvents.GuideStep(0.1, -0.1)).ConfigureAwait(false);
-            Assert.That(await WaitUntilAsync(() => rig.Resumed() == 1).ConfigureAwait(false), Is.True, "its guide step is a relock on the re-centered target");
+            // A guider sends a step with every frame. One that lands before the attempt has ended (the warning goes out a
+            // moment earlier) belongs to the attempt; the next one is the relock.
+            Assert.That(await WaitUntilAsync(() => {
+                if (rig.Resumed() == 1) {
+                    return true;
+                }
+                GuideStepAsync(fake, 0.1, -0.1).GetAwaiter().GetResult();
+                return false;
+            }).ConfigureAwait(false), Is.True, "its guide step is a relock on the re-centered target");
             Assert.That(await WaitUntilAsync(() => rig.Notifications.Count == 3).ConfigureAwait(false), Is.True);
             Assert.That(rig.Notifications[2].Title, Does.StartWith("Guide star back"));
             Assert.That(rig.Centered(), Is.EqualTo(1));
@@ -681,11 +701,11 @@ namespace OpenAstroAra.Test {
             fake.OnRpc("get_star_centroids", _ => Stars());
             Assert.That(await WaitUntilAsync(() => rig.Notifications.Count == 2).ConfigureAwait(false), Is.True);
             Assert.That(rig.Notifications[1].Title, Does.Contain("cannot re-center"));
-            await fake.BroadcastAsync(PhdEvents.GuideStep(0.1, -0.1)).ConfigureAwait(false);
+            await GuideStepAsync(fake, 0.1, -0.1).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Resumed() == 1).ConfigureAwait(false), Is.True, "the relock still resumes a given-up episode");
 
             rig.Service.Recenter = recenter;
-            await fake.BroadcastAsync(PhdEvents.StarLost(status: "low SNR")).ConfigureAwait(false);
+            await LoseTheStarAsync(fake).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Paused() == 2).ConfigureAwait(false), Is.True);
             Assert.That(await WaitUntilAsync(() => rig.Resumed() == 2).ConfigureAwait(false), Is.True, "the second episode probed and recovered");
             Assert.That(rig.Centered(), Is.EqualTo(1), "re-centered once, in the second episode");
@@ -701,11 +721,60 @@ namespace OpenAstroAra.Test {
             fake.OnRpc("get_star_centroids", _ => Stars());
             Assert.That(await WaitUntilAsync(() => rig.Resumed() == 1).ConfigureAwait(false), Is.True);
 
-            await fake.BroadcastAsync(PhdEvents.StarLost(status: "low SNR")).ConfigureAwait(false);
+            await LoseTheStarAsync(fake).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Paused() == 2).ConfigureAwait(false), Is.True);
             Assert.That(await WaitUntilAsync(() => rig.Resumed() == 2).ConfigureAwait(false), Is.True);
 
             Assert.That(rig.Notifications.Count(n => n.Title.Contains("re-center failed", StringComparison.Ordinal)), Is.EqualTo(2), "one warning per episode: the latch resets with the episode");
+        }
+
+        [Test]
+        public async Task The_recoverys_own_stop_is_not_the_users_when_the_guider_tells_of_it_late() {
+            // The answer "Stopped" and the event guiding_stopped come on two connections. Here the event comes half
+            // a second after the answer, and the first re-center is refused at once: the retry must still come.
+            using var rig = new Rig(runActive: true);
+            rig.Service.StarLostRetryBackoff = new[] { RoomyWindow }; // the event lands while the retry is waiting
+            var solves = 0;
+            rig.Centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => new PlateSolveResult { Success = ++solves >= 2 });
+            await using var fake = await LostStarPastTheGraceAsync(rig).ConfigureAwait(false);
+            var told = Task.CompletedTask;
+            fake.OnRpc("stop_capture", _ => {
+                fake.OnRpc("get_app_state", JsonValue.Create("Stopped"));
+                told = Task.Run(async () => {
+                    await Task.Delay(500).ConfigureAwait(false);
+                    await fake.BroadcastAsync(PhdEvents.GuidingStopped()).ConfigureAwait(false);
+                });
+                return JsonValue.Create(0);
+            });
+            fake.OnRpc("get_star_centroids", _ => Stars());
+
+            Assert.That(await WaitUntilAsync(() => rig.Resumed() == 1).ConfigureAwait(false), Is.True, "the second attempt resumed the run");
+
+            Assert.That(solves, Is.EqualTo(2));
+            await told.ConfigureAwait(false);
+        }
+
+        [Test]
+        public async Task A_star_found_and_lost_again_before_guiding_settled_is_recovered_too() {
+            using var rig = new Rig(runActive: true);
+            var looks = 0;
+            rig.Service.SafetyHoldsRig = () => { Interlocked.Increment(ref looks); return false; }; // asked at every look
+            await using var fake = await LostStarPastTheGraceAsync(rig).ConfigureAwait(false);
+            var guider = rig.Service.RequireConnectedGuider();
+
+            // Found, but 56 px from the lock: guiding, not settled, and the probe looks in that moment.
+            await GuideStepAsync(fake, 40.0, 40.0).ConfigureAwait(false);
+            Assert.That(await WaitUntilAsync(() => guider.AppState?.State == "Guiding").ConfigureAwait(false), Is.True, "the far step never landed");
+            var before = Volatile.Read(ref looks);
+            Assert.That(await WaitUntilAsync(() => Volatile.Read(ref looks) >= before + 2).ConfigureAwait(false), Is.True,
+                "the run is still paused: the probe keeps looking");
+            Assert.That(rig.Resumed(), Is.Zero);
+
+            await LoseTheStarAsync(fake).ConfigureAwait(false);
+            fake.OnRpc("get_star_centroids", _ => Stars());
+            Assert.That(await WaitUntilAsync(() => rig.Resumed() == 1).ConfigureAwait(false), Is.True, "the second loss of the same episode was recovered");
+            Assert.That(rig.Centered(), Is.EqualTo(1));
         }
 
         [Test]
@@ -738,7 +807,7 @@ namespace OpenAstroAra.Test {
             await Task.Delay(50).ConfigureAwait(false);
             Assert.That(rig.Service.GuidingStoppedUtc, Is.EqualTo(stopped), "a second stop keeps the first time: the gap runs from the real stop");
 
-            await fake.BroadcastAsync(PhdEvents.GuideStep(0.1, -0.1)).ConfigureAwait(false);
+            await GuideStepAsync(fake, 0.1, -0.1).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Service.GuidingStoppedUtc is null).ConfigureAwait(false), Is.True, "a guide step clears it");
 
             await fake.BroadcastAsync(PhdEvents.GuidingStopped()).ConfigureAwait(false);
@@ -774,7 +843,7 @@ namespace OpenAstroAra.Test {
 
             // Connected again, a new lost star pauses again: no stale episode swallows it.
             await GuidingAgainAsync(rig, fake).ConfigureAwait(false);
-            await fake.BroadcastAsync(PhdEvents.StarLost(status: "low SNR")).ConfigureAwait(false);
+            await LoseTheStarAsync(fake).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Paused() == 2).ConfigureAwait(false), Is.True, "the second fault was dropped by a stale episode");
         }
 
@@ -784,7 +853,7 @@ namespace OpenAstroAra.Test {
             await rig.Service.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", fake.Port), idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Service.GetAsync(CancellationToken.None).Result?.State == EquipmentConnectionState.Connected).ConfigureAwait(false),
                 Is.True, "the guider never reached Connected again");
-            await fake.BroadcastAsync(PhdEvents.GuideStep(0.05, 0.05)).ConfigureAwait(false);
+            await GuideStepAsync(fake, 0.05, 0.05).ConfigureAwait(false);
             Assert.That(await WaitUntilAsync(() => rig.Service.GetAsync(CancellationToken.None).Result?.Runtime.RmsTotal is not null).ConfigureAwait(false),
                 Is.True, "the guide step never landed");
         }
