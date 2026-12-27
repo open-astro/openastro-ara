@@ -212,6 +212,7 @@ class GuidingStrip extends ConsumerWidget {
   /// unpolled runtime reads differently: "connected", not "unknown".
   static String stateLabel(AppLocalizations l, GuiderStatus? status) {
     if (status == null || !status.isConnected) return 'disconnected';
+    if (status.cameraGone) return status.phaseText(l).toLowerCase();
     if (status.runtimeState == GuiderRuntimeState.unknown) return 'connected';
     // The leg and step while the guider calibrates — its own page only says
     // "guiding" for the same minutes (2026-10-16).
@@ -224,6 +225,7 @@ class GuidingStrip extends ConsumerWidget {
     if (status == null || !status.isConnected) {
       return AraColors.accentDisconnected;
     }
+    if (status.cameraGone) return AraColors.accentError;
     switch (status.runtimeState) {
       case GuiderRuntimeState.guiding:
         return AraColors.accentConnected;

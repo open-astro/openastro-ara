@@ -87,6 +87,13 @@ void main() {
     expect(find.text('Not connected'), findsOneWidget);
   });
 
+  testWidgets('the guide camera is gone: the window says so with the reason (#1871)', (tester) async {
+    final wire = _wire();
+    (wire['runtime'] as Map<String, dynamic>)['guide_camera_lost'] = 'keeps_dropping';
+    await _pump(tester, wire);
+    expect(find.textContaining('disconnects again and again'), findsOneWidget);
+  });
+
   testWidgets('in Settings the window ends with the guide camera\'s versions', (tester) async {
     await _pump(tester, _wire(),
         camera: const DeviceDriver(name: 'ZWO ASI120MM Mini', driverVersion: '6.0.0', sdkVersion: '1.41'), inSettings: true);

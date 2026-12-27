@@ -10,9 +10,7 @@ import '../../l10n/l10n.dart';
 import '../../theme/ara_colors.dart';
 import 'equipment_state_chip.dart';
 import '../adaptive_controls.dart';
-
-/// Human-readable runtime-phase label (one wording for every screen, #1364).
-String guiderRuntimeLabel(AppLocalizations l, GuiderRuntimeState state) => guiderRuntimeText(l, state);
+import '../focus/focus_section.dart' show InlineNotice;
 
 /// The §63 guider link: status rows plus Refresh and Connect/Disconnect. Lives
 /// at the top of the guider's Settings panel, where the top-bar GUIDE chip
@@ -128,8 +126,14 @@ class _GuiderConnectionSectionState extends ConsumerState<GuiderConnectionSectio
                       else if (!connected)
                         Text('Not connected.',
                             style: text.bodySmall?.copyWith(color: AraColors.textSecondary))
-                      else
+                      else ...[
+                        if (guideCameraLostText(context.l10n, status) case final lost?)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8, bottom: 8),
+                            child: InlineNotice.error(lost, key: const Key('guide-camera-lost')),
+                          ),
                         _StatusBody(status: status),
+                      ],
                     ],
                   ),
       ),
@@ -163,7 +167,7 @@ class _StatusBody extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _row(context, 'State', guiderRuntimeLabel(context.l10n, status.runtimeState)),
+        _row(context, 'State', status.phaseText(context.l10n)),
         if (status.currentProfile != null) _row(context, 'Profile', status.currentProfile!),
         if (rms != null) _row(context, 'RMS', '${rms.toStringAsFixed(2)}"'),
       ],

@@ -27,11 +27,13 @@ StatusLevel guiderChipLevel(AsyncValue<GuiderStatus?> async) {
 
 /// The status dot for a resolved [GuiderStatus]: the link state, with the
 /// runtime phase overriding it when connected (a lost star is a warning,
-/// amber; calibrating, settling or dithering is changing, blue).
+/// amber; calibrating, settling or dithering is changing, blue). A guider
+/// without its camera is not a healthy one (#1871): red.
 StatusLevel guiderStatusLevel(GuiderStatus? status) {
   if (status == null) return StatusLevel.disconnected;
   switch (status.connectionState) {
     case GuiderConnectionState.connected:
+      if (status.cameraGone) return StatusLevel.error;
       switch (status.runtimeState) {
         case GuiderRuntimeState.starLost:
           // A warning: the guider is still looking, and a cloud passing often

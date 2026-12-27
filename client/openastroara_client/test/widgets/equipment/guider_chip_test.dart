@@ -132,6 +132,15 @@ void main() {
       );
     });
 
+    test('connected without its guide camera → error in every phase (#1871)', () {
+      for (final r in GuiderRuntimeState.values) {
+        GuiderStatus lost(GuiderConnectionState c) =>
+            GuiderStatus(name: 'g', connectionState: c, runtimeState: r, guideCameraLost: 'not_connected');
+        expect(guiderStatusLevel(lost(GuiderConnectionState.connected)), StatusLevel.error, reason: '$r');
+        expect(guiderStatusLevel(lost(GuiderConnectionState.disconnected)), StatusLevel.disconnected, reason: 'no guider at all');
+      }
+    });
+
     test('error / unknown link → error / disconnected', () {
       expect(
         guiderStatusLevel(_status(GuiderConnectionState.error, GuiderRuntimeState.stopped)),
@@ -158,8 +167,8 @@ void main() {
 
   group('labels', () {
     test('runtime labels', () {
-      expect(guiderRuntimeLabel(_en, GuiderRuntimeState.guiding), 'Guiding');
-      expect(guiderRuntimeLabel(_en, GuiderRuntimeState.starLost), 'Star lost');
+      expect(guiderRuntimeText(_en, GuiderRuntimeState.guiding), 'Guiding');
+      expect(guiderRuntimeText(_en, GuiderRuntimeState.starLost), 'Star lost');
     });
   });
 

@@ -3560,6 +3560,21 @@ class _SimpleGuiderWindowState extends ConsumerState<SimpleGuiderWindow> {
         }),
       );
     }
+    if (guideCameraLostText(context.l10n, g) case final lost?) {
+      children.add(
+        PhoneLook.sidewaysOf(context)
+            ? PhoneNote(
+                lost,
+                key: const Key('simple-guider-camera-lost'),
+                color: AraColors.errorText,
+              )
+            : Text(
+                lost,
+                key: const Key('simple-guider-camera-lost'),
+                style: kSimpleText.copyWith(color: AraColors.errorText),
+              ),
+      );
+    }
     // The guide camera's gain, the same slider and value as Guide mode's.
     children.add(const SimpleGuideGainSlider());
     // Rare and for experts: the full UI's own list, not a panel here.

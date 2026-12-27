@@ -159,6 +159,35 @@ void main() {
       expect(status.rmsTotal, 0.4);
     });
 
+    test('what the rig says of the guide camera makes the app read the guider, and nothing else does (#1871)', () async {
+      GuiderStatus with_(String? lost) => GuiderStatus(
+            name: 'OpenAstro Guider',
+            connectionState: GuiderConnectionState.connected,
+            runtimeState: GuiderRuntimeState.stopped,
+            guideCameraLost: lost,
+          );
+      final api = _FakeGuiderApi()..status = with_(null);
+      final ws = StreamController<WsEvent>();
+      addTearDown(ws.close);
+      final c = _container(const [server], api, ws: ws.stream);
+      c.listen(guiderStatusProvider, (_, _) {});
+      await c.read(savedServersProvider.future);
+      await c.read(guiderStatusProvider.future);
+      Future<String?> after(String type, Map<String, dynamic> payload, String? lost) async {
+        api.status = with_(lost);
+        ws.add(WsEvent(type: type, ts: DateTime.utc(2026), seq: 1, payload: payload));
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+        return c.read(guiderStatusProvider).value!.guideCameraLost;
+      }
+
+      expect(await after('equipment.fault', {'device_type': 'focuser'}, 'unknown'), isNull);
+      expect(await after('guider.event', {'kind': 'dithered'}, 'unknown'), isNull);
+      expect(await after('equipment.fault', {'device_type': 'guider'}, 'not_connected'), 'not_connected');
+      expect(await after('guider.event', {'kind': 'camera_reconnect_failed'}, 'keeps_dropping'), 'keeps_dropping');
+      expect(await after('equipment.fault_action_taken', {'device_type': 'guider'}, null), isNull);
+    });
+
     test('connect() forwards host/port and refreshes to the new state', () async {
       final api = _FakeGuiderApi()
         ..status = const GuiderStatus(

@@ -4956,6 +4956,48 @@ abstract class AppLocalizations {
   /// **'Not connected'**
   String get guiderStateNotConnected;
 
+  /// Guider state in place of the phase while the guider has no camera; short
+  ///
+  /// In en, this message translates to:
+  /// **'Guide camera disconnected'**
+  String get guiderStateCameraGone;
+
+  /// Guider without its guide camera (Simple and Standard): AlpacaBridge does not see the camera; guideCameraLostGoesOn follows
+  ///
+  /// In en, this message translates to:
+  /// **'The guide camera is disconnected. Check its USB cable and its power.'**
+  String get guideCameraLostNotConnected;
+
+  /// Guider without its guide camera (Simple and Standard): its pictures failed; guideCameraLostGoesOn follows
+  ///
+  /// In en, this message translates to:
+  /// **'The guide camera stopped sending pictures. Check its USB cable and its power.'**
+  String get guideCameraLostNoPictures;
+
+  /// Guider without its guide camera (Simple and Standard): its server did not answer; guideCameraLostGoesOn follows
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge did not answer, so the guide camera was lost.'**
+  String get guideCameraLostBridgeSilent;
+
+  /// Guider without its guide camera (Simple and Standard): several drops in a minute; guideCameraLostGoesOn follows
+  ///
+  /// In en, this message translates to:
+  /// **'The guide camera disconnects again and again. Check its USB cable, the hub and the power.'**
+  String get guideCameraLostKeepsDropping;
+
+  /// Guider without its guide camera (Simple and Standard): no known reason; guideCameraLostGoesOn follows
+  ///
+  /// In en, this message translates to:
+  /// **'The guide camera is disconnected.'**
+  String get guideCameraLostUnknown;
+
+  /// Guider without its guide camera (Simple and Standard): the last sentence, after the reason
+  ///
+  /// In en, this message translates to:
+  /// **'Ara goes on by itself when it is back.'**
+  String get guideCameraLostGoesOn;
+
   /// Guider state (Simple Mode guider window, guiding strip, full UI guider page and Run tab): the calibration leg; direction is the guider's own word (North, West)
   ///
   /// In en, this message translates to:

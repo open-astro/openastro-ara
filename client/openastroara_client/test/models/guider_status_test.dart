@@ -31,6 +31,47 @@ void main() {
       expect(s.rmsTotalArcsec, isNull);
     });
 
+    group('a guider without its camera (#1871)', () {
+      GuiderStatus says(String? lost, {String state = 'connected', String runtime = 'calibrating'}) => GuiderStatus.fromJson({
+            'name': 'PHD2',
+            'state': state,
+            'runtime': {'state': runtime, 'calibration_direction': 'North', 'guide_camera_lost': lost},
+          });
+
+      test('each reason of the rig has its own sentence, in English and in Portuguese', () {
+        const tokens = ['not_connected', 'no_pictures', 'bridge_silent', 'keeps_dropping', 'unknown'];
+        for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
+          final l = lookupAppLocalizations(locale);
+          final said = [for (final t in tokens) guideCameraLostText(l, says(t))!];
+          expect(said.toSet(), hasLength(tokens.length), reason: '$locale');
+          expect(said, everyElement(endsWith(l.guideCameraLostGoesOn)));
+        }
+        expect(guideCameraLostText(_en, says('no_pictures')),
+            'The guide camera stopped sending pictures. Check its USB cable and its power. Ara goes on by itself when it is back.');
+      });
+
+      test('a reason of a newer rig reads as disconnected', () {
+        expect(guideCameraLostText(_en, says('eaten_by_a_fox')), 'The guide camera is disconnected. Ara goes on by itself when it is back.');
+      });
+
+      test('it stands in place of the phase, its calibration leg included', () {
+        expect(says('not_connected').runtimeSummary(_en), 'Guide camera disconnected');
+        expect(says(null).runtimeSummary(_en), 'Calibrating · North');
+      });
+
+      test('nothing is said with the camera there, or with no guider at all', () {
+        expect(guideCameraLostText(_en, says(null)), isNull);
+        expect(guideCameraLostText(_en, null), isNull);
+        expect(guideCameraLostText(_en, says('not_connected', state: 'disconnected')), isNull);
+        expect(says('not_connected', state: 'disconnected').runtimeSummary(_en), 'Not connected');
+      });
+
+      test('a camera that goes makes a new status', () {
+        expect(says('not_connected'), isNot(says(null)));
+        expect(says('not_connected'), says('not_connected'));
+      });
+    });
+
     test('parses the guider profile list for the Settings picker', () {
       final s = GuiderStatus.fromJson({
         'device_id': 'PHD2_Single',

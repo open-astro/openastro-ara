@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../models/guider_status.dart';
 import '../../models/polar_align.dart';
 import '../../services/polar_align_api.dart' show PolarAlignClient;
 import '../../state/equipment/mount_home_state.dart';
@@ -53,6 +54,11 @@ String? polarFlowLine(AppLocalizations l, PolarAlignLive live) =>
       PolarFlowStep.returningHome => _withPrecision(l, live, l.polarReturningHome),
       PolarFlowStep.ready || PolarFlowStep.result => null,
     };
+
+/// #1871 — why the run waits for its guide camera; null while it has it, and
+/// for a run that shoots the main camera. Pure — unit-tested.
+String? polarCameraLostText(AppLocalizations l, PolarAlignLive live, GuiderStatus? guider) =>
+    live.isActive && live.camera != PolarAlignCameras.main ? guideCameraLostText(l, guider) : null;
 
 /// P4 a repeat test's step: which measurement, then what it does now.
 String _withPrecision(AppLocalizations l, PolarAlignLive live, String line) =>

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/polar_align.dart';
 import '../../services/polar_align_api.dart' show PolarAlignClient;
+import '../../state/guider/guider_state.dart';
 import '../../state/imaging/main_camera_state.dart';
 import '../../state/night_mode_state.dart';
 import '../../state/polar_align/polar_align_flow_state.dart';
@@ -434,6 +435,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
   /// A step that only needs watching (the measurement, the mount going Home,
   /// the verify solves): the camera, one calm line and Stop.
   Widget _workingBody(PolarAlignLive live) {
+    final cameraLost = polarCameraLostText(context.l10n, live, ref.watch(guiderStatusProvider).value);
     // Centred in the height the camera gives the card beside it.
     final card = _card(
       child: Center(
@@ -450,6 +452,9 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: PolarSpreadNote(live: live),
             ),
+            if (cameraLost != null)
+              _callout(cameraLost, AraColors.accentError, Icons.videocam_off_outlined,
+                  key: const Key('polar-align-camera-lost')),
             if (_status != null) ...[
               const SizedBox(height: 12),
               _callout(_status!, AraColors.accentError, Icons.error_outline),
@@ -542,6 +547,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
   }
 
   Widget _adjustBody(PolarAlignLive live, Color color) {
+    final cameraLost = polarCameraLostText(context.l10n, live, ref.watch(guiderStatusProvider).value);
     // #2072 inside the tolerance, but not with twice its 1σ: the screen says the
     // measurement cannot confirm it. Done never waits: it is the user's call.
     final unconfirmed = live.shifted
@@ -573,7 +579,12 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
           ),
           SizedBox(height: _short ? 8 : 12),
         ],
-        if (live.phase == PolarAlignStates.paused) ...[
+        // #1871 — no guide camera: the sky and the focus are not why.
+        if (cameraLost != null) ...[
+          _callout(cameraLost, AraColors.accentError, Icons.videocam_off_outlined,
+              key: const Key('polar-align-camera-lost')),
+          SizedBox(height: _short ? 8 : 12),
+        ] else if (live.phase == PolarAlignStates.paused) ...[
           _callout(
             'No solve — check sky and focus. Retrying…',
             AraColors.accentBusy,

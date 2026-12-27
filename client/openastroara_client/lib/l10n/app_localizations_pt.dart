@@ -2916,6 +2916,31 @@ class AppLocalizationsPt extends AppLocalizations {
   String get guiderStateNotConnected => 'Not connected';
 
   @override
+  String get guiderStateCameraGone => 'Guide camera disconnected';
+
+  @override
+  String get guideCameraLostNotConnected =>
+      'The guide camera is disconnected. Check its USB cable and its power.';
+
+  @override
+  String get guideCameraLostNoPictures =>
+      'The guide camera stopped sending pictures. Check its USB cable and its power.';
+
+  @override
+  String get guideCameraLostBridgeSilent =>
+      'AlpacaBridge did not answer, so the guide camera was lost.';
+
+  @override
+  String get guideCameraLostKeepsDropping =>
+      'The guide camera disconnects again and again. Check its USB cable, the hub and the power.';
+
+  @override
+  String get guideCameraLostUnknown => 'The guide camera is disconnected.';
+
+  @override
+  String get guideCameraLostGoesOn => 'Ara goes on by itself when it is back.';
+
+  @override
   String guiderStateCalibrationStep(String direction, String step) {
     return '$direction step $step';
   }
@@ -16562,6 +16587,32 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get guiderStateNotConnected => 'Não conectado';
+
+  @override
+  String get guiderStateCameraGone => 'Câmera de guiagem desconectada';
+
+  @override
+  String get guideCameraLostNotConnected =>
+      'A câmera de guiagem está desconectada. Verifique o cabo USB e a alimentação dela.';
+
+  @override
+  String get guideCameraLostNoPictures =>
+      'A câmera de guiagem parou de enviar imagens. Verifique o cabo USB e a alimentação dela.';
+
+  @override
+  String get guideCameraLostBridgeSilent =>
+      'O AlpacaBridge não respondeu, por isso a câmera de guiagem foi perdida.';
+
+  @override
+  String get guideCameraLostKeepsDropping =>
+      'A câmera de guiagem se desconecta repetidamente. Verifique o cabo USB, o hub e a alimentação.';
+
+  @override
+  String get guideCameraLostUnknown => 'A câmera de guiagem está desconectada.';
+
+  @override
+  String get guideCameraLostGoesOn =>
+      'O Ara continua sozinho quando ela voltar.';
 
   @override
   String guiderStateCalibrationStep(String direction, String step) {

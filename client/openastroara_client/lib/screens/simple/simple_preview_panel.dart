@@ -73,7 +73,7 @@ import '../../widgets/imaging/exposure_controls_panel.dart'
     show FilterDropdown, binRange;
 import '../../widgets/imaging/histogram_strip.dart' show frameHistogramProvider;
 import '../../widgets/imaging/polar_aligner_block.dart' show polarAlignerStatusLine;
-import '../../widgets/imaging/polar_flow.dart' show polarFlowLine;
+import '../../widgets/imaging/polar_flow.dart' show polarCameraLostText, polarFlowLine;
 import '../../state/settings/site_settings_state.dart';
 import '../imaging_actions.dart';
 import 'simple_guide_panel.dart'
@@ -2624,7 +2624,9 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
         _PillData(
           SimpleStatusOrigin.polar,
           l10n.shellModePolarAlign,
-          line,
+          polarCameraLostText(l10n, polar, guider) == null
+              ? line
+              : l10n.guiderStateCameraGone,
           AraColors.accentInfo,
           ring: true,
         ),

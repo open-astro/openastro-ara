@@ -432,6 +432,7 @@ class _RunGuiderLineState extends ConsumerState<RunGuiderLine> {
     final status = ref.watch(guiderStatusProvider).asData?.value;
     if (status == null || !status.isConnected) return const SizedBox.shrink();
     final color = switch (status.runtimeState) {
+      _ when status.cameraGone => AraColors.accentError,
       GuiderRuntimeState.guiding => AraColors.accentConnected,
       // DESIGN.md status rule: a lost star is a warning; idle is healthy.
       GuiderRuntimeState.starLost => AraColors.accentBusy,

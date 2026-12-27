@@ -1277,6 +1277,12 @@ void main() {
     );
     expect(GuidingStrip.stateLabel(_en, null), 'disconnected');
     expect(
+      GuidingStrip.stateLabel(_en, const GuiderStatus(name: 'g', connectionState: GuiderConnectionState.connected,
+          runtimeState: GuiderRuntimeState.unknown, guideCameraLost: 'not_connected')),
+      'guide camera disconnected',
+      reason: '#1871: not "connected"',
+    );
+    expect(
       GuidingStrip.stateLabel(
         _en,
         st(

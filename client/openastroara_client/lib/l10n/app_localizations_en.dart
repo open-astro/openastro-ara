@@ -2916,6 +2916,31 @@ class AppLocalizationsEn extends AppLocalizations {
   String get guiderStateNotConnected => 'Not connected';
 
   @override
+  String get guiderStateCameraGone => 'Guide camera disconnected';
+
+  @override
+  String get guideCameraLostNotConnected =>
+      'The guide camera is disconnected. Check its USB cable and its power.';
+
+  @override
+  String get guideCameraLostNoPictures =>
+      'The guide camera stopped sending pictures. Check its USB cable and its power.';
+
+  @override
+  String get guideCameraLostBridgeSilent =>
+      'AlpacaBridge did not answer, so the guide camera was lost.';
+
+  @override
+  String get guideCameraLostKeepsDropping =>
+      'The guide camera disconnects again and again. Check its USB cable, the hub and the power.';
+
+  @override
+  String get guideCameraLostUnknown => 'The guide camera is disconnected.';
+
+  @override
+  String get guideCameraLostGoesOn => 'Ara goes on by itself when it is back.';
+
+  @override
   String guiderStateCalibrationStep(String direction, String step) {
     return '$direction step $step';
   }
