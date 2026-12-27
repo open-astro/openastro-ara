@@ -339,11 +339,14 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
     4K manages only a few frames per second. With fractional desktop scaling
     (e.g. KDE at 125 %) GTK3 only scales by integers, so the app renders at 2x
     and a 4K display costs 7680x4320 pixels per frame. If Planning is slow on
-    such a system, use 100 % scaling or a smaller Ara window. And at exit,
-    WebKitWebProcess segfaults inside `libnvidia-eglcore` during its own EGL
-    teardown (after the app has already quit), which leaves a harmless
-    coredump. Both are driver/WebKitGTK behaviour outside the app
-    (tracked in #1204).
+    such a system, use 100 % scaling or a smaller Ara window. Both are
+    driver/WebKitGTK behaviour outside the app (tracked in #1204).
+  - **Closing the app on an NVIDIA card:** a WebKitWebProcess that exits by
+    itself segfaults inside `libnvidia-eglcore` during its EGL teardown, and the
+    desktop shows a crash report. So Ara ends that process outright when it
+    closes: by the window, a quit, SIGTERM or SIGINT. If the app itself is
+    killed (`kill -9`) or loses its screen, the report can still come; it is
+    harmless.
 - **A silent alarm** (#1204): before the first sound Ara asks GStreamer for what an
   alarm needs. If something is missing, the alarm still comes up and says why it
   makes no sound; so does Settings → Notifications, under the alarm tone. On stderr:
@@ -375,10 +378,10 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
 - **Framing photographs:** DSS2 target imagery is fetched through the local
   Stellarium server and cached under the platform application-support directory
   (`stellarium-dss2`; on Linux
-  `~/.local/share/org.openastro.openastroara/stellarium-dss2`, unless the older
-  executable-name directory `~/.local/share/openastroara` already exists, e.g.
-  beside a dev daemon profile: `path_provider_linux` then keeps using that one,
-  so the cache lands at `~/.local/share/openastroara/stellarium-dss2`). Open Planning,
+  `~/.local/share/org.openastro.openastroara/stellarium-dss2`, unless that app
+  directory does not exist yet and the older executable-name directory
+  `~/.local/share/openastroara` does, e.g. beside a dev daemon profile:
+  `path_provider_linux` then uses that one, so the cache lands at `~/.local/share/openastroara/stellarium-dss2`). Open Planning,
   select a target, and zoom while online; those requested HiPS tiles then remain
   available when the computer joins the SBC-only hotspot. The frame outline,
   coordinates, and vector objects always work offline. A tile never viewed

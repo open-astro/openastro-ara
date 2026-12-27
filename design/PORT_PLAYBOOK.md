@@ -12897,7 +12897,7 @@ The client ships from **GitHub Releases only** today — no Homebrew tap, no Cho
 **Profile + settings persistence across updates**: WILMA reads/writes its state to per-OS user-data dirs (not inside the .app, the unzipped folder or `/opt`), so updating the app never loses preferences:
 - macOS: `~/Library/Application Support/net.openastro.ara/`
 - Windows: `%APPDATA%\OpenAstroAra\`
-- Linux: `${XDG_DATA_HOME:-~/.local/share}/org.openastro.openastroara/` (an older `openastroara` folder beside it is used instead if there is one), WebKit's cache in `~/.cache/org.openastro.openastroara/`; `~/.config/openastroara/` holds nothing but the `webkit-no-dmabuf` marker (`docs/RUNNING.md`)
+- Linux: `${XDG_DATA_HOME:-~/.local/share}/org.openastro.openastroara/` (an older `openastroara` folder beside it is used only while this one does not exist), WebKit's cache in `~/.cache/org.openastro.openastroara/`; `~/.config/openastroara/` holds nothing but the `webkit-no-dmabuf` marker (`docs/RUNNING.md`)
 
 Implementation: `path_provider` package's `getApplicationSupportDirectory()` returns the right path per OS. Bundled catalogs (§36) live in `getApplicationDocumentsDirectory()` so they're user-visible.
 
