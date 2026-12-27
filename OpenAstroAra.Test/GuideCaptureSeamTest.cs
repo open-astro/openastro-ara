@@ -343,6 +343,7 @@ namespace OpenAstroAra.Test {
             var status = svc.GetStatus();
             Assert.That((status.State, status.ConsecutiveFailures), Is.EqualTo(("running", 0)));
             Assert.That(guider.LeaseCalls.Select(c => c != "off"), Is.EqualTo(OnOffOn), "the lease is taken again for the pictures");
+            Assert.That(guider.LeaseAtMoves, Is.EqualTo(new[] { guider.LeaseCalls[0] }), "on with the guider connected now, once its lease is back");
             await svc.StopAsync().ConfigureAwait(false);
         }
 

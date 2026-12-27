@@ -370,7 +370,7 @@ public sealed partial class GuideFocusService : IGuideFocusService, IDisposable 
                     throw;
                 } catch (Exception ex) {
                     LogFrameFailed(ex);
-                    if (guider is not null && await GuideCameraLoss.WaitOutAsync(_guider, claim, whileWaiting: null, ct).ConfigureAwait(false)) {
+                    if (guider is not null && await GuideCameraLoss.WaitOutAsync(_guider, guider, claim, whileWaiting: null, ct).ConfigureAwait(false)) {
                         lock (_gate) {
                             _consecutiveFailures = 0;
                         }

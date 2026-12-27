@@ -50,6 +50,7 @@ namespace OpenAstroAra.Test {
         private readonly TaskCompletionSource _leaseReleased = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly Port _port;
         private string? _host = "192.0.2.10";
+        private readonly List<string> _leaseAtMoves = new();
         private string? _cameraLost;
         private int _idleWaits;
         private int _loopStopCalls;
@@ -181,6 +182,21 @@ namespace OpenAstroAra.Test {
         public string? CameraLost {
             get => Volatile.Read(ref _cameraLost);
             set => Volatile.Write(ref _cameraLost, value);
+        }
+
+        /// <summary>The last lease call at each move of the link to the guider connected now.</summary>
+        public IReadOnlyList<string> LeaseAtMoves {
+            get {
+                lock (_gate) {
+                    return _leaseAtMoves.ToArray();
+                }
+            }
+        }
+
+        public void MoveToConnectedGuider() {
+            lock (_gate) {
+                _leaseAtMoves.Add(_leaseCalls[^1]);
+            }
         }
 
         string? IGuideCapture.OutOfStepReason => OutOfStep;

@@ -1167,7 +1167,7 @@ namespace OpenAstroAra.Server.Services {
                     ClearSteady(gen);
                     await CompleteFrameAsync(gen, frameId, s, timing, consecutiveFailures).ConfigureAwait(false);
                     // #1871 — no frame can come while the guide camera is gone: paused at once, and on by itself once it is back.
-                    var cameraLost = timing.GuideCamera && _guider.CameraLost is not null;
+                    var cameraLost = timing.GuideCamera is not null && _guider.CameraLost is not null;
                     if (consecutiveFailures == MaxConsecutiveSolveFailures || (cameraLost && consecutiveFailures < MaxConsecutiveSolveFailures)) {
                         // Park in paused (§45.11: "no solve — check sky") but KEEP retrying at a
                         // slower cadence; the next good solve resumes adjusting automatically.
@@ -1252,14 +1252,14 @@ namespace OpenAstroAra.Server.Services {
         /// returns true (<see cref="GuideCameraLoss.WaitOutAsync"/>). The mount stays still, and a stop from outside
         /// still ends the run. False at once for a camera that is there, or a frame of the main camera.</summary>
         private async Task<bool> WaitOutGuideCameraAsync(FrameTiming timing, int gen, CancellationToken ct) {
-            if (!timing.GuideCamera) {
+            if (timing.GuideCamera is not { } link) {
                 return false;
             }
             GuideCameraCustody.Claim? claim;
             lock (_gate) {
                 claim = _claim;
             }
-            return await GuideCameraLoss.WaitOutAsync(_guider, claim, () => ThrowIfStoppedFromOutside(gen), ct).ConfigureAwait(false);
+            return await GuideCameraLoss.WaitOutAsync(_guider, link, claim, () => ThrowIfStoppedFromOutside(gen), ct).ConfigureAwait(false);
         }
 
         /// <summary>Single-frame mode: park until the client asks for a frame (or switches back to
@@ -1299,8 +1299,8 @@ namespace OpenAstroAra.Server.Services {
         /// guider's download + our fetch; solve = the plate solve alone (null when the frame never
         /// reached the solver).</summary>
         private sealed class FrameTiming {
-            /// <summary>The frame came through the guider, not from the main camera.</summary>
-            public bool GuideCamera { get; set; }
+            /// <summary>The guider the frame came through; null for a frame of the main camera.</summary>
+            public IGuideCaptureLink? GuideCamera { get; set; }
             public double ExposureSeconds { get; set; }
             /// <summary>The middle of the exposure, set for every frame that solved: what the live readout reads the
             /// solve at.</summary>
@@ -1502,7 +1502,7 @@ namespace OpenAstroAra.Server.Services {
             var binning = PolarAlignBinning.Resolve(settings.Binning, _runFrameSize);
             var captureStart = Stopwatch.GetTimestamp();
             timing.ExposureSeconds = settings.ExposureSeconds;
-            timing.GuideCamera = true;
+            timing.GuideCamera = guiderClient;
             await PublishFrameStartedAsync(gen, frameId, settings.ExposureSeconds).ConfigureAwait(false);
             var tcs = new TaskCompletionSource<SingleFrameCompleteEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
             // §45 capture-fetch: the capture saves DAEMON-SIDE (save:true, no path — the daemon

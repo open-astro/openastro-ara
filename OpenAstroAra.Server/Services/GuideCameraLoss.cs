@@ -61,9 +61,10 @@ internal static class GuideCameraLoss {
     /// A setup activity's way over a dropped guide camera: false at once when the camera is there. Otherwise it waits,
     /// as long as it takes, until real pictures came (the camera watch of <see cref="GuiderService"/>), and returns true:
     /// the activity takes its pictures again. The activity keeps custody but gives the guider's lease back meanwhile,
-    /// because the guider does not look for its camera while the lease is held.
+    /// because the guider does not look for its camera while the lease is held. With the lease back, <paramref name="link"/>
+    /// goes on with the guider that is connected now: it can have restarted meanwhile.
     /// </summary>
-    internal static async Task<bool> WaitOutAsync(IGuideCapture guider, GuideCameraCustody.Claim? claim, Action? whileWaiting, CancellationToken ct) {
+    internal static async Task<bool> WaitOutAsync(IGuideCapture guider, IGuideCaptureLink link, GuideCameraCustody.Claim? claim, Action? whileWaiting, CancellationToken ct) {
         if (guider.CameraLost is null) {
             return false;
         }
@@ -77,6 +78,7 @@ internal static class GuideCameraLoss {
         if (claim is not null) {
             await claim.RenewIfDueAsync(ct).ConfigureAwait(false);
         }
+        link.MoveToConnectedGuider();
         return true;
     }
 }

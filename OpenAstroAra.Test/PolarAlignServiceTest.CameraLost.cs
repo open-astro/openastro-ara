@@ -55,6 +55,7 @@ namespace OpenAstroAra.Test {
             await ws.WhenCountAsync(WsEventCatalog.PolarAlignProgress, readings + 1).WaitAsync(SignalTimeout).ConfigureAwait(false);
             Assert.That((await svc.GetStatusAsync(CancellationToken.None).ConfigureAwait(false)).State, Is.EqualTo("adjusting"));
             Assert.That(PaCalls(fake), Is.EqualTo(AcquireReleaseAcquire), "the lease is back for the photos");
+            Assert.That(fake.LeaseAtMoves, Is.EqualTo(new[] { fake.LeaseCalls[0] }), "on with the guider connected now, once its lease is back");
             Assert.That(ws.Count(WsEventCatalog.PolarAlignPaused), Is.EqualTo(1));
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
         }

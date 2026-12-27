@@ -208,10 +208,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         RequireConnectedGuider().SetPaSessionAsync(active, timeoutS, ct);
 
     // ADR 0016 rule 4: the custody and capture seam the Polar Align Routine and guide focus see.
-    IGuideCaptureLink IGuideCapture.ConnectedLink() {
-        _ = RequireConnectedGuider();
-        return new Phd2GuideCaptureLink(ConnectedGuiderOrNull);
-    }
+    IGuideCaptureLink IGuideCapture.ConnectedLink() => new Phd2GuideCaptureLink(RequireConnectedGuider(), ConnectedGuiderOrNull);
 
     string? IGuideCapture.CameraLost {
         get {

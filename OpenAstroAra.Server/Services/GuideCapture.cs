@@ -62,30 +62,31 @@ internal interface IGuideCaptureLink {
     Task CaptureFrameAsync(int exposureMs, int? binning, CancellationToken ct);
     /// <summary>Subscribes until the returned handle is disposed.</summary>
     IDisposable OnFrameComplete(Action<SingleFrameCompleteEventArgs> handler);
+    /// <summary>#1871 — goes on with the guider that is connected now, when the guider restarted while its camera was
+    /// gone. Only for a run that has taken the lease again there (<see cref="GuideCameraLoss.WaitOutAsync"/>): in any
+    /// other case a run stays on the client it started on.</summary>
+    void MoveToConnectedGuider() { }
 }
 
-/// <summary>The PHD2 adapter's link: the <see cref="PHD2Guider"/> client connected at each call. A guider that restarts
-/// gets a new client, and an activity that was taking pictures goes on with it (#1871).</summary>
-internal sealed class Phd2GuideCaptureLink(Func<PHD2Guider?> connected) : IGuideCaptureLink {
-    private PHD2Guider Client => connected() ?? throw new InvalidOperationException("guider is not connected");
-    public string? Host => connected()?.ConnectedHost;
-    public int RpcPort => connected()?.ConnectedRpcPort ?? 0;
-    public async Task WaitForCaptureIdleAsync(CancellationToken ct) => await Client.WaitForCaptureIdleAsync(ct).ConfigureAwait(false);
-    public async Task<bool> StopLoopForCaptureAsync(TimeSpan timeout, CancellationToken ct) =>
-        await Client.StopLoopForCaptureAsync(timeout, ct).ConfigureAwait(false);
-    public async Task<(int Width, int Height)?> GetCameraFrameSizeAsync(CancellationToken ct) =>
-        await Client.GetCameraFrameSizeAsync(ct).ConfigureAwait(false);
-    public async Task CaptureFrameAsync(int exposureMs, int? binning, CancellationToken ct) =>
-        await Client.CaptureSolverFrameAsync(exposureMs, binning, gain: null, subframe: null, path: null, save: true, ct).ConfigureAwait(false);
+/// <summary>The PHD2 adapter's link: one <see cref="PHD2Guider"/>, the client connected when it was made, until the run
+/// moves it (<see cref="MoveToConnectedGuider"/>).</summary>
+internal sealed class Phd2GuideCaptureLink(PHD2Guider first, Func<PHD2Guider?> connected) : IGuideCaptureLink {
+    private volatile PHD2Guider client = first;
+    public void MoveToConnectedGuider() => client = connected() ?? client;
+    public string? Host => client.ConnectedHost;
+    public int RpcPort => client.ConnectedRpcPort;
+    public Task WaitForCaptureIdleAsync(CancellationToken ct) => client.WaitForCaptureIdleAsync(ct);
+    public Task<bool> StopLoopForCaptureAsync(TimeSpan timeout, CancellationToken ct) => client.StopLoopForCaptureAsync(timeout, ct);
+    public Task<(int Width, int Height)?> GetCameraFrameSizeAsync(CancellationToken ct) => client.GetCameraFrameSizeAsync(ct);
+    public Task CaptureFrameAsync(int exposureMs, int? binning, CancellationToken ct) =>
+        client.CaptureSolverFrameAsync(exposureMs, binning, gain: null, subframe: null, path: null, save: true, ct);
 
     public IDisposable OnFrameComplete(Action<SingleFrameCompleteEventArgs> handler) {
         ArgumentNullException.ThrowIfNull(handler);
-        if (connected() is not { } client) {
-            return new Subscription(() => { }); // the capture that follows says that no guider is there
-        }
         void OnEvent(object? sender, SingleFrameCompleteEventArgs e) => handler(e);
-        client.SingleFrameComplete += OnEvent;
-        return new Subscription(() => client.SingleFrameComplete -= OnEvent);
+        var source = client;
+        source.SingleFrameComplete += OnEvent;
+        return new Subscription(() => source.SingleFrameComplete -= OnEvent);
     }
 
     private sealed class Subscription(Action remove) : IDisposable {

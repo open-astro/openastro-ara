@@ -158,7 +158,7 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public async Task The_link_takes_pictures_with_the_guider_that_came_back_after_a_restart() {
+        public async Task A_link_moved_after_a_guider_restart_takes_its_pictures_with_the_new_client() {
             // #1871 — a guide-camera drop with a guider restart in it: the activity goes on with the new connection.
             await using var tcp = FakeGuider.Start();
             tcp.OnRpc("capture_single_frame", JsonValue.Create(0));
@@ -166,6 +166,7 @@ namespace OpenAstroAra.Test {
             var before = _guider!.RequireConnectedGuider();
             Assert.That(tcp.DropConnections(), Is.GreaterThan(0));
             await WaitUntilAsync(() => _guider.ConnectedGuiderOrNull() is { Connected: true } now && !ReferenceEquals(now, before)).ConfigureAwait(false);
+            link.MoveToConnectedGuider();
             var frames = new ConcurrentQueue<string?>();
             using var subscription = link.OnFrameComplete(e => frames.Enqueue(e.Filename));
 
@@ -174,18 +175,6 @@ namespace OpenAstroAra.Test {
 
             await WaitUntilAsync(() => !frames.IsEmpty).ConfigureAwait(false);
             Assert.That((link.Host, link.RpcPort), Is.EqualTo(("127.0.0.1", tcp.Port)));
-        }
-
-        [Test]
-        public async Task With_no_guider_the_link_refuses_the_capture_and_not_the_listening_before_it() {
-            await using var tcp = FakeGuider.Start();
-            var link = await ConnectedLinkAsync(tcp).ConfigureAwait(false);
-            await _guider!.DisconnectAsync(null, CancellationToken.None).ConfigureAwait(false);
-
-            Assert.DoesNotThrow(() => link.OnFrameComplete(_ => { }).Dispose());
-            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => link.CaptureFrameAsync(50, null, CancellationToken.None)).ConfigureAwait(false);
-            Assert.That(ex!.Message, Is.EqualTo("guider is not connected"));
-            Assert.That(link.Host, Is.Null);
         }
 
         [Test]
