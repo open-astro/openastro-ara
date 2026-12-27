@@ -61,12 +61,18 @@ public static class GuideDarksLightCheck {
     /// lit ones then, and two or three of them already make a group.</summary>
     private const double LitPartSmoothed = 0.01;
 
+    /// <summary>The same for the large cells that find very wide stars: such stars fill a big part of the frame, and hot
+    /// pixels do not reach these cells.</summary>
+    private const double LitPartWide = 0.25;
+
     /// <summary>A lit pixel has a lit one at its right this often, or more, only when the frame is smoothed. In a frame
     /// that is not, it is about the lit part.</summary>
     private const double SmoothedPairs = 0.35;
 
     private const int RegionsAcross = 8;
-    private const int SharpBlock = 64, SoftCell = 4, SoftBlock = 32, Reach = 8;
+    private const int SharpBlock = 64, SoftBlock = 32, Reach = 8;
+    /// <summary>How many join on each side, one after the other: cells of 4, 8 and 16 pixels.</summary>
+    private static readonly int[] SoftCells = [4, 2, 2];
     private const double LitSigma = 5, PeakSigma = 8;
 
     public static GuideDarksLightReading Judge(GuideDarksTestFrames frames) {
@@ -175,31 +181,47 @@ public static class GuideDarksLightCheck {
         return CountPeaks(over);
     }
 
-    /// <summary>Stars far out of focus: the same on cells of 4 × 4 pixels. A cell is the mean of its lower half, so hot
-    /// pixels do not reach it.</summary>
+    /// <summary>Stars far out of focus: the same on cells of 4 × 4 pixels, then of 8 and 16. A wide star stays lit as far as
+    /// <see cref="StandsAlone"/> looks on small cells, and only the large ones show where it ends.</summary>
     private static int CountSoft(ReadOnlySpan<ushort> pixels, int width, int height, int step) {
-        int w = width / SoftCell, h = height / SoftCell;
-        if (w == 0 || h == 0) {
-            return 0;
+        var cells = new float[pixels.Length];
+        for (var i = 0; i < pixels.Length; i++) {
+            cells[i] = pixels[i];
         }
+        var (w, h, most) = (width, height, 0);
+        foreach (var joined in SoftCells) {
+            (cells, w, h) = Join(cells, w, h, joined);
+            if (w == 0 || h == 0) {
+                break;
+            }
+            // The plane takes the background off in place, and the next size needs the cells as they are.
+            var over = new Plane((float[])cells.Clone(), w, h, SoftBlock);
+            over.SetLit(w == width / SoftCells[0] ? LitPart : LitPartWide, step);
+            most = Math.Max(most, CountPeaks(over));
+        }
+        return most;
+    }
+
+    /// <summary>Join <paramref name="side"/> × <paramref name="side"/> cells to one, the mean of their lower half: hot pixels
+    /// do not reach it.</summary>
+    private static (float[] Cells, int Width, int Height) Join(float[] from, int width, int height, int side) {
+        int w = width / side, h = height / side;
         var cells = new float[w * h];
-        Span<ushort> cell = stackalloc ushort[SoftCell * SoftCell];
+        Span<float> cell = stackalloc float[side * side];
         for (var y = 0; y < h; y++) {
             for (var x = 0; x < w; x++) {
-                for (var r = 0; r < SoftCell; r++) {
-                    pixels.Slice((y * SoftCell + r) * width + x * SoftCell, SoftCell).CopyTo(cell[(r * SoftCell)..]);
+                for (var r = 0; r < side; r++) {
+                    from.AsSpan((y * side + r) * width + x * side, side).CopyTo(cell[(r * side)..]);
                 }
                 cell.Sort();
-                var sum = 0;
-                foreach (var p in cell[..(cell.Length / 2)]) {
-                    sum += p;
+                var sum = 0f;
+                foreach (var v in cell[..(cell.Length / 2)]) {
+                    sum += v;
                 }
-                cells[y * w + x] = sum / (cell.Length / 2f);
+                cells[y * w + x] = sum / (cell.Length / 2);
             }
         }
-        var over = new Plane(cells, w, h, SoftBlock);
-        over.SetLit(LitPart, step);
-        return CountPeaks(over);
+        return (cells, w, h);
     }
 
     private static int CountPeaks(Plane plane) {
