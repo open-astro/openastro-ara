@@ -12014,6 +12014,117 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your profile is saved and active. Now the guide darks: once started, they finish on the server even if you leave.';
 
   @override
+  String get darksChange => 'Change';
+
+  @override
+  String get darksShortest => 'Shortest exposure';
+
+  @override
+  String get darksLongest => 'Longest exposure';
+
+  @override
+  String get darksBinning => 'Binning';
+
+  @override
+  String get darksBothBinnings => 'Both';
+
+  @override
+  String get darksOneBinningNote =>
+      'The guider keeps darks for one binning at a time. Ara guides with the one you choose.';
+
+  @override
+  String get darksNarrowNote =>
+      'Ara then guides only with what these darks cover.';
+
+  @override
+  String get darksBuildAgain => 'Build again';
+
+  @override
+  String darksProgress(String binning, String exposure, int n, int count) {
+    return 'Taking darks: $binning, $exposure ($n of $count)…';
+  }
+
+  @override
+  String get darksStopping => 'Stopping…';
+
+  @override
+  String get darksStoppingAfterSet => 'Stopping after this frame set…';
+
+  @override
+  String get darksReasonNone => 'There are no guide darks yet.';
+
+  @override
+  String get darksReasonCamera =>
+      'The guide darks are from another guide camera.';
+
+  @override
+  String get darksReasonGain =>
+      'The guide darks were taken with another camera gain.';
+
+  @override
+  String get darksReasonTemperature =>
+      'The guide darks were taken at another camera temperature.';
+
+  @override
+  String get darksReasonBinning => 'The guide darks are for another binning.';
+
+  @override
+  String get darksReasonExposure =>
+      'The guide darks do not cover the exposures Ara guides with.';
+
+  @override
+  String get darksReasonOld => 'The guide darks are more than 90 days old.';
+
+  @override
+  String get darksReasonPending =>
+      'Ara wants to guide with a binning or exposure that has no darks yet.';
+
+  @override
+  String get darksReasonUnrecorded =>
+      'The guider has darks that Ara did not build. Ara can\'t tell if they match.';
+
+  @override
+  String darksReasonUnrecordedRange(String range) {
+    return 'The guider has darks for $range that Ara did not build. Ara can\'t tell if they match.';
+  }
+
+  @override
+  String get darksMsgCoverNotClosed =>
+      'The cover did not close. Close it, or cap the guide scope, then try again.';
+
+  @override
+  String get darksMsgStars =>
+      'The guide camera sees stars. Cover the guide scope fully, then try again.';
+
+  @override
+  String get darksMsgLight =>
+      'The guide camera sees light. Cover the guide scope fully, then try again.';
+
+  @override
+  String get darksMsgNoCopy =>
+      'Ara could not keep a copy of the darks that the guider has. Check the free space on the rig, then try again.';
+
+  @override
+  String get darksMsgBinningNotRestored =>
+      'The guide camera\'s binning could not be put back. Reconnect the guider.';
+
+  @override
+  String get darksMsgNoBinTwo =>
+      'The guide camera can\'t bin 2×2. The darks are for the binning in use.';
+
+  @override
+  String get darksMsgFinishedAnyway =>
+      'It was too late to stop: the darks are built.';
+
+  @override
+  String get darksMsgProfileChanged =>
+      'Another profile was opened during the build, so Ara did not note these darks for it.';
+
+  @override
+  String get darksMsgCoverNotOpened =>
+      'The cover did not open again. Open it before you image.';
+
+  @override
   String get gsPart4 => 'Guided check';
 
   @override

@@ -7,8 +7,9 @@ import '../models/server.dart';
 abstract interface class GuideDarksClient {
   Future<GuideDarks> get();
 
-  /// Start a build: Ara closes a cover it can close, else waits for the cap.
-  Future<GuideDarks> build();
+  /// Start a build of [choice], or of what Ara guides with: Ara closes a cover
+  /// it can close, else waits for the cap.
+  Future<GuideDarks> build([GuideDarksChoice? choice]);
 
   /// The cap is on the guide scope: the build goes on.
   Future<GuideDarks> continueBuild();
@@ -41,8 +42,9 @@ class GuideDarksApi implements GuideDarksClient {
       _parse((await _dio.get<dynamic>(_base)).data);
 
   @override
-  Future<GuideDarks> build() async =>
-      _parse((await _dio.post<dynamic>('$_base/build')).data);
+  Future<GuideDarks> build([GuideDarksChoice? choice]) async => _parse(
+    (await _dio.post<dynamic>('$_base/build', data: choice?.toJson())).data,
+  );
 
   @override
   Future<GuideDarks> continueBuild() async =>

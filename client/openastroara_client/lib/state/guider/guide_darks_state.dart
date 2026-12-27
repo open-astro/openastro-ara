@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/guide_darks.dart';
@@ -26,6 +27,14 @@ class GuideDarksState {
   final bool loaded;
   final bool busy;
   final Object? error;
+
+  /// A server from before guide darks: only the guider's own dark library
+  /// build is there.
+  bool get unsupported => switch (error) {
+    DioException(:final response) => response?.statusCode == 404,
+    _ => false,
+  };
+
   const GuideDarksState({
     this.darks = GuideDarks.empty,
     this.loaded = false,
@@ -112,7 +121,8 @@ class GuideDarksNotifier extends Notifier<GuideDarksState> {
     }
   }
 
-  Future<void> startBuild() => _act((api) => api.build());
+  Future<void> startBuild([GuideDarksChoice? choice]) =>
+      _act((api) => api.build(choice));
 
   Future<void> continueBuild() => _act((api) => api.continueBuild());
 

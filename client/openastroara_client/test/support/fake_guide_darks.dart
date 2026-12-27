@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:openastroara/models/guide_darks.dart';
 import 'package:openastroara/services/guide_darks_api.dart';
 
@@ -10,22 +11,35 @@ class FakeGuideDarks implements GuideDarksClient {
     this.missing = true,
     this.sets = const [],
     this.buildThrows = false,
+    this.choices,
+    this.binnings = const [1, 2],
   });
 
   final String cover;
   bool missing;
   List<GuideDarkSet> sets;
   bool buildThrows;
+  GuideDarksChoices? choices;
+  List<int> binnings;
   String state = 'idle';
+
+  /// A server from before guide darks: 404.
+  bool tooOld = false;
   String? message;
+  String? messageReason;
+  String? missingReason;
+  String? stopping;
+  GuideDarksProgress? progress;
+  GuideDarksLoaded? loaded;
+  GuideDarksChoice? asked;
   final calls = <String>[];
 
   GuideDarks get _now => GuideDarks(
     state: state,
     cover: cover,
-    binnings: const [1, 2],
-    exposureMinMs: 500,
-    exposureMaxMs: 4000,
+    binnings: asked?.binnings ?? binnings,
+    exposureMinMs: asked?.minMs ?? 500,
+    exposureMaxMs: asked?.maxMs ?? 4000,
     estimateSec: 225,
     missing: missing,
     sets: sets,
@@ -33,14 +47,30 @@ class FakeGuideDarks implements GuideDarksClient {
     steps: state == 'building' ? 2 : 0,
     startedAt: state == 'building' ? DateTime.now() : null,
     message: message,
+    messageReason: messageReason,
+    missingReason: missingReason,
+    stopping: stopping,
+    progress: progress,
+    loaded: loaded,
+    choices: choices,
   );
 
   @override
-  Future<GuideDarks> get() async => _now;
+  Future<GuideDarks> get() async {
+    if (tooOld) {
+      final asked = RequestOptions(path: '/guide-darks');
+      throw DioException(
+        requestOptions: asked,
+        response: Response<Object?>(requestOptions: asked, statusCode: 404),
+      );
+    }
+    return _now;
+  }
 
   @override
-  Future<GuideDarks> build() async {
+  Future<GuideDarks> build([GuideDarksChoice? choice]) async {
     calls.add('build');
+    asked = choice;
     if (buildThrows) throw Exception('Connect the guider first.');
     state = cover == 'device' ? 'building' : 'waiting_cap';
     return _now;

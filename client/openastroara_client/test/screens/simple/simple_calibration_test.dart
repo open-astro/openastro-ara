@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:openastroara/models/calibration/calibration_models.dart';
 import 'package:openastroara/models/cursor_page.dart';
 import 'package:openastroara/models/flat_panel_status.dart';
@@ -18,6 +19,7 @@ import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/models/camera_status.dart';
 import 'package:openastroara/models/calibration_status.dart';
+import 'package:openastroara/models/guide_darks.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/instruction_catalog.dart';
@@ -29,12 +31,14 @@ import 'package:openastroara/screens/simple/simple_device_windows.dart' show Sim
 import 'package:openastroara/state/simple_calibration_state.dart';
 import 'package:openastroara/services/guider_api.dart' show GuiderClient;
 import 'package:openastroara/state/equipment/camera_state.dart';
+import 'package:openastroara/state/guider/guide_darks_state.dart';
 import 'package:openastroara/state/guider/guider_calibration_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/state/settings/imaging_defaults_state.dart';
 
+import '../../support/fake_guide_darks.dart';
 import '../../support/fake_section_rig.dart';
 import '../../support/imaging_sections.dart';
 import '../../support/safety_section.dart';
@@ -362,6 +366,9 @@ Map<String, dynamic> _container(String name, [List<Map<String, dynamic>> kids = 
     withChildren(instructionForType(sequentialContainerType)!.build()..['Name'] = name, kids);
 
 void main() {
+  // As the app's own delegates do.
+  setUpAll(initializeDateFormatting);
+
   group('Night done (#1563, round 2)', () {
     testWidgets('flats and darks missing: two rows; Take flats asks for flats only and, with no panel, the screen first', (tester) async {
       final (_, cal, seq, _) = await _pump(tester, [_session()]);
@@ -875,9 +882,51 @@ void main() {
       const built = CalibrationStatus(darkLibraryExists: true, defectMapExists: true, darkLibraryLoaded: true, defectMapLoaded: true);
       const none = CalibrationStatus(darkLibraryExists: false, defectMapExists: false, darkLibraryLoaded: false, defectMapLoaded: false);
 
-      testWidgets('building asks for the guide scope cover first', (tester) async {
+      testWidgets('Build opens the one guide dark build, and the panel says what is wrong with the darks', (tester) async {
+        final cal = _GuiderCal(built);
+        final darks = FakeGuideDarks(sets: [GuideDarkSet(1, 500, 4000, DateTime(2026, 12, 18, 21))])..missingReason = 'camera';
+        await _pump(tester, [], child: panel(), overrides: [
+          guiderStatusProvider.overrideWith(() => _Guider('stopped')),
+          guiderCalibrationProvider.overrideWith(() => cal),
+          simpleCalibrationTabProvider.overrideWith(_GuideTab.new),
+          guideDarksApiProvider.overrideWithValue(darks),
+        ]);
+        expect(find.text('Guide darks: 1×1, 0.5–4 s, built Dec 18\nThe guide darks are from another guide camera.'), findsOneWidget);
+        await tester.ensureVisible(find.byKey(const Key('simple-calibration-guide-build-darks')));
+        await tester.tap(find.byKey(const Key('simple-calibration-guide-build-darks')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('guide-darks-build')));
+        await tester.pumpAndSettle();
+        expect(darks.calls, ['build']);
+        expect(cal.calls, isEmpty, reason: 'not the build without a record');
+      });
+
+      testWidgets('the shutter takes new guide darks for ones that do not match, by the one build', (tester) async {
+        final cal = _GuiderCal(built);
+        final darks = FakeGuideDarks()..missingReason = 'gain';
+        await _pump(tester, [], child: Consumer(builder: (context, ref, _) => TextButton(
+          onPressed: simpleCalibrationJob(context, ref).run,
+          child: const Text('shutter'),
+        )), overrides: [
+          guiderStatusProvider.overrideWith(() => _Guider('stopped')),
+          guiderCalibrationProvider.overrideWith(() => cal),
+          simpleCalibrationTabProvider.overrideWith(_GuideTab.new),
+          guideDarksApiProvider.overrideWithValue(darks),
+        ]);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('shutter'));
+        await tester.pumpAndSettle();
+        expect(find.text('The guide darks were taken with another camera gain.'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('guide-darks-build')));
+        await tester.pumpAndSettle();
+        expect(darks.calls, ['build']);
+        expect(cal.calls, isEmpty);
+      });
+
+      testWidgets('on a server from before guide darks, building asks for the guide scope cover first', (tester) async {
         final cal = _GuiderCal(none);
         final (c, _, _, _) = await _pump(tester, [], child: panel(), overrides: [
+          guideDarksApiProvider.overrideWithValue(FakeGuideDarks()..tooOld = true),
           guiderStatusProvider.overrideWith(() => _Guider('stopped')),
           guiderCalibrationProvider.overrideWith(() => cal),
           simpleCalibrationTabProvider.overrideWith(_GuideTab.new),

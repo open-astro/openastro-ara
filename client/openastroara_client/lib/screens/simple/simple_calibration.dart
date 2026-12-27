@@ -7,6 +7,7 @@ import '../../models/sequence/sequence_summary.dart';
 import '../../state/calibration/calibration_state.dart';
 import '../../state/equipment/camera_state.dart';
 import '../../state/equipment/flat_panel_state.dart';
+import '../../state/guider/guide_darks_state.dart';
 import '../../state/guider/guider_build_activity_state.dart';
 import '../../state/guider/guider_calibration_state.dart';
 import '../../state/guider/guider_state.dart';
@@ -19,6 +20,7 @@ import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/friendly_error.dart';
 import '../../util/sky_flats_note.dart';
+import '../../widgets/guider/guide_darks_view.dart';
 import '../../widgets/inline_choices.dart' show InlineConfirm;
 import 'phone_pick.dart';
 import 'phone_sheet.dart';
@@ -391,7 +393,11 @@ SimpleCalibrationJob simpleCalibrationJob(BuildContext context, WidgetRef ref) {
         return idle(l.calibrationChipNoGuider, l.calibrationGuideNoGuider);
       }
       final status = ref.watch(guiderCalibrationProvider).value?.status;
-      final darks = status?.darkLibraryExists ?? false;
+      final guideDarks = ref.watch(guideDarksProvider);
+      // There, and right for what Ara guides with.
+      final darks =
+          (status?.darkLibraryExists ?? false) &&
+          !(guideDarks.loaded && guideDarks.darks.missing);
       final defects = status?.defectMapExists ?? false;
       if (darks && defects) {
         return idle(l.calibrationChipReady, l.calibrationNothingMissing);
@@ -414,15 +420,24 @@ SimpleCalibrationJob simpleCalibrationJob(BuildContext context, WidgetRef ref) {
             : darks
             ? l.calibrationTapShutterGuideDefects
             : l.calibrationTapShutterGuideDarks,
-        run: () => _askGuideCover(
-          context,
-          ref,
-          darks ? notifier.buildDefectMap : notifier.buildDarkLibrary,
-        ),
+        run: darks || guideDarks.unsupported
+            ? () => _askGuideCover(
+                context,
+                ref,
+                darks ? notifier.buildDefectMap : notifier.buildDarkLibrary,
+              )
+            : () => _buildGuideDarks(context, ref),
         whyOff: null,
         queue: null,
       );
   }
+}
+
+/// The one guide dark build (#2321), in its window: what it takes, the cap, its
+/// progress and Stop.
+Future<void> _buildGuideDarks(BuildContext context, WidgetRef ref) async {
+  await showGuideDarksDialog(context);
+  if (context.mounted) await ref.read(guiderCalibrationProvider.notifier).refresh();
 }
 
 /// A Guide Camera build shoots darks with the guide scope: covered first.
@@ -1660,6 +1675,18 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
     VoidCallback? build(Future<void> Function() action) => busy || guiding || unknown
         ? null
         : () => _askGuideCover(context, ref, action);
+    final guideDarks = ref.watch(guideDarksProvider);
+    // Open while it builds: its progress and Stop are there.
+    final buildDarks = guideDarks.unsupported
+        ? build(notifier.buildDarkLibrary)
+        : guideDarks.darks.isRunning || !(busy || guiding || unknown)
+        ? () => _buildGuideDarks(context, ref)
+        : null;
+    // What Ara's record says of them: binnings, exposures and date, and what
+    // is wrong with them.
+    final record = guideDarks.loaded && !guideDarks.unsupported && (darks || guideDarks.darks.missing)
+        ? const GuideDarksLine(offerBuild: false)
+        : null;
     // A rebuild takes minutes of frames with the scope covered: Delete asks
     // first, in the block (no popups in Simple Mode).
     Widget deleteAsk(String id, bool darksFile) => InlineConfirm(
@@ -1714,8 +1741,9 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
       required bool loaded,
       required ValueChanged<bool> onUse,
       required String buildLabel,
-      required Future<void> Function() onBuild,
+      required VoidCallback? onBuild,
       required bool darksFile,
+      Widget? record,
     }) => PhoneGroup(
       rows: [
         PhoneCell(
@@ -1747,11 +1775,16 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
             ],
           ),
         ),
+        if (record != null)
+          PhoneCell(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: record,
+          ),
         _SideActions([
           (
             'simple-calibration-guide-build-$id',
             exists ? l.calibrationGuideRebuild : buildLabel,
-            build(onBuild),
+            onBuild,
           ),
           if (exists)
             (
@@ -1820,7 +1853,8 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
           loaded: status?.darkLibraryLoaded ?? false,
           onUse: notifier.setDarkLibraryEnabled,
           buildLabel: l.calibrationGuideBuildDarks,
-          onBuild: notifier.buildDarkLibrary,
+          onBuild: buildDarks,
+          record: record,
           darksFile: true,
         ),
         sideSet(
@@ -1835,7 +1869,7 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
           loaded: status?.defectMapLoaded ?? false,
           onUse: notifier.setDefectMapEnabled,
           buildLabel: l.calibrationGuideBuildDefects,
-          onBuild: notifier.buildDefectMap,
+          onBuild: build(notifier.buildDefectMap),
           darksFile: false,
         ),
         if (!guiding) _sideNote(note),
@@ -1891,10 +1925,11 @@ class _GuideCameraTabState extends ConsumerState<_GuideCameraTab> {
               onPick: busy ? null : notifier.setDarkLibraryEnabled,
             ),
         ]),
+        ?record,
         pair(
           'darks',
           darks ? l.calibrationGuideRebuild : l.calibrationGuideBuildDarks,
-          build(notifier.buildDarkLibrary),
+          buildDarks,
           exists: darks,
           darksFile: true,
         ),
