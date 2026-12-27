@@ -102,7 +102,8 @@ public static class SequenceEndpoints {
     }
 
     /// <summary>The body of <c>POST /sequences/{id}/start</c>: refused (ADR 0022) as <c>bahtinov-focus-active</c> while the
-    /// Bahtinov readout runs (#1299 — never image through the mask), as <c>storage-unavailable</c> or <c>storage-full</c>
+    /// Bahtinov readout runs (#1299 — never image through the mask), as <c>another-routine-running</c> while guide darks are
+    /// built (#2321 — a plan never waits for a build), as <c>storage-unavailable</c> or <c>storage-full</c>
     /// when there is nowhere to save the frames (the store drive is not
     /// mounted, or the disk is full under an abort/pause policy — 2026-10-16 a run started without its
     /// drive and failed every frame), as <c>mount-position-unverified</c> when the plan moves the mount
@@ -111,8 +112,9 @@ public static class SequenceEndpoints {
     /// run of another plan is not over (#1185, decided by <c>StartAsync</c> itself), else the run starts (202).</summary>
     internal static async Task<IResult> StartSequenceAsync(Guid id, SequenceStartRequestDto request, string? key,
             ISequencerService svc, IBahtinovFocusService bahtinov, ICameraService camera, CancellationToken ct,
-            IEquipmentIdentityReconciler? identity = null, ITelescopeService? telescope = null) {
+            IEquipmentIdentityReconciler? identity = null, ITelescopeService? telescope = null, GuideDarksService? darks = null) {
         BahtinovFocusEndpoints.ThrowIfMaskOn(bahtinov, "starting a sequence");
+        darks?.ThrowIfBuilding("A plan can't start");
         if (camera.StoreRefusal() is { } noStore) {
             throw noStore;
         }
@@ -230,12 +232,12 @@ public static class SequenceEndpoints {
            .WithName("GetSequencePlan");
 
         seq.MapPost("/{id:guid}/start",
-                (Guid id, [FromBody] SequenceStartRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, ISequencerService svc, IBahtinovFocusService bahtinov, ICameraService camera, IEquipmentIdentityReconciler identity, ITelescopeService telescope, CancellationToken ct) =>
-                    StartSequenceAsync(id, request, key, svc, bahtinov, camera, ct, identity, telescope))
+                (Guid id, [FromBody] SequenceStartRequestDto request, [FromHeader(Name = "Idempotency-Key")] string? key, ISequencerService svc, IBahtinovFocusService bahtinov, ICameraService camera, IEquipmentIdentityReconciler identity, ITelescopeService telescope, GuideDarksService darks, CancellationToken ct) =>
+                    StartSequenceAsync(id, request, key, svc, bahtinov, camera, ct, identity, telescope, darks))
            .Accepts<SequenceStartRequestDto>("application/json")
            .Produces<OperationAcceptedDto>(StatusCodes.Status202Accepted)
            .ProducesProblem(StatusCodes.Status409Conflict)
-           .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `bahtinov-focus-active`, `storage-unavailable`, `storage-full` (with `free_gb`), `mount-position-unverified` or `another-plan-running` (with `running_sequence_id`, `running_sequence_name` and `running_state`). One plan runs at a time: a run counts until it is over, also while it is paused, waits for the person or is stopping. Flats that the rig started by itself after a night (`gives_way`) do not count: the plan ends them and then begins. A start of the plan that runs is accepted and starts nothing.")
+           .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `bahtinov-focus-active`, `another-routine-running` (with `routine` `guide_darks`), `storage-unavailable`, `storage-full` (with `free_gb`), `mount-position-unverified` or `another-plan-running` (with `running_sequence_id`, `running_sequence_name` and `running_state`). One plan runs at a time: a run counts until it is over, also while it is paused, waits for the person or is stopping. Flats that the rig started by itself after a night (`gives_way`) do not count: the plan ends them and then begins. A start of the plan that runs is accepted and starts nothing.")
            .WithName("StartSequence");
 
         // #2172 — the body is optional: absent = pause now (the exposure in progress stops and is taken

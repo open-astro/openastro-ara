@@ -110,10 +110,12 @@ namespace OpenAstroAra.Server.Services {
         private async Task<RunPlan> PlanMeasureAgainAsync(RunPlan plan, CancellationToken ct) {
             var aligns = plan.Aligns + 1;
             if (IsFromHere(plan.Turning)) {
-                // A positive turn is east and lowers the hour angle: turning it back raises it.
-                var backHours = 2.0 * SignedTurnDeg(plan.Turning, plan.Site) / 15.0;
+                // A positive turn is east and lowers the hour angle: turning it back raises it, by what the photos show it was.
+                var backHours = Volatile.Read(ref _turnedDeg) / 15.0;
                 // One measurement more than a start's two, for the turn back itself.
-                var (from, refusal, risks) = await PlanFromHereNowCoreAsync(plan.Asked, plan.Site, measurements: 3, ct, backHours, ReturnRoomDeg).ConfigureAwait(false);
+                var (from, refusal, risks, _) = await PlanFromHereNowCoreAsync(plan.Asked, plan.Site, measurements: 3, ct, backHours, ReturnRoomDeg,
+                    // A mount that works its pier side out from the hour angle says the other one after a turn past the meridian.
+                    _sweepFrom is [.., var began] ? began.Side : null).ConfigureAwait(false);
                 return from is null
                     ? throw new RefusalException(RefusalCatalog.PolarAlignNotSafeHere, refusal!,
                         new Dictionary<string, object?> { ["risks"] = RisksParameter(risks) })
@@ -130,9 +132,11 @@ namespace OpenAstroAra.Server.Services {
         }
 
         /// <summary>The run after the tap, once the mount is stopped and confirmed: back to where the run began, by Find Home or
-        /// by the last measurement's own two turns the other way.</summary>
+        /// by the last measurement's own two turns the other way (<see cref="TurnBackAsync"/>), from a photo of its own: the
+        /// bolts may have been turned since the adjust loop's last one. The next measurement's first photo judges the second
+        /// turn.</summary>
         private async Task ReturnToRunStartAsync(
-                IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, SiteSettingsDto site, PolarAlignSettingsDto settings,
+                IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, string workDir, SiteSettingsDto site, PolarAlignSettingsDto settings,
                 Func<Task> renewLeaseIfDue, RunEnd end, int gen, CancellationToken ct) {
             RebaselineAbortWatch(gen); // the stop may have sent AbortSlew
             if (mainCamera is null) {
@@ -144,9 +148,12 @@ namespace OpenAstroAra.Server.Services {
             }
             await renewLeaseIfDue().ConfigureAwait(false);
             await EnsureTrackingOnAsync(gen, ct).ConfigureAwait(false);
-            var turn = SignedTurnDeg(settings, site);
-            await TurnRaAsync(-turn, gen, ct).ConfigureAwait(false);
-            await TurnRaAsync(-turn, gen, ct).ConfigureAwait(false);
+            var capture = CaptureWith(guiderClient, mainCamera, workDir, blindFailover: true, gen);
+            var hint = IsFromHere(settings) ? await HintHereAsync(site, ct).ConfigureAwait(false) : PoleHint(site.LatitudeDeg > 0);
+            // "seed-a": the app shows the point it goes back to, and reads it from this name.
+            var from = await SolveSeedFrameAsync(capture, "seed-a-from", hint, settings with { FramesPerPoint = 1 }, gen, ct).ConfigureAwait(false);
+            _turnToJudge = await TurnBackAsync(capture, "seed-a", from,
+                -SignedTurnDeg(settings, site), settings, site, needsBoth: true, gen, ct).ConfigureAwait(false);
         }
 
         /// <summary>The next measurement's plan, on the run and on the status.</summary>

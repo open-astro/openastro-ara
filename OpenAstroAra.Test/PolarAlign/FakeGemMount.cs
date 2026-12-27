@@ -188,6 +188,9 @@ namespace OpenAstroAra.Test.PolarAlign {
         public double RaJumpHours { get; set; }
         /// <summary>The motor's true speed once a stop was ignored (<c>runaway_deg_s</c>); null keeps its last rate.</summary>
         public double? RunawayDegPerSec { get; set; }
+        /// <summary>The next MoveAxis 0 on the turning RA axis lands this many degrees late, as over a link that lost it once
+        /// or twice; 0 again after it. It takes no time on the clock.</summary>
+        public double RaStopLandsLateDeg { get; set; }
         /// <summary>The Dec axis really drifts at this rate while the RA motor runs (<c>dec_drift_deg_s</c>).</summary>
         public double DecDriftDegPerSec { get; set; }
         /// <summary>Every non-zero MoveAxis is refused (<c>moveaxis_refused</c>).</summary>
@@ -1152,6 +1155,10 @@ namespace OpenAstroAra.Test.PolarAlign {
                     honoured = false;
                     _runaway[axis] = true;
                 } else {
+                    if (axis == 0 && RaStopLandsLateDeg > 0.0) {
+                        StepLocked(TimeSpan.FromSeconds(RaStopLandsLateDeg / Math.Abs(_rate[0])));
+                        RaStopLandsLateDeg = 0.0;
+                    }
                     EndMotorLocked(axis, kind == StopKind.LeaseStop ? MotionEnd.LeaseLapsed : MotionEnd.Stopped);
                 }
             }

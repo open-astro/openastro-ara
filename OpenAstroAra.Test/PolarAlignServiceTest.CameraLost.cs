@@ -227,6 +227,26 @@ namespace OpenAstroAra.Test {
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
         }
 
+        // The sky turns 1.75 degrees in 7 minutes: more than the least a first look of 5 degrees must show.
+        [Test]
+        public async Task A_mount_that_hardly_turned_is_not_taken_for_one_that_did_after_a_wait_for_the_guide_camera() {
+            var clock = ClockFromNow();
+            var mount = GemHere(-1.0 / 3.0, 30.0, clock);
+            mount.RaMotorSign = 0.0; // it takes the command and stands still
+            var fake = FakeThatLosesItsCameraAt(2); // the photo of the first look
+            var ws = new WsRecorder();
+            using var svc = NewCameraLostGem(fake, mount, ws, store: NewStore()); // 30 degree steps
+
+            await svc.StartFromAsync(PolarAlignStartModes.Here, null, CancellationToken.None).ConfigureAwait(false);
+            await fake.WhenLeaseReleasedAsync().WaitAsync(SignalTimeout).ConfigureAwait(false);
+            clock.Advance(TimeSpan.FromMinutes(7));
+            fake.CameraLost = null;
+            var status = await PollStateAsync(svc, 0, "adjusting", "failed").ConfigureAwait(false);
+
+            Assert.That((status.State, ErrorReason(ws)), Is.EqualTo(("failed", PolarAlignService.TurnNotAsTold)), mount.Describe());
+            Assert.That(RaTurns(mount), Has.Length.EqualTo(1), "one look, and no turn after it. " + mount.Describe());
+        }
+
         [Test]
         public async Task A_guide_camera_that_drops_at_every_photo_of_a_point_ends_the_measurement() {
             var fake = NewFake();

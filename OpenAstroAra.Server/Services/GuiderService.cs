@@ -428,6 +428,10 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             throw new RefusalException(RefusalCatalog.AnotherRoutineRunning, $"Guiding can't be started while {RigOccupancy.GuidingStep} is running.",
                 new Dictionary<string, object?> { ["routine"] = RigOccupancy.GuidingStepToken });
         }
+        // #2321 — and so does a dark build: guiding would take the camera from it.
+        if (DarkBuildRunning) {
+            throw GuideDarksService.Refused("Guiding can't be started");
+        }
         var accepted = Accepted("guider.start", idempotencyKey);
         // Guide pressed by hand gets the same preparation as a run's Start Guiding: the custody module
         // takes the guide camera from any setup holder and clears a stale lease, so the guider does not
@@ -1198,7 +1202,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
             StopPingLoopLocked();
             // Signal any in-flight calibration build to wind down. Its background task observes the
             // token where it can and its finally releases the gate; no new build can start
-            // (BuildDarkLibraryAsync/BuildDefectMapDarksAsync check _disposed at entry).
+            // (a build needs a connected guider).
             _shutdownCts.Cancel();
             _shutdownCts.Dispose();
             DisposeGuiderLocked();

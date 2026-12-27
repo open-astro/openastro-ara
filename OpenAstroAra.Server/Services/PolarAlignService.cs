@@ -878,6 +878,7 @@ namespace OpenAstroAra.Server.Services {
             lock (_gate) {
                 _trackingTouched = false;
             }
+            BeginTurnJudging();
             var alignerRun = BeginAlignerRun(site.LatitudeDeg);
             // #2069 — the Polar Aligner's end stop, once: started beside the mount's stop (its up to 3 s of polling never
             // holds the mount's stop back) at Done, or before a failure is reported, else in the finally.
@@ -1017,7 +1018,7 @@ namespace OpenAstroAra.Server.Services {
                     if (!await alignerHeld.ConfigureAwait(false)) {
                         throw new RoutineFailedException(AlignerDidNotStop, AlignerCutPowerSentence);
                     }
-                    await ReturnToRunStartAsync(guiderClient, main, site, plan.Turning, renew, end, gen, ct).ConfigureAwait(false);
+                    await ReturnToRunStartAsync(guiderClient, main, workDir, site, plan.Turning, renew, end, gen, ct).ConfigureAwait(false);
                     plan = next;
                 }
                 settings = plan.Turning;
@@ -1288,6 +1289,9 @@ namespace OpenAstroAra.Server.Services {
         // How many times this service waited in a measurement (SolveFirstPointFromHereAsync compares it).
         private int _measurementCameraWaits;
 
+        // How long all those waits were together: the mount did not track then (JudgeTurnOrFail). The run task's own.
+        private TimeSpan _measurementCameraWaited;
+
         /// <summary>#1871 — <see cref="WaitOutGuideCameraAsync"/> for a measurement. A measurement tracks, and its turns were
         /// checked for the tracking of its own frames only: tracking goes off for the wait, so the RA axis stands still and
         /// the turns that follow stay inside the checked sweep. It comes on again for the next frame. Past
@@ -1316,6 +1320,7 @@ namespace OpenAstroAra.Server.Services {
             if (Clock.GetElapsedTime(since) > MaxMeasurementCameraWait) {
                 throw MeasurementLostItsCamera(lost);
             }
+            _measurementCameraWaited += Clock.GetElapsedTime(since);
             // The turns left were checked from where it stood, and a person can have been at the mount.
             var stands = await ReadPointingAsync(site, ct).ConfigureAwait(false);
             if (!StandsWhereItStood(stood, stands, Clock.GetElapsedTime(since).TotalSeconds * SiderealDegPerSecond)) {

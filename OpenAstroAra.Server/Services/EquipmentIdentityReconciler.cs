@@ -224,7 +224,9 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
                 var state = _store.GetCalibrationState();
                 _store.PutCalibrationState(new CalibrationStateDto(
                     DarkLibrary: state.DarkLibrary with { Valid = false },
-                    DefectMap: state.DefectMap with { Valid = false }));
+                    DefectMap: state.DefectMap with { Valid = false },
+                    // Kept, with the camera it was made with: the page says "another guide camera" (#2321).
+                    GuideDarks: state.GuideDarks is { } darks ? darks with { PendingBinnings = [] } : null));
                 break;
             default:
                 break;

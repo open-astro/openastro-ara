@@ -294,10 +294,12 @@ public sealed class FakeGuider : IAsyncDisposable {
         // get_app_state defaults to "Stopped" — the state the on-connect AppState event announces —
         // so the client's StopCapture/WaitForAppState(STOPPED) returns at once instead of polling a
         // "0" answer until its 10 s deadline (#1265: every profile push paid that twice).
+        // get_camera_binning defaults to 1: no guider with a camera answers 0, and a dark build needs an answer (#2321).
         JsonObject response;
         try {
             JsonNode? result = factory is not null ? factory(request)
                 : method == "get_app_state" ? "Stopped"
+                : method == "get_camera_binning" ? 1
                 : 0;
             response = new JsonObject {
                 ["jsonrpc"] = "2.0",

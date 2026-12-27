@@ -683,7 +683,9 @@ public partial class Program {
                 sp.GetRequiredService<IFlatDeviceService>(),
                 sp.GetRequiredService<IProfileStore>()),
             sp.GetRequiredService<IProfileStore>(),
-            logger: sp.GetRequiredService<ILogger<GuideDarksService>>()));
+            logger: sp.GetRequiredService<ILogger<GuideDarksService>>(),
+            running: holding => sp.GetRequiredService<RigOccupancy>().Running(holding)));
+        builder.Services.AddSingleton<IGuideDarkLibraryBuilder>(sp => sp.GetRequiredService<GuideDarksService>());
         builder.Services.AddSingleton(sp => new GuidingTuneService(
             new GuidingTuneRig(
                 sp.GetRequiredService<GuiderService>(),
@@ -694,7 +696,8 @@ public partial class Program {
                     (await sp.GetRequiredService<GuideDarksService>().BeforeSwitchAsync(binning, exposureMs, ct).ConfigureAwait(false)).Allowed),
             sp.GetRequiredService<IProfileStore>(),
             logger: sp.GetRequiredService<ILogger<GuidingTuneService>>(),
-            guideDarksMissing: sp.GetRequiredService<GuideDarksService>().MissingReasonAsync));
+            guideDarksMissing: sp.GetRequiredService<GuideDarksService>().MissingReasonAsync,
+            throwIfDarkBuild: () => sp.GetRequiredService<GuideDarksService>().ThrowIfBuilding("The Guiding step can't start")));
         // Phase 13.13 — §38 sequence CRUD + runtime control.
         // ISequenceService swapped to FileSequenceService below after
         // profileDir is resolved (filesystem-backed per §38.2). Runtime control

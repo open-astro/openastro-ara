@@ -537,7 +537,10 @@ public sealed partial class TelescopeService : ITelescopeMediator {
             c => !ReadAtPark(c) && !ReadSlewing(c), token);
 
     public Task<bool> FindHome(IProgress<ApplicationStatus> progress, MoveAsker asker, CancellationToken token) =>
-        RunMountCommandAsync(CommandPolicy, "telescope.findhome", (asker, MoveKind.Home), c => c.FindHome(),
+        RunMountCommandAsync(CommandPolicy, "telescope.findhome", (asker, MoveKind.Home), c => {
+                token.ThrowIfCancellationRequested(); // #2067 — the checks before the send can wait: a stopped asker's Home is not sent
+                c.FindHome();
+            },
             c => ReadAtHome(c) && !ReadSlewing(c), token);
 
     public long TrackingWriteCount => Interlocked.Read(ref _trackingWrites);
