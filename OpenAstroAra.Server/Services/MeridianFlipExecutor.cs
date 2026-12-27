@@ -189,17 +189,79 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     public async Task<bool> MeridianFlip(Coordinates targetCoordinates, TimeSpan timeToFlip, bool recalibrateGuider,
             IProgress<ApplicationStatus> progress, CancellationToken token) {
         Interlocked.Increment(ref _flipping);
+        MountStoppedByPerson = false;
+        // From here on, not from the slew on: the wait for the meridian says that the mount will move, and somebody who stops
+        // the mount then does not want that move.
+        await using var stop = new MountStopWatch(telescopeMediator as IMountMotionControl, token);
         try {
-            return await MeridianFlipCore(targetCoordinates, timeToFlip, recalibrateGuider, progress, token);
+            return await MeridianFlipCore(targetCoordinates, timeToFlip, recalibrateGuider, progress, stop, token);
         } finally {
+            MountStoppedByPerson |= stop.Stopped && stop.ByPerson;
             Interlocked.Decrement(ref _flipping);
+        }
+    }
+
+    public bool MountStoppedByPerson { get; private set; }
+
+    /// <summary>#2067 — looks for a stop of the mount all through one flip. The flip runs through a pause, and each of its moves
+    /// looks for a stop only from its own start on, so a stop between two moves (a settle, a picture) held neither.</summary>
+    private sealed class MountStopWatch : IAsyncDisposable {
+        private static readonly TimeSpan Period = TimeSpan.FromMilliseconds(100);
+        private readonly IMountMotionControl? _mount;
+        private readonly long _since;
+        private readonly CancellationTokenSource _held;
+        private readonly CancellationTokenSource _ended = new();
+        private readonly Task _loop;
+
+        public MountStopWatch(IMountMotionControl? mount, CancellationToken run) {
+            _mount = mount;
+            _since = mount?.AbortEpoch ?? 0;
+            _held = CancellationTokenSource.CreateLinkedTokenSource(run);
+            _loop = mount is null ? Task.CompletedTask : Task.Run(LoopAsync, CancellationToken.None);
+        }
+
+        /// <summary>Cancelled when the run is, or when the mount was stopped: for the steps that wait.</summary>
+        public CancellationToken Token => _held.Token;
+
+        /// <summary>The mount was stopped since the flip began. Not by the flip's own watchdog: that ends the flip with its reason,
+        /// and the safe rest follows. Reasons that are not known count as a stop.</summary>
+        public bool Stopped => _mount is not null && _mount.AbortEpoch != _since
+            && _mount.AbortReasonsSince(_since)?.All(reason => reason == MountStopReasons.Watchdog) != true;
+
+        /// <summary>Asked after a stop: a person made it. A park during a run is never a person's (it is refused): the weather or
+        /// the fault reaction sent it. When nobody can tell, it is a person's: no clock then parks the mount.</summary>
+        public bool ByPerson => _mount?.AbortReasonsSince(_since)?.Any(reason => reason is MountStopReasons.UserRequest
+            or MountStopReasons.EmergencyStop or MountStopReasons.PadStop or MountStopReasons.FindHome) ?? true;
+
+        public void ThrowIfStopped() {
+            if (Stopped) {
+                throw new MountStoppedException();
+            }
+        }
+
+        private async Task LoopAsync() {
+            try {
+                while (!Stopped) {
+                    await Task.Delay(Period, _ended.Token);
+                }
+                await _held.CancelAsync();
+            } catch (OperationCanceledException) when (_ended.IsCancellationRequested) {
+                // the flip ended with no stop
+            }
+        }
+
+        public async ValueTask DisposeAsync() {
+            await _ended.CancelAsync();
+            await _loop;
+            _ended.Dispose();
+            _held.Dispose();
         }
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Flip-recovery boundary: any step (mount slew/flip, tracking toggle, plate-solve recenter, guider resume) can throw arbitrary driver/HTTP/IO exceptions. A flip MUST fail safe on ANY of them — restore tracking + resume the guider, then halt the sequence (return false) — never let an escape leave the OTA mid-flip or fault the engine. CA1031's fail-safe boundary applies.")]
     private async Task<bool> MeridianFlipCore(Coordinates targetCoordinates, TimeSpan timeToFlip, bool recalibrateGuider,
-            IProgress<ApplicationStatus> progress, CancellationToken token) {
+            IProgress<ApplicationStatus> progress, MountStopWatch stop, CancellationToken token) {
         ArgumentNullException.ThrowIfNull(targetCoordinates);
 
         var settings = profileService.ActiveProfile.MeridianFlipSettings;
@@ -250,41 +312,46 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             return false;
         }
 
-        // §58.8 — first-flip confirmation safety net: every flip on a profile with no confirmed
-        // flip announces itself and gives the user a proceed-on-timeout window instead of
-        // flipping silently. Runs AFTER the flight check (announcing a flip that Layer 1 would
-        // refuse is noise) and BEFORE any state is touched, so a user who stops the sequence
-        // during the window leaves the mount exactly as it was. The window is no consent (#1589):
-        // only the user confirms, after a flip completed.
-        await AnnounceUnconfirmedFlip(safety, timeToFlip, progress, token);
-
         // Track what we actually touched so the catch blocks only undo real state changes: don't resume a
         // guider we never stopped, don't "restore" tracking we never disabled (either would log a misleading
         // state change).
+        var guidingTouched = false; // the stop was asked for, also when its answer never came
         var guidingStopped = false;
         var trackingDisabled = false;
+        var guidingAsked = false; // #2067 — the flip has begun to start guiding again
 
         try {
+            // §58.8 — first-flip confirmation safety net: every flip on a profile with no confirmed
+            // flip announces itself and gives the user a proceed-on-timeout window instead of
+            // flipping silently. Runs AFTER the flight check (announcing a flip that Layer 1 would
+            // refuse is noise) and BEFORE any state is touched, so a user who stops the sequence
+            // (or the mount, #2067) during the window leaves the mount exactly as it was. The window is
+            // no consent (#1589): only the user confirms, after a flip completed.
+            await AnnounceUnconfirmedFlip(safety, timeToFlip, progress, stop.Token);
+            stop.ThrowIfStopped();
             if (wasGuiding) {
-                await StopAutoguider(token);
+                guidingTouched = true;
+                await StopAutoguider(stop.Token);
                 guidingStopped = true;
             }
             // #1589 — read before the mount moves: the guider flips this calibration itself once it guides again.
-            var calibrationBeforeFlip = wasGuiding ? await ReadMeasuredBeforeFlip(token) : null;
+            var calibrationBeforeFlip = wasGuiding ? await ReadMeasuredBeforeFlip(stop.Token) : null;
 
             // The flag is set from inside PassMeridian, only after the SetTrackingEnabled(false) call returns —
             // so a throw from that call doesn't leave us "restoring" tracking that was never disabled.
-            await PassMeridian(timeToFlip, FlipsUnconfirmed(safety), () => trackingDisabled = true, progress, token);
+            await PassMeridian(timeToFlip, FlipsUnconfirmed(safety), () => trackingDisabled = true, progress, stop);
 
             // Snapshot the pier side BEFORE the flip so §58.5 can verify it actually changed afterward — a
             // mount that reports the same (non-unknown) pier side after the slew likely didn't flip.
             // Not compared when "Use telescope side of pier" is off for the profile (see VerifySideOfPier).
             var pierSideBeforeFlip = telescopeMediator.GetInfo().SideOfPier;
 
-            var pierSide = await DoFlip(targetCoordinates, settings.SettleTime, pierSideBeforeFlip, useSideOfPier, safety, progress, token);
+            stop.ThrowIfStopped();
+            var pierSide = await DoFlip(targetCoordinates, settings.SettleTime, pierSideBeforeFlip, useSideOfPier, safety, progress, stop, token);
 
             if (settings.Recenter) {
-                await Recenter(targetCoordinates, safety, progress, token);
+                stop.ThrowIfStopped();
+                await Recenter(targetCoordinates, safety, progress, stop.Token);
             }
 
             // §58.4 step 3 (after the re-centre, as the spec orders it) — re-focus is conditional on the
@@ -298,7 +365,9 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 Logger.Warning($"Meridian Flip - re-focus wanted ({refocusReason}) but no autofocus executor is wired; skipping re-focus.");
             } else {
                 Logger.Info($"Meridian Flip - re-focusing: {refocusReason}.");
-                var focused = await autofocusExecutor.RunAutofocusAsync(progress, token);
+                stop.ThrowIfStopped();
+                var focused = await autofocusExecutor.RunAutofocusAsync(progress, stop.Token);
+                stop.ThrowIfStopped(); // an autofocus that was cut short did not fail
                 if (!focused) {
                     Logger.Warning("Meridian Flip - post-flip autofocus failed; continuing the flip recovery (per §58.7 re-focus failures do not abort the night).");
                     await Notify(NotificationSeverity.Warning, "Post-flip autofocus failed",
@@ -312,9 +381,12 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             var guiderMode = MeridianFlipPolicy.GuiderPlan(safety).Mode;
             if (wasGuiding && guiderMode != MeridianFlipPolicy.GuiderSkip) {
                 var calibrateAgain = MustCalibrateAfterFlip(guiderMode);
+                stop.ThrowIfStopped();
+                guidingAsked = true;
                 // #1589: on a plan that does not recalibrate the answer was dropped here, and the run went on
                 // unguided with no alert.
-                if (await GuidingRefusedAfterFlip(recalibrateGuider, calibrateAgain, progress, token) is { } refusal) {
+                if (await GuidingRefusedAfterFlip(recalibrateGuider, calibrateAgain, progress, stop.Token) is { } refusal) {
+                    stop.ThrowIfStopped(); // the start was cut short, not refused
                     var what = (recalibrateGuider
                         ? "guiding did not start again on a new calibration or on an earlier one"
                         : "guiding did not start again") + (refusal.Length > 0 ? $" ({refusal})" : string.Empty);
@@ -322,7 +394,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                     await GuidingDidNotComeBack(what, progress);
                 } else if (calibrateAgain && !recalibrateGuider && pierSide == PierSideCheck.Changed) {
                     // Not after RecalibrateAndGuide: that may have put the earlier calibration back.
-                    await LearnDecDirection(calibrationBeforeFlip, token);
+                    await LearnDecDirection(calibrationBeforeFlip, stop.Token);
                 }
             } else if (wasGuiding) {
                 Logger.Info("Meridian Flip - guiding not resumed (meridian_guider_recal = skip).");
@@ -331,7 +403,8 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             // Final settle — distinct from the post-flip-slew settle inside DoFlip. That one lets the mount
             // mechanically settle before plate-solving; this one lets guiding re-converge before imaging
             // resumes. Both use the same SettleTime (matching NINA's two-settle DoMeridianFlip).
-            await Settle(settings.SettleTime, progress, token);
+            await Settle(settings.SettleTime, progress, stop.Token);
+            stop.ThrowIfStopped();
 
             // #1589 — the flip ran to the end: an unconfirmed profile records it for the user to
             // confirm. An unchanged pier side reaches here only with flip safety off (a driver that
@@ -352,16 +425,20 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 + "The guider is stopped, and the sequence is paused awaiting your attention. Check the mount, then press Resume.");
             GuidingLeftStopped = wasGuiding;
             return false;
-        } catch (MountStoppedException) {
+        } catch (Exception ex) when (ex is MountStoppedException || (stop.Stopped && ex is not GuidingNotRestoredException)) {
             token.ThrowIfCancellationRequested(); // the run was stopped too: nothing failed, and nothing is sent
-            // #2067 — somebody stopped the mount during the flip's slew or its re-center. A safe rest would park it, a restore
-            // would start the guider on it, right after that stop: it is left as the stop left it, as a Resume's go-to leaves it.
-            // (The watchdog's own stop does not come here: it ends the flip with its reason, and the safe rest follows.)
-            Logger.Error("Meridian Flip - The mount was stopped during the flip. The flip did not finish; leaving the mount and the guider alone.");
+            // #2067 — somebody stopped the mount during the flip, whatever step that cut short. A safe rest would park it, a
+            // restore would start the guider on it, right after that stop: it is left as the stop left it, as a Resume's go-to
+            // leaves it. (The watchdog's own stop does not come here: it ends the flip with its reason, and the safe rest follows.)
+            Logger.Error($"Meridian Flip - The mount was stopped during the flip ({ex.Message}). The flip did not finish; leaving the mount alone.");
+            MountStoppedByPerson = stop.ByPerson;
+            if (guidingAsked) {
+                await StopGuidingAfterMountStop();
+            }
             await NotifyCritical("Meridian flip failed",
                 "The mount was stopped during the flip, and Ara left it where it is. "
-                + "The guider is stopped, and the sequence is paused awaiting your attention. Check the mount, then press Resume.");
-            GuidingLeftStopped = wasGuiding;
+                + (guidingTouched ? "The guider is stopped, and the" : "The") + " sequence is paused awaiting your attention. Check the mount, then press Resume.");
+            GuidingLeftStopped = guidingTouched;
             return false;
         } catch (OperationCanceledException) when (token.IsCancellationRequested) {
             // Cancellation is not a flip failure — restore a safe tracking state, then let it propagate so the
@@ -552,6 +629,18 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         return inSession;
     }
 
+    /// <summary>#2067 — a start of the guider that a stop of the mount cut short may go on in the guider program: its pulses would
+    /// move the mount. Best effort, and bounded as <see cref="StopGuidingBeforeMountMove"/> is.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Guider boundary on the way out of a stopped flip: the stop can throw any driver or RPC exception, and must not keep the alert and the pause back.")]
+    private async Task StopGuidingAfterMountStop() {
+        try {
+            await StopAutoguider(CancellationToken.None).WaitAsync(StopGuidingBeforeMoveTimeout);
+        } catch (Exception ex) {
+            Logger.Error("Meridian Flip - The guider could not be stopped after the mount was stopped.", ex);
+        }
+    }
+
     private async Task StopAutoguider(CancellationToken token) {
         Logger.Info("Meridian Flip - Stopping the guider.");
         await guiderMediator.StopGuiding(token);
@@ -561,7 +650,8 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     // crosses the meridian before the flip slew. timeToFlip is 0 when the meridian was already passed by
     // pause_after, in which case this returns immediately after toggling tracking. onTrackingDisabled fires
     // only after the disable call returns, so the caller's restore-tracking guard reflects the real state.
-    private async Task PassMeridian(TimeSpan timeToFlip, bool unconfirmed, Action onTrackingDisabled, IProgress<ApplicationStatus> progress, CancellationToken token) {
+    private async Task PassMeridian(TimeSpan timeToFlip, bool unconfirmed, Action onTrackingDisabled, IProgress<ApplicationStatus> progress, MountStopWatch stop) {
+        stop.ThrowIfStopped();
         Logger.Info("Meridian Flip - Stopping tracking to pass the meridian.");
         telescopeMediator.SetTrackingEnabled(false);
         onTrackingDisabled();
@@ -574,21 +664,23 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 SecondsLeft = (int)Math.Ceiling(remaining.TotalSeconds),
                 Unconfirmed = unconfirmed,
             });
-            var delta = await CoreUtil.Delay(1000, token);
+            var delta = await CoreUtil.Delay(1000, stop.Token);
             remaining -= delta;
         }
 
+        stop.ThrowIfStopped();
         Logger.Info("Meridian Flip - Resuming tracking after passing the meridian.");
         telescopeMediator.SetTrackingEnabled(true);
     }
 
     private async Task<PierSideCheck> DoFlip(Coordinates target, int settleSeconds, PierSide pierSideBeforeFlip,
-            bool useSideOfPier, SafetyPoliciesDto? safety, IProgress<ApplicationStatus> progress, CancellationToken token) {
+            bool useSideOfPier, SafetyPoliciesDto? safety, IProgress<ApplicationStatus> progress, MountStopWatch stop, CancellationToken token) {
         progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = "Flipping scope" });
         Logger.Info($"Meridian Flip - Flipping to RA: {target.RAString} Dec: {target.DecString} Epoch: {target.Epoch}");
         LogGuiderDecFlipSetting();
         // §58.9 Layer 2 — with the safety layers on, the flip slew runs under the watchdog (stall
         // detection + hard timeout + mid-slew fault detection); otherwise the plain awaited call.
+        // The run's own token: the slew ends by itself at a stop of the mount, and a cancel would send that stop again.
         var flipSuccess = safety is { FlipSafetyEnabled: true }
             ? await FlipWithWatchdog(target, safety.ExpectedFlipSlewSeconds, token)
             : await telescopeMediator.MeridianFlip(target, token);
@@ -600,13 +692,13 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
 
         // §58.5 (#1589) — check the pier side as soon as the slew returns (the mediator refreshes its
         // cache before it returns), before anything re-centres, re-focuses or guides the mount.
-        var pierSide = await VerifySideOfPier(pierSideBeforeFlip, useSideOfPier, safety, progress, token);
+        var pierSide = await VerifySideOfPier(pierSideBeforeFlip, useSideOfPier, safety, progress, stop.Token);
 
         // Post-flip-slew settle — let the mount mechanically settle before the recenter plate-solve. Distinct
         // from the final settle in the main body (which waits for guiding to re-converge); both use SettleTime.
-        await Settle(settleSeconds, progress, token);
+        await Settle(settleSeconds, progress, stop.Token);
 
-        await SynchronizeDome(progress, token);
+        await SynchronizeDome(progress, stop.Token);
         return pierSide;
     }
 
@@ -1354,12 +1446,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
                 Unconfirmed = true,
             });
             var step = remaining < TimeSpan.FromSeconds(1) ? remaining : TimeSpan.FromSeconds(1);
-            try {
-                await Task.Delay(step, token);
-            } catch (OperationCanceledException) {
-                progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = string.Empty }); // a Stop or an Abort: no flip is coming now (a Pause does not get here)
-                throw;
-            }
+            await Task.Delay(step, token); // a Stop or an Abort: the flip's own end takes the wait off the run status
             remaining -= step;
         }
     }

@@ -40,8 +40,8 @@ namespace OpenAstroAra.Test {
     [TestFixture]
     public class CenteringServiceTest {
 
-        private static CenteringService CreateSUT(IProfileService profileService, IPlateSolverFactory factory) =>
-            new(profileService, factory, Mock.Of<IImagingMediator>(), Mock.Of<ITelescopeMediator>(),
+        private static CenteringService CreateSUT(IProfileService profileService, IPlateSolverFactory factory, ITelescopeMediator? mount = null) =>
+            new(profileService, factory, Mock.Of<IImagingMediator>(), mount ?? Mock.Of<ITelescopeMediator>(),
                 Mock.Of<IFilterWheelMediator>(), Mock.Of<IDomeMediator>(), Mock.Of<IDomeFollower>());
 
         [Test]
@@ -109,7 +109,8 @@ namespace OpenAstroAra.Test {
 
         // A centre over mocked equipment: the settings start from a usable profile, configure() changes them,
         // and Seen() is the CenterSolveParameter the centering solver was handed.
-        private static (CenteringService Sut, Func<CenterSolveParameter?> Seen) CentreWith(Action<Mock<IPlateSolveSettings>> configure) {
+        private static (CenteringService Sut, Func<CenterSolveParameter?> Seen) CentreWith(Action<Mock<IPlateSolveSettings>> configure,
+                ITelescopeMediator? mount = null) {
             var settings = new Mock<IPlateSolveSettings>();
             settings.SetupGet(s => s.ExposureTime).Returns(5);
             settings.SetupGet(s => s.Binning).Returns((short)1);
@@ -137,7 +138,29 @@ namespace OpenAstroAra.Test {
                     It.IsAny<IImagingMediator>(), It.IsAny<ITelescopeMediator>(), It.IsAny<IFilterWheelMediator>(),
                     It.IsAny<IDomeMediator>(), It.IsAny<IDomeFollower>()))
                 .Returns(centeringSolver.Object);
-            return (CreateSUT(profileService.Object, factory.Object), () => seen);
+            return (CreateSUT(profileService.Object, factory.Object, mount), () => seen);
+        }
+
+        // #2067 — a stop while a picture is taken or solved, the mount standing still, holds the re-slew that follows it.
+        [Test]
+        public async Task A_stop_of_the_mount_since_the_centre_began_holds_its_next_re_slew([Values] bool forAPlan) {
+            var mount = new Mock<ITelescopeMediator>();
+            mount.Setup(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            var stops = 3L; // from earlier: they hold nothing
+            mount.As<IMountMotionControl>().SetupGet(m => m.AbortEpoch).Returns(() => stops);
+            var (sut, seen) = CentreWith(_ => { }, mount.Object);
+            using var _ = sut;
+
+            if (forAPlan) {
+                await sut.CenterAsync(Target, new Progress<ApplicationStatus>(), CancellationToken.None);
+            } else {
+                await sut.CenterOnTarget(Target, null, null, CancellationToken.None);
+            }
+
+            var beforeSlew = seen()!.BeforeSlew!;
+            Assert.That(() => beforeSlew(), Throws.Nothing);
+            stops++;
+            Assert.That(() => beforeSlew(), Throws.InstanceOf<MountStoppedException>());
         }
 
         [Test]

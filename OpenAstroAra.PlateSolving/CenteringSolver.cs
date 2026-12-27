@@ -167,6 +167,7 @@ namespace OpenAstroAra.PlateSolving {
                         Logger.Info($"Slewing to target after sync. Current Position: {scopePosition}; Target coordinates: {parameterCoordinates}; Offset {offset}");
                         progress?.Report(new ApplicationStatus() { Status = Loc.Instance["LblPlateSolveNotInsideToleranceReslew"] });
 
+                        parameter.BeforeSlew?.Invoke();
                         var slewMeasurement = new Measurement("Reslew").Start();
                         // #2075 — near the pole the sum can pass ±90° (operator + does not fold); fold it
                         // to the same sky point so the mediator's range guard does not refuse it.

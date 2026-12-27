@@ -12,6 +12,8 @@
 
 #endregion "copyright"
 
+using System;
+
 namespace OpenAstroAra.PlateSolving {
 
     public class CenterSolveParameter : CaptureSolverParameter {
@@ -24,5 +26,9 @@ namespace OpenAstroAra.PlateSolving {
         /// <summary>Ara #1589 — a solve farther than this (degrees) from the target is not trusted: the
         /// centering stops at once without syncing or slewing to it. Null = no bound (NINA's behaviour).</summary>
         public double? MaxSolveOffsetDeg { get; set; }
+
+        /// <summary>Ara #2067 — called right before each re-slew; it throws when the mount must not move any more (it was stopped
+        /// while a picture was taken or solved). Null = nothing to ask.</summary>
+        public Action? BeforeSlew { get; set; }
     }
 }

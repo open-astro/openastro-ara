@@ -62,6 +62,11 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         /// same flow; the trigger then owes the run its guiding.</summary>
         bool GuidingLeftStopped => false;
 
+        /// <summary>#2067 — after a flip that returned false or threw: a person stopped the mount during it. Read by the trigger
+        /// right after the call, on the same flow: the run then waits with no unattended-shutdown clock, whose end would park the
+        /// mount they stopped.</summary>
+        bool MountStoppedByPerson => false;
+
         /// <summary>#1589 — the guider step of a flip alone, for a run that paused with guiding owed and was
         /// resumed: guiding comes back the way it does after a flip (the profile's mode; with
         /// <paramref name="recalibrateGuider"/> a new calibration). True = guiding again, or the profile says

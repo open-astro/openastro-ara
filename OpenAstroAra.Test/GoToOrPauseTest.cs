@@ -100,12 +100,12 @@ namespace OpenAstroAra.Test {
             return new Plan(root, gate, frame, nextFrame);
         }
 
-        private static async Task UntilPaused(PauseGate gate) {
+        private static async Task UntilPaused(PauseGate gate, PauseKind kind = PauseKind.AwaitingUser) {
             for (var i = 0; i < 250 && !gate.IsPauseRequested; i++) {
                 await Task.Delay(20);
             }
             Assert.That(gate.IsPauseRequested, Is.True, "the run never paused");
-            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.AwaitingUser));
+            Assert.That(gate.PendingKind, Is.EqualTo(kind));
         }
 
         [TestCase(false)]
@@ -162,7 +162,7 @@ namespace OpenAstroAra.Test {
             var said = new Said();
 
             var run = plan.Root.Run(said, CancellationToken.None);
-            await UntilPaused(plan.Gate);
+            await UntilPaused(plan.Gate, PauseKind.User); // whoever stopped the mount is there: no clock of the unattended shutdown
             Assert.That(tries, Is.EqualTo(1));
             Assert.That(plan.Frame.Ran, Is.Zero);
             Assert.That(said.Last, Is.EqualTo("The mount did not reach the target. The mount was stopped. Press Resume to try again"));
@@ -172,13 +172,33 @@ namespace OpenAstroAra.Test {
             Assert.That((tries, plan.Frame.Ran), Is.EqualTo((2, 1)));
         }
 
-        // A step that ends the run on a failure does not pause: its own attempts must not move the mount after that stop either.
+        // A stop is no failure of the step: to end the run, or to go on to the end of the plan and its park, would move the mount.
+        [TestCase(InstructionErrorBehavior.AbortOnError)]
+        [TestCase(InstructionErrorBehavior.SkipToSequenceEndInstructions)]
+        public async Task A_stopped_slew_pauses_the_run_whatever_the_step_does_on_an_error(InstructionErrorBehavior onError) {
+            var tries = 0;
+            var goTo = Slew(() => ++tries == 1 ? throw new MountStoppedException() : Task.FromResult(true));
+            goTo.ErrorBehavior = onError;
+            var plan = TwoTargets(goTo);
+
+            var run = plan.Run();
+            await UntilPaused(plan.Gate, PauseKind.User);
+            await Task.Delay(100);
+            Assert.That((tries, plan.Frame.Ran), Is.EqualTo((1, 0)));
+            plan.Gate.Resume();
+            await run;
+
+            Assert.That((tries, plan.Frame.Ran, goTo.Status), Is.EqualTo((2, 1, SequenceEntityStatus.FINISHED)));
+        }
+
+        // With no pause gate the step can only fail: its own attempts must not move the mount after that stop either.
         [Test]
         public async Task A_stopped_slew_is_not_tried_again_by_the_steps_own_attempts() {
             var tries = 0;
             var goTo = Slew(() => { tries++; throw new MountStoppedException(); });
             (goTo.ErrorBehavior, goTo.Attempts) = (InstructionErrorBehavior.AbortOnError, 3);
             var plan = TwoTargets(goTo);
+            plan.Root.PauseGate = null;
 
             await plan.Run();
 

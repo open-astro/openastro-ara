@@ -215,8 +215,9 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
         }
 
         /// <summary>Arms the run's pause gate as awaiting the user, with <paramref name="line"/> on the run
-        /// status when there is one. False when no gate is wired (a standalone container).</summary>
-        private bool PauseAwaitingUser(ISequenceContainer context, IProgress<ApplicationStatus> progress, string? line, out ISequenceRootContainer? root) {
+        /// status when there is one. False when no gate is wired (a standalone container).
+        /// <paramref name="noClock"/>: a person stopped the mount and is there, so no unattended-shutdown clock starts.</summary>
+        private bool PauseAwaitingUser(ISequenceContainer context, IProgress<ApplicationStatus> progress, string? line, out ISequenceRootContainer? root, bool noClock = false) {
             root = ItemUtility.GetRootContainer(this.Parent) ?? ItemUtility.GetRootContainer(context);
             if ((root as IPauseGateHost)?.PauseGate is not { } gate) {
                 return false;
@@ -224,7 +225,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
             if (line is not null) {
                 progress.Report(new ApplicationStatus { Status = line });
             }
-            gate.RequestPause(PauseKind.AwaitingUser);
+            gate.RequestPause(noClock ? PauseKind.Prompt : PauseKind.AwaitingUser);
             return true;
         }
 
@@ -344,7 +345,7 @@ namespace OpenAstroAra.Sequencer.Trigger.MeridianFlip {
                         : !afterFlip.TrackingEnabled ? "The meridian flip failed and the mount's tracking was stopped. Check the mount, then press Resume"
                         : null;
                 }
-                if (PauseAwaitingUser(context, progress, atRest, out var root)) {
+                if (PauseAwaitingUser(context, progress, atRest, out var root, noClock: executor.MountStoppedByPerson)) {
                     Logger.Error("Meridian Flip - Pausing the sequence awaiting user attention (§58.12).");
                     return;
                 }

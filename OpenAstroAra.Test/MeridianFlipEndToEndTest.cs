@@ -182,6 +182,12 @@ namespace OpenAstroAra.Test {
         /// <summary>The person presses Pause while this frame is taken; 0 = they do not. A stall after the same frame
         /// (<see cref="StallAfterFrame"/>) comes first.</summary>
         public int PauseDuringFrame { get; init; }
+
+        /// <summary>How long the mount takes to answer an AbortSlew; it answers other requests meanwhile.</summary>
+        public TimeSpan AbortSlewTakes { get; init; }
+
+        /// <summary>True = the real unattended shutdown is wired in, with its clock (<see cref="FlipNightRig.Shutdown"/>).</summary>
+        public bool UnattendedShutdown { get; init; }
     }
 
     /// <summary>One more target of the night. <c>CrossesAt</c> is when it crosses the meridian, measured
@@ -277,6 +283,25 @@ namespace OpenAstroAra.Test {
         public SequencerService Sequencer { get; }
         public Guid SequenceId { get; } = Guid.NewGuid();
 
+        /// <summary>The unattended shutdown of a night that has one (<see cref="FlipNightPlan.UnattendedShutdown"/>).</summary>
+        public UnattendedShutdownService? Shutdown { get; }
+
+        /// <summary>Awaited while a step of the night is under way: <c>announce</c>, <c>recentre</c>, <c>autofocus</c>,
+        /// <c>guider start</c>.</summary>
+        public Func<string, Task>? During { get; set; }
+
+        private Task DuringAsync(string step) => During?.Invoke(step) ?? Task.CompletedTask;
+
+        /// <summary>The person presses Stop Mount, as <c>POST /telescope/abort</c> does it.</summary>
+        public async Task PressStopMountAsync() {
+            Note("STOP MOUNT");
+            await MountStopHandler.ExecuteAsync(() => _telescope.AbortSlewAsync(CancellationToken.None),
+                () => Sequencer.PauseActiveRunsAsync(CancellationToken.None));
+        }
+
+        /// <summary>A reaction of the daemon stops the mount; nobody is there.</summary>
+        public Task StopMountByReactionAsync() => _telescope.AbortSlewAsync(MountStopReasons.PoseUnverified, CancellationToken.None);
+
         private FlipNightRig(FlipNightPlan plan) {
             _plan = plan;
             _guiding = plan.Guiding;
@@ -287,9 +312,13 @@ namespace OpenAstroAra.Test {
                 : (TargetRaHours, plan.TargetDecDeg);
             Mount = new FakeFlippingGemMount(plan.Mount, () => Clock.Now, LongitudeDeg, startRa, startDec,
                 startsOn: plan.MountStartsOn, ownFlipLimit: plan.MountOwnFlipLimit, canSetPierSide: plan.MountCanSetPierSide,
-                pointingError: plan.MountPointingError, starts: plan.MountStart, listsTrackingRates: plan.UnparksAndTracksFirst);
+                pointingError: plan.MountPointingError, starts: plan.MountStart, listsTrackingRates: plan.UnparksAndTracksFirst,
+                answersAtOnce: plan.AbortSlewTakes > TimeSpan.Zero ? 4 : 1);
             Mount.CommandReceived += command => {
                 Note("mount " + command);
+                if (command == "abortslew") {
+                    Thread.Sleep(plan.AbortSlewTakes);
+                }
                 if (command == "tracking=false") {
                     Clock.Run(); // the executor's meridian wait counts real seconds from here
                 } else if (command == "tracking=true") {
@@ -346,7 +375,7 @@ namespace OpenAstroAra.Test {
                     lock (_gate) {
                         _notifications.Add(dto);
                     }
-                    return Task.CompletedTask;
+                    return dto.Title == AnnounceTitle ? DuringAsync("announce") : Task.CompletedTask;
                 });
 
             IGuiderMediator guiderMediator;
@@ -373,9 +402,10 @@ namespace OpenAstroAra.Test {
                 guider.Setup(g => g.AutoSelectGuideStar(It.IsAny<CancellationToken>()))
                     .Returns(() => { Note("guider select star"); return Task.FromResult(true); });
                 guider.Setup(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                    .Returns((bool newCalibration, IProgress<ApplicationStatus> _, CancellationToken _) => {
+                    .Returns(async (bool newCalibration, IProgress<ApplicationStatus> _, CancellationToken _) => {
                         SetGuiding(true, plan.DitherEvery > 0 && newCalibration ? "guider start (new calibration)" : "guider start");
-                        return Task.FromResult(true);
+                        await DuringAsync("guider start");
+                        return true;
                     });
                 // A dither is refused by a guider that is not guiding, as the real one refuses it.
                 guider.Setup(g => g.Dither(It.IsAny<CancellationToken>()))
@@ -394,7 +424,7 @@ namespace OpenAstroAra.Test {
 
             var autofocus = new Mock<IAutofocusExecutor>();
             autofocus.Setup(a => a.RunAutofocusAsync(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .Returns(() => { Note("autofocus"); return Task.FromResult(true); });
+                .Returns(async () => { Note("autofocus"); await DuringAsync("autofocus"); return true; });
 
             var executor = new MeridianFlipExecutor(_profile, _telescope, guiderMediator, centering, dome.Object,
                 new Mock<IDomeFollower>().Object, Store, notifications.Object, new Mock<IEquipmentReconnector>().Object,
@@ -556,7 +586,8 @@ namespace OpenAstroAra.Test {
             // Resume re-centres on the plan's target when the plan has one and a centring service is wired.
             var resumeCentering = plan.TargetBlock ? CenteringStandIn("resume recentre") : null;
             _told = new RunEventLog(new RecordingWs(this));
-            Sequencer = new SequencerService(new SequenceBodyDeserializer(factory), ws: _told,
+            Shutdown = plan.UnattendedShutdown ? new UnattendedShutdownService(Store, () => Sequencer) : null;
+            Sequencer = new SequencerService(new SequenceBodyDeserializer(factory), ws: _told, unattendedShutdown: Shutdown,
                 sequencesResolver: () => sequences.Object, checkpoint: null, profileStore: Store, notifications: notifications.Object,
                 centeringResolver: () => resumeCentering,
                 // As the daemon wires it: Resume after a failed flip reads this mount and brings it back.
@@ -614,6 +645,10 @@ namespace OpenAstroAra.Test {
             if (who == "recentre" && Interlocked.Exchange(ref _stopTheRecentre, null) is { } before) {
                 await before();
                 throw new CenteringStoppedException();
+            }
+            if (who == "recentre" && During is not null) {
+                await DuringAsync(who);
+                await Task.Delay(500, token); // the picture and its solve, before the slew
             }
             if (!_plan.TargetBlock) {
                 return true;
@@ -895,6 +930,10 @@ namespace OpenAstroAra.Test {
                     }
                 }
             });
+            await TeardownStepAsync("disposing the unattended shutdown", () => {
+                Shutdown?.Dispose();
+                return Task.CompletedTask;
+            });
             await TeardownStepAsync("disposing the guider service", () => {
                 _guiderService?.Dispose();
                 return Task.CompletedTask;
@@ -1044,6 +1083,8 @@ namespace OpenAstroAra.Test {
         private static readonly string[] StoppedWait = { "tracking=false", "tracking=true" };
         private static readonly string[] AbortAndPark = { "abortslew", "park" };
         private static readonly string[] GuiderStop = { "guider stop" };
+        private static readonly string[] JustTheAbort = { "mount abortslew" };
+        private static readonly string[] AbortThenGuiderStop = { "mount abortslew", "guider stop" };
         private static readonly string[] RecoveryWithGuider = { "recentre", "autofocus", "guider select star", "guider start" };
         private static readonly string[] RecoveryUnguided = { "recentre", "autofocus" };
         private static readonly string[] OneRecentre = { "recentre" };
@@ -1456,6 +1497,86 @@ namespace OpenAstroAra.Test {
             var failure = night.Notifications.Single(n => n.Title == FlipNightRig.FailedTitle);
             Assert.That(failure.Message, Does.Contain("watchdog").And.Contain("stalled slew").And.Contain("the mount was parked"));
             Assert.That(night.Store.GetSafetyPolicies().FirstFlipCompletedUtc, Is.Null);
+        }
+
+        // #2067 — a person presses Stop Mount at any moment of the flip: the mount stays, guiding stays off, and no clock runs whose
+        // end would park the mount. The flip runs through the pause that Stop Mount asks for, so that pause does not hold it.
+        [Test]
+        public async Task Stop_Mount_at_any_moment_of_a_flip_leaves_the_mount_and_starts_no_shutdown_clock(
+                [Values("announce", "wait", "slew", "recentre", "autofocus", "guider start")] string moment, [Values] bool flipSafety) {
+            var plan = moment == "wait"
+                ? new FlipNightPlan(FakeGemBehaviour.Physical, TimeSpan.FromMinutes(-20)) {
+                    PauseMinutes = 5, StallAfterFrame = 1, StallUntil = TimeSpan.FromSeconds(-30), FirstFlipConfirmed = true,
+                }
+                : NoPause(moment == "slew" ? FakeGemBehaviour.NeverArrives : FakeGemBehaviour.Physical) with {
+                    TargetBlock = moment != "slew", MountOwnFlipLimit = TimeSpan.FromMinutes(5), FirstFlipConfirmed = moment != "announce",
+                };
+            await using var night = await FlipNightRig.ConnectAsync(plan with { FlipSafety = flipSafety, UnattendedShutdown = true });
+            var pressed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            async Task PressAsync() {
+                await night.PressStopMountAsync();
+                pressed.TrySetResult();
+            }
+            night.During = step => step == moment ? PressAsync() : Task.CompletedTask;
+            if (moment == "slew") {
+                night.Mount.CommandReceived += command => {
+                    if (command == "goto") {
+                        _ = Task.Run(PressAsync);
+                    }
+                };
+            }
+
+            await night.StartAsync();
+            if (moment == "wait") {
+                await night.WaitForAsync(s => s.ReasonText?.StartsWith("Passing meridian", StringComparison.Ordinal) == true, "the run to report the meridian wait");
+                await PressAsync();
+            }
+            await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
+            await pressed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            await Task.Delay(300); // nothing follows
+
+            // Once each: a stop that comes while the GoTo's own call is still open is sent a second time behind it.
+            var after = night.Timeline.SkipWhile(e => e != "STOP MOUNT").Skip(1).Distinct().ToList();
+            Assert.That(after, Is.EqualTo(moment == "guider start" ? AbortThenGuiderStop : JustTheAbort), night.TimelineText);
+            Assert.That(night.Guiding, Is.EqualTo(moment == "announce"), "the flip had not touched the guider yet, or it stays off");
+            Assert.That(night.Shutdown!.IsCountingDown, Is.False, "its end parks the mount");
+            var failure = night.Notifications.Single(n => n.Title == FlipNightRig.FailedTitle);
+            Assert.That(failure.Message, Does.StartWith("The mount was stopped during the flip"));
+            Assert.That(failure.Message.Contains("The guider is stopped", StringComparison.Ordinal), Is.EqualTo(moment != "announce"));
+        }
+
+        // The other way round: nobody is there when a reaction of the daemon stops the mount, so the clock runs as after any failed flip.
+        [Test]
+        public async Task A_flip_that_a_reaction_stopped_starts_the_shutdown_clock() {
+            await using var night = await FlipNightRig.ConnectAsync(NoPause(FakeGemBehaviour.Physical) with { UnattendedShutdown = true, FirstFlipConfirmed = true });
+            night.During = step => step == "autofocus" ? night.StopMountByReactionAsync() : Task.CompletedTask;
+
+            await night.StartAsync();
+            await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
+
+            Assert.That(night.Timeline[^1], Is.EqualTo("mount abortslew"), night.TimelineText);
+            Assert.That(night.Shutdown!.IsCountingDown, Is.True);
+        }
+
+        // The stop is counted at once and the run is paused only when the mount has answered: the GoTo ends in between.
+        [Test]
+        public async Task Stop_Mount_during_a_plans_GoTo_is_an_ordinary_pause_with_no_shutdown_clock_also_on_a_slow_mount() {
+            await using var night = await FlipNightRig.ConnectAsync(NoPause(FakeGemBehaviour.NeverArrives) with {
+                TargetBlock = true, UnattendedShutdown = true, AbortSlewTakes = TimeSpan.FromSeconds(1),
+            });
+
+            await night.StartAsync();
+            await Poll.UntilAsync(() => Task.FromResult(night.Mount.SlewWasSeen), TimeSpan.FromSeconds(15), "the plan's GoTo to be under way", TimeSpan.FromMilliseconds(5));
+            var pressed = night.PressStopMountAsync();
+            var paused = await night.WaitForAsync(s => s.State is SequenceRunState.Paused or SequenceRunState.PausedAwaitingUser, "the run to pause");
+            await pressed.WaitAsync(TimeSpan.FromSeconds(15));
+            await Task.Delay(300); // nothing follows
+
+            Assert.That(paused.State, Is.EqualTo(SequenceRunState.Paused));
+            Assert.That((await night.RunStateAsync()).State, Is.EqualTo(SequenceRunState.Paused));
+            Assert.That(night.Shutdown!.IsCountingDown, Is.False, "its end parks the mount");
+            Assert.That(night.Mount.GoTos, Has.Count.EqualTo(1), night.TimelineText);
+            Assert.That(night.Frames, Is.Empty);
         }
 
         [Test]

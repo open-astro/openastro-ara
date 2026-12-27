@@ -309,6 +309,15 @@ namespace OpenAstroAra.Sequencer.SequenceItem {
                                 throw;
                             } catch (OperationCanceledException) {
                                 throw;
+                            } catch (MountStoppedException) when (ItemUtility.GetPauseGate(this.Parent) is not null) {
+                                // #2067 — the step did not fail: a person stopped the mount. Whatever the step does on an error (go
+                                // on, or go to the end of the plan with its park) would move it again, so the run pauses, as Stop
+                                // Mount pauses it, and the step runs again on Resume.
+                                Logger.Warning($"{this} - The mount was stopped. Pausing the run; the step runs again on Resume.");
+                                var gate = ItemUtility.GetPauseGate(this.Parent)!;
+                                gate.RequestPause(PauseKind.User);
+                                await gate.WaitWhilePausedAsync(localCts.Token);
+                                i--; // no attempt was used up
                             } catch (Exception ex) {
                                 // Per-attempt instruction execution boundary: an Execute() implementation
                                 // may throw any exception. It is logged and surfaced via RaiseFailureEvent,

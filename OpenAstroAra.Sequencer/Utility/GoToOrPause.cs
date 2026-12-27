@@ -64,6 +64,7 @@ namespace OpenAstroAra.Sequencer.Utility {
             var focused = false; // an autofocus worked since the last slew, so the next try needs none
             while (true) {
                 string reason;
+                var kind = PauseKind.AwaitingUser;
                 var what = "The mount did not reach the target.";
                 try {
                     await goTo(focused);
@@ -84,6 +85,11 @@ namespace OpenAstroAra.Sequencer.Utility {
                     throw;
                 } catch (Exception ex) when (gate is not null) {
                     reason = ex.Message;
+                    if (ex is MountStoppedException) {
+                        // #2067 — a person stopped the mount, and is there: their ordinary pause, as Stop Mount's own. Waiting for
+                        // an absent user would start the unattended shutdown, and its end parks the mount they stopped.
+                        kind = PauseKind.User;
+                    }
                     if (ex is RotatorRangeException) {
                         what = "The camera was not turned for this target.";
                     } else if (ex is CenteringFailedException { MountRefused: false } or PlateSolverConfigurationException or CameraUnavailableException) {
@@ -119,7 +125,7 @@ namespace OpenAstroAra.Sequencer.Utility {
                 progress?.Report(new ApplicationStatus() {
                     Status = $"{what} {reason} Press Resume to try again"
                 });
-                gate.RequestPause(PauseKind.AwaitingUser);
+                gate.RequestPause(kind);
                 await gate.WaitWhilePausedAsync(token);
                 // One slew per Resume: Resume re-centers by itself too, and a third mount fault in a row parks the rig.
                 retried = true;
