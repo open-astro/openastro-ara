@@ -586,6 +586,39 @@ void main() {
     expect(find.byType(DropdownButton<String>), findsOneWidget);
   });
 
+  for (final simple in [true, false]) {
+    testWidgets('the sizes in a report have a decimal comma in Brazilian Portuguese, ${simple ? 'Simple' : 'Standard'} (#1751)',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const size = 32715571; // 31.2 MB
+      final api = _FakeBugReportClient()
+        ..script = [
+          const BugReportPreparation(preparationId: 'rig-1', status: 'preparing', estimatedSizeBytes: size),
+          const BugReportPreparation(
+            preparationId: 'rig-1',
+            status: 'ready',
+            estimatedSizeBytes: size,
+            sources: [BugReportSourceSummary(source: 'ara', files: 2, bytes: size)],
+          ),
+        ];
+      await tester.pumpWidget(_host(api, simple: simple, locale: const Locale('pt', 'BR')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Preparar e baixar'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 5));
+      expect(find.textContaining('31,2 MB'), findsOneWidget, reason: 'while it packs');
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Tamanho aproximado: 31,2 MB.'), findsOneWidget);
+      expect(find.textContaining('31,2 MB'), findsAtLeastNWidgets(2), reason: 'the line of the source too');
+      expect(find.textContaining('31.2'), findsNothing);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pump(const Duration(milliseconds: 400));
+    });
+  }
+
   testWidgets("the card's own words are in Brazilian Portuguese", (tester) async {
     await tester.pumpWidget(_host(_FakeBugReportClient(), simple: true, locale: const Locale('pt', 'BR')));
     await tester.pumpAndSettle();

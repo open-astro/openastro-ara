@@ -1,6 +1,6 @@
 ### Changed
 - **More of the app in Brazilian Portuguese** (app, #1751): the device pages of Settings with their buttons and fans, the Checklist's right-hand side with the polar alignment panel, the ports of a switch, Fill from GPS, the capture controls, the exposure timer and the Solve panel of the Live tab, and what the editor says about a plan that runs.
-- **Figures in Portuguese have a decimal comma** (app, #1751): the figures in Simple with the exposure calculator, in the guiding statistics, on the device pages and in the messages when the rig refuses something. What you type and what goes to the rig did not change.
+- **Figures in Portuguese have a decimal comma** (app, #1751): the figures in Simple with the exposure calculator, on the page of one frame, in the bug report, in the guiding statistics, on the device pages and in the messages when the rig refuses something. What you type and what goes to the rig did not change. A few texts that are still in English, such as the notes of the night plan, the Calibration page and the overview in Stats, keep their point.
 
 ### Fixed
 - **A deleted step's message goes away by itself** (sequencer, #1751): "Deleted …" with its Undo stayed on the screen until you pressed it. It now ends after the usual time.

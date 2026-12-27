@@ -9,8 +9,8 @@ List<String> wordsIn(WidgetTester tester, Finder scope) => [
     if (t.data case final text? when text.contains(RegExp('[A-Za-z]'))) text,
 ];
 
-/// Every line of letters on the screen under [scope], and every tip a button there shows. The help behind an (i) is
-/// a text of its own and is left out.
+/// Every line of letters or with a decimal point on the screen under [scope], what a field holds too, and every tip a
+/// button there shows. The help behind an (i) is a text of its own and is left out.
 Set<String> linesIn(Finder scope) => {
   for (final e in find.descendant(of: scope, matching: find.byWidgetPredicate((_) => true)).evaluate())
     if (e.findAncestorWidgetOfExactType<HelpIcon>() == null)
@@ -20,7 +20,7 @@ Set<String> linesIn(Finder scope) => {
         Tooltip(:final message?) => [message],
         _ => const <String>[],
       },
-}.map((t) => t.replaceAll(RegExp('[\uE000-\uF8FF]'), '').trim()).where((t) => t.contains(RegExp('[A-Za-z]'))).toSet();
+}.map((t) => t.replaceAll(RegExp('[\uE000-\uF8FF]'), '').trim()).where((t) => t.contains(RegExp(r'[A-Za-z]|\d\.\d'))).toSet();
 
 final _figure = RegExp(r'^[-−+±\d.,:/ ·x×]*(°C|°/s|%|h|m|s|min|hPa|m/s|GB|MB|µm|μm|mm|px|″|′|°|[NSELOW]| |·|\d)+$');
 
@@ -28,5 +28,5 @@ final _figure = RegExp(r'^[-−+±\d.,:/ ·x×]*(°C|°/s|%|h|m|s|min|hPa|m/s|GB
 /// kept their decimal point. A line both languages share for a reason stands in [shared].
 Set<String> leftEnglish(Set<String> english, Set<String> portuguese, {Set<String> shared = const {}}) => {
   ...english.intersection(portuguese).where((l) => !shared.contains(l) && !_figure.hasMatch(l)),
-  ...portuguese.where((l) => l.contains(RegExp(r'\d\.\d'))),
+  ...portuguese.where((l) => !shared.contains(l) && l.contains(RegExp(r'\d\.\d'))),
 };

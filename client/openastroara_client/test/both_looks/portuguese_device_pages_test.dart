@@ -38,6 +38,7 @@ const _pages = [
 const _shared = {
   'ASI2600MC', 'Mount', 'EAF', 'EFW', 'Rotator', 'Flat panel', 'Dome', 'Weather', 'Safety', 'Power box › Fan', //
   'L', 'R', 'G', 'B', 'Ha', 'Hα', 'OIII', 'SII', 'Sensor', 'Driver', 'Dec (°)', 'Offset', 'Latitude', 'Longitude',
+  '1.2', // the version of a driver
 };
 
 /// Down the page, line by line: a list builds only what is near.
@@ -68,24 +69,27 @@ void main() {
       }
       final left = <String, Set<String>>{};
       for (final state in ['connected', 'error', 'none']) {
-        for (final (id, panel, device) in _pages) {
-          final path = '/api/v1/equipment/$device';
-          final now = rig.answers[path] as Map<String, Object?>?;
-          state == 'none' ? rig.answers.remove(path) : rig.answers[path] = {...?now, 'state': state};
-          c.read(selectedSettingsPanelProvider.notifier).select(id);
-          await settle(tester);
-          await tester.pump(const Duration(seconds: 6));
-          await settle(tester);
-          final page = find.byType(panel);
-          expect(page, findsOneWidget, reason: id);
-          c.read(appLocaleProvider.notifier).set(_en);
-          await settle(tester);
-          final english = await _wholePage(tester, page);
-          c.read(appLocaleProvider.notifier).set(_pt);
-          await settle(tester);
-          final portuguese = await _wholePage(tester, page);
+        final lines = <Locale, Map<String, Set<String>>>{};
+        // Each page opens anew in each language: a field holds what it was filled with.
+        for (final locale in [_en, _pt]) {
+          c.read(appLocaleProvider.notifier).set(locale);
+          for (final (id, panel, device) in _pages) {
+            final path = '/api/v1/equipment/$device';
+            final now = rig.answers[path] as Map<String, Object?>?;
+            state == 'none' ? rig.answers.remove(path) : rig.answers[path] = {...?now, 'state': state};
+            c.read(selectedSettingsPanelProvider.notifier).select(id);
+            await settle(tester);
+            await tester.pump(const Duration(seconds: 6));
+            await settle(tester);
+            final page = find.byType(panel);
+            expect(page, findsOneWidget, reason: id);
+            (lines[locale] ??= {})[id] = await _wholePage(tester, page);
+          }
+        }
+        for (final (id, _, _) in _pages) {
+          final english = lines[_en]![id]!;
           expect(english, isNotEmpty);
-          final still = leftEnglish(english, portuguese, shared: _shared);
+          final still = leftEnglish(english, lines[_pt]![id]!, shared: _shared);
           if (still.isNotEmpty) left['$id $state'] = still;
         }
       }

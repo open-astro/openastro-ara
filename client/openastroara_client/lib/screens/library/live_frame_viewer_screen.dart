@@ -301,9 +301,10 @@ class _LiveFrameViewerScreenState extends ConsumerState<LiveFrameViewerScreen>
     final api = ref.watch(libraryApiProvider);
     final thumbUrl = api?.thumbnailUrl(widget.frame.id);
     final f = widget.frame;
+    final l10n = context.l10n;
     final exposure = f.exposureSeconds == f.exposureSeconds.roundToDouble()
         ? f.exposureSeconds.toStringAsFixed(0)
-        : f.exposureSeconds.toString();
+        : l10n.decimalSign(f.exposureSeconds.toString());
     final d = _detail;
     final sideways = phonePageSideways(context);
     final rows = <(String, String)>[
@@ -318,13 +319,13 @@ class _LiveFrameViewerScreenState extends ConsumerState<LiveFrameViewerScreen>
         (
           'Sensor',
           d.temperatureC != null
-              ? '${d.temperatureC!.toStringAsFixed(1)}°C'
+              ? '${l10n.decimal(d.temperatureC!, 1)}°C'
               : '—',
         ),
         if (d.focuserPosition != null) ('Focus', '${d.focuserPosition} steps'),
         if (d.width > 0) ('Size', '${d.width}×${d.height}'),
       ],
-      ('HFR', f.hfr?.toStringAsFixed(2) ?? '—'),
+      ('HFR', f.hfr == null ? '—' : l10n.decimal(f.hfr!, 2)),
       ('Stars', f.starCount?.toString() ?? '—'),
       (
         'Captured',

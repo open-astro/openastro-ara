@@ -33,16 +33,16 @@ class TargetWhy extends ConsumerWidget {
       spacing: 2,
       children: [
         for (final r in object.scoreReasons ?? const <String>[])
-          Text('• $r', style: quiet),
+          Text('• ${l10n.decimalSign(r)}', style: quiet),
         if (object.adviceReason case final advice?)
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: Text(advice, style: quiet),
+            child: Text(l10n.decimalSign(advice), style: quiet),
           ),
         // How many hours this target needs from this sky, in honest tiers.
         if (object.integrationBudget case final budget?)
           Text(
-            l10n.whyHoursNeeded(budget),
+            l10n.whyHoursNeeded(l10n.decimalSign(budget)),
             style: style?.copyWith(color: AraColors.accentInfo),
           ),
         if (captured != null)

@@ -124,17 +124,30 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
   // A short window as of the last build: the readout figures scale down.
   bool _short = false;
 
-  static String _exposureText(double seconds) =>
-      seconds == seconds.roundToDouble() ? seconds.toStringAsFixed(1) : '$seconds';
+  String _exposureText(double seconds) {
+    final l10n = context.l10n;
+    return seconds == seconds.roundToDouble() ? l10n.decimal(seconds, 1) : l10n.decimalSign('$seconds');
+  }
+
+  // The language the exposure field was filled in.
+  String? _language;
 
   @override
   void initState() {
     super.initState();
     _bolt.track(ref.read(polarAlignLiveProvider)); // the first frame is the nudge baseline
+    WidgetsBinding.instance.addPostFrameCallback((_) => _hydrate());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final language = context.l10n.localeName;
+    if (language == _language) return;
+    _language = language;
     if (ref.read(polarAlignSettingsProvider).value case final settings?) {
       _exposureCtrl.text = _exposureText(settings.exposureSeconds);
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _hydrate());
   }
 
   @override

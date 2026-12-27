@@ -12,6 +12,7 @@ import 'package:openastroara/models/fault_row.dart';
 import 'package:openastroara/models/library/live_library.dart';
 import 'package:openastroara/models/pa_residual.dart';
 import 'package:openastroara/screens/library/image_library_screen.dart';
+import 'package:openastroara/screens/library/live_frame_viewer_screen.dart';
 import 'package:openastroara/services/library_api.dart';
 import 'package:openastroara/widgets/library/bulk_action_bar.dart';
 import 'package:openastroara/state/app_shell_state.dart';
@@ -20,6 +21,8 @@ import 'package:openastroara/state/library/library_selection.dart';
 import 'package:openastroara/state/library/live_library_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/settings_nav.dart';
+
+import '../../support/screen_words.dart';
 
 class _FakeLibraryClient implements LibraryClient {
   final List<LibrarySession> sessions;
@@ -444,6 +447,25 @@ void main() {
     await _pump(tester, nightOf250(), locale: const Locale('pt', 'BR'));
     expect(find.textContaining('30 de jun. de 2026'), findsWidgets);
     expect(find.textContaining('Jun'), findsNothing);
+  });
+
+  testWidgets('the page of one frame has its figures with a decimal comma in Brazilian Portuguese (#1751)', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [libraryApiProvider.overrideWithValue(_FakeLibraryClient(sessions: const []))],
+        child: MaterialApp(
+          locale: const Locale('pt', 'BR'),
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: LiveFrameViewerScreen(frame: _frame('f1', exposure: 0.5)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final lines = linesIn(find.byType(LiveFrameViewerScreen));
+    expect(lines, containsAll(['Ha · 0,5s', 'Exposure: 0,5s', 'Sensor: -9,8°C', 'HFR: 2,31']));
+    // The capture time is written as in the file.
+    expect(lines.where((l) => l.contains(RegExp(r'\d\.\d'))), everyElement(startsWith('Captured: 2026-06-30')));
   });
 
   testWidgets('the delete-all question names every target of the session', (
