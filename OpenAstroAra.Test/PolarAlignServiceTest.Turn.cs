@@ -142,8 +142,9 @@ namespace OpenAstroAra.Test {
         [TestCase("stale")]
         [TestCase("dec -106")]
         public async Task A_mount_whose_readings_hang_fail_are_stale_or_make_no_sense_still_measures_on_the_solves(string fault) {
-            // A hung reading ends on its own limit, in real time, so that mount turns in real time too.
-            var mount = fault == "hang" ? GemAt(-4.0, 85.0, lstHours: 20.0) : PolledGemAt(-4.0);
+            // A hung reading ends on its own limit, in real time, so that mount turns in real time too. It stands under the
+            // sky of now like the others: the error asserted below holds the refraction of that sky.
+            var mount = fault == "hang" ? GemAt(-4.0, 85.0, lstHours: SiteLstHoursNow()) : PolledGemAt(-4.0);
             var hang = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var reads = 0;
             switch (fault) {
