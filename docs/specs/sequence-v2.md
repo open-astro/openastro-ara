@@ -156,7 +156,7 @@ Units are the engine's. A unit that is not obvious is in the Fields column. Any 
 | `sync-dome` | `SynchronizeDome` | `SequenceItem.Dome` | none |
 | `switch-filter` | `SwitchFilter` | `SequenceItem.FilterWheel` | `filter` (`{ name, position, focusOffset, autoFocusExposureTime, autoFocusFilter }` or null) |
 | `run-autofocus` | `RunAutofocus` | `SequenceItem.Autofocus` | none |
-| `center-and-rotate` | `CenterAndRotate` | `SequenceItem.Platesolving` | `inherited` (bool), `coordinates` (as in Targets), `positionAngle` (double, degrees) |
+| `center-and-rotate` | `CenterAndRotate` | `SequenceItem.Platesolving` | `inherited` (bool), `coordinates` (as in Targets), `positionAngle` (double, degrees), `angleChosen` (bool or null; false = the angle was left at 0° and nobody is asked to turn the camera to it) |
 | `flat-panel-flats` | `FlatPanelFlats` | `SequenceItem.FlatDevice` | `targetAdu` (double), `targetPercent` (double, default `50`), `targetAduTolerancePct` (double, default `5`), `frameCount` (int, default `30`), `brightness` (int), `minExposureSec` (double, default `0.01`), `maxExposureSec` (double, default `10`), `gain` (int, default `-1`), `offset` (int, default `-1`), `calibrationTarget`, `calibrationNight` |
 | `sky-flats` | `SkyFlats` | `SequenceItem.FlatDevice` | `targetAdu` (double, default `25000`), `targetAduTolerancePct` (default `5`), `frameCount` (default `20`), `minExposureSec` (default `0.01`), `maxExposureSec` (default `10`), `stopAtMaxAdu` (default `50000`), `stopAtMinAdu` (default `5000`), `gain` (default `-1`), `offset` (default `-1`), `calibrationTarget`, `calibrationNight` |
 | `open-flat-panel-cover` | `OpenFlatPanelCover` | `SequenceItem.FlatDevice` | none |

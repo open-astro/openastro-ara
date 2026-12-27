@@ -152,6 +152,9 @@ Future<ImagingRunResult?> createImagingRun(
   // §36/§38 — a framing position angle to carry into the run: the target's
   // slew becomes a Center and Rotate at this angle. Null = plain slew.
   double? positionAngleDeg,
+  // False: that angle is the dial's 0° and nobody turned it (Simple Mode, which
+  // sends the framing centre with it).
+  bool angleChosen = true,
   // Framing-overlay mosaic: the per-panel J2000 centres (row-major). With
   // more than one entry the run gets ONE target block per panel, named
   // "<target> 1/N".."<target> N/N", all sharing [positionAngleDeg]. Empty or
@@ -217,6 +220,7 @@ Future<ImagingRunResult?> createImagingRun(
       targetName: targetName,
       remainingDarkHours: remainingDarkHours,
       positionAngleDeg: positionAngleDeg,
+      angleChosen: angleChosen,
       mosaicPanels: mosaicPanels,
       mosaicGrid: mosaicGrid,
       jumpToRun: jumpToRun,
@@ -250,6 +254,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
   required String targetName,
   double? remainingDarkHours,
   double? positionAngleDeg,
+  bool angleChosen = true,
   List<({double raDeg, double decDeg})> mosaicPanels = const [],
   ({int cols, int rows, double overlapPercent})? mosaicGrid,
   bool jumpToRun = true,
@@ -347,6 +352,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
       autofocusAfterHfrIncreasePct: af.triggerHfrDriftPct,
       autofocusAfterTempChangeC: af.triggerTempDeltaC,
       positionAngleDeg: positionAngleDeg,
+      angleChosen: angleChosen,
       filterPlan: choice.filterPlan,
       startGuiding: choice.guide,
       recalibrateGuider: recalibrateGuider,
@@ -379,6 +385,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
           autofocusAfterHfrIncreasePct: af.triggerHfrDriftPct,
           autofocusAfterTempChangeC: af.triggerTempDeltaC,
           positionAngleDeg: positionAngleDeg,
+          angleChosen: angleChosen,
           filterPlan: choice.filterPlan,
           startGuiding: choice.guide,
           recalibrateGuider: recalibrateGuider,
@@ -417,6 +424,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
             autofocusAfterHfrIncreasePct: af.triggerHfrDriftPct,
             autofocusAfterTempChangeC: af.triggerTempDeltaC,
             positionAngleDeg: positionAngleDeg,
+            angleChosen: angleChosen,
             filterPlan: choice.filterPlan,
             startGuiding: choice.guide,
             recalibrateGuider: recalibrateGuider,
@@ -517,6 +525,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
           autofocusAfterHfrIncreasePct: af.triggerHfrDriftPct,
           autofocusAfterTempChangeC: af.triggerTempDeltaC,
           positionAngleDeg: positionAngleDeg,
+          angleChosen: angleChosen,
           filterPlan: choice.filterPlan,
           startGuiding: choice.guide,
           recalibrateGuider: recalibrateGuider,
@@ -609,6 +618,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
     autofocusAfterHfrIncreasePct: af.triggerHfrDriftPct,
     autofocusAfterTempChangeC: af.triggerTempDeltaC,
     positionAngleDeg: positionAngleDeg,
+    angleChosen: angleChosen,
     filterPlan: choice.filterPlan,
     startGuiding: choice.guide,
     recalibrateGuider: recalibrateGuider,
@@ -640,6 +650,7 @@ Future<ImagingRunResult?> _createImagingRunPinned(
         autofocusAfterHfrIncreasePct: af.triggerHfrDriftPct,
         autofocusAfterTempChangeC: af.triggerTempDeltaC,
         positionAngleDeg: positionAngleDeg,
+        angleChosen: angleChosen,
         filterPlan: choice.filterPlan,
         startGuiding: choice.guide,
         recalibrateGuider: recalibrateGuider,

@@ -136,8 +136,8 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        [NonParallelizable] // Notifier.Use is process-global
         public async Task Refused_advanced_reads_raise_no_notification() {
+            using var turn = await NotifierTurn.TakeAsync().ConfigureAwait(false); // Notifier.Use is process-global
             var (fake, svc, _) = await ConnectedAsync(setup: f => {
                 foreach (var m in AdvancedGetters) {
                     var method = m;
@@ -331,8 +331,8 @@ namespace OpenAstroAra.Test {
             Assert.That(await TunedPushAsync(algorithm).ConfigureAwait(false), Is.Empty);
 
         [Test]
-        [NonParallelizable] // Notifier.Use is process-global
         public async Task A_refused_setting_raises_no_notification() {
+            using var turn = await NotifierTurn.TakeAsync().ConfigureAwait(false); // Notifier.Use is process-global
             var (fake, svc, _) = await ConnectedAsync(advanced: () => new GuiderAdvancedSettings { MinStarSnr = 8 },
                 setup: f => f.OnRpc("set_star_detection", _ => throw new InvalidOperationException("the guider said no"))).ConfigureAwait(false);
             await using var _f = fake;

@@ -7,10 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../models/calibration_status.dart';
+import '../../services/refusal.dart';
 import '../../state/guider/guide_darks_state.dart';
 import '../../state/guider/guider_build_activity_state.dart';
 import '../../state/guider/guider_calibration_state.dart';
 import '../../theme/ara_colors.dart';
+import '../../util/friendly_error.dart';
 import '../adaptive_controls.dart';
 import '../guider/guide_darks_view.dart';
 
@@ -21,11 +23,15 @@ const kBuildInProgressProblemType =
 const kGuiderNotConnectedProblemType =
     'https://openastro.net/errors/guider-not-connected';
 
-/// A user-actionable message for a failed calibration action, in [l]'s language. The daemon's
-/// build 409s carry a problem `type` distinguishing "another build is running"
-/// (wait) from "guider not connected" (connect it); anything else stays the
-/// neutral refresh hint — hasError also covers plain transport failures.
+/// A user-actionable message for a failed calibration action, in [l]'s language.
+/// A refusal with a `reason` (ADR 0022) has the words that Simple shows for it.
+/// The daemon's other build 409s carry a problem `type` distinguishing "another
+/// build is running" (wait) from "guider not connected" (connect it); anything
+/// else stays the neutral refresh hint: hasError also covers plain transport
+/// failures.
 String describeCalibrationActionError(AppLocalizations l, Object? error) {
+  final refusal = Refusal.of(error);
+  if (refusal?.reason != null) return failureReason(l, refusal!);
   if (error is DioException) {
     Object? data = error.response?.data;
     // The daemon serves problem details as application/problem+json, which

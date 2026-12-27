@@ -1065,6 +1065,12 @@
         "kind": {
           "const": "center-and-rotate"
         },
+        "angleChosen": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "attempts": {
           "type": "integer"
         },

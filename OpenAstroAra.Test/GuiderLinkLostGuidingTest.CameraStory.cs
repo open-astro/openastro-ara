@@ -60,8 +60,8 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        [NonParallelizable] // Notifier.Use is process-global
         public async Task A_failed_camera_reconnect_in_a_guided_plan_stays_one_fault_with_one_alarm_and_guiding_comes_back_by_itself() {
+            using var turn = await NotifierTurn.TakeAsync().ConfigureAwait(false); // Notifier.Use is process-global
             using var rig = new Rig();
             await using var fake = await ConnectedFakeAsync(rig, guiding: true).ConfigureAwait(false);
             var cameraOut = true;

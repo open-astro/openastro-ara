@@ -3469,9 +3469,11 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - `runtime.after_camera_drop` (string or null) says what the drop ended: `live_view_waits` (the live view is on and starts again when the camera is back) or `guiding_ended` (a person had started guiding; it stays off). Null for neither, and for a plan, which gets its guiding back.
 - The live view starts again once the guider sends pictures again. It does not when a stop came meanwhile, or when guiding, a plan, Polar Align, a guide dark build or another routine has the camera. A start that the guider refuses is tried three times in about 7 seconds.
 - While it waits, `live_view_waits` is true on the live view, and each stop (`/live/stop`, `/guider/stop`, Emergency Stop) ends the wait. `/guider/stop` does so also while the link to the guider is down. `/live/loop` during the wait answers at once and changes nothing.
+- From the request for the live view on, by a person or by Ara after a drop, `runtime.state` is `looping` and `app_state` is `Looping`. The guider itself says `Stopped` until its first picture; `has_frame` stays false until then. When the guider ends its exposures or comes back from a restart without them, the live view is over and holds the guide camera from nobody.
 - Guiding that a person started is not started again: it moves the mount, and the person can be at the telescope. `guiding_ended` stays after the camera is back, until guiding starts or a stop comes. Then the daemon also posts one notification, "Guiding is off".
 - The dither route waits for a guide or dither request that the guider has still open, and then dithers. Before, the guider's refusal gave a critical "Equipment error".
-- When several devices drop at once (one USB hub), the plan stays paused until the last of them is back, and guiding comes back first.
+- When the main camera, the mount and the guider or its camera drop together (one USB hub), the plan stays paused until the last of those that dropped is back, and guiding comes back first. When Ara gives one of them up, or the person lets it go, the plan stays paused until the person presses Resume, and a notification says so. A safety policy that ends the plan for a lost device still ends it. Every other device (focuser, filter wheel, rotator, dome, switch, flat panel) does not hold the plan, as before.
+- While the Checklist's Guiding step runs, the drop belongs to the step: it ends and says that it is to be run again. `after_camera_drop` stays null, and nothing starts again by itself.
 
 **Reasoning:** looping moves nothing, so Ara can start it again. Guiding is different.
 
@@ -3545,7 +3547,7 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 ## 2026-12-27 — A plan waits for the camera to be turned by hand: `camera_turn` on the run state (#2344)
 
-**Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` and the events `sequence.*` that carry the run state gain `camera_turn`; `POST /api/v1/sequences/{id}/resume` gains `keep_camera_angle`; new refusal `camera-turn-not-asked`; new notification condition `sequence.camera_turn`. No new routes. The by-hand rotation readout now also runs while a plan waits.
+**Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` and the events `sequence.*` that carry the run state gain `camera_turn`; `GET /api/v1/server/info` gains `camera_turns` (bool, always true); `POST /api/v1/sequences/{id}/resume` gains `keep_camera_angle`; new refusal `camera-turn-not-asked`; new notification condition `sequence.camera_turn`. No new routes. The by-hand rotation readout now also runs while a plan waits.
 
 **Decision:**
 - Without a connected rotator, Center and Rotate compares the camera's angle from its centering solve with the target's angle. When the two differ by more than the profile's rotation tolerance (a half turn counts as no turn), the run pauses as `paused_awaiting_user`, before the first light frame.
@@ -3553,12 +3555,16 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - Resume stops a readout that runs, centers again and looks again. It asks again while the angle is still off.
 - Resume with `keep_camera_angle: true` images this target at the angle the camera has, and the run does not ask for it again, also not after a flip. Without a `camera_turn` it answers 409 `camera-turn-not-asked` and changes nothing.
 - The panels of a mosaic ask once. Center Only does not ask. A Center and Rotate that takes its angle from its target, where the angle is 0° (NINA's value when nobody set one), does not ask either.
+- `CenterAndRotate` steps gain an optional `AngleChosen`. Simple Mode writes `false` on a target that was framed with the angle left at 0°: the step goes to the framing centre, a rotator still turns to 0°, and nobody is asked. Any other angle asks, whatever `AngleChosen` says. Absent means chosen. A mosaic never has it, because its panels only fit together at the angle they were drawn at.
+- `camera_turns` in `/server/info` says that the plans of this daemon wait for the camera. The app says before the start that a plan will pause only when the field is true.
+- An off-axis guider turns with the camera. When the camera stands more than 1° from where the run asked (a half turn is a pier flip and counts as no turn), or when nobody looked at it since, tonight's guider calibration is not reused: the next guiding start calibrates again (a calibration made while the run still waits does not answer the question), and `ready_tonight` in the guider tuning state is false until then. A separate guide scope keeps its calibration.
+- When the run asks, the by-hand readout forgets what it measured before, so `GET /api/v1/rotation-assist/state` has no result of an earlier target or night.
 
 **Reasoning:** before, the run centered and imaged at whatever angle the camera had, and said nothing.
 
-**Compatibility:** additive. An older client sees a normal pause with its reason in words, and its Resume works. A newer client with an older daemon reads no `camera_turn` and shows nothing. A plan that ran through before with the camera at another angle now pauses.
+**Compatibility:** additive. An older client sees a normal pause with its reason in words, and its Resume works. A newer client with an older daemon reads no `camera_turn` and no `camera_turns`, and shows nothing. A plan that ran through before with the camera at another angle now pauses.
 
-**Spec ref:** `OpenAstroAra.Sequencer/Utility/CameraTurns.cs`, `SequenceItem/Platesolving/CenterAndRotate.cs`, `Services/SequencerService.CameraTurn.cs`, `Contracts/SequenceDtos.cs`; client `lib/state/rig_prompts_state.dart`, `lib/widgets/camera_turn_page.dart`. Tests `CameraTurnTest`, `SequencerCameraTurnTest`, `camera_turn_test`.
+**Spec ref:** `OpenAstroAra.Sequencer/Utility/CameraTurns.cs`, `SequenceItem/Platesolving/CenterAndRotate.cs`, `Services/SequencerService.CameraTurn.cs`, `Services/GuiderService.TonightCalibration.cs`, `Contracts/SequenceDtos.cs`, `Contracts/ServerStateDtos.cs`; client `lib/state/turns_by_hand_state.dart`, `lib/state/rig_prompts_state.dart`, `lib/widgets/camera_turn_page.dart`. Tests `CameraTurnTest`, `SequencerCameraTurnTest`, `GuiderFakeIntegrationTest`, `camera_turn_test`, `turns_by_hand_state_test`.
 
 **Related:** #2344, ADR 0021, ADR 0022
 
@@ -3582,7 +3588,7 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 ## 2026-12-27 — Guide darks: a build that the guider still runs, a camera that did not come back, and a guide exposure that the guider does not have (#2321)
 
-**Endpoint(s) or area:** `GET` and `POST /api/v1/equipment/guider/guide-darks*`, `GET /api/v1/equipment/guider/darklibrary*` and the other answers with `CalibrationFilesStatusDto`, `GET /api/v1/equipment/guider/advanced`, `POST /api/v1/equipment/guider/profile/push` the connect of the guider, and the 409 of each start that a guide dark build refuses, `POST /api/v1/sequences/{id}/start` among them. No new route, field or event.
+**Endpoint(s) or area:** `GET` and `POST /api/v1/equipment/guider/guide-darks*`, `GET /api/v1/equipment/guider/darklibrary*` and the other answers with `CalibrationFilesStatusDto`, `GET /api/v1/equipment/guider/advanced`, `POST /api/v1/equipment/guider/profile/push`, the connect of the guider, and the 409 of each start that a guide dark build refuses, `POST /api/v1/sequences/{id}/start` among them. No new route, field or event.
 
 **Decision:**
 - `message_reason` of the guide darks has a new value, `earlier_build`: the guider still takes the darks of a build that Ara no longer knows (Ara started again, or the link dropped). Ara ends such a build itself when the guider has `cancel_dark_build`, and the new one goes on. Only an older guider gives this answer.
@@ -3593,11 +3599,24 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 **Reasoning:** the guider kept its old exposure, and only a log line said so. While the guide camera is away, Ara tries to put its binning back once a minute: a start that fell into such a try was told to stop a build that did not run.
 
-**Compatibility:** an app that does not know `earlier_build` shows `message`. An app that knows `profile.updated` reads the new exposure by itself. An app that does not know `guider.exposure_replaced` shows the English `title` and `message`. An app that does not know `guide_darks_put_back` takes it as `other`, with its general sentence.
+**Compatibility:** an app that does not know `earlier_build` shows `message`. An app that knows `profile.updated` reads the new exposure by itself. An app that does not know `guider.exposure_replaced` shows the English `title` and `message`. An app that does not know `guide_darks_put_back` takes it as `other`, with its general sentence. The Calibration section of Standard in an older app reads no `reason`: there a refused defect map build, or a refused delete of the calibration files, shows only that the last guider request failed.
 
-**Spec ref:** `Services/GuideDarksService.Build.cs` (`EndEarlierBuildAsync`, `PutBackAsync`), `Services/GuiderService.GuideDarks.cs` (`LoadedExposureSeconds`), `Services/GuiderService.ProfilePush.cs` (`OnGuideExposureReplaced`), `OpenAstroAra.Equipment/Equipment/MyGuider/PHD2/PHD2Guider.GuiderEngineConfig.cs` (`SetNearestExposureAsync`); `Contracts/NotificationConditions.cs`; client `lib/state/guider/guide_darks_state.dart`, `lib/widgets/guider/guide_darks_view.dart`, `lib/util/notice_words.dart`. Tests `GuideDarksBuildTest`, `GuideDarksOnGuiderTest`, `GuideExposureOfferedTest`, `notice_words_test`.
+**Spec ref:** `Services/GuideDarksService.Build.cs` (`EndEarlierBuildAsync`, `PutBackAsync`), `Services/GuiderService.GuideDarks.cs` (`LoadedExposureSeconds`), `Services/GuiderService.ProfilePush.cs` (`OnGuideExposureReplaced`), `OpenAstroAra.Equipment/Equipment/MyGuider/PHD2/PHD2Guider.GuiderEngineConfig.cs` (`SetNearestExposureAsync`); `Contracts/NotificationConditions.cs`; client `lib/state/guider/guide_darks_state.dart`, `lib/widgets/guider/guide_darks_view.dart`, `lib/widgets/equipment/guider_calibration_dialog.dart`, `lib/util/notice_words.dart`. Tests `GuideDarksBuildTest`, `GuideDarksOnGuiderTest`, `GuideExposureOfferedTest`, `notice_words_test`.
 
 **Related:** #2321, the 2026-12-26 entry on the one guide dark build, ADR 0016
+## 2026-12-27 — The collimation verdict says which picture it was read from: `focuser_position` (#1134)
+
+**Endpoint(s) or area:** the event `autofocus.collimation_verdict`. No new routes.
+
+**Decision:** the payload gains `focuser_position` (int), the focuser position of the one probe that was measured. `direction_degrees` belongs to that picture. The daemon reads the probes above best focus first, from the furthest inward, and those below only after them. It publishes nothing when the profile's telescope type is `refractor`. When the seeing hides the shift of the shadow but one side of the rings is clearly brighter (coma of a tilted mirror), `offset_percent` and `direction_degrees` come from that brighter side; the size is then a cautious one. It publishes no `good` when any probe of the sweep shows rings that are brighter on one side.
+
+**Reasoning:** a shadow that sits off the axis changes sides when the focuser crosses focus, so a direction without its picture says nothing.
+
+**Compatibility:** additive. An older client ignores the field. A client that finds none leaves the sentence out.
+
+**Spec ref:** `Services/AutofocusSweepService.cs` (`EvaluateCollimationQuietlyAsync`), `Contracts/WsEvents/WsEventCatalog.cs`; client `lib/models/collimation_verdict.dart`, `lib/widgets/focus/collimation_dial.dart`. Tests `CollimationPicturesTest`, `collimation_verdict_test`, `focusing_pane_test`, `simple_focus_panel_test`.
+
+**Related:** #1134, #1139
 
 ---
 

@@ -623,8 +623,8 @@ namespace OpenAstroAra.Test {
         [TestCase(false, false)]
         [TestCase(true, false)]
         [TestCase(true, true)] // calibrating by hand beside a run the user paused
-        [NonParallelizable] // Notifier.Use is process-global
         public async Task A_guide_camera_back_in_the_guiders_own_frames_ends_the_drop_with_no_alert(bool calibrating, bool pausedRun) {
+            using var turn = await NotifierTurn.TakeAsync().ConfigureAwait(false); // Notifier.Use is process-global
             using var rig = new Rig();
             await using var fake = await DroppedWithNoRunAsync(rig, calibrating, pausedRun).ConfigureAwait(false);
             var refused = 0;

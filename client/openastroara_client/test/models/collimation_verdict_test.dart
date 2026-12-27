@@ -73,9 +73,8 @@ void main() {
     );
     expect(
       v.detail(en),
-      contains('18.0 % of the donut diameter toward 4 o\'clock in the image'),
+      'The dark middle of the out-of-focus stars is 18.0 % of the star\'s width off center, toward 4 o\'clock in the picture (1 star).',
     );
-    expect(v.detail(en), contains('from 1 donut star.'));
     expect(collimationHintFor(en, 'sct', v.severity), contains('secondary mirror'));
     expect(
       collimationHintFor(en, 'newtonian', v.severity),
@@ -91,6 +90,13 @@ void main() {
     );
   });
 
+  test('#1134 the focuser position of the measured picture; none from an older daemon', () {
+    CollimationVerdict read(Map<String, dynamic> more) =>
+        CollimationVerdict.fromPayload({'severity': 'slight', 'offset_percent': 8, ...more}, at: at)!;
+    expect(read({'focuser_position': 10400}).focuserPosition, 10400);
+    expect(read({}).focuserPosition, isNull);
+  });
+
   test('the verdict is in Brazilian Portuguese, clock hour and star count agreeing', () {
     final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
     CollimationVerdict verdict(CollimationSeverity s, double degrees, int stars) =>
@@ -100,12 +106,12 @@ void main() {
     expect(verdict(CollimationSeverity.significant, 0, 1).headline(pt), 'Descolimação significativa — colime antes de continuar');
     expect(
       verdict(CollimationSeverity.slight, 300, 1).detail(pt),
-      'Centro da sombra da obstrução deslocado 18,0 % do diâmetro do donut na direção da 1 hora na imagem '
-      '(antes de qualquer espelhamento), medido em 1 estrela em donut.',
+      'O meio escuro das estrelas fora de foco está deslocado 18,0 % da largura da estrela na direção da 1 hora na '
+      'imagem (1 estrela).',
     );
     expect(
       verdict(CollimationSeverity.slight, 30, 9).detail(pt),
-      allOf(contains('na direção das 4 horas'), endsWith('medido em 9 estrelas em donut.')),
+      allOf(contains('na direção das 4 horas'), endsWith('(9 estrelas).')),
     );
     expect(collimationHintFor(pt, 'rc', CollimationSeverity.slight), contains('o espelho secundário está inclinado'));
     expect(collimationHintFor(pt, 'newtonian', CollimationSeverity.slight), startsWith('Em um newtoniano'));

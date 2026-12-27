@@ -614,7 +614,7 @@ void main() {
     await t.pump();
     expect(find.byType(CollimationCard), findsOneWidget);
     expect(find.text('Slight miscollimation detected'), findsOneWidget);
-    expect(find.textContaining('12.0 % of the donut diameter toward 6 o\'clock in the image'), findsOneWidget);
+    expect(find.textContaining('12.0 % of the star\'s width off center, toward 6 o\'clock in the picture'), findsOneWidget);
     expect(find.textContaining('collimation procedure'), findsOneWidget);
     expect(find.byType(CustomPaint), findsWidgets);
 
@@ -630,6 +630,34 @@ void main() {
     await t.pumpWidget(_harness(autofocus: AutofocusLive(run: running, collimation: verdict)));
     await t.pump();
     expect(find.byType(CollimationCard), findsNothing, reason: 'running run → verdict hidden');
+  });
+
+  testWidgets('#1134 the card names the picture the clock position belongs to', (t) async {
+    Future<void> show(CollimationSeverity severity, int? position) async {
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(_harness(
+        autofocus: AutofocusLive(
+          run: _completed,
+          focusedThisSession: true,
+          collimation: CollimationVerdict(
+            severity: severity,
+            offsetPercent: 8,
+            directionDegrees: 0,
+            starsUsed: 9,
+            focuserPosition: position,
+            atUtc: DateTime.utc(2026, 10, 13, 2),
+          ),
+        ),
+      ));
+      await t.pump();
+    }
+
+    await show(CollimationSeverity.slight, 10400);
+    expect(find.textContaining('picture taken at focuser position 10400. On the other side of focus'), findsOneWidget);
+    await show(CollimationSeverity.slight, null);
+    expect(find.textContaining('focuser position'), findsNothing, reason: 'an older daemon does not say');
+    await show(CollimationSeverity.good, 10400);
+    expect(find.textContaining('focuser position'), findsNothing, reason: 'nothing to turn');
   });
 
   testWidgets('#1139 a good verdict reads green with nothing to do', (t) async {
@@ -718,8 +746,8 @@ void main() {
         'Estrelas',
         'R² do ajuste',
         'Leve descolimação detectada',
-        'Centro da sombra da obstrução deslocado 12,0 % do diâmetro do donut na direção das 6 horas na imagem '
-            '(antes de qualquer espelhamento), medido em 14 estrelas em donut.',
+        'O meio escuro das estrelas fora de foco está deslocado 12,0 % da largura da estrela na direção das 6 horas '
+            'na imagem (14 estrelas).',
         'Consulte o procedimento de colimação do seu telescópio.',
         'Posição do focalizador',
         'HFR (px)',

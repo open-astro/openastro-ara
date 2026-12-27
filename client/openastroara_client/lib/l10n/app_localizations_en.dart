@@ -5857,15 +5857,20 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count donut stars',
-      one: '1 donut star',
+      other: '$count stars',
+      one: '1 star',
     );
-    return 'Obstruction-shadow centroid offset $offset % of the donut diameter toward $hour o\'clock in the image (before any mirror flip), from $_temp0.';
+    return 'The dark middle of the out-of-focus stars is $offset % of the star\'s width off center, toward $hour o\'clock in the picture ($_temp0).';
+  }
+
+  @override
+  String collimationPicture(int position) {
+    return 'Measured in the picture taken at focuser position $position. On the other side of focus it can point the other way.';
   }
 
   @override
   String collimationSemantics(String offset, int hour) {
-    return 'Donut with the shadow offset $offset percent toward $hour o\'clock';
+    return 'Out-of-focus star with its dark middle $offset percent off center, toward $hour o\'clock';
   }
 
   @override

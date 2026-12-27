@@ -107,7 +107,10 @@ class _CameraTurnPageState extends ConsumerState<CameraTurnPage> {
       _leave();
     }
     final turn = widget.prompt.turn!;
-    final readout = ref.watch(rotationAssistProvider).status;
+    final readout = ref
+        .watch(rotationAssistProvider)
+        .forAngle(turn.positionAngleDeg)
+        .status;
     // Resume is the next step once the readout says so.
     final right = readout.latest != null && readout.withinTolerance;
     return Scaffold(

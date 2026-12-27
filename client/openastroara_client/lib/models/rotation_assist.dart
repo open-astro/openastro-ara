@@ -140,6 +140,27 @@ class RotationAssistStatus {
 
   static const idle = RotationAssistStatus();
 
+  /// Whether this was measured against [angleDeg].
+  bool measures(double angleDeg) =>
+      (angleDeg - targetPositionAngleDeg).abs() <= 0.05;
+
+  /// The same readout without what it measured: its settings, and whether it
+  /// has the camera.
+  RotationAssistStatus withoutReading() => RotationAssistStatus(
+    active: active,
+    state: busy ? state : RotationAssistStates.idle,
+    targetPositionAngleDeg: targetPositionAngleDeg,
+    toleranceDeg: toleranceDeg,
+    seq: seq,
+    startedUtc: startedUtc,
+    mode: mode,
+    exposureSeconds: exposureSeconds,
+    defaultExposureSeconds: defaultExposureSeconds,
+    binning: binning,
+    autoBinning: autoBinning,
+    maxBinning: maxBinning,
+  );
+
   factory RotationAssistStatus.fromJson(Map<String, dynamic> json) {
     final raw = json['recent'];
     final recent = <RotationAssistSample>[];

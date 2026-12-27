@@ -2613,7 +2613,7 @@ class _Framing extends ConsumerWidget {
     }
     final rotator = ref.watch(rotatorProvider).value?.isConnected ?? false;
     return _FramingRow(
-      byHand: ref.watch(turnsByHandProvider),
+      byHand: ref.watch(turnsByHandProvider) && f.rotationDeg != 0,
       angleDeg: f.rotationDeg,
       offCenter: _offCenter(
         f.raDeg!,
@@ -2645,7 +2645,7 @@ class _EditedFraming extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     return _FramingRow(
-      byHand: ref.watch(turnsByHandProvider),
+      byHand: ref.watch(turnsByHandProvider) && target.angleChosen,
       angleDeg: angle,
       offCenter: _offCenter(
         target.framingRaDeg ?? target.raDeg,
@@ -3030,7 +3030,7 @@ class _QueueList extends ConsumerWidget {
     // #2344 — where the run will ask for the camera to be turned by hand.
     final turns = ref.watch(turnsByHandProvider)
         ? cameraTurnsAt([
-            for (final t in run.targets) t.positionAngleDeg,
+            for (final t in run.targets) t.turnToDeg,
           ]).where(open).toSet()
         : const <int>{};
     // The Calibration block has no rows to edit and stays last.

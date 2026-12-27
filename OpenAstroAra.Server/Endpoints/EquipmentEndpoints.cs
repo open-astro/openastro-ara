@@ -850,7 +850,7 @@ public static partial class EquipmentEndpoints {
                 GuideDarksService darks, CancellationToken ct) => GuiderLiveResultAsync(() => darks.StartAsync(request, ct)))
             .Accepts<GuideDarksBuildRequestDto>(isOptional: true, "application/json")
             .Produces<GuideDarksDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status400BadRequest).ProducesProblem(StatusCodes.Status409Conflict)
-            .WithDescription("Without a body, or for each part left out, the build covers what Ara guides with. A 409 problem carries the `reason` `another-routine-running` (ADR 0022) while a routine uses the guide camera, the guider guides (`routine` `guiding`) a build runs (`routine` `guide_darks`) or Ara puts back what an earlier one changed (`routine` `guide_darks_put_back`), and `guide-binning-unknown` while the guider does not say the guide camera's binning.")
+            .WithDescription("Without a body, or for each part left out, the build covers what Ara guides with. A 409 problem carries the `reason` `another-routine-running` (ADR 0022) while a routine uses the guide camera, the guider guides (`routine` `guiding`), a build runs (`routine` `guide_darks`) or Ara puts back what an earlier one changed (`routine` `guide_darks_put_back`), and `guide-binning-unknown` while the guider does not say the guide camera's binning.")
             .WithName("BuildGuideDarks").WithSummary("Build guide darks: Ara closes a cover it can close, else waits for the cap (continue).");
         guider.MapPost("/guide-darks/continue", (GuideDarksService darks) => GuiderLiveResultAsync(() => Task.FromResult(darks.Continue())))
             .Produces<GuideDarksDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status409Conflict)

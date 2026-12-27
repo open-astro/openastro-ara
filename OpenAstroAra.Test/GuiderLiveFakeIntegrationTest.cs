@@ -305,8 +305,8 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        [NonParallelizable] // Notifier.Use is process-global
         public async Task Refused_live_reads_raise_no_notification() {
+            using var turn = await NotifierTurn.TakeAsync().ConfigureAwait(false); // Notifier.Use is process-global
             var (fake, svc) = await ConnectedAsync(f => {
                 f.OnRpc("get_camera_frame_size", _ => throw new InvalidOperationException("camera not connected (live view)"));
                 f.OnRpc("get_star_centroids", _ => throw new InvalidOperationException("no image available (live view)"));
@@ -522,6 +522,7 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task Guiding_assistant_on_a_guider_without_the_method_reads_disconnected_and_stays_quiet() {
+            using var turn = await NotifierTurn.TakeAsync().ConfigureAwait(false); // Notifier.Use is process-global
             var sink = new RecordingSink();
             var previous = OpenAstroAra.Core.Utility.Notification.Notifier.Current;
             OpenAstroAra.Core.Utility.Notification.Notifier.Use(sink);
@@ -650,8 +651,8 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        [NonParallelizable] // Notifier.Use is process-global
         public async Task A_refused_history_read_raises_no_notification() {
+            using var turn = await NotifierTurn.TakeAsync().ConfigureAwait(false); // Notifier.Use is process-global
             var (fake, svc) = await ConnectedAsync(f =>
                 f.OnRpc("get_guide_history", _ => throw new InvalidOperationException("graph data not available (history)"))).ConfigureAwait(false);
             await using var _ = fake;
@@ -671,8 +672,8 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        [NonParallelizable] // Notifier.Use is process-global
         public async Task An_unreadable_guide_camera_pixel_size_raises_no_notification() {
+            using var turn = await NotifierTurn.TakeAsync().ConfigureAwait(false); // Notifier.Use is process-global
             // The rig, 2026-12-24: AlpacaBridge was updated and restarted, which closed the guide camera. Each
             // connect to the guider then asked for its pixel size and posted a critical "Equipment error".
             var (fake, svc) = await ConnectedAsync(f => f.OnRpc("get_alpaca_camera_pixelsize",
@@ -692,8 +693,8 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        [NonParallelizable] // Notifier.Use is process-global
         public async Task A_refused_calibration_read_raises_no_notification() {
+            using var turn = await NotifierTurn.TakeAsync().ConfigureAwait(false); // Notifier.Use is process-global
             var (fake, svc) = await ConnectedAsync(f =>
                 f.OnRpc("get_calibration_data", _ => throw new InvalidOperationException("mount not defined (calibration view)"))).ConfigureAwait(false);
             await using var _ = fake;

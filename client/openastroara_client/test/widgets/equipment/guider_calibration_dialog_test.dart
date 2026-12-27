@@ -500,6 +500,17 @@ void main() {
       expect(msg, contains('already running'));
     });
 
+    test('a request refused during a put-back of the guide camera says so, in both languages', () {
+      final pt = l10nFor(const Locale('pt', 'BR'));
+      const body = '{"title":"Another routine is running","status":409,'
+          '"detail":"The defect map can\'t be built","reason":"another-routine-running",'
+          '"routine":"guide_darks_put_back"}';
+      expect(describeCalibrationActionError(en, problem409(body)),
+          "Ara is putting the guide camera's settings back. Try again in a moment.");
+      expect(describeCalibrationActionError(pt, problem409(body)),
+          'O Ara está restaurando as configurações da câmera de guiagem. Tente de novo em instantes.');
+    });
+
     test('still handles an already-decoded Map body', () {
       final msg = describeCalibrationActionError(
           en, problem409({'type': kGuiderNotConnectedProblemType}));

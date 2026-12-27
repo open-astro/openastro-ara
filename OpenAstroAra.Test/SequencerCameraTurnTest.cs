@@ -146,6 +146,41 @@ namespace OpenAstroAra.Test {
                 "M 31: the camera is 32.4° off the angle in the plan. Turn it by hand, then press Resume.")));
         }
 
+        [TestCase(false)]
+        [TestCase(true)] // and a readout that cannot be asked keeps the question
+        public async Task An_earlier_readout_is_forgotten_when_the_run_asks(bool stuck) {
+            using var rig = new Rig();
+            var forget = rig.Readout.Setup(r => r.Forget());
+            if (stuck) {
+                forget.Throws(new InvalidOperationException("stuck"));
+            }
+
+            Assert.That(await rig.UntilAsked(), Is.Not.Null);
+            for (var i = 0; i < 100 && rig.Paused.IsEmpty; i++) {
+                await Task.Delay(10);
+            }
+
+            Assert.That(rig.Paused, Is.Not.Empty);
+            rig.Readout.Verify(r => r.Forget(), Times.Once);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task The_guider_can_ask_whether_a_run_waits_for_the_camera(bool resumed) {
+            using var rig = new Rig();
+            Assert.That(rig.Service.WaitsForTheCamera, Is.False);
+            await rig.UntilAsked();
+            Assert.That(rig.Service.WaitsForTheCamera, Is.True);
+            await rig.Service.PauseAsync(rig.Plan, null, CancellationToken.None);
+            Assert.That(rig.Service.WaitsForTheCamera, Is.True, "a pause on top of the question");
+
+            rig.CameraAngle = 35;
+            await (resumed ? rig.Resume() : rig.Service.StopAsync(rig.Plan, null, CancellationToken.None));
+
+            await rig.Until(resumed ? SequenceRunState.Completed : SequenceRunState.Stopped);
+            Assert.That(rig.Service.WaitsForTheCamera, Is.False);
+        }
+
         [Test]
         public async Task Keeping_the_cameras_angle_goes_on_and_is_not_asked_again() {
             using var rig = new Rig();

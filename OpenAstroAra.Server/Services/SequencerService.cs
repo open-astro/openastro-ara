@@ -651,9 +651,13 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 _unattendedShutdown?.NotifyUserActivity("sequencer.resume");
             }
         }
+        var turn = run.CameraTurn is not null ? run.Gate.CameraTurns.Pending : null;
+        if (turn is not null) {
+            ForgetTheLastRotationReadout(id);
+        }
         _ = EmitAsync(WsEventCatalog.SequencePaused, id, run);
         WriteCheckpointIfOwner(run, id);
-        if (run.CameraTurn is not null && run.Gate.CameraTurns.Pending is { } turn) {
+        if (turn is not null) {
             _ = NotifyQuietlyAsync("Turn the camera", turn.Text + ".", condition: NotificationConditions.CameraTurn);
         }
     }
