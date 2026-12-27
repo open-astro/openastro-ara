@@ -77,6 +77,8 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
     // Single-flight: reactions and resumes run on background tasks; a poll tick
     // never starts a second one while the first is still executing.
     private bool _reacting;
+    // What the sources said last, a poll without a reading left out: the reaction asks for it when it ends.
+    private bool _lastReadSafe;
     [SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
         Justification = "Owned by the auto-resume countdown task, which disposes its local reference in a finally after nulling this field; disposing here would race that owner (the UnattendedShutdownService._ladderCts pattern).")]
     private CancellationTokenSource? _resumeCountdown;
@@ -267,7 +269,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             // monitor AND weather to read safe, which is the conservative side).
             bool? nowSafe = _monitorSaid == false || weatherSafe == false ? false : monitorSafe ?? weatherSafe;
             await TellOfSilenceAsync(silent, monitorSafe, weatherSafe, nowSafe,
-                nothingElseIsUnsafe: breaches.Count == 0 && monitorSafe != false && ParseAction(tickPolicy?.OnUnsafe) != UnsafeAction.Ignore).ConfigureAwait(false);
+                nothingElseIsUnsafe: breaches.Count == 0 && monitorSafe != false, ParseAction(tickPolicy?.OnUnsafe)).ConfigureAwait(false);
 
             // #1901 — only "Pause + park + close dome" knows a dome.
             var dome = nowSafe == false && ParseAction(tickPolicy?.OnUnsafe) is UnsafeAction.PauseAndPark ? ReadDome() : DomeReads.None;
@@ -287,6 +289,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 if (transition == Transition.BecameSafe && _reacting) {
                     transition = Transition.None; // the reaction in hand ends first, and turns to it then
                 }
+                _lastReadSafe = nowSafe ?? _lastReadSafe;
                 _lastSafe = nowSafe;
                 if (nowSafe is null && TheirWordCountsLocked()) {
                     theirWord = [.. _pausedRunIds];
@@ -334,9 +337,10 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                         lock (_lock) {
                             _reacting = false;
                             safeMeanwhile = _lastSafe == true;
-                            if (safeMeanwhile) {
-                                _unsafeReactionLatched = false; // the next bad weather gets its reaction
-                            } else {
+                            if (_lastReadSafe) {
+                                _unsafeReactionLatched = false; // the next bad weather gets its reaction, also if the source is lost since
+                            }
+                            if (!safeMeanwhile) {
                                 closeTheDome?.Invoke(); // beside the reaction, and its words come after the reaction's
                             }
                         }
@@ -421,7 +425,8 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             IReadOnlyCollection<Guid> ids = await PauseActiveRunsAsync().ConfigureAwait(false);
             pausedRuns = ids.Count;
             ids = behindDome ? await MarkBehindTheDomeAsync(ids).ConfigureAwait(false)
-                : [.. ids.Union(await StillPausedForTheWeatherAsync(_leftToThePerson).ConfigureAwait(false))];
+                : _leftToThePerson is { Count: > 0 } left ? [.. ids.Union(left.Intersect(await MarkBehindTheDomeAsync([]).ConfigureAwait(false)))]
+                : ids;
             waitingRuns = ids.Count;
             lock (_lock) {
                 // UNION, never clear: on a second unsafe reaction (unsafe → safe,
@@ -667,12 +672,18 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
         } catch (Exception ex) {
             LogResumeFailed(ex);
         } finally {
+            bool safeSince;
             lock (_lock) {
                 if (ReferenceEquals(_resumeCountdown, cts)) {
                     _resumeCountdown = null;
                 }
+                // A missing reading ended this resume, and the next one was safe while the mount still went back to its park.
+                safeSince = cts.IsCancellationRequested && !_disposed && !_reacting && _lastSafe == true && _pausedRunIds.Count > 0;
             }
             cts.Dispose();
+            if (safeSince) {
+                await OnBecameSafeAsync().ConfigureAwait(false);
+            }
         }
     }
 

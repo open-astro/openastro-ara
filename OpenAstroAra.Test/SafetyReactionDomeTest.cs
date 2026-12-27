@@ -373,6 +373,23 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Notices.Single().Message, Does.Not.Contain("dome"));
         }
 
+        [TestCase("park_only")]
+        [TestCase("abort_and_park")]
+        public async Task With_the_other_policies_no_plan_waits_so_a_lost_source_brings_no_notice(string policy) {
+            rig.OnUnsafe = policy;
+            await rig.WeatherAsync(safe: false);
+            rig.MonitorLost = true;
+            for (var i = 0; i < 5; i++) {
+                await rig.WeatherAsync(safe: null);
+            }
+            rig.MonitorLost = false;
+            await rig.WeatherAsync(safe: null);
+            Assert.That(rig.Notices, Has.Count.EqualTo(1), "the first alert alone");
+
+            await rig.WeatherAsync(safe: false);
+            Assert.That(rig.Notices, Has.Count.EqualTo(2), "the next bad weather is heard");
+        }
+
         [TestCase("no dome")]
         [TestCase("disconnected by the person")]
         [TestCase("no shutter")]
@@ -521,6 +538,41 @@ namespace OpenAstroAra.Test {
             await rig.ToldAsync(withDome ? SafetyReactionService.OpenTheDomeTitle : Resumed);
         }
 
+        // The missed poll ends the resume in the middle of its unpark; the safe one comes while the mount still parks again.
+        [Test]
+        public async Task A_safe_reading_while_a_stopped_resume_still_parks_the_mount_starts_the_resume_again() {
+            rig.DomeConnected = false;
+            var parked = new TaskCompletionSource();
+            rig.OnUnpark = () => rig.MountParked = true; // it takes its time
+            await rig.WeatherAsync(safe: false);
+            await rig.WeatherAsync(safe: true);
+            await DomeRigForSafety.UntilAsync(() => rig.Commands.Contains("unpark"), "the unpark");
+            rig.ParkAnswers = () => parked.Task;
+            rig.MonitorLost = true;
+            await rig.WeatherAsync(safe: null);
+            await DomeRigForSafety.UntilAsync(() => rig.Commands.Count(c => c == "park") == 2, "the second park");
+            await rig.WeatherAsync(safe: true);
+            rig.OnUnpark = () => { };
+            parked.SetResult();
+
+            await rig.ToldAsync(Resumed);
+        }
+
+        [Test]
+        public async Task A_monitor_that_is_lost_after_it_read_safe_during_the_reaction_is_not_taken_away() {
+            rig.DomeConnected = false;
+            var theMountAnswers = await rig.UnsafeWithASlowParkAsync();
+            await rig.WeatherAsync(safe: true);
+            rig.MonitorLost = true;
+            await rig.WeatherAsync(safe: null);
+            await theMountAnswers();
+            await rig.WeatherAsync(safe: null);
+            Assert.That(rig.Titles, Does.Not.Contain(SafetyReactionService.NothingWatchesTitle), "nobody disconnected it");
+
+            await rig.WeatherAsync(safe: true);
+            await rig.ToldAsync(Resumed);
+        }
+
         [Test]
         public async Task A_shower_while_a_shutter_still_closes_does_not_lose_the_automatic_resume() {
             var motor = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -621,6 +673,7 @@ namespace OpenAstroAra.Test {
             await rig.StationAsync(Reads(95));
             await rig.StationAsync(Reads(null, EquipmentConnectionState.Disconnected));
             await rig.ToldAsync(SafetyReactionService.NothingWatchesTitle);
+            rig.Sequencer.Setup(s => s.MarkPausedBehindDomeAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => [rig.Run]);
             rig.Sequencer.Setup(s => s.PauseActiveRunsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => []); // it is paused already
 
             await rig.StationAsync(Reads(95));

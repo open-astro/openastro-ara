@@ -281,6 +281,28 @@ namespace OpenAstroAra.Test {
             Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)));
         }
 
+        // The person resumed the plan that was left to them, and a full disk pauses it: the next weather does not own that pause.
+        [Test]
+        public async Task A_plan_the_person_took_on_and_something_else_paused_is_not_resumed_after_the_next_bad_weather() {
+            await StartAsync(withDome: false);
+            await rig.WeatherAsync(safe: false);
+            await DomeRigForSafety.UntilAsync(() => ((ITelescopeMediator)gear.Mount.Service).GetInfo().AtPark, "the mount to read parked");
+            await PausedAsync();
+            await rig.WeatherAsync(safe: null);
+            await rig.ToldAsync(SafetyReactionService.NothingWatchesTitle);
+            await ResumeAsync();
+            await DomeRigForSafety.UntilAsync(() => Volatile.Read(ref centred) == 1, "the plan to go on");
+
+            await sequencer.PauseActiveRunsAsync(CancellationToken.None);
+            await PausedAsync();
+            await rig.WeatherAsync(safe: false);
+            await rig.WeatherAsync(safe: true);
+            await DomeRigForSafety.AWhileAsync();
+
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 1)), "the person's Resume alone moved the mount");
+            Assert.That(await StateAsync(), Is.EqualTo(SequenceRunState.Paused));
+        }
+
         private static ObservingConditionsDto Humidity(double? percent, EquipmentConnectionState state = EquipmentConnectionState.Connected) =>
             new("ws", "Station", state, 12, percent, 1, null, null, 2, 3, null, null, false, string.Empty);
 

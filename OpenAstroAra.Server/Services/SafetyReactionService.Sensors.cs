@@ -49,7 +49,7 @@ public sealed partial class SafetyReactionService {
 
     private async Task OnTheirWordAsync(IReadOnlyCollection<Guid> ids, UnsafeAction action) {
         await PublishAsync(WsEventCatalog.SafetySafe, new JsonObject()).ConfigureAwait(false); // it ends the alarm in the apps
-        if (action is not UnsafeAction.Ignore) {
+        if (action is UnsafeAction.PauseAndPark || ids.Count > 0) { // no plan waits after another action
             await WaitForThePersonAsync(ids, DomeInTheWayOfAutoResume(), nothingWatches: true).ConfigureAwait(false);
         }
     }
@@ -85,9 +85,12 @@ public sealed partial class SafetyReactionService {
     }
 
     // Told once for each source the person has to disconnect to go on.
-    private async Task TellOfSilenceAsync(List<string> silent, bool? monitorSafe, bool? weatherSafe, bool? nowSafe, bool nothingElseIsUnsafe) {
+    private async Task TellOfSilenceAsync(List<string> silent, bool? monitorSafe, bool? weatherSafe, bool? nowSafe, bool nothingElseIsUnsafe, UnsafeAction action) {
         bool planWaits; // it was safe already, and the automatic resume waits for a source that is lost
-        lock (_lock) { planWaits = nowSafe is null && !_unsafeReactionLatched && _pausedRunIds.Count > 0; }
+        lock (_lock) {
+            planWaits = nowSafe is null && !_unsafeReactionLatched && _pausedRunIds.Count > 0;
+            nothingElseIsUnsafe &= action is UnsafeAction.PauseAndPark || _pausedRunIds.Count > 0; // no plan waits after another action
+        }
         List<string> names = [.. silent];
         if (planWaits && _stationSaid is not null && weatherSafe is null) {
             names.Add("weather station");
