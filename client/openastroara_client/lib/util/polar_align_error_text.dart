@@ -47,6 +47,12 @@ String? _guardText(AppLocalizations l, String? reason) => switch (reason) {
   'aligner_did_not_stop' => l.polarAlignerStopNotConfirmed,
   // The mount refused, or did not finish, going Home after Done.
   'home_failed' => l.polarAlignErrorHomeFailed,
+  // The mount took Find Home and stood still.
+  'home_stalled' => l.polarAlignErrorHomeStalled,
+  // What the photo after a turn showed the mount did instead.
+  'turn_wrong_way' => l.polarAlignErrorTurnWrongWay,
+  'turn_not_as_told' => l.polarAlignErrorTurnNotAsTold,
+  'turn_off_axis' => l.polarAlignErrorTurnOffAxis,
   _ => null,
 };
 

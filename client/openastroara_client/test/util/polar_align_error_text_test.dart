@@ -151,6 +151,19 @@ void main() {
     );
   });
 
+  test('a mount that did not turn as told, or stood still on its way Home, has a sentence of its own in en and pt-BR', () {
+    const starts = {
+      'home_stalled': ('The mount stood still on its way Home', 'A montagem ficou parada a caminho de Home'),
+      'turn_wrong_way': ('The mount turned the other way', 'A montagem girou para o lado contrário'),
+      'turn_not_as_told': ('The mount did not turn as far as Ara told it', 'A montagem não girou tanto quanto o Ara pediu'),
+      'turn_off_axis': ("The scope did not turn on the mount's RA axis alone", 'O telescópio não girou só no eixo RA'),
+    };
+    for (final MapEntry(key: reason, value: (inEnglish, inPortuguese)) in starts.entries) {
+      expect(polarAlignErrorText(en, failed(reason)), allOf(startsWith(inEnglish), contains('start again')), reason: reason);
+      expect(polarAlignErrorText(pt, failed(reason)), allOf(startsWith(inPortuguese), endsWith('.')), reason: '$reason pt-BR');
+    }
+  });
+
   test('a guard reason keeps the cut-power warnings the daemon sent, in both languages', () {
     for (final l in [en, pt]) {
       expect(

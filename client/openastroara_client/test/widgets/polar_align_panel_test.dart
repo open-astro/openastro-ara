@@ -741,6 +741,19 @@ void main() {
       expect(find.byKey(const Key('polar-preflight')), findsNothing);
     });
 
+    testWidgets('a mount that turned the other way is said in the app words, with Start to go again (Standard)', (tester) async {
+      await tester.pumpWidget(_harness(_FakePolarAlignClient(), const PolarAlignLive(
+        phase: PolarAlignStates.failed, stage: PolarAlignStages.align,
+        errorReason: 'turn_wrong_way', errorMessage: 'The mount turned 10° the other way',
+      )));
+      await _expand(tester);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('polar-align-ready-note'))).data,
+        startsWith('The mount turned the other way than Ara told it, so Ara stopped.'),
+      );
+      expect(find.byKey(const Key('polar-align-start')), findsOneWidget);
+    });
+
     testWidgets('a noisy measurement says so under the live readout and under the verdict (#2082)', (tester) async {
       tester.view.physicalSize = const Size(1400, 1000);
       tester.view.devicePixelRatio = 1;

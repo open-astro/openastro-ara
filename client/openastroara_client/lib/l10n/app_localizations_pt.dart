@@ -10212,6 +10212,22 @@ class AppLocalizationsPt extends AppLocalizations {
       'The mount did not go Home. Check the mount, send it Home, then start again.';
 
   @override
+  String get polarAlignErrorHomeStalled =>
+      'The mount stood still on its way Home, so Ara stopped it. Check its power and that nothing blocks it. Send it Home, then start again.';
+
+  @override
+  String get polarAlignErrorTurnWrongWay =>
+      'The mount turned the other way than Ara told it, so Ara stopped. Look where the scope points and point it back at open sky. Then start again: Ara now knows which way this mount turns.';
+
+  @override
+  String get polarAlignErrorTurnNotAsTold =>
+      'The mount did not turn as far as Ara told it, or much too far, so Ara stopped. Check that the clutches are tight and nothing blocks the mount. Then start again.';
+
+  @override
+  String get polarAlignErrorTurnOffAxis =>
+      'The scope did not turn on the mount\'s RA axis alone, so Ara stopped. Check the Dec clutch and that the camera sits tight. Then start again.';
+
+  @override
   String liveFlipImagingStops(String time) {
     return 'Imaging stops for the flip in $time';
   }
@@ -23940,6 +23956,22 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get polarAlignErrorHomeFailed =>
       'A montagem não foi para Home. Verifique a montagem, envie-a para Home e comece de novo.';
+
+  @override
+  String get polarAlignErrorHomeStalled =>
+      'A montagem ficou parada a caminho de Home, então o Ara a parou. Verifique a alimentação e se nada a bloqueia. Envie-a para Home e comece de novo.';
+
+  @override
+  String get polarAlignErrorTurnWrongWay =>
+      'A montagem girou para o lado contrário ao que o Ara pediu, então o Ara parou. Veja para onde o telescópio aponta e aponte-o de volta para o céu aberto. Depois comece de novo: o Ara agora sabe para que lado esta montagem gira.';
+
+  @override
+  String get polarAlignErrorTurnNotAsTold =>
+      'A montagem não girou tanto quanto o Ara pediu, ou girou demais, então o Ara parou. Verifique se as embreagens estão firmes e se nada bloqueia a montagem. Depois comece de novo.';
+
+  @override
+  String get polarAlignErrorTurnOffAxis =>
+      'O telescópio não girou só no eixo RA da montagem, então o Ara parou. Verifique a embreagem de Dec e se a câmera está firme. Depois comece de novo.';
 
   @override
   String liveFlipImagingStops(String time) {
