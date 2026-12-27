@@ -56,7 +56,7 @@ bool _single(PolarAlignSettings s) => s.loopMode == PolarAlignLoopModes.single;
 /// the profile's copy is not in from the rig (ADR 0015). Pure — unit-tested.
 String simplePolarSummary(PolarAlignSettings? s, AppLocalizations l10n) {
   if (s == null) return '';
-  return '${formatExposure(_exposure(s))}\n'
+  return '${formatExposure(l10n, _exposure(s))}\n'
       '${_single(s) ? l10n.polarSingle : l10n.polarLoop}';
 }
 
@@ -567,7 +567,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         label: l10n.polarExposure,
         value: _exposure(settings),
         options: exposurePresets(minSec: 0, maxSec: 60),
-        format: formatExposure,
+        format: (d) => formatExposure(l10n, d),
         onSelected: (d) => _save(
           (s) => s.copyWith(exposureSeconds: d.inMilliseconds / 1000),
         ),

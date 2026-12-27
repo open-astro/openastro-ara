@@ -4264,7 +4264,7 @@ class _GuidingBar extends ConsumerWidget {
                 Text(
                   guiding
                       ? context.l10n.shellGuidingRms(
-                          GuidingStrip.fmt(status?.rmsTotalArcsec, '″'),
+                          context.l10n.decimalSign(GuidingStrip.fmt(status?.rmsTotalArcsec, '″')),
                         )
                       : GuidingStrip.stateLabel(context.l10n, status),
                   style: AraText.caption,

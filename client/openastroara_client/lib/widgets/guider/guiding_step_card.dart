@@ -843,16 +843,16 @@ class _GuideGraph extends ConsumerWidget {
           runSpacing: AraSpace.s4,
           children: [
             Text(
-              l10n.shellGuidingRms(GuidingStrip.fmt(s.rmsTotal, u)),
+              l10n.shellGuidingRms(l10n.decimalSign(GuidingStrip.fmt(s.rmsTotal, u))),
               key: const Key('guiding-step-rms'),
               style: AraText.caption.copyWith(color: AraColors.textPrimary),
             ),
             Text(
-              '— ${l10n.shellRa} ${GuidingStrip.fmt(s.rmsRa, u)}',
+              '— ${l10n.shellRa} ${l10n.decimalSign(GuidingStrip.fmt(s.rmsRa, u))}',
               style: AraText.caption.copyWith(color: AraColors.accentInfo),
             ),
             Text(
-              '— ${l10n.shellDec} ${GuidingStrip.fmt(s.rmsDec, u)}',
+              '— ${l10n.shellDec} ${l10n.decimalSign(GuidingStrip.fmt(s.rmsDec, u))}',
               style: AraText.caption.copyWith(color: AraColors.errorText),
             ),
           ],

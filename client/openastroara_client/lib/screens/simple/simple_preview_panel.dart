@@ -209,7 +209,7 @@ String simpleSettingsSummary(BuildContext context, WidgetRef ref) {
     return '${context.l10n.focusScopeGuide}\n$exposure · ${phd2?.guideCameraGain ?? '—'}';
   }
   final p = ref.watch(exposureControllerProvider);
-  return '${formatExposure(p.exposure)} · ${p.gain}';
+  return '${formatExposure(context.l10n, p.exposure)} · ${p.gain}';
 }
 
 /// "3 h 12 min", "5 min", "2 d 4 h": uptime as Simple Mode writes time.
@@ -339,7 +339,7 @@ class SimpleInfoPanel extends ConsumerWidget {
       (l10n.previewStars, analysed?.stars?.toString() ?? '—'),
       (
         l10n.previewExposure,
-        '${formatExposure(params.exposure)} · ${params.filterSlot}',
+        '${formatExposure(l10n, params.exposure)} · ${params.filterSlot}',
       ),
       (l10n.previewClipped, clipped),
       (l10n.deviceGain, analysed?.gain?.toString() ?? '—'),
@@ -377,6 +377,7 @@ class _GuideInfoTiles extends ConsumerWidget {
           l10n.previewExposure,
           status.active
               ? formatExposure(
+                  l10n,
                   Duration(milliseconds: (status.exposureSec * 1000).round()),
                 )
               : simpleGuiderExposureText(l10n, guiderMs),
@@ -544,7 +545,7 @@ class _SimpleSettingsPopoverState extends ConsumerState<SimpleSettingsPopover> {
           minSec: caps?.minExposureSec ?? 0,
           maxSec: caps?.maxExposureSec ?? 0,
         ),
-        format: formatExposure,
+        format: (d) => formatExposure(context.l10n, d),
         onSelected: ctrl.setExposure,
       ),
     );
@@ -1015,11 +1016,11 @@ class SimpleShutter extends ConsumerWidget {
 }
 
 /// "5 s", "0.5 s", "2 min" — how the exposure reads on its tile and list.
-String formatExposure(Duration d) {
+String formatExposure(AppLocalizations l10n, Duration d) {
   final ms = d.inMilliseconds;
   if (ms >= 60000 && ms % 60000 == 0) return '${ms ~/ 60000} min';
   if (ms % 1000 == 0) return '${ms ~/ 1000} s';
-  return '${(ms / 1000).toString()} s';
+  return '${l10n.decimalSign('${ms / 1000}')} s';
 }
 
 const _kExposurePresetsMs = [

@@ -107,6 +107,7 @@ import '../../widgets/adaptive_controls.dart';
 /// "Ha/OIII 300 s"); null when every row already matches. A row with nothing to
 /// suggest is left out. Pure — unit-tested.
 String? simpleRunSuggestion(
+  AppLocalizations l10n,
   List<FilterPlanStep> steps,
   List<double?> suggested,
 ) {
@@ -118,7 +119,7 @@ String? simpleRunSuggestion(
   }
   if (byLength.isEmpty) return null;
   String len(double s) =>
-      formatExposure(Duration(milliseconds: (s * 1000).round()));
+      formatExposure(l10n, Duration(milliseconds: (s * 1000).round()));
   return byLength.entries
       .map((e) {
         final names = e.value.where((n) => n.isNotEmpty).toList();
@@ -323,8 +324,9 @@ int _current(List<FilterPlanStep> steps, List<int> done) {
   return steps.length - 1;
 }
 
-String _sub(FilterPlanStep s) {
+String _sub(AppLocalizations l10n, FilterPlanStep s) {
   final len = formatExposure(
+    l10n,
     Duration(milliseconds: (s.exposureSeconds * 1000).round()),
   );
   return s.filterName.isEmpty ? len : '${s.filterName} · $len';
@@ -438,7 +440,7 @@ class _SimpleRunTrackerState extends ConsumerState<SimpleRunTracker> {
         name: t.tag ?? t.name,
         label: t.name,
         frames: '$got / $total',
-        sub: t.steps.isEmpty ? null : _sub(t.steps[_current(t.steps, done)]),
+        sub: t.steps.isEmpty ? null : _sub(context.l10n, t.steps[_current(t.steps, done)]),
         last: last,
         paused: inHand && phase == SimpleRunPhase.paused,
         failed: fell,
@@ -1273,7 +1275,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
     ];
     Color noteColor(SubLengthNote note) =>
         note.fit == null ? AraColors.textSecondary : AraColors.accentBusy;
-    final hint = simpleRunSuggestion(steps, suggested);
+    final hint = simpleRunSuggestion(context.l10n, steps, suggested);
     Duration dur(double s) => Duration(milliseconds: (s * 1000).round());
     // Below the horizon it can be queued, not started; while imaging the
     // sheet only adds (the shutter has the run).
@@ -1569,8 +1571,8 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                     if (suggested[i] case final s?) dur(s),
                   }.toList()..sort(),
                   format: (d) => suggested[i] != null && d == dur(suggested[i]!)
-                      ? context.l10n.planExposureSuggested(formatExposure(d))
-                      : formatExposure(d),
+                      ? context.l10n.planExposureSuggested(formatExposure(context.l10n, d))
+                      : formatExposure(context.l10n, d),
                   onSelected: (d) =>
                       plan.setExposure(i, d.inMilliseconds / 1000),
                 );
@@ -3383,7 +3385,7 @@ class _NightDone extends ConsumerWidget {
                 ),
               ),
               Text(
-                '${done(t, r)} × ${formatExposure(Duration(milliseconds: (run.targets[t].steps[r].exposureSeconds * 1000).round()))}',
+                '${done(t, r)} × ${formatExposure(context.l10n, Duration(milliseconds: (run.targets[t].steps[r].exposureSeconds * 1000).round()))}',
                 style: kSimpleText,
               ),
             ],

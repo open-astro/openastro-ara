@@ -22,6 +22,7 @@ import 'package:openastroara/widgets/stats/guide_stats_charts.dart';
 const _files = [
   'lib/screens/simple',
   'lib/screens/stats',
+  'lib/screens/tabs/imaging_tab.dart',
   'lib/widgets/guider',
   'lib/widgets/equipment',
   'lib/widgets/focus',
@@ -41,6 +42,8 @@ void main() {
   test('no figure in Simple is written with a fixed decimal point (#1751)', () {
     // Zero decimals have no point. `l10n-ok` marks one nobody reads: a value the code reads back, or one for the rig.
     final figure = RegExp(r'\.toStringAs(Fixed|Precision)\((?!\s*0\s*\))');
+    // The guiding strip writes its figures with a point, for both looks.
+    final guiding = RegExp(r'(?<!decimalSign\()GuidingStrip\.fmt\(');
     final fixed = [
       for (final path in _files)
         for (final file in FileSystemEntity.isDirectorySync(path)
@@ -48,7 +51,8 @@ void main() {
             : [File(path)])
           if (file.path.endsWith('.dart'))
             for (final (i, line) in file.readAsLinesSync().indexed)
-              if (figure.hasMatch(line) && !line.contains('l10n-ok')) '${file.path}:${i + 1} ${line.trim()}',
+              if ((figure.hasMatch(line) || guiding.hasMatch(line)) && !line.contains('l10n-ok'))
+                '${file.path}:${i + 1} ${line.trim()}',
     ];
     expect(fixed, isEmpty, reason: 'Show a figure with l10n.decimal(value, digits).');
   });
@@ -62,6 +66,7 @@ void main() {
       simpleMemory(l, 1610612736),
       simpleFree(l, 5583457485),
       sideSecondsText(l, 0.5),
+      formatExposure(l, const Duration(milliseconds: 500)),
       formatNumber(l, 31.2),
       formatDuration(l, const Duration(milliseconds: 500)),
       formatBytes(l, 1610612736),

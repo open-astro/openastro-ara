@@ -68,7 +68,7 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
       children: [
         Expanded(child: Text(l10n.shellGuiding, style: kSimpleHeading)),
         Text(
-          l10n.shellGuidingRms(GuidingStrip.fmt(s.rmsTotal, u)),
+          l10n.shellGuidingRms(l10n.decimalSign(GuidingStrip.fmt(s.rmsTotal, u))),
           style: kSimpleText.copyWith(color: AraColors.textSecondary),
         ),
         const SizedBox(width: AraSpace.s12),
@@ -93,10 +93,10 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
       ],
     );
     final figures = [
-      (l10n.guideGraphRmsRa, GuidingStrip.fmt(s.rmsRa, u)),
-      (l10n.guideGraphRmsDec, GuidingStrip.fmt(s.rmsDec, u)),
-      (l10n.guideGraphPeakRa, GuidingStrip.fmt(s.peakRa, u)),
-      (l10n.guideGraphPeakDec, GuidingStrip.fmt(s.peakDec, u)),
+      (l10n.guideGraphRmsRa, l10n.decimalSign(GuidingStrip.fmt(s.rmsRa, u))),
+      (l10n.guideGraphRmsDec, l10n.decimalSign(GuidingStrip.fmt(s.rmsDec, u))),
+      (l10n.guideGraphPeakRa, l10n.decimalSign(GuidingStrip.fmt(s.peakRa, u))),
+      (l10n.guideGraphPeakDec, l10n.decimalSign(GuidingStrip.fmt(s.peakDec, u))),
     ];
     Widget figure((String, String) f) => Row(
       children: [
@@ -220,17 +220,17 @@ class SimpleGuideGraphPanel extends ConsumerWidget {
                   rows: [
                     RoutineNumbers([
                       (
-                        GuidingStrip.fmt(s.rmsTotal, u),
+                        l10n.decimalSign(GuidingStrip.fmt(s.rmsTotal, u)),
                         l10n.deviceRms,
                         null,
                       ),
                       (
-                        GuidingStrip.fmt(s.rmsRa, u),
+                        l10n.decimalSign(GuidingStrip.fmt(s.rmsRa, u)),
                         l10n.guideAxisRa,
                         AraColors.accentInfo,
                       ),
                       (
-                        GuidingStrip.fmt(s.rmsDec, u),
+                        l10n.decimalSign(GuidingStrip.fmt(s.rmsDec, u)),
                         l10n.guideAxisDec,
                         AraColors.errorText,
                       ),

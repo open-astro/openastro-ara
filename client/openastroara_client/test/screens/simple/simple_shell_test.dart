@@ -1414,7 +1414,7 @@ Rect _lineOf(WidgetTester tester, Finder f) =>
 /// What the settings chip should read for the current exposure parameters.
 String _summary(ProviderContainer c) {
   final p = c.read(exposureControllerProvider);
-  return '${formatExposure(p.exposure)} · ${p.gain}';
+  return '${formatExposure(_en, p.exposure)} · ${p.gain}';
 }
 
 

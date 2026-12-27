@@ -1398,7 +1398,7 @@ String simpleGuiderExposureText(AppLocalizations l10n, int? ms) => ms == null
     ? '—'
     : ms <= 0
     ? l10n.guideExposureOwn
-    : formatExposure(Duration(milliseconds: ms));
+    : formatExposure(l10n, Duration(milliseconds: ms));
 
 /// Where Simple's guiding numbers went: one plain line, and a link to
 /// Standard's guider settings page for an expert (ADR 0027: in Simple a rare
