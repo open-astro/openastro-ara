@@ -154,7 +154,7 @@ public sealed class GuideDarksRig : IGuideDarksRig {
         return (pixels, width, height, _decoder.IsEightBit(localPath));
     }
 
-    public IDisposable ClaimBuild() => _guider.ClaimDarkBuild();
+    public IDisposable ClaimBuild(bool puttingBack = false) => _guider.ClaimDarkBuild(puttingBack);
 
     public Task<bool> CanCancelBuildAsync(CancellationToken ct) => _guider.CanCancelDarkBuildAsync(ct);
 

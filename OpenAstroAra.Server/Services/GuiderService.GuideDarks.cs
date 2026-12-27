@@ -170,26 +170,35 @@ public sealed partial class GuiderService {
         }
     }
 
-    private const string DarkBuildOp = "guider.dark_library.build";
+    private const string DarkBuildOp = "guider.dark_library.build", DarksPutBackOp = "guider.dark_library.put_back";
 
-    /// <summary>A dark library build has the guide camera (<see cref="GuideDarksService"/>), between its calls too.</summary>
+    /// <summary>A dark library build has the guide camera (<see cref="GuideDarksService"/>), between its calls too, or Ara puts
+    /// back what one changed (<see cref="DarksPutBackRunning"/>).</summary>
     public bool DarkBuildRunning {
         get {
             lock (_gate) {
-                return _calibrationBuildInProgress && _calibrationBuildOp == DarkBuildOp;
+                return _calibrationBuildInProgress && _calibrationBuildOp is DarkBuildOp or DarksPutBackOp;
+            }
+        }
+    }
+
+    public bool DarksPutBackRunning {
+        get {
+            lock (_gate) {
+                return _calibrationBuildInProgress && _calibrationBuildOp == DarksPutBackOp;
             }
         }
     }
 
     /// <summary>Hold the calibration-build gate for a whole dark build, until the claim is disposed.</summary>
-    internal IDisposable ClaimDarkBuild() {
+    internal IDisposable ClaimDarkBuild(bool puttingBack = false) {
         lock (_gate) {
             if (_calibrationBuildInProgress) {
                 throw new CalibrationBuildInProgressException();
             }
             _calibrationBuildInProgress = true;
             _calibrationBuildKey = null;
-            _calibrationBuildOp = DarkBuildOp;
+            _calibrationBuildOp = puttingBack ? DarksPutBackOp : DarkBuildOp;
             _buildPollWarned = false;
         }
         return new DarkBuildClaim(this);

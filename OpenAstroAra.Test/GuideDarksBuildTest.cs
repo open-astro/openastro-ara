@@ -994,7 +994,7 @@ namespace OpenAstroAra.Test {
             Volatile.Write(ref asks, Environment.CurrentManagedThreadId);
             rig.Connected = true;
             try {
-                await Assert.ThatAsync(() => darks.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), null, CancellationToken.None), Refuses(RigOccupancy.GuideDarksToken));
+                await Assert.ThatAsync(() => darks.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), null, CancellationToken.None), Refuses(RigOccupancy.GuideDarksPutBackToken));
             } finally {
                 Volatile.Write(ref asks, -1);
                 goOn.SetResult();

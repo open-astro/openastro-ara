@@ -188,7 +188,7 @@ namespace OpenAstroAra.Test {
             return Task.FromResult(Frames);
         }
 
-        public IDisposable ClaimBuild() {
+        public IDisposable ClaimBuild(bool puttingBack = false) {
             OnClaim?.Invoke();
             if (Claimed) {
                 throw new CalibrationBuildInProgressException();

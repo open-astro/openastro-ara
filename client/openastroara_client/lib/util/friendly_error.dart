@@ -116,6 +116,10 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
     ),
     RefusalCause.frameCatalogUnavailable => l.refusalFrameCatalogUnavailable,
     RefusalCause.offsetCalibrationActive => l.refusalOffsetCalibrationActive,
+    // Nothing to stop there: it is over in seconds.
+    RefusalCause.anotherRoutineRunning
+        when r.parameters['routine'] == 'guide_darks_put_back' =>
+      l.refusalGuideCameraPutBack,
     RefusalCause.anotherRoutineRunning => l.refusalAnotherRoutineRunning(
       '${r.parameters['routine'] ?? 'other'}',
     ),

@@ -10236,6 +10236,10 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get refusalGuideCameraPutBack =>
+      'Ara is putting the guide camera\'s settings back. Try again in a moment.';
+
+  @override
   String refusalDevicesNotConnected(String missing) {
     String _temp0 = intl.Intl.selectLogic(missing, {
       'camera_focuser': 'The camera and the focuser are not connected.',
@@ -25146,6 +25150,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     });
     return '$_temp0 Espere terminar, ou cancele, e tente de novo.';
   }
+
+  @override
+  String get refusalGuideCameraPutBack =>
+      'O Ara está restaurando as configurações da câmera de guiagem. Tente de novo em instantes.';
 
   @override
   String refusalDevicesNotConnected(String missing) {

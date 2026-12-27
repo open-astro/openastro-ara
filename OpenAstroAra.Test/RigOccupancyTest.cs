@@ -229,7 +229,7 @@ namespace OpenAstroAra.Test {
             var rig = new Mock<IGuideDarksRig>();
             rig.Setup(r => r.GuiderConnected()).Returns(true);
             rig.Setup(r => r.CoverKind()).Returns(cover);
-            rig.Setup(r => r.ClaimBuild()).Returns(Mock.Of<IDisposable>());
+            rig.Setup(r => r.ClaimBuild(It.IsAny<bool>())).Returns(Mock.Of<IDisposable>());
             rig.Setup(r => r.CoverOpenAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
             rig.Setup(r => r.SetCoverAsync(false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
             rig.Setup(r => r.FactsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new GuideDarksFacts(1, [], Library: null, KeepsCopies: false));

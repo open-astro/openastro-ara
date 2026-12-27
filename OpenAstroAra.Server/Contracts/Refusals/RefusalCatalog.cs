@@ -63,7 +63,7 @@ public static class RefusalCatalog {
     // are refused while a focus offset calibration runs, also between its autofocus runs.
     public static readonly RefusalCause OffsetCalibrationActive = new("offset-calibration-active", 409, "A focus offset calibration is running");
     // The other way round: a plan or another routine holds a camera or the focuser. `routine` names it (RunningRoutine.Token,
-    // or `guiding` for guiding by itself).
+    // or `guiding` for guiding by itself; `guide_darks_put_back` is no build but the end of an earlier one).
     public static readonly RefusalCause AnotherRoutineRunning = new("another-routine-running", 409, "Another routine is running", "routine");
     // A guide dark build (#2321) while the guider does not say the guide camera's binning: it gives no answer, or its camera is
     // not connected. The build could then change the binning in use.

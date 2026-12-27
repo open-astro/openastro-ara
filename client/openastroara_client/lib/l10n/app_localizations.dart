@@ -16685,6 +16685,12 @@ abstract class AppLocalizations {
   /// **'{routine, select, plan{A plan is running.} polar_align{Polar alignment is running.} center{Centering is running.} end_night{End Night is running.} guiding_step{The Guiding step is running.} guiding{Guiding is running.} position_check{The check of the mount\'s position is running.} offset_calibration{A focus offset calibration is running.} autofocus{Autofocus is running.} bahtinov{The Bahtinov readout is running.} guide_focus{The guide camera\'s live focus is running.} guide_darks{The guide dark build is running.} rotation{The Rotate camera readout is running.} live_view{Live View is running.} other{A plan or another routine is using a camera or the focuser.}} Stop it, or let it finish, then try again.'**
   String refusalAnotherRoutineRunning(String routine);
 
+  /// Refusal (another-routine-running, routine guide_darks_put_back): a plan, guiding or another use of the guide camera was started in the seconds in which Ara puts back what an earlier guide dark build changed (the binning, the darks). No build runs, so there is nothing to stop
+  ///
+  /// In en, this message translates to:
+  /// **'Ara is putting the guide camera\'s settings back. Try again in a moment.'**
+  String get refusalGuideCameraPutBack;
+
   /// Refusal (no-camera or focuser-not-connected, with more than one device missing): the focus offset calibration was started without them; missing is the devices joined by _, and anything else is all three
   ///
   /// In en, this message translates to:

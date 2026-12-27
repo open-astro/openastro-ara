@@ -310,6 +310,8 @@ public sealed partial class GuiderService {
             switch (ResolveBuildAdmission(_calibrationBuildInProgress, _calibrationBuildKey, _calibrationBuildOp, idempotencyKey, op)) {
                 case BuildAdmission.IdempotentAccept:
                     return Task.FromResult(Accepted(op, idempotencyKey));
+                case BuildAdmission.Reject when _calibrationBuildOp == DarksPutBackOp:
+                    throw GuideDarksService.Refused("The defect map can't be built", puttingBack: true);
                 case BuildAdmission.Reject:
                     // Shared gate: a dark-library build in flight also rejects a defect-map build (one capture).
                     throw new CalibrationBuildInProgressException();

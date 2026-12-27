@@ -430,7 +430,7 @@ public sealed partial class GuiderService : IGuiderService, IGuideCameraPort, IG
         }
         // #2321 — and so does a dark build: guiding would take the camera from it.
         if (DarkBuildRunning) {
-            throw GuideDarksService.Refused("Guiding can't be started");
+            throw GuideDarksService.Refused("Guiding can't be started", DarksPutBackRunning);
         }
         var accepted = Accepted("guider.start", idempotencyKey);
         // Guide pressed by hand gets the same preparation as a run's Start Guiding: the custody module

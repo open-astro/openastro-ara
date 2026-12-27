@@ -10236,6 +10236,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get refusalGuideCameraPutBack =>
+      'Ara is putting the guide camera\'s settings back. Try again in a moment.';
+
+  @override
   String refusalDevicesNotConnected(String missing) {
     String _temp0 = intl.Intl.selectLogic(missing, {
       'camera_focuser': 'The camera and the focuser are not connected.',

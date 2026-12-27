@@ -554,7 +554,7 @@ public sealed partial class GuideDarksService {
                         return false; // a build that runs does it first
                     }
                     // From here on the guide camera is in use, as in a build, and no other profile is opened.
-                    claim = _rig.ClaimBuild();
+                    claim = _rig.ClaimBuild(puttingBack: true);
                     _puttingBack = true;
                 }
                 if ((await WaitsHereAsync().ConfigureAwait(false)).Waiting != waiting) {

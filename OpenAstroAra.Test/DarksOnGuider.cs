@@ -52,7 +52,7 @@ namespace OpenAstroAra.Test {
             public string CoverKind() => real.CoverKind();
             public Task<bool> CoverOpenAsync(CancellationToken ct) => real.CoverOpenAsync(ct);
             public Task<bool> SetCoverAsync(bool open, CancellationToken ct) => real.SetCoverAsync(open, ct);
-            public IDisposable ClaimBuild() => real.ClaimBuild();
+            public IDisposable ClaimBuild(bool puttingBack = false) => real.ClaimBuild(puttingBack);
             public Task<bool> CanCancelBuildAsync(CancellationToken ct) => real.CanCancelBuildAsync(ct);
             public Task<bool> GuiderTakesDarksAsync(CancellationToken ct) => real.GuiderTakesDarksAsync(ct);
             public Task<bool> GuiderFreeAsync(CancellationToken ct) => real.GuiderFreeAsync(ct);

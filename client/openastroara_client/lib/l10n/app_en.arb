@@ -12247,6 +12247,10 @@
     "description": "Refusal (another-routine-running): the focus offset calibration or the Bahtinov readout was started while a plan or another routine holds a camera or the focuser, or guiding was started while the Guiding step runs; routine is the rig's name for it",
     "placeholders": {"routine": {"type": "String"}}
   },
+  "refusalGuideCameraPutBack": "Ara is putting the guide camera's settings back. Try again in a moment.",
+  "@refusalGuideCameraPutBack": {
+    "description": "Refusal (another-routine-running, routine guide_darks_put_back): a plan, guiding or another use of the guide camera was started in the seconds in which Ara puts back what an earlier guide dark build changed (the binning, the darks). No build runs, so there is nothing to stop"
+  },
   "refusalDevicesNotConnected": "{missing, select, camera_focuser{The camera and the focuser are not connected.} camera_filter_wheel{The camera and the filter wheel are not connected.} focuser_filter_wheel{The focuser and the filter wheel are not connected.} other{The camera, the focuser and the filter wheel are not connected.}} Connect them, then try again.",
   "@refusalDevicesNotConnected": {
     "description": "Refusal (no-camera or focuser-not-connected, with more than one device missing): the focus offset calibration was started without them; missing is the devices joined by _, and anything else is all three",

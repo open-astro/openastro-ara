@@ -16,6 +16,7 @@ using NUnit.Framework;
 using OpenAstroAra.Core.Utility.Notification;
 using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Endpoints;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.TestHarness.Guider;
 using System;
@@ -194,6 +195,19 @@ namespace OpenAstroAra.Test {
             await Assert.ThatAsync(() => b.Guider.BuildDefectMapDarksAsync(new BuildDefectMapDarksRequestDto(2000, 10), null, CancellationToken.None),
                 Throws.InstanceOf<CalibrationBuildInProgressException>());
             await b.Darks.StopAsync().WaitAsync(Patience);
+            await (await capture.TakeCameraAsync(CameraUse.LiveView, _ => Task.CompletedTask, CancellationToken.None)).ReleaseAsync();
+        }
+
+        [Test]
+        public async Task The_guide_camera_is_kept_during_a_put_back_in_words_that_name_no_build() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            IGuideCapture capture = b.Guider;
+            using (b.Guider.ClaimDarkBuild(puttingBack: true)) {
+                await Assert.ThatAsync(() => b.Guider.StartGuidingAsync(null, CancellationToken.None), GuideDarksBuildTest.Refuses("guide_darks_put_back"));
+                await Assert.ThatAsync(() => capture.TakeCameraAsync(CameraUse.LiveView, _ => Task.CompletedTask, CancellationToken.None), GuideDarksBuildTest.Refuses("guide_darks_put_back"));
+                await Assert.ThatAsync(() => EquipmentEndpoints.BuildDefectMapDarksAsync(new BuildDefectMapDarksRequestDto(2000, 10), null, b.Guider, CancellationToken.None),
+                    GuideDarksBuildTest.Refuses("guide_darks_put_back"));
+            }
             await (await capture.TakeCameraAsync(CameraUse.LiveView, _ => Task.CompletedTask, CancellationToken.None)).ReleaseAsync();
         }
 
@@ -451,6 +465,8 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        private static readonly bool[] FirstInTheBuild = [false, true, true];
+
         private sealed class RecordingSink : INotifierSink {
             public readonly ConcurrentQueue<string> Messages = new();
             public void Notify(bool isError, string? header, string message) => Messages.Enqueue(message);
@@ -464,11 +480,13 @@ namespace OpenAstroAra.Test {
             b.Darks.Dispose();
             b.Darks = DarksOnGuider.Service(b.Guider, b.Store, cameraRetry: TimeSpan.FromMilliseconds(100));
             var (binning, connected, on, away, tries) = (1, true, true, false, 0);
+            var noBuild = new ConcurrentQueue<bool>();
             static string Answer(string id, int result) => $"{{\"jsonrpc\":\"2.0\",\"result\":{result},\"id\":{id}}}";
             b.Fake.OnRpc("get_connected", _ => connected);
             b.Fake.OnAnyRequest(r => on = (string?)r["method"] == "set_connected" ? r["params"]!.AsArray()[0]!.GetValue<bool>() : on);
             b.Fake.OnRawRpc("set_connected", id => {
                 if (on && away) {
+                    noBuild.Enqueue(b.Guider.DarksPutBackRunning);
                     Interlocked.Increment(ref tries);
                     return Error(1, "equipment failed to connect: camera (not found)")(id);
                 }
@@ -492,6 +510,7 @@ namespace OpenAstroAra.Test {
                 }
                 Assert.That(sink.Messages.Count(m => m.Contains("camera (not found)", StringComparison.Ordinal)), Is.EqualTo(1));
                 Assert.That(sink.Messages, Is.Unique, "Ara's own words for it too");
+                Assert.That(noBuild.Take(3), Is.EqualTo(FirstInTheBuild), "a start of guiding is told what Ara does then");
 
                 away = false;
                 while (!connected || b.Darks.IsRunning) {
