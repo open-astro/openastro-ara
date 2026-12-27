@@ -1196,6 +1196,15 @@ jobs:
           fi
           echo "version=$DEB_VERSION" >> "$GITHUB_OUTPUT"
 
+      # The sky catalogs that ride in the .deb. Downloading them on every run made this
+      # required check fail whenever the download site answered 503. build-deb.sh checks
+      # the checksum of each kept copy, and a changed manifest is a new cache entry.
+      - name: Cache sky catalogs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/ara-seed-catalogs
+          key: ara-seed-catalogs-${{ hashFiles('packaging/seed-manifest.tsv') }}
+
       - name: Build .deb (arm64)
         # Pass the version through the environment rather than interpolating
         # `${{ }}` directly into the shell, so a crafted tag can't inject code
@@ -1203,6 +1212,7 @@ jobs:
         env:
           DEB_VERSION: ${{ steps.deb-version.outputs.version }}
         run: |
+          export SEED_CACHE_DIR="$HOME/ara-seed-catalogs"
           packaging/build-deb.sh ./publish/arm64 "$DEB_VERSION" ./dist
           ls -l ./dist/openastroara-server_*_arm64.deb
       # The .deb is built to prove it builds and is not uploaded: stored

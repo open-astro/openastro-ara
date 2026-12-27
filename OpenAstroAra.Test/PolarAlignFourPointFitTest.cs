@@ -63,7 +63,7 @@ namespace OpenAstroAra.Test {
 
         private static (double Total, double Sigma, double Misfit, bool NotClean) Verdict(double coneDeg, double spreadDeg, double[]? offArcsec = null, double sigmaArcsec = 1.0) {
             var points = Check(4, coneDeg, spreadDeg, offArcsec, sigmaArcsec);
-            var told = spreadDeg / 3.0;
+            var told = Enumerable.Repeat(spreadDeg / 3.0, 3).ToArray();
             var fit = PolarAlignService.FitCheckOfFour(points, told, north: true, Site);
             var (alt, az) = PolarAlignGeometry.AxisError(fit.Axis.RaDeg, fit.Axis.DecDeg, Lat, Lon, points[^1].At);
             return (Math.Sqrt((alt * alt) + (az * az)), fit.Sigma.TotalSigmaArcmin, fit.MisfitArcsec, fit.NotClean);

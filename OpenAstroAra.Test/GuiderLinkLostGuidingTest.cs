@@ -60,8 +60,9 @@ namespace OpenAstroAra.Test {
             public Func<int, bool> Settles = _ => true; // whether restart n (from 1) brings guiding back and settled
             public bool GuidesUnsettled; // a restart that does not settle still guides, far from the lock position
             public GuiderService Service = null!;
+            public readonly EquipmentFaultHub Hub;
 
-            public Rig() {
+            public Rig(IEquipmentReconnector? reconnector = null) {
                 Profile.ActiveProfile.GuiderSettings.SettleTime = 0;
                 var profiles = new Mock<IProfileStore>();
                 profiles.Setup(p => p.GetSafetyPolicies()).Returns(new SafetyPoliciesDto(
@@ -87,10 +88,10 @@ namespace OpenAstroAra.Test {
                 var ws = new Mock<IWsBroadcaster>();
                 ws.Setup(w => w.PublishAsync(It.IsAny<OpenAstroAra.Server.Contracts.WsEvents.WsEvent>(), It.IsAny<System.Text.Json.JsonElement>(), It.IsAny<CancellationToken>()))
                     .Returns(Task.CompletedTask);
-                var hub = new EquipmentFaultHub(ws.Object);
+                var hub = Hub = new EquipmentFaultHub(ws.Object);
                 hub.Subscribe(f => { lock (Faults) { Faults.Add(f); } });
                 hub.SubscribeRecovered(f => { lock (Recovered) { Recovered.Add(f); } });
-                Reaction = new FaultReactionService(hub, reconnector: null, profiles.Object, () => Sequencer.Object,
+                Reaction = new FaultReactionService(hub, reconnector, profiles.Object, () => Sequencer.Object,
                     telescope: null, notifications.Object, ws.Object, guiderEpisodes: () => Service);
                 // No fixed waits: the retries come quickly here.
                 Reaction.GuiderRetryBackoff = [TimeSpan.FromMilliseconds(50)];

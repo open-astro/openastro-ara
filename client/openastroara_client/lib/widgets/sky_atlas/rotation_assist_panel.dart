@@ -17,6 +17,10 @@ import '../../util/friendly_error.dart';
 import '../../l10n/l10n.dart';
 import '../adaptive_controls.dart';
 
+/// What a waiting run wants the camera turned to (#2344): the target's name and
+/// its angle in the plan, in degrees east of north.
+typedef AskedAngle = ({String? name, double angleDeg});
+
 /// The by-hand rotation readout, docked beside the planetarium on the Plan
 /// screen. The planned angle is the framing dial's; the daemon plate-solves
 /// the main camera against it — one frame at a time (**Single**: take a frame,
@@ -27,7 +31,22 @@ import '../adaptive_controls.dart';
 class RotationAssistPanel extends ConsumerStatefulWidget {
   static const double width = 360;
 
-  const RotationAssistPanel({super.key, this.onClose});
+  const RotationAssistPanel({super.key, this.onClose})
+    : asked = null,
+      answer = null;
+
+  /// The readout for a run that waits for the camera (#2344), on a page that
+  /// scrolls it: measured against [asked], not the framing dial. [answer] is
+  /// the button beside the capture one, in place of Done: the run checks the
+  /// angle itself.
+  const RotationAssistPanel.asked({
+    super.key,
+    required AskedAngle this.asked,
+    required Widget this.answer,
+  }) : onClose = null;
+
+  final AskedAngle? asked;
+  final Widget? answer;
 
   /// Simple Mode: the readout inside the plan sheet, as wide as the sheet and
   /// scrolling with it, what it reads first and its settings last. Close calls
@@ -48,7 +67,7 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
   // by a later status poll.
   bool _exposureSeeded = false;
 
-  bool get _inSheet => widget.onClose != null;
+  bool get _inSheet => widget.onClose != null || widget.asked != null;
 
   /// Text under 14 px: Simple Mode's smallest is its caption.
   double _small(double full) =>
@@ -126,9 +145,10 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
     _assist = ref.watch(rotationAssistProvider.notifier);
     final live = ref.watch(rotationAssistProvider);
     final status = live.status;
-    final framing = ref.watch(planFramingProvider);
+    final framing = widget.asked == null ? ref.watch(planFramingProvider) : null;
     _seedExposure(status);
-    final hasTarget = framing.hasTarget;
+    final hasTarget = framing?.hasTarget ?? true;
+    final angleDeg = framing?.rotationDeg ?? widget.asked!.angleDeg;
     final exposureOk = _exposureSeconds != null || _exposureCtrl.text.isEmpty;
     final canStart = hasTarget && !live.busy && !status.busy && exposureOk;
     final single = _mode == RotationAssistModes.single;
@@ -138,7 +158,7 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
     final stale =
         hasTarget &&
         (status.latest != null || status.busy) &&
-        (framing.rotationDeg - status.targetPositionAngleDeg).abs() > 0.05;
+        (angleDeg - status.targetPositionAngleDeg).abs() > 0.05;
     // Done: something has solved toward this target. A running loop is fine —
     // the daemon stops it itself before the 1×1 check.
     final canConfirm =
@@ -174,7 +194,7 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
                   style: captureStyle,
                   onPressed: canStart
                       ? () =>
-                            unawaited(_start(framing.rotationDeg))
+                            unawaited(_start(angleDeg))
                       : null,
                   icon: status.active
                       ? const SizedBox(
@@ -209,7 +229,7 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
                   style: captureStyle,
                   onPressed: canStart
                       ? () =>
-                            unawaited(_start(framing.rotationDeg))
+                            unawaited(_start(angleDeg))
                       : null,
                   icon: const Icon(Icons.loop, size: 18),
                   label: Text(l10n.rotateStartLoop),
@@ -218,7 +238,7 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
         const SizedBox(width: AraSpace.s8),
         // Done: the approval comes from one 1×1 frame at the
         // full exposure, never from the quick binned loop.
-        FilledButton.icon(
+        widget.answer ?? FilledButton.icon(
           key: const Key('rotation-assist-done'),
           style: _inSheet
               ? null
@@ -252,7 +272,7 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
           child: Text(
             l10n.rotateStale(
               status.targetPositionAngleDeg.toStringAsFixed(0),
-              framing.rotationDeg.toStringAsFixed(0),
+              angleDeg.toStringAsFixed(0),
             ),
             key: const Key('rotation-assist-stale'),
             style: const TextStyle(
@@ -280,7 +300,8 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: AraSpace.s12,
         children: [
-          Row(
+          // The page it is on has the title and the way back.
+          if (widget.onClose != null) Row(
             children: [
               Expanded(
                 child: Text(
@@ -299,7 +320,7 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
               ),
             ],
           ),
-          _targetBlock(framing),
+          _targetBlock(framing, angleDeg),
           _readout(live),
           buttons,
           ...warnings,
@@ -325,7 +346,7 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
                   AraSpace.s16,
                 ),
                 children: [
-                  _targetBlock(framing),
+                  _targetBlock(framing, angleDeg),
                   const SizedBox(height: AraSpace.s12),
                   _captureControls(single, status),
                   const SizedBox(height: AraSpace.s12),
@@ -382,11 +403,10 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
     ),
   );
 
-  Widget _targetBlock(PlanFraming framing) {
+  Widget _targetBlock(PlanFraming? framing, double angleDeg) {
     final l10n = context.l10n;
-    final name = framing.name.isEmpty
-        ? l10n.rotateTargetFallback
-        : framing.name;
+    final hasTarget = framing?.hasTarget ?? true;
+    final name = framing?.name ?? widget.asked!.name ?? '';
     return Container(
       padding: const EdgeInsets.all(AraSpace.s12),
       decoration: BoxDecoration(
@@ -401,7 +421,11 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  framing.hasTarget ? name : l10n.rotateNoFramingTitle,
+                  !hasTarget
+                      ? l10n.rotateNoFramingTitle
+                      : name.isEmpty
+                      ? l10n.rotateTargetFallback
+                      : name,
                   key: const Key('rotation-assist-target'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -413,7 +437,9 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  framing.hasTarget
+                  widget.asked != null
+                      ? l10n.cameraTurnFromPlan
+                      : hasTarget
                       ? l10n.rotateFromDial
                       : l10n.rotateFramingOff,
                   style: const TextStyle(
@@ -428,8 +454,8 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                framing.hasTarget
-                    ? '${framing.rotationDeg.toStringAsFixed(0)}°'
+                hasTarget
+                    ? '${angleDeg.toStringAsFixed(0)}°'
                     : '—',
                 key: const Key('rotation-assist-planned-angle'),
                 style: const TextStyle(
@@ -576,7 +602,11 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
         live.error != null;
     if (!hasSomething) {
       return Text(
-        _inSheet ? l10n.rotateIntroSimple : l10n.rotateIntro,
+        widget.asked != null
+            ? l10n.cameraTurnIntro
+            : _inSheet
+            ? l10n.rotateIntroSimple
+            : l10n.rotateIntro,
         key: const Key('rotation-assist-intro'),
         style: const TextStyle(
           fontSize: 12.5,

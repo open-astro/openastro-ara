@@ -42,7 +42,7 @@ import 'simple_preview_panel.dart'
         kSimpleText;
 import 'simple_shell.dart' show SimpleSegments;
 import '../../widgets/imaging/guide_calibration_panel.dart' show CalibrationStepsPainter;
-import '../../widgets/guider/guide_darks_view.dart' show GuideDarksLine;
+import '../../widgets/guider/guide_darks_view.dart' show GuideDarksLine, guideDarksMissingNow;
 import '../../widgets/guider/guide_suggestion_text.dart';
 import '../../widgets/guider/guide_darks_view.dart' show showGuideDarksDialog;
 import '../../widgets/guider/guiding_step_card.dart';
@@ -301,7 +301,7 @@ class SimpleGuidePanel extends ConsumerWidget {
     // Before it runs, once connected: what comes next, or what is wrong. The
     // Guiding step's own card says what that does.
     // Without its guide camera nothing else counts (#1871).
-    final line = guideCameraLostText(l10n, g, next: l10n.guideCameraLostStartAgain) ?? (connected && !active && pending == null
+    final line = guideCameraNote(l10n, g) ?? (connected && !active && pending == null
         ? g.outOfStepReason ??
               (byItself
                   ? l10n.preflightGuidingWithImaging
@@ -726,7 +726,7 @@ class _Sideways extends ConsumerWidget {
       if (s.error != null) failureReason(l10n, s.error!),
       if (tune.spot == null) ?tune.spotRefusal,
       for (final c in tune.checks) ?guidingStepCheckText(l10n, c),
-      if (tune.darksMissing) l10n.darksMissingLine,
+      if (tune.darksMissing) guideDarksMissingNow(l10n, ref),
     ];
     final warnings = notes.isEmpty
         ? null
@@ -1078,9 +1078,8 @@ class _SimpleGuiderToolsState extends ConsumerState<_SimpleGuiderTools> {
         const PhoneLoose(
           child: GuidingStepCard(show: GuidingStepShow.whenReady),
         ),
-        // What guide darks exist: a plain line (their build is the Guiding
-        // step's and Rig setup's).
-        const PhoneLoose(child: GuideDarksLine(offerBuild: false)),
+        // What guide darks exist, and their build.
+        const PhoneLoose(child: GuideDarksLine()),
         if (shared != null)
           PhoneLoose(
             child: SimpleToolStatus(

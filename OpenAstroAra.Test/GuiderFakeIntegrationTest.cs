@@ -2446,6 +2446,59 @@ namespace OpenAstroAra.Test {
             Assert.That(refused.GetProperty("error").GetString(), Is.EqualTo("refused"), "not the stale 'lost the star'");
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        [NonParallelizable] // Notifier.Use is process-global
+        public async Task A_dither_asked_while_a_guide_start_still_settles_goes_out_once_that_is_over(bool stoppedMeanwhile) {
+            // #1871 — a dither by the API right after a guide start: the guider refuses it while the start's request is
+            // open. That was a critical "Equipment error"; nothing is wrong, and the dither only has to wait.
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            var appState = "Guiding";
+            fake.OnRpc("get_app_state", _ => JsonValue.Create(Volatile.Read(ref appState)));
+            var open = 1;
+            var dithers = 0;
+            fake.OnRpc("dither", _ => {
+                Interlocked.Increment(ref dithers);
+                return Volatile.Read(ref open) == 0 ? JsonValue.Create(0)
+                    : throw new InvalidOperationException("Cannot initiate dither while guide is in progress");
+            });
+            var ws = new RecordingBroadcaster();
+            using var svc = await ConnectedAgainstAsync(fake, "Rig A", ws).ConfigureAwait(false);
+            await fake.BroadcastAsync(PhdEvents.AppState("Guiding")).ConfigureAwait(false);
+            var sink = new NoticeSink();
+            var previous = OpenAstroAra.Core.Utility.Notification.Notifier.Current;
+            OpenAstroAra.Core.Utility.Notification.Notifier.Use(sink);
+            try {
+                await svc.DitherAsync(2.0, idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
+                Assert.That(await WaitUntilAsync(() => dithers == 1).ConfigureAwait(false), Is.True);
+                Assert.That(ws.Of("guider.dither_complete"), Is.Empty, "it waits");
+
+                Volatile.Write(ref open, 0);
+                if (stoppedMeanwhile) {
+                    Volatile.Write(ref appState, "Stopped");
+                }
+                // The start's own end, with an error: it is not the dither's verdict.
+                await fake.BroadcastAsync(PhdEvents.SettleDone(status: 1, error: "timed-out waiting for guider to settle")).ConfigureAwait(false);
+                if (!stoppedMeanwhile) {
+                    Assert.That(await WaitUntilAsync(() => dithers == 2).ConfigureAwait(false), Is.True, "the dither never went out");
+                    await fake.BroadcastAsync(PhdEvents.SettleDone()).ConfigureAwait(false);
+                }
+
+                Assert.That(await WaitUntilAsync(() => ws.Of("guider.dither_complete").Count == 1).ConfigureAwait(false), Is.True);
+                Assert.That(ws.Of("guider.dither_complete")[0].GetProperty("ok").GetBoolean(), Is.EqualTo(!stoppedMeanwhile));
+                Assert.That(dithers, Is.EqualTo(stoppedMeanwhile ? 1 : 2), "no dither after a stop");
+                Assert.That(sink.Messages, Has.None.Contains("Cannot initiate"), "a wait is not the user's problem");
+            } finally {
+                OpenAstroAra.Core.Utility.Notification.Notifier.Use(previous);
+            }
+        }
+
+        private sealed class NoticeSink : OpenAstroAra.Core.Utility.Notification.INotifierSink {
+            public readonly System.Collections.Concurrent.ConcurrentQueue<string> Messages = new();
+            public void Notify(bool isError, string? header, string message) => Messages.Enqueue(message);
+        }
+
         [Test]
         public async Task A_dither_waits_for_a_briefly_lost_star_and_goes_ahead_when_it_is_back() {
             // 2026-10-18 21:54: "No star found" on two frames, the dither was refused at once and the run
@@ -3095,6 +3148,62 @@ namespace OpenAstroAra.Test {
             Assert.That(svc.LastStartError, Is.EqualTo("calibration failed"));
         }
 
+        // #1134 — a driver that works its pier side out from the hour angle, on a mount held past the meridian: the guider asks
+        // the driver, so it would turn a West calibration over, and keeps the one made there as East.
+        [TestCase(null)]
+        [TestCase(true)]
+        public async Task No_calibration_is_reused_while_the_driver_names_the_wrong_pier_side_nor_the_one_made_then(bool? flipReversesDec) {
+            var (fake, recalibrate, stop) = RecordingGuider();
+            await using var _fake = fake;
+            var store = new InMemoryProfileStore();
+            store.PutGuiderAdvancedSettings(store.GetGuiderAdvancedSettings() with { CalFlipRequiresDecFlip = flipReversesDec });
+            using var svc = StoreBackedService(store);
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            var (mountSide, driverSide) = ("West", "East");
+            svc.MountPierSide = () => mountSide;
+            svc.DriverPierSide = () => driverSide;
+            var now = new DateTimeOffset(2026, 12, 18, 4, 0, 0, TimeSpan.Zero);
+            svc.CalibrationNightClock = () => now;
+            async Task StartAsync() {
+                stop();
+                Assert.That(await SettlingAsync(fake, svc.StartGuiding(false, new Progress<OpenAstroAra.Core.Model.ApplicationStatus>(), CancellationToken.None)).ConfigureAwait(false), Is.True);
+            }
+            async Task CalibratedAsync() {
+                now = now.AddMinutes(1);
+                fake.OnRpc("get_calibration_data", new JsonObject { ["calibrated"] = true, ["pierSide"] = driverSide });
+                await fake.BroadcastAsync(PhdEvents.CalibrationComplete()).ConfigureAwait(false);
+                Assert.That(await WaitUntilAsync(() => svc.CalibrationTonight()?.AtUtc == now).ConfigureAwait(false), Is.True, "Ara saw the calibration complete");
+            }
+
+            await StartAsync().ConfigureAwait(false);
+            await CalibratedAsync().ConfigureAwait(false);
+            mountSide = "East"; // the late flip
+            await StartAsync().ConfigureAwait(false);
+            await CalibratedAsync().ConfigureAwait(false);
+            await StartAsync().ConfigureAwait(false);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo("True,True,False"), "held, after the flip, and from then on the new one");
+        }
+
+        [Test]
+        public async Task A_failed_calibration_does_not_fall_back_while_the_driver_names_the_wrong_pier_side() {
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            fake.OnRpc("get_app_state", JsonValue.Create("Stopped"));
+            fake.OnRpc("get_calibrated", JsonValue.Create(true));
+            fake.OnRpc("get_lock_position", new JsonArray(100.0, 100.0));
+            fake.OnRpc("restore_calibration", JsonValue.Create(true));
+            fake.OnRawRpc("guide", id => RpcError(id, 1, "calibration failed"));
+            using var svc = CalibratedTonightService(Mock.Of<IDiagnosticsService>());
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            svc.MountPierSide = () => "West";
+            svc.DriverPierSide = () => "East";
+
+            Assert.That(await svc.RecalibrateAndGuide(new Progress<OpenAstroAra.Core.Model.ApplicationStatus>(), CancellationToken.None).ConfigureAwait(false), Is.False);
+
+            Assert.That(fake.ReceivedMethods, Does.Not.Contain("restore_calibration"), "the guider would guide the wrong way on it");
+        }
+
         [Test]
         public async Task Any_calibration_that_completes_clears_the_calibration_warning() {
             // #1716: Simple Mode's Recalibrate now calibrates through the guider's own start.
@@ -3459,7 +3568,8 @@ namespace OpenAstroAra.Test {
 
             var (svc, _) = await OutOfStepAgainstAsync(fake).ConfigureAwait(false);
             using (svc) {
-                var result = await OpenAstroAra.Server.Endpoints.EquipmentEndpoints.BuildDarkLibraryAsync(new BuildDarkLibraryRequestDto(), null, svc, CancellationToken.None).ConfigureAwait(false);
+                using var darks = DarksOnGuider.Service(svc);
+                var result = await OpenAstroAra.Server.Endpoints.EquipmentEndpoints.BuildDarkLibraryAsync(new BuildDarkLibraryRequestDto(), null, darks, CancellationToken.None).ConfigureAwait(false);
 
                 var problem = result as Microsoft.AspNetCore.Http.HttpResults.ProblemHttpResult;
                 Assert.That(problem?.StatusCode, Is.EqualTo(409));

@@ -1179,7 +1179,8 @@ namespace OpenAstroAra.Test {
             Assert.That(status.State, Is.EqualTo("failed"));
             await ws.WhenCountAsync(WsEventCatalog.PolarAlignError, 1).WaitAsync(SignalTimeout).ConfigureAwait(false);
             var error = ws.Events.First(e => e.Type == WsEventCatalog.PolarAlignError).Payload;
-            Assert.That(error.GetProperty("reason").GetString(), Is.EqualTo("axis_fit_failed"));
+            // #2067 — the photo after the first turn judges it, before the fit.
+            Assert.That(error.GetProperty("reason").GetString(), Is.EqualTo(PolarAlignService.TurnOffAxis));
         }
 
         // #1222 — the mediator refuses a slew it cannot frame (#1124) by throwing; that is a slew

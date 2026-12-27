@@ -56,14 +56,21 @@ public static class RefusalCatalog {
     // Resume of a run the bad weather paused, while the dome does not read fully open (#1901). Ara never opens it.
     // `dome` is what the rig reads: closed, not_fully_open or not_seen; or still_unsafe while the conditions read unsafe.
     public static readonly RefusalCause DomeNotOpen = new("dome-not-open", 409, "The dome is not open", "dome");
+    // "Use the angle the camera has now" for a run that does not ask about the camera's angle (#2344): it went on, or another
+    // device answered first.
+    public static readonly RefusalCause CameraTurnNotAsked = new("camera-turn-not-asked", 409, "The plan does not wait for the camera to be turned");
     // Take One on a daemon that runs without its frame catalog: a frame could not be filed, so none is taken.
     public static readonly RefusalCause FrameCatalogUnavailable = new("frame-catalog-unavailable", 409, "The rig cannot file frames");
 
     // One focus routine at a time (#1675): autofocus, guide-camera focus, the Bahtinov readout and a second calibration
     // are refused while a focus offset calibration runs, also between its autofocus runs.
     public static readonly RefusalCause OffsetCalibrationActive = new("offset-calibration-active", 409, "A focus offset calibration is running");
-    // The other way round: a plan or another routine holds a camera or the focuser. `routine` names it (RunningRoutine.Token).
+    // The other way round: a plan or another routine holds a camera or the focuser. `routine` names it (RunningRoutine.Token,
+    // or `guiding` for guiding by itself).
     public static readonly RefusalCause AnotherRoutineRunning = new("another-routine-running", 409, "Another routine is running", "routine");
+    // A guide dark build (#2321) while the guider does not say the guide camera's binning: it gives no answer, or its camera is
+    // not connected. The build could then change the binning in use.
+    public static readonly RefusalCause GuideBinningUnknown = new("guide-binning-unknown", 409, "The guide camera's binning is not known");
     // A calibration needs a camera, a focuser and a filter wheel. The first that is not connected is the cause; `missing` (of
     // no-camera too) lists them all: camera, focuser, filter_wheel. A filter change without its wheel has no `missing`.
     public static readonly RefusalCause FocuserNotConnected = new("focuser-not-connected", 409, "No focuser is connected", "missing");
@@ -153,11 +160,11 @@ public static class RefusalCatalog {
         AboveClearanceLimit,
         PoseCheckNotNeeded, PoseSyncNotOffered, MountNotConnected, HostActionUnavailable, HostBusy,
         RotatorOutOfRange, RotatorAngleUnreadable,
-        StorageFull, BahtinovFocusActive, NoTargetInHand, FrameCatalogUnavailable,
+        StorageFull, BahtinovFocusActive, NoTargetInHand, CameraTurnNotAsked, FrameCatalogUnavailable,
         OffsetCalibrationActive, AnotherRoutineRunning, FocuserNotConnected, FilterWheelNotConnected,
         OffsetCalibrationManualWheel, OffsetCalibrationRelativeFocuser, OffsetCalibrationNoFilter,
         OffsetCalibrationNotRunning, OffsetCalibrationNoResults, AutofocusNotRunning,
         NotManualFilterWheel, ManualWheelNoFilters, GuideCameraInUse,
-        DomeNotOpen,
+        DomeNotOpen, GuideBinningUnknown,
     ];
 }

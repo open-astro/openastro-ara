@@ -764,6 +764,30 @@ public static class PolarAlignGeometry {
         return (Math.Asin(Math.Clamp(carried.Z, -1.0, 1.0)) * 180.0 / Math.PI, Wrap360(Math.Atan2(carried.X, carried.Y) * 180.0 / Math.PI));
     }
 
+    /// <summary>
+    /// The one turn that carries the camera from <paramref name="from"/> to <paramref name="to"/> on the ground:
+    /// <c>EastDeg</c> its size, positive when it raises the right ascension (counterclockwise about the north celestial pole),
+    /// <c>AxisOffPoleDeg</c> how far its axis stands from the pole and <c>AxisOffTubeDeg</c> from where the camera looked at
+    /// first, either end of the axis counted. The mount's axis when nothing but the RA axis turned. The axis means nothing
+    /// for a turn as small as the photos' noise.
+    /// </summary>
+    public static (double EastDeg, double AxisOffPoleDeg, double AxisOffTubeDeg) CameraTurn(
+            PolarAlignCameraPose from, PolarAlignCameraPose to, double latitudeDeg, double longitudeDeg) {
+        var a = GroundAttitude(from, latitudeDeg, longitudeDeg);
+        var b = GroundAttitude(to, latitudeDeg, longitudeDeg);
+        // Each of the camera's three directions crossed with where it went: twice the axis times the turn's sine.
+        var sum = Add(Add(Cross(a.Sight, b.Sight), Cross(a.Up, b.Up)), Cross(a.Side, b.Side));
+        var cos = (Dot(a.Sight, b.Sight) + Dot(a.Up, b.Up) + Dot(a.Side, b.Side) - 1.0) / 2.0;
+        var turnDeg = Math.Atan2(Norm(sum) / 2.0, cos) * 180.0 / Math.PI;
+        if (Norm(sum) < 1e-12) {
+            return (turnDeg, 0.0, 0.0); // no turn at all, or half a circle: either is told by its size
+        }
+        var axis = Normalize(sum);
+        var alongPole = Dot(axis, GroundVector(latitudeDeg, 0.0)); // the north celestial pole, under the ground in the south
+        static double OffDeg(double along) => Math.Acos(Math.Clamp(Math.Abs(along), 0.0, 1.0)) * 180.0 / Math.PI;
+        return (Math.CopySign(turnDeg, alongPole), OffDeg(alongPole), OffDeg(Dot(axis, a.Sight)));
+    }
+
     // A direction on the ground: x east, y north, z up.
     private static (double X, double Y, double Z) GroundVector(double altDeg, double azDeg) {
         var (sinAlt, cosAlt) = Math.SinCos(Deg2Rad(altDeg));

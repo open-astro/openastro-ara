@@ -424,13 +424,8 @@ public interface IGuiderService {
     Task<OperationAcceptedDto> StopGuidingAsync(string? idempotencyKey, CancellationToken ct);
     Task<OperationAcceptedDto> DitherAsync(double pixels, string? idempotencyKey, CancellationToken ct);
 
-    /// <summary>§63.6 — dispatch a dark-library build (202-Accepted; runs on a background task and reports
-    /// start/finish over the WS stream). Validates the request synchronously; throws on a bad request or a
-    /// disconnected guider before accepting.</summary>
-    Task<OperationAcceptedDto> BuildDarkLibraryAsync(BuildDarkLibraryRequestDto request, string? idempotencyKey, CancellationToken ct);
-
     /// <summary>§63.6 — dispatch a defect-map (bad-pixel) build (202-Accepted; shares the single calibration-build
-    /// gate with the dark-library build). Validates synchronously; throws on a bad request or a disconnected
+    /// gate with the dark-library build, <see cref="GuideDarksService"/>). Validates synchronously; throws on a bad request or a disconnected
     /// guider before accepting.</summary>
     Task<OperationAcceptedDto> BuildDefectMapDarksAsync(BuildDefectMapDarksRequestDto request, string? idempotencyKey, CancellationToken ct);
 

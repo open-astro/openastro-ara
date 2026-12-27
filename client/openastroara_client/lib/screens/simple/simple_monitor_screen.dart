@@ -17,6 +17,7 @@ import '../../state/sequencer/sequence_list_state.dart'
     show sequenceRunStateProvider;
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
+import '../../widgets/camera_turn_page.dart' show cameraTurnWords;
 import '../../widgets/equipment/equipment_glyphs.dart' show EquipmentGlyph;
 import '../../widgets/status_indicator.dart';
 import 'phone_page.dart';
@@ -1149,7 +1150,10 @@ List<Widget> _messageActions(
         l10n.monitorWaitingForFlipReason,
       ),
     MonitorVerdictKind.paused => (l10n.monitorPaused, v.text),
-    MonitorVerdictKind.waitingForYou => (l10n.monitorWaitingForYou, v.text),
+    MonitorVerdictKind.waitingForYou => (
+        l10n.monitorWaitingForYou,
+        v.turn == null ? v.text : cameraTurnWords(l10n, v.turn!).ask,
+      ),
     MonitorVerdictKind.waitingForDevice => (l10n.equipmentWaiting(v.device!.name), l10n.equipmentWaitingDetail),
     MonitorVerdictKind.waitingForDark => (
         l10n.monitorWaitingForDark(simpleClockTime(v.at!)),

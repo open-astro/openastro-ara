@@ -174,6 +174,14 @@ namespace OpenAstroAra.Test {
 
         /// <summary>The executor's slew watchdog stall window; null = its own 15 s.</summary>
         public TimeSpan? WatchdogStallWindow { get; init; }
+
+        /// <summary>For how long after a slew, in real time, the mount still answers its old pier side, as a driver does that
+        /// serves its last poll. The mount service then reads the mount in the background, as in the daemon.</summary>
+        public TimeSpan OldSideAfterSlew { get; init; }
+
+        /// <summary>The person presses Pause while this frame is taken; 0 = they do not. A stall after the same frame
+        /// (<see cref="StallAfterFrame"/>) comes first.</summary>
+        public int PauseDuringFrame { get; init; }
     }
 
     /// <summary>One more target of the night. <c>CrossesAt</c> is when it crosses the meridian, measured
@@ -319,7 +327,11 @@ namespace OpenAstroAra.Test {
             Store.Changed += (_, _) => SetWhatTheStoreDoesNotHold();
 
             // No background read (see the class comment): the service reads the mount when a command asks.
-            _telescope = new TelescopeService(profileService: _profile) { UtcNow = () => Clock.Now, RefreshPeriod = TimeSpan.FromHours(1) };
+            _telescope = new TelescopeService(profileService: _profile) {
+                UtcNow = () => Clock.Now,
+                RefreshPeriod = plan.OldSideAfterSlew > TimeSpan.Zero ? TimeSpan.FromMilliseconds(50) : TimeSpan.FromHours(1),
+            };
+            Mount.OldSideAfterSlew = plan.OldSideAfterSlew;
 
             var camera = new Mock<ICameraMediator>();
             camera.Setup(c => c.GetInfo()).Returns(new CameraInfo { Connected = true });
@@ -343,12 +355,15 @@ namespace OpenAstroAra.Test {
                 // there, and the real guider client under it. Only the guider program is a fake.
                 Guider = new FakeNightGuider(calibrated: true, savedCalibration: plan.GuiderHasSavedCalibration);
                 Guider.CommandReceived += command => Note("guider " + command);
+                // In the store too: a store write during the night (a kept calibration) maps its port onto the profile again.
+                Store.PutPhd2Settings(Store.GetPhd2Settings() with { Host = "127.0.0.1", Port = Guider.Port });
                 var supervisor = new Mock<IGuiderProcessSupervisor>();
                 _guiderService = new GuiderService(_profile,
                     new GuiderRecoveryCoordinator(supervisor.Object, notifications.Object, new Mock<IDiagnosticsService>().Object,
                         NullLogger<GuiderRecoveryCoordinator>.Instance),
                     NullLogger<GuiderService>.Instance, supervisor.Object, ws: null, profileStore: Store,
                     sequencerResolver: () => Sequencer, notifications: notifications.Object);
+                _guiderService.ReadPierSidesFrom(() => _telescope);
                 guiderMediator = _guiderService;
             } else {
                 var guider = new Mock<IGuiderMediator> { CallBase = true }; // the pier-side start is a default method over StartGuiding
@@ -388,6 +403,9 @@ namespace OpenAstroAra.Test {
                 // The 60 s "not confirmed" window, in real seconds.
                 FirstFlipConfirmWait = TimeSpan.FromMilliseconds(50),
             };
+            if (plan.OldSideAfterSlew == TimeSpan.Zero) {
+                executor.PierSidePollInterval = TimeSpan.FromMilliseconds(5); // the mount has said its last word
+            }
             if (plan.WatchdogStallWindow is { } stall) {
                 executor.WatchdogSampleInterval = TimeSpan.FromMilliseconds(50);
                 executor.WatchdogStallWindow = stall;
@@ -411,6 +429,9 @@ namespace OpenAstroAra.Test {
                         Clock.AdvanceTo(Meridian + _plan.StallUntil);
                     }
                     LetTheMountServiceCatchUp();
+                    if (number == _plan.PauseDuringFrame) {
+                        _ = Sequencer!.PauseAsync(SequenceId, null, CancellationToken.None);
+                    }
                     return Task.FromResult(new Mock<IExposureData>().Object);
                 });
 
@@ -754,10 +775,14 @@ namespace OpenAstroAra.Test {
         /// <param name="stuck">A state the run will not leave by itself: the wait ends there.</param>
         public async Task<SequenceRunStateDto> WaitForAsync(Func<SequenceRunStateDto, bool> reached, string what, TimeSpan? timeout = null,
                 Func<SequenceRunStateDto, bool>? stuck = null) {
-            var waited = Stopwatch.StartNew();
+            // The time between two looks counts as a second at the most. A test machine can stand still for half a minute (a
+            // virtual one whose host is busy): the run stood still with it, and the first look after it must not be the last.
+            var left = timeout ?? TimeSpan.FromSeconds(30);
+            var longest = TimeSpan.Zero;
+            var sinceLook = Stopwatch.StartNew();
             SequenceRunStateDto? last = null;
             var gaveUp = "timed out";
-            while (waited.Elapsed < (timeout ?? TimeSpan.FromSeconds(30))) {
+            while (left > TimeSpan.Zero) {
                 last = await Sequencer.GetRunStateAsync(SequenceId, CancellationToken.None);
                 if (last is not null && reached(last)) {
                     await _told.ToldAsync(Sequencer, SequenceId);
@@ -769,10 +794,15 @@ namespace OpenAstroAra.Test {
                     break;
                 }
                 await Task.Delay(20);
+                var gap = sinceLook.Elapsed;
+                sinceLook.Restart();
+                longest = gap > longest ? gap : longest;
+                left -= gap < TimeSpan.FromSeconds(1) ? gap : TimeSpan.FromSeconds(1);
             }
             throw new AssertionException(
                 $"{gaveUp} waiting for {what}; the run is {last?.State.ToString() ?? "not started"} " +
-                $"(reason {last?.ReasonCode ?? "none"}). Night so far: {TimelineText}. " +
+                $"(reason {last?.ReasonCode ?? "none"}, \"{last?.CurrentInstructionDescription}\"). Night so far: {TimelineText}. " +
+                $"Thread pool: {ThreadPool.ThreadCount} threads, {ThreadPool.PendingWorkItemCount} waiting. Longest time between two looks: {longest.TotalSeconds:0.0} s. The mount: {Mount.Doing}. " +
                 $"Alerts: {string.Join(" | ", Notifications.Select(n => n.Title + ": " + n.Message))}");
         }
 
@@ -786,6 +816,16 @@ namespace OpenAstroAra.Test {
         public void LetTheGuiderSettle() {
             Note("guider settled");
             Guider!.ReleaseSettle();
+        }
+
+        /// <summary>The mount's link drops and comes back. Returns once the service has read the mount again.</summary>
+        public async Task ReconnectTheMountAsync() {
+            await _telescope.DisconnectAsync(null, CancellationToken.None);
+            await Poll.UntilAsync(() => Task.FromResult(!_telescope.GetInfo().Connected), TimeSpan.FromSeconds(10),
+                "the mount service to let go of the mount", TimeSpan.FromMilliseconds(20));
+            await _telescope.ConnectAsync(new ConnectRequestDto(Mount.Device), null, CancellationToken.None);
+            await Poll.UntilAsync(() => Task.FromResult(_telescope.GetInfo() is { Connected: true, TrackingEnabled: true, Coordinates: not null }),
+                TimeSpan.FromSeconds(10), "the mount service to read the mount again", TimeSpan.FromMilliseconds(20));
         }
 
         /// <summary>What a user does at the mount after a failed flip parked it: unpark it and turn tracking
@@ -926,6 +966,9 @@ namespace OpenAstroAra.Test {
                     throw new TimeoutException("the mount service never read the mount's new pier side");
                 }
                 _telescope.WaitForSlew(CancellationToken.None).GetAwaiter().GetResult();
+                if (_telescope.GetInfo().SideOfPier == Mount.MechanicalSide) {
+                    return; // #1134: the mount reports the hour angle's side, and the service knows it did not move
+                }
             }
         }
 

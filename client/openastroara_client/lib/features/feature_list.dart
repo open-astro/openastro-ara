@@ -1403,7 +1403,7 @@ const features = <Feature>[
       'Planning',
       '#planning-rotate-toggle',
     ], shows: '#rotation-assist-panel'),
-    covers: ['RotationAssistPanel', 'RotationFrameView'],
+    covers: ['RotationAssistPanel', 'RotationFrameView', 'CameraTurnPage'],
   ),
   Feature(
     'A target from typed coordinates',

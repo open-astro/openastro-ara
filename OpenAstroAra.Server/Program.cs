@@ -586,13 +586,7 @@ public partial class Program {
             guider.PolarAlignmentLog = sp.GetService<IPolarAlignmentLog>();
             guider.ActiveRunSession = () => sp.GetService<ActiveRunSessionRegistry>()?.Current;
             guider.MountTracking = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo() is { Connected: true } t ? t.TrackingEnabled : null;
-            guider.MountPierSide = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.ITelescopeMediator>()?.GetInfo() is { Connected: true } t
-                ? t.SideOfPier switch {
-                    OpenAstroAra.Core.Enums.PierSide.pierEast => "East",
-                    OpenAstroAra.Core.Enums.PierSide.pierWest => "West",
-                    _ => null,
-                }
-                : null;
+            guider.ReadPierSidesFrom(() => sp.GetService<TelescopeService>());
             // The Guiding step: an off-axis guider's rotator that turned since tonight's calibration calibrates again.
             guider.RotatorMechanicalDeg = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>()?.GetInfo() is { Connected: true } r
                 ? r.MechanicalPosition
@@ -683,7 +677,9 @@ public partial class Program {
                 sp.GetRequiredService<IFlatDeviceService>(),
                 sp.GetRequiredService<IProfileStore>()),
             sp.GetRequiredService<IProfileStore>(),
-            logger: sp.GetRequiredService<ILogger<GuideDarksService>>()));
+            logger: sp.GetRequiredService<ILogger<GuideDarksService>>(),
+            running: holding => sp.GetRequiredService<RigOccupancy>().Running(holding)));
+        builder.Services.AddSingleton<IGuideDarkLibraryBuilder>(sp => sp.GetRequiredService<GuideDarksService>());
         builder.Services.AddSingleton(sp => new GuidingTuneService(
             new GuidingTuneRig(
                 sp.GetRequiredService<GuiderService>(),
@@ -694,7 +690,8 @@ public partial class Program {
                     (await sp.GetRequiredService<GuideDarksService>().BeforeSwitchAsync(binning, exposureMs, ct).ConfigureAwait(false)).Allowed),
             sp.GetRequiredService<IProfileStore>(),
             logger: sp.GetRequiredService<ILogger<GuidingTuneService>>(),
-            guideDarksMissing: sp.GetRequiredService<GuideDarksService>().MissingReasonAsync));
+            guideDarksMissing: sp.GetRequiredService<GuideDarksService>().MissingReasonAsync,
+            throwIfDarkBuild: () => sp.GetRequiredService<GuideDarksService>().ThrowIfBuilding("The Guiding step can't start")));
         // Phase 13.13 — §38 sequence CRUD + runtime control.
         // ISequenceService swapped to FileSequenceService below after
         // profileDir is resolved (filesystem-backed per §38.2). Runtime control
@@ -1191,7 +1188,9 @@ public partial class Program {
                 // back on after a hold for a tracking stop.
                 () => sp.GetService<ITelescopeService>(),
                 // #1589 — a Resume waits for a calibration started from the guider panel.
-                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>()));
+                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IGuiderMediator>(),
+                // #2344 — a Resume ends the by-hand rotation readout before the plan takes pictures again.
+                () => sp.GetService<IRotationAssistService>()));
         builder.Services.AddSingleton<ISequencerService>(sp => sp.GetRequiredService<SequencerService>());
         // The same singleton as a hosted service so its IHostedService.StopAsync
         // cancels any in-flight sequence runs on daemon shutdown.

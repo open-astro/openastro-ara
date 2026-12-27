@@ -1,0 +1,48 @@
+#region "copyright"
+
+/*
+    Copyright (c) 2026 Open Astro and the OpenAstro Ara contributors
+
+    This file is part of OpenAstro Ara (forked from N.I.N.A.).
+
+    This Source Code Form is subject to the terms of the Mozilla Public
+    License, v. 2.0. If a copy of the MPL was not distributed with this
+    file, You can obtain one at http://mozilla.org/MPL/2.0/.
+*/
+
+#endregion "copyright"
+
+using Microsoft.Extensions.Logging;
+using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
+using System;
+using System.Threading.Tasks;
+
+namespace OpenAstroAra.Server.Services;
+
+/// <summary>#2344 — a run that waits for a person to turn the camera (a rig without a connected rotator).</summary>
+public sealed partial class SequencerService {
+
+    private readonly Func<IRotationAssistService?>? _rotationAssistResolver;
+
+    private static RefusalException CameraTurnNotAsked() => new(RefusalCatalog.CameraTurnNotAsked,
+        "The plan does not wait for the camera to be turned, so there is no angle to keep.");
+
+    private static bool IsPaused(SequenceRunState state) => state is SequenceRunState.Paused or SequenceRunState.PausedAwaitingUser;
+
+    /// <summary>The readout and the plan's own centering both take pictures with the main camera.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A readout that will not stop must not keep the run paused: logged, and the plan's go-to pauses again if the camera is busy. Log-and-recover boundary.")]
+    private async Task StopTheRotationReadoutAsync(Guid id) {
+        try {
+            if (_rotationAssistResolver?.Invoke() is { IsBusy: true } readout) {
+                await readout.StopAsync().ConfigureAwait(false);
+            }
+        } catch (Exception ex) {
+            LogRotationReadoutNotStopped(ex, id);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Resume of sequence {SequenceId}: the rotation readout did not stop; going on")]
+    private partial void LogRotationReadoutNotStopped(Exception ex, Guid sequenceId);
+}

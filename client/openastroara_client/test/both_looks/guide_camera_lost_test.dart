@@ -19,17 +19,19 @@ const _reason = 'The guide camera is disconnected. Check its USB cable and its p
 /// Where a Polar Align or a guide focus waits for it.
 const _why = '$_reason Ara goes on by itself when it is back.';
 
-/// On the guider's own pages: nobody starts hand-started guiding again.
-const _again = '$_reason If you started guiding or looping by hand, start it again when the camera is back.';
+/// On the guider's own pages: what becomes of the live view or of guiding.
+const _viewWaits = 'The live view starts again by itself when the camera is back.';
+const _guidingEnded = '$_reason Guiding has stopped. When the camera is back, start it again yourself, because it moves the mount.';
+const _guidingOff = 'Guiding stopped when the guide camera was lost. The camera is back: start guiding again when you are ready.';
 
-Map<String, Object?> _says({String runtime = 'stopped', String? lost}) => {
+Map<String, Object?> _says({String runtime = 'stopped', String? lost, String? after}) => {
   ...rigAnswers()[_guider]! as Map<String, Object?>,
-  'runtime': {'state': runtime, 'guide_camera_lost': lost},
+  'runtime': {'state': runtime, 'guide_camera_lost': lost, 'after_camera_drop': after},
 };
 
 /// The camera goes: the rig says it once, and its guider's status has it.
-Future<void> _drop(WidgetTester tester, FakeRig rig, RigLink link) async {
-  rig.answers[_guider] = _says(lost: 'not_connected');
+Future<void> _drop(WidgetTester tester, FakeRig rig, RigLink link, {String? after}) async {
+  rig.answers[_guider] = _says(lost: 'not_connected', after: after);
   link.send('equipment.fault', equipmentFault('guider', 'disconnected'));
   await settle(tester);
 }
@@ -69,10 +71,60 @@ void main() {
       expect(find.textContaining(_reason), findsNothing);
 
       await _drop(tester, rig, link);
-      expect(find.text(_again), findsOneWidget);
+      expect(find.text(_reason), findsOneWidget);
 
       await _back(tester, rig, link, runtime: 'guiding');
       expect(find.textContaining(_reason), findsNothing);
+      await closeLook(tester, c);
+    });
+
+    testWidgets('${look.title}: guiding started by hand that a lost guide camera ended is to be started again by hand, and says so until then', (tester) async {
+      final link = RigLink();
+      final rig = FakeRig({_guider: _says(runtime: 'guiding')});
+      final c = await show(tester, rig, link, simple
+          ? const Way(['section:guide'], shows: '#simple-guide-panel')
+          : const Way(['tip:Guider'], shows: 'Connection'));
+
+      await _drop(tester, rig, link, after: 'guiding_ended');
+      expect(find.text(_guidingEnded), findsOneWidget);
+
+      rig.answers[_guider] = _says(after: 'guiding_ended');
+      await _backAs(tester, link);
+      expect(find.text(_guidingOff), findsOneWidget);
+
+      rig.answers[_guider] = _says(runtime: 'calibrating', after: 'guiding_ended');
+      await _backAs(tester, link);
+      expect(find.text(_guidingOff), findsNothing, reason: 'it is under way');
+      await closeLook(tester, c);
+    });
+
+    testWidgets('${look.title}: a guide live view that waits for its camera says so and can be stopped', (tester) async {
+      final link = RigLink();
+      final rig = FakeRig({
+        _guider: _says(),
+        '$_guider/live': {'connected': true, 'app_state': 'Stopped', 'has_frame': false, 'live_view_waits': true},
+      });
+      rig.answers[_guider] = _says(lost: 'not_connected', after: 'live_view_waits');
+      final c = await show(tester, rig, link, simple
+          ? const Way(['section:preview', '#simple-settings'], shows: '#simple-preview-camera-guide')
+          : const Way(['Live', '#guide-camera-button'], shows: 'Deselect star'));
+      if (simple) {
+        // An open panel hides the words in the middle.
+        for (final key in const ['simple-preview-camera-guide', 'simple-settings']) {
+          await tester.tap(find.byKey(Key(key)));
+          await settle(tester);
+        }
+      }
+      expect(find.text(_viewWaits), findsOneWidget);
+
+      rig.answers[_guider] = _says(lost: 'not_connected');
+      rig.answers['$_guider/live'] = {'connected': true, 'app_state': 'Stopped', 'has_frame': false};
+      await tester.tap(simple ? find.byKey(const Key('simple-shutter')) : find.byKey(const Key('guide-camera-stop')));
+      await settle(tester);
+      expect(rig.told.where((p) => p.startsWith('$_guider/live/')), ['$_guider/live/stop']);
+      await tester.pump(const Duration(seconds: 11)); // Simple reads an idle guider every 10 s
+      await settle(tester);
+      expect(find.textContaining(_viewWaits), findsNothing, reason: 'it does not wait any more');
       await closeLook(tester, c);
     });
 
@@ -183,7 +235,7 @@ void main() {
     });
 
     if (simple) {
-      testWidgets('${look.title}: after a Guiding step that failed, a lost camera still says that guiding started by hand waits', (tester) async {
+      testWidgets('${look.title}: after a Guiding step that failed, a lost camera still says that guiding started by hand ended', (tester) async {
         final link = RigLink();
         const tuning = '$_guider/tuning';
         final rig = FakeRig({
@@ -195,8 +247,8 @@ void main() {
           },
         });
         final c = await show(tester, rig, link, const Way(['section:guide'], shows: '#simple-guide-panel'));
-        await _drop(tester, rig, link);
-        expect(find.text(_again), findsOneWidget);
+        await _drop(tester, rig, link, after: 'guiding_ended');
+        expect(find.text(_guidingEnded), findsOneWidget);
         await closeLook(tester, c);
       });
 
