@@ -34,6 +34,9 @@ namespace OpenAstroAra.Test {
             HotPart = 0.25, HotLevel = 144, HotSpread = 1.69, ReadNoise = 14, AduPerElectron = 40, BlackLevel = 48,
         };
 
+        // A cooled camera: few hot pixels, so the frame says little about the camera's range.
+        private static readonly GuideCameraFrames Cool = Camera with { HotPart = 0.0005, HotLevel = 200, HotSpread = 0.5 };
+
         private static readonly Dictionary<string, GuideCameraFrames> Covered = new() {
             ["warm evening"] = Camera,
             ["warm evening, second frame"] = SecondFrame,
@@ -53,7 +56,14 @@ namespace OpenAstroAra.Test {
             ["strong amplifier glow"] = Camera with { Glow = 250, Warm = 4 },
             ["a narrow strip of amplifier glow"] = Camera with { Glow = 4000, GlowReach = 0.01 },
             ["cooled"] = Camera with { HotPart = 0.0005, Glow = 0 },
-            ["cooled, no pixel above 1023"] = Camera with { HotPart = 0.0005, HotLevel = 200, HotSpread = 0.1, BlackLevel = 500, Step = 4, Glow = 20 },
+            ["cooled, 16 bits, usual glow"] = Cool with { Step = 1 },
+            ["cooled, 16 bits, strong glow"] = Cool with { Step = 1, Glow = 250 },
+            ["cooled, 14 bits scaled to 16, strong glow"] = Cool with { Step = 4, Glow = 250, BlackLevel = 500, HotSpread = 0.1 },
+            ["cooled, 12 bits scaled to 16, strong glow"] = Cool with { Glow = 250 },
+            ["cooled, no pixel above 255"] = Cool with { Step = 1, HotPart = 0, AduPerElectron = 1 },
+            ["cooled, a black level just below 4095"] = Cool with { Step = 1, HotPart = 0, Glow = 0, BlackLevel = 4005, AduPerElectron = 1 },
+            ["guider keeps its median filter"] = Camera with { HotPart = 0.01, Median = true },
+            ["guider keeps its median filter, second frame"] = SecondFrame with { Median = true },
             ["large sensor, four times the hot pixels"] = Camera with { Width = 3096, Height = 2080, Warm = 4 },
         };
 

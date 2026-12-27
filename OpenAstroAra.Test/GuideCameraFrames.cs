@@ -40,6 +40,8 @@ namespace OpenAstroAra.Test {
         public int Binning { get; init; } = 1;
         /// <summary>A colour camera: the guider sends the mean of every 2 × 2 pixels.</summary>
         public bool Colour { get; init; }
+        /// <summary>A guider that keeps its "3x3 Median" noise reduction on.</summary>
+        public bool Median { get; init; }
         /// <summary>The guider takes its old darks off the test frames: this part of the dark signal stays.</summary>
         public double AfterOldDarks { get; init; } = 1;
         /// <summary>Amplifier glow at the right edge after 4 s (ADU).</summary>
@@ -71,7 +73,7 @@ namespace OpenAstroAra.Test {
         public double AduPerElectron { get; init; } = 16;
         public double ReadNoise { get; init; } = 8;
 
-        public GuideDarksTestFrames Pair() => new(Frame(0.5), Frame(4), Width / Binning, Height / Binning);
+        public GuideDarksTestFrames Pair() => new(Frame(0.5), Frame(4), Width / Binning, Height / Binning, EightBit: Full == 255);
 
         public ushort[] Frame(double seconds) {
             var part = seconds / 4;
@@ -182,7 +184,22 @@ namespace OpenAstroAra.Test {
                     sent[y * w + x] = (ushort)Math.Clamp(Math.Round(level / Step) * Step, 0, Full / Step * Step);
                 }
             }
-            return sent;
+            return Median ? MiddleOfNine(sent, w, h) : sent;
+        }
+
+        private static ushort[] MiddleOfNine(ushort[] v, int w, int h) {
+            var middle = (ushort[])v.Clone();
+            Span<ushort> nine = stackalloc ushort[9];
+            for (var y = 1; y < h - 1; y++) {
+                for (var x = 1; x < w - 1; x++) {
+                    for (var r = 0; r < 3; r++) {
+                        v.AsSpan((y - 1 + r) * w + x - 1, 3).CopyTo(nine[(r * 3)..]);
+                    }
+                    nine.Sort();
+                    middle[y * w + x] = nine[4];
+                }
+            }
+            return middle;
         }
 
         /// <summary>The same numbers for the same seed, on every computer.</summary>

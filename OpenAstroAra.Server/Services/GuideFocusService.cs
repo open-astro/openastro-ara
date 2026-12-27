@@ -33,6 +33,9 @@ namespace OpenAstroAra.Server.Services;
 /// on the Pi — every live-focus frame failed to decode there (2026-10-03).</summary>
 public interface IGuideFrameDecoder {
     (ushort[] Pixels, int Width, int Height) Decode(string path);
+
+    /// <summary>Does the guider say that the camera sends 0 to 255 (its CAMBPP header)?</summary>
+    bool IsEightBit(string path) => false;
 }
 
 public sealed class CfitsioGuideFrameDecoder : IGuideFrameDecoder {
@@ -42,6 +45,11 @@ public sealed class CfitsioGuideFrameDecoder : IGuideFrameDecoder {
         using var fits = OpenAstroAra.Fits.FitsImage.Open(path);
         var (width, height) = fits.GetDimensions();
         return (fits.ReadImageData16(), width, height);
+    }
+
+    public bool IsEightBit(string path) {
+        using var fits = OpenAstroAra.Fits.FitsImage.Open(path);
+        return fits.ReadHeaders().TryGetValue("CAMBPP", out var bits) && bits == "8";
     }
 }
 

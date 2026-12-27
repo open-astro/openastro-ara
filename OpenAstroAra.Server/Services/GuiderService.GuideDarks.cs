@@ -12,8 +12,11 @@
 
 #endregion "copyright"
 
+using Microsoft.Extensions.Logging;
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -38,6 +41,47 @@ public sealed partial class GuiderService {
 
     internal async Task<int> SetGuideCameraBinningAsync(int binning, CancellationToken ct) =>
         await RequireConnectedGuider().SetCameraBinningAsync(binning, ct).ConfigureAwait(false) ?? 1;
+
+    /// <summary>The pause before the guider is asked again to take its noise reduction back. Settable for tests.</summary>
+    internal TimeSpan NoiseReductionRetryDelay { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>Run <paramref name="capture"/> with the guider's noise reduction off, and put it back after it, however it
+    /// ends. The filter spreads each hot pixel into the shape of a star, and the guider does not use it for darks. A guider
+    /// that cannot say or change it captures as it is.</summary>
+    internal async Task<T> WithoutNoiseReductionAsync<T>(Func<Task<T>> capture, CancellationToken ct) {
+        ArgumentNullException.ThrowIfNull(capture);
+        var guider = RequireConnectedGuider();
+        var before = await guider.GetNoiseReductionAsync(ct).ConfigureAwait(false);
+        if (before is null or PHD2Guider.NoNoiseReduction) {
+            return await capture().ConfigureAwait(false);
+        }
+        try {
+            if (!await guider.SetNoiseReductionAsync(PHD2Guider.NoNoiseReduction).ConfigureAwait(false)) {
+                LogNoiseReductionStaysOn(before);
+            }
+            return await capture().ConfigureAwait(false);
+        } finally {
+            // The person may have saved another one meanwhile: the profile's choice comes first.
+            var saved = ReadQuietly(() => _profileStore?.GetGuiderAdvancedSettings())?.NoiseReduction;
+            var wanted = saved is not null && GuiderAdvancedSettingsMapping.NoiseReductionMethods.Contains(saved) ? saved : before;
+            var restored = false;
+            for (var attempt = 0; attempt < 3 && !restored; attempt++) {
+                if (attempt > 0) {
+                    await Task.Delay(NoiseReductionRetryDelay, CancellationToken.None).ConfigureAwait(false);
+                }
+                restored = await guider.SetNoiseReductionAsync(wanted).ConfigureAwait(false);
+            }
+            if (!restored) {
+                LogNoiseReductionNotRestored(wanted);
+            }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Guide darks: the guider did not turn its noise reduction ({Method}) off for the test frames")]
+    private partial void LogNoiseReductionStaysOn(string method);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Guide darks: the guider did not take its noise reduction back. It should be {Method}")]
+    private partial void LogNoiseReductionNotRestored(string method);
 
     /// <summary>Is the connected guider on this computer (so Ara can keep copies of its dark file)?</summary>
     internal async Task<bool> GuiderIsLocalAsync(CancellationToken ct) {
