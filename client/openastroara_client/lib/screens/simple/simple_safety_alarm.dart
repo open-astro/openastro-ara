@@ -291,7 +291,9 @@ class _SimpleAlarmFace extends ConsumerWidget {
                 ref.watch(notificationsSettingsProvider).value?.soundAlert !=
                     false)
               Text(
-                context.l10n.safetyAlarmPhoneNote,
+                ref.watch(alarmSoundProblemProvider) == null
+                    ? context.l10n.safetyAlarmPhoneNote
+                    : context.l10n.safetyAlarmPhoneNoteSilent,
                 textAlign: TextAlign.center,
                 style: kSimpleText.copyWith(color: AraColors.textSecondary),
               ),

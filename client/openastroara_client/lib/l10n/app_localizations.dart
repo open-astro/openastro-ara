@@ -13158,6 +13158,12 @@ abstract class AppLocalizations {
   /// **'This phone sounds and vibrates until you silence the alarm.'**
   String get safetyAlarmPhoneNote;
 
+  /// In place of safetyAlarmPhoneNote when the sound failed; alarmSoundFailed stands above it
+  ///
+  /// In en, this message translates to:
+  /// **'This phone vibrates until you silence the alarm.'**
+  String get safetyAlarmPhoneNoteSilent;
+
   /// On an alarm, and on the page with the alarm tone, on Linux: why the alarm is silent. plugins is base or good, as in the package name gst-plugins-base
   ///
   /// In en, this message translates to:

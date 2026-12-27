@@ -26,11 +26,14 @@ FakeRig _freeRig() => FakeRig({
   },
 });
 
-/// A computer that lacks GStreamer's "base" plugins.
-class _NoPlugins implements SafetyAlarmPlayer {
+/// A device that can't play a sound, such as a computer that lacks GStreamer's
+/// "base" plugins.
+class _NoSound implements SafetyAlarmPlayer {
+  _NoSound([this.problem = AlarmSoundProblem.noBasePlugins]);
+  final AlarmSoundProblem problem;
   @override
   Future<void> playLoop(String assetPath) async =>
-      throw const AlarmSoundMissing(AlarmSoundProblem.noBasePlugins);
+      throw AlarmSoundMissing(problem);
   @override
   Future<void> stop() async {}
   @override
@@ -185,7 +188,7 @@ void main() {
     ) async {
       final link = RigLink();
       final shell = await showLook(tester, look, FakeRig(), socket: link.call);
-      shell.read(safetyAlarmProvider.notifier).playerFactory = _NoPlugins.new;
+      shell.read(safetyAlarmProvider.notifier).playerFactory = _NoSound.new;
       const why =
           "No alarm sound. Install GStreamer's base plugins on this computer.";
       link.send('safety.unsafe');
@@ -202,6 +205,36 @@ void main() {
       await closeLook(tester, shell);
     });
   }
+
+  testWidgets('Simple on a phone: a silent alarm says that it still vibrates', (
+    tester,
+  ) async {
+    final link = RigLink();
+    final shell = await showLook(
+      tester,
+      Look.phone,
+      FakeRig(),
+      socket: link.call,
+    );
+    shell.read(safetyAlarmProvider.notifier).playerFactory = () =>
+        _NoSound(AlarmSoundProblem.failed);
+    const sounds = 'This phone sounds and vibrates until you silence the alarm.';
+    const vibrates = 'This phone vibrates until you silence the alarm.';
+    link.send('safety.unsafe');
+    await settle(tester);
+    expect(find.text(sounds), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
+    expect(
+      find.text('No alarm sound. This device could not play it.').hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.text(vibrates).hitTestable(), findsOneWidget);
+    expect(find.text(sounds), findsNothing);
+    await tester.tap(find.text('Silence alarm'));
+    await settle(tester);
+    await closeLook(tester, shell);
+  });
 
   testWidgets('Simple: the alarm ends a mount move held with an arrow key', (
     tester,

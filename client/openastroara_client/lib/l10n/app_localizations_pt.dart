@@ -7963,6 +7963,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'This phone sounds and vibrates until you silence the alarm.';
 
   @override
+  String get safetyAlarmPhoneNoteSilent =>
+      'This phone vibrates until you silence the alarm.';
+
+  @override
   String alarmSoundNoPlugins(String plugins) {
     return 'No alarm sound. Install GStreamer\'s $plugins plugins on this computer.';
   }
@@ -22718,6 +22722,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get safetyAlarmPhoneNote =>
       'Este celular toca e vibra até você silenciar o alarme.';
+
+  @override
+  String get safetyAlarmPhoneNoteSilent =>
+      'Este celular vibra até você silenciar o alarme.';
 
   @override
   String alarmSoundNoPlugins(String plugins) {
