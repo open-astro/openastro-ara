@@ -91,8 +91,8 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     internal TimeSpan ReconnectPollInterval { get; set; } = TimeSpan.FromSeconds(2);
     internal TimeSpan ReconnectWait { get; set; } = TimeSpan.FromSeconds(30);
     // #1134 — a driver may go on answering the old pier side for some seconds after the slew (it serves its last poll):
-    // how long, and how often, the check after the slew looks again before it says that the mount did not flip.
-    internal TimeSpan PierSideWait { get; set; } = TimeSpan.FromSeconds(15);
+    // how many times, and how far apart, the check after the slew looks again before it says that the mount did not flip.
+    internal int PierSideLooks { get; set; } = 15;
     internal TimeSpan PierSidePollInterval { get; set; } = TimeSpan.FromSeconds(1);
     // #1589 — how long Resume's go-to waits for the guider to stop before it moves the mount anyway: the
     // same bound as every other go-to's guider stop (TelescopeService.StopGuidingBeforeMoveTimeout).
@@ -992,8 +992,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             return PierSideCheck.NotUsed;
         }
         var sideOfPier = telescopeMediator.GetInfo().SideOfPier;
-        var waited = Stopwatch.StartNew();
-        while (sideOfPier == pierSideBeforeFlip && sideOfPier != PierSide.pierUnknown && waited.Elapsed < PierSideWait) {
+        for (var look = 0; look < PierSideLooks && sideOfPier == pierSideBeforeFlip && sideOfPier != PierSide.pierUnknown; look++) {
             progress.Report(new ApplicationStatus { Source = "MeridianFlip", Status = "Checking the pier side" });
             await Task.Delay(PierSidePollInterval, token);
             sideOfPier = telescopeMediator.GetInfo().SideOfPier;

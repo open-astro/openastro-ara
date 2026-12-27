@@ -115,6 +115,7 @@ namespace OpenAstroAra.Test {
         public async Task A_mount_that_answers_its_old_pier_side_for_some_seconds_after_the_slew_is_not_parked() {
             await using var night = await FlipNightRig.ConnectAsync(new FlipNightPlan(FakeGemBehaviour.Physical, TimeSpan.FromMinutes(-10)) {
                 Frames = 5, StallAfterFrame = 2, StallUntil = TimeSpan.FromMinutes(6), OldSideAfterSlew = TimeSpan.FromSeconds(3),
+                MountCanSetPierSide = false, // the go-to alone turns it: a write before it would leave no old side to answer
             });
             await night.StartAsync();
             await night.WaitForStateAsync(SequenceRunState.Completed);

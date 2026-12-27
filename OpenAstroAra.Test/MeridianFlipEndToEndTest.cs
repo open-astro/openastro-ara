@@ -399,10 +399,9 @@ namespace OpenAstroAra.Test {
                 UtcNow = () => Clock.Now,
                 // The 60 s "not confirmed" window, in real seconds.
                 FirstFlipConfirmWait = TimeSpan.FromMilliseconds(50),
-                PierSidePollInterval = TimeSpan.FromMilliseconds(20),
             };
             if (plan.OldSideAfterSlew == TimeSpan.Zero) {
-                executor.PierSideWait = TimeSpan.FromMilliseconds(100); // the mount has said its last word
+                executor.PierSidePollInterval = TimeSpan.FromMilliseconds(5); // the mount has said its last word
             }
             if (plan.WatchdogStallWindow is { } stall) {
                 executor.WatchdogSampleInterval = TimeSpan.FromMilliseconds(50);
@@ -773,10 +772,14 @@ namespace OpenAstroAra.Test {
         /// <param name="stuck">A state the run will not leave by itself: the wait ends there.</param>
         public async Task<SequenceRunStateDto> WaitForAsync(Func<SequenceRunStateDto, bool> reached, string what, TimeSpan? timeout = null,
                 Func<SequenceRunStateDto, bool>? stuck = null) {
-            var waited = Stopwatch.StartNew();
+            // The time between two looks counts as a second at the most. A test machine can stand still for half a minute (a
+            // virtual one whose host is busy): the run stood still with it, and the first look after it must not be the last.
+            var left = timeout ?? TimeSpan.FromSeconds(30);
+            var longest = TimeSpan.Zero;
+            var sinceLook = Stopwatch.StartNew();
             SequenceRunStateDto? last = null;
             var gaveUp = "timed out";
-            while (waited.Elapsed < (timeout ?? TimeSpan.FromSeconds(30))) {
+            while (left > TimeSpan.Zero) {
                 last = await Sequencer.GetRunStateAsync(SequenceId, CancellationToken.None);
                 if (last is not null && reached(last)) {
                     await _told.ToldAsync(Sequencer, SequenceId);
@@ -788,11 +791,15 @@ namespace OpenAstroAra.Test {
                     break;
                 }
                 await Task.Delay(20);
+                var gap = sinceLook.Elapsed;
+                sinceLook.Restart();
+                longest = gap > longest ? gap : longest;
+                left -= gap < TimeSpan.FromSeconds(1) ? gap : TimeSpan.FromSeconds(1);
             }
             throw new AssertionException(
                 $"{gaveUp} waiting for {what}; the run is {last?.State.ToString() ?? "not started"} " +
                 $"(reason {last?.ReasonCode ?? "none"}, \"{last?.CurrentInstructionDescription}\"). Night so far: {TimelineText}. " +
-                $"Thread pool: {ThreadPool.ThreadCount} threads, {ThreadPool.PendingWorkItemCount} waiting. The mount: {Mount.Doing}. " +
+                $"Thread pool: {ThreadPool.ThreadCount} threads, {ThreadPool.PendingWorkItemCount} waiting. Longest time between two looks: {longest.TotalSeconds:0.0} s. The mount: {Mount.Doing}. " +
                 $"Alerts: {string.Join(" | ", Notifications.Select(n => n.Title + ": " + n.Message))}");
         }
 

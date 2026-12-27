@@ -116,7 +116,7 @@ namespace OpenAstroAra.Test {
 
         private MeridianFlipExecutor CreateSUT() =>
             new(profileService.Object, telescope.Object, guider.Object, centering.Object, dome.Object, domeFollower.Object) {
-                PierSideWait = TimeSpan.Zero, // these mounts answer one side for good
+                PierSideLooks = 0, // these mounts answer one side for good
             };
 
         // ─── §58.9 harness — the safety-collaborator overload with test-speed timing knobs ───
@@ -201,8 +201,7 @@ namespace OpenAstroAra.Test {
                 ReconnectPollInterval = TimeSpan.FromMilliseconds(10),
                 ReconnectWait = TimeSpan.FromMilliseconds(60),
                 FirstFlipConfirmWait = TimeSpan.FromMilliseconds(30),
-                PierSideWait = TimeSpan.FromMilliseconds(60),
-                PierSidePollInterval = TimeSpan.FromMilliseconds(10),
+                PierSidePollInterval = TimeSpan.FromMilliseconds(2),
             };
 
         private static IProgress<ApplicationStatus> Progress => new Progress<ApplicationStatus>();
@@ -2115,7 +2114,7 @@ namespace OpenAstroAra.Test {
                 WatchdogSampleInterval = TimeSpan.FromMilliseconds(20), WatchdogStallWindow = TimeSpan.FromMilliseconds(60),
                 WatchdogHardCap = TimeSpan.FromSeconds(30), ReconnectPollInterval = TimeSpan.FromMilliseconds(10),
                 ReconnectWait = TimeSpan.FromMilliseconds(60), FirstFlipConfirmWait = TimeSpan.FromMilliseconds(30),
-                PierSideWait = TimeSpan.FromMilliseconds(60),
+                PierSidePollInterval = TimeSpan.FromMilliseconds(2),
             };
 
             var flipped = await sut.MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None);
