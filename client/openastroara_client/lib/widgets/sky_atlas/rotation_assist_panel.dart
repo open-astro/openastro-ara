@@ -143,7 +143,11 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     _assist = ref.watch(rotationAssistProvider.notifier);
-    final live = ref.watch(rotationAssistProvider);
+    final last = ref.watch(rotationAssistProvider);
+    final live = switch (widget.asked) {
+      final asked? => last.forAngle(asked.angleDeg),
+      null => last,
+    };
     final status = live.status;
     final framing = widget.asked == null ? ref.watch(planFramingProvider) : null;
     _seedExposure(status);
@@ -158,7 +162,7 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
     final stale =
         hasTarget &&
         (status.latest != null || status.busy) &&
-        (angleDeg - status.targetPositionAngleDeg).abs() > 0.05;
+        !status.measures(angleDeg);
     // Done: something has solved toward this target. A running loop is fine —
     // the daemon stops it itself before the 1×1 check.
     final canConfirm =

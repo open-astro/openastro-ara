@@ -123,18 +123,29 @@ namespace OpenAstroAra.Image.ImageAnalysis {
         /// an in-focus star, where <see cref="DonutInnerDiameter"/> is 0).</summary>
         public double DonutShadowDepth { get; set; }
 
-        /// <summary>§59.10 — X component (pixels, image frame) of the obstruction-shadow decentering: the
-        /// brightness-deficit-weighted centroid of the donut hole minus the ring's flux centroid. A perfectly
-        /// collimated scope images a shadow concentric with the ring (offset ≈ 0); a decentered secondary
-        /// (mirror tilt) shifts the dark hole off-centre and this vector points toward the displacement. 0 for a
-        /// star with no hole. Per-star and noisy on any single star — the §59.10 verdict vector-averages many
-        /// near-centre stars across defocus steps, where random per-star error cancels but a real tilt adds
-        /// coherently. Raw image-frame offset; the clock-position mapping is the verdict slice's concern.</summary>
+        /// <summary>§59.10 — X component (pixels, image frame) of the obstruction shadow's offset: the centre of the
+        /// dark hole minus the centre of the doughnut's outer outline (see <see cref="DonutShadow"/>). About 0 on a
+        /// collimated telescope; otherwise it points to where the shadow sits. 0 for a star with no closed ring
+        /// (<see cref="DonutOutlineDiameter"/> is 0). Noisy on a single star: the §59.10 verdict averages many.</summary>
         public double DonutCentroidOffsetX { get; set; }
 
-        /// <summary>§59.10 — Y component (pixels, image frame) of the obstruction-shadow decentering. See
+        /// <summary>§59.10 — Y component (pixels, image frame, down) of the obstruction shadow's offset. See
         /// <see cref="DonutCentroidOffsetX"/>.</summary>
         public double DonutCentroidOffsetY { get; set; }
+
+        /// <summary>§59.10 — diameter (pixels) of the doughnut's outer outline, the length the shadow's offset is
+        /// compared to; 0 when the star has no closed, round ring with a shadow in it. Unlike
+        /// <see cref="DonutInnerDiameter"/>, which reads a profile about the star's centre, it still finds a shadow
+        /// that lies well off the centre. Measured only near the middle of the picture, 0 elsewhere.</summary>
+        public double DonutOutlineDiameter { get; set; }
+
+        /// <summary>§59.10 — X component (pixels, image frame) of how lopsided the ring's brightness is: the centre of
+        /// the star's light minus the centre of the outer outline. Coma from a tilted mirror makes one side of the ring
+        /// bright; the seeing does not wash this out, as it does the hole of a small doughnut.</summary>
+        public double DonutLopsidedX { get; set; }
+
+        /// <summary>§59.10 — Y component (pixels, image frame, down). See <see cref="DonutLopsidedX"/>.</summary>
+        public double DonutLopsidedY { get; set; }
 
         /// <summary>§59.10 — magnitude (pixels) of the obstruction-shadow decentering vector
         /// (<see cref="DonutCentroidOffsetX"/>, <see cref="DonutCentroidOffsetY"/>). Derived. A per-star

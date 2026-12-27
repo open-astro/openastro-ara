@@ -1,14 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart' show Way;
-import 'package:openastroara/models/sequence/imaging_run_body.dart' show FilterPlanStep;
+import 'package:openastroara/models/sequence/imaging_run_body.dart' show FilterPlanStep, buildImagingRunBody;
 import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/screens/simple/phone_sheet.dart' show PhoneFoot;
 import 'package:openastroara/screens/simple/simple_plan_panel.dart' show SimpleRunTracker;
 import 'package:openastroara/state/app_locale_state.dart';
 import 'package:openastroara/state/rig_prompts_state.dart';
+import 'package:openastroara/state/rotation/rotation_assist_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+import 'package:openastroara/state/setup/setup_readiness.dart';
 import 'package:openastroara/state/simple_run_state.dart';
+import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
+import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
@@ -57,15 +64,31 @@ class _Queue extends SimpleRunNotifier {
   Future<void> readFromRig({bool openWaiting = true}) async {}
 }
 
-SimpleTarget _target(String name, double? angle) => SimpleTarget(
+SimpleTarget _target(String name, double? angle, {bool chosen = true}) => SimpleTarget(
   name: name,
   raDeg: 83.8,
   decDeg: -5.39,
   positionAngleDeg: angle,
+  angleChosen: chosen,
   steps: const [
     FilterPlanStep(filterName: 'L', exposureSeconds: 120, frameCount: 90),
   ],
 );
+
+/// A readout that ended on target, toward [plan].
+Map<String, Object?> _onTarget(double plan) => {
+  'active': false,
+  'state': 'stopped',
+  'target_position_angle_deg': plan,
+  'tolerance_deg': 1,
+  'seq': 7,
+  'latest': {'seq': 7, 'solved_position_angle_deg': plan - 0.2, 'delta_deg': 0.2},
+  'recent': [
+    {'seq': 7, 'solved_position_angle_deg': plan - 0.2, 'delta_deg': 0.2},
+  ],
+  'within_tolerance': true,
+  'default_exposure_seconds': 4,
+};
 
 void main() {
   setUpAll(prepareLooks);
@@ -165,6 +188,30 @@ void main() {
       await closeLook(tester, shell);
     });
 
+    testWidgets('${look.title}: a readout of the target before says nothing about this one', (tester) async {
+      final (shell, _, rig) = await asked(tester, look);
+      rig.answers['$_readout/state'] = _onTarget(120);
+      Future<void> read() async {
+        unawaited(shell.read(rotationAssistProvider.notifier).refresh());
+        await settle(tester);
+      }
+      ButtonStyle? resume() =>
+          tester.widget<FilledButton>(key('camera-turn-resume')).style;
+
+      await tester.tap(find.text('Rotate camera').hitTestable());
+      await read();
+      expect(key('rotation-assist-intro'), findsOneWidget);
+      expect(key('rotation-assist-delta'), findsNothing);
+      expect(key('rotation-assist-stale'), findsNothing);
+      expect(resume(), PhoneFoot.quietColors, reason: 'the camera is 32.4° off');
+
+      rig.answers['$_readout/state'] = _onTarget(35);
+      await read();
+      expect(tester.widget<Text>(key('rotation-assist-delta')).data, '+0.2°');
+      expect(resume(), isNull, reason: 'the next step now');
+      await closeLook(tester, shell);
+    });
+
     testWidgets('${look.title}: an answer the rig refuses says why, and the question stays', (tester) async {
       final (shell, _, rig) = await asked(tester, look);
       rig.refuse[_resume] = (409, 'The dome is closed.');
@@ -216,6 +263,7 @@ void main() {
                 _target('M 32', 215),
                 _target('M 33', 120),
                 _target('M 45', null),
+                _target('M 1', 0, chosen: false),
               ],
         ),
       ),
@@ -284,11 +332,94 @@ void main() {
       expect(row(1), isNot(contains('turn camera')), reason: 'the same framing upside down');
       expect(row(2), contains('turn camera to 120°'));
       expect(row(3), isNot(contains('°')));
+      expect(row(4), isNot(contains('turn camera')), reason: 'nobody touched its angle');
       if (look != Look.simple) {
         expect(await follow(tester, look, const Way(['section:plan'], shows: '#simple-run-start')), isNull);
         expect(key('simple-run-start').hitTestable(), findsOneWidget, reason: 'not pushed away');
       }
       expect(tester.takeException(), isNull);
+      await closeLook(tester, shell);
+    });
+  }
+
+  // It takes the plan and images at any angle: Ara must not promise a pause.
+  const older = {
+    '/api/v1/server/info': {'server_uuid': 'rig', 'version': '0.9.0'},
+  };
+
+  for (final look in [Look.simple, Look.phone]) {
+    testWidgets('${look.title}: an older rig does not ask, so Plan does not say so', (tester) async {
+      final shell = await showLook(
+        tester,
+        look,
+        FakeRig({...rotator('disconnected'), ...older}),
+        overrides: plan(),
+      );
+      if (look == Look.simple) {
+        expect(await follow(tester, look, const Way(['section:plan'], shows: '#simple-run-queue-open')), isNull);
+      }
+      await tap(
+        tester,
+        look == Look.simple
+            ? key('simple-run-queue-open')
+            : find.descendant(of: find.byType(SimpleRunTracker), matching: find.byType(InkWell)).first,
+      );
+      expect(key('simple-run-edit-0'), findsOneWidget);
+      expect(find.textContaining('turn camera'), findsNothing);
+      await closeLook(tester, shell);
+    });
+  }
+
+  for (final (does, rig, says) in [
+    ('names the targets to turn for', const <String, Object?>{}, findsOneWidget),
+    ('promises no pause on an older rig', older, findsNothing),
+  ]) {
+    testWidgets('Standard: Run $does', (tester) async {
+      final body = buildImagingRunBody(
+        raDeg: 10, decDeg: 41, targetName: 'M31', exposureSeconds: 120, frameCount: 10, positionAngleDeg: 35);
+      final shell = await showLook(
+        tester,
+        Look.full,
+        FakeRig({
+          ...rotator('disconnected'),
+          ...rig,
+          '/api/v1/sequences/run': {'id': 'run', 'name': 'Horsehead', 'body': body},
+        }),
+        overrides: [
+          setupPolarAlignStateProvider.overrideWithValue(SetupStepState.done),
+        ],
+      );
+      shell.read(selectedSequenceIdProvider.notifier).select('run');
+      await settle(tester);
+      await tester.tap(find.text('Run').hitTestable().last);
+      await settle(tester);
+      expect(find.text('Start run'), findsOneWidget);
+      expect(find.textContaining('M31 (35°)'), says);
+      await closeLook(tester, shell);
+    });
+  }
+
+  for (final look in [Look.simple, Look.phone]) {
+    testWidgets('${look.title}: Plan says turn by hand for an angle somebody set, not for the untouched 0°', (tester) async {
+      final shell = await showLook(tester, look, FakeRig(rotator('disconnected')));
+      shell.read(planetariumSelectionProvider.notifier).set(
+        const PlanetariumSelection(
+          name: 'M 31', kind: 'Galaxy', raHours: 0.73, decDeg: 41.4,
+          raJ2000Hours: 0.71, decJ2000Deg: 41.27, altDeg: 62, maxAltDeg: 74,
+        ),
+      );
+      void turnTo(double angle) => shell.read(planFramingProvider.notifier).set(
+        PlanFraming(on: true, raDeg: 11.2, decDeg: 41.7, rotationDeg: angle, name: 'M 31'),
+      );
+      turnTo(35);
+      expect(
+        await follow(tester, look, const Way(['section:plan', 'fold:#simple-run-options'], shows: '#simple-run-framing')),
+        isNull,
+      );
+      expect(find.text('Framing 35° · off center · turn by hand'), findsOneWidget);
+      turnTo(0);
+      await settle(tester);
+      expect(find.text('Framing 0° · off center'), findsOneWidget);
       await closeLook(tester, shell);
     });
   }

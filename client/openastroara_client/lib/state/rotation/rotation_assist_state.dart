@@ -28,6 +28,16 @@ class RotationAssistLive {
 
   static const idle = RotationAssistLive();
 
+  /// The readout for a run that asks for [angleDeg] (#2344): the rig keeps the
+  /// last one, and what that measured against another angle says nothing here.
+  RotationAssistLive forAngle(double angleDeg) => status.measures(angleDeg)
+      ? this
+      : RotationAssistLive(
+          status: status.withoutReading(),
+          busy: busy,
+          error: error,
+        );
+
   RotationAssistLive copyWith({
     RotationAssistStatus? status,
     Uint8List? frame,

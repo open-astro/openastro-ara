@@ -130,6 +130,8 @@ Map<String, dynamic> buildImagingRunBody({
   // it also works when the frames give no star size to judge.
   double? autofocusAfterTempChangeC,
   double? positionAngleDeg,
+  // False: [positionAngleDeg] is the dial's 0° and nobody turned it.
+  bool angleChosen = true,
   List<FilterPlanStep>? filterPlan,
   bool startGuiding = false,
   // #1716 — Simple Mode: the Guider calibrates at the night's first start and
@@ -177,6 +179,7 @@ Map<String, dynamic> buildImagingRunBody({
     autofocusAfterHfrIncreasePct: autofocusAfterHfrIncreasePct,
     autofocusAfterTempChangeC: autofocusAfterTempChangeC,
     positionAngleDeg: positionAngleDeg,
+    angleChosen: angleChosen,
     filterPlan: filterPlan,
     startGuiding: startGuiding,
     recalibrateGuider: recalibrateGuider,
@@ -272,6 +275,8 @@ Map<String, dynamic> buildTargetBlock({
   // it also works when the frames give no star size to judge.
   double? autofocusAfterTempChangeC,
   double? positionAngleDeg,
+  // False: [positionAngleDeg] is the dial's 0° and nobody turned it.
+  bool angleChosen = true,
   List<FilterPlanStep>? filterPlan,
   bool startGuiding = false,
   // #1716 — Simple Mode: the Guider calibrates at the night's first start and
@@ -585,7 +590,9 @@ Map<String, dynamic> buildTargetBlock({
   final goToTarget = (positionAngleDeg != null
       ? (_item(centerAndRotateType)
           ..['Coordinates'] = inputCoordinatesFromDeg(raDeg, decDeg)
-          ..['PositionAngle'] = ((positionAngleDeg % 360) + 360) % 360)
+          ..['PositionAngle'] = ((positionAngleDeg % 360) + 360) % 360
+          // A rotator still turns to it; a person is not asked to (#2344).
+          ..addAll({if (!angleChosen) 'AngleChosen': false}))
       : (_item(slewScopeToRaDecType)
           ..['Coordinates'] = inputCoordinatesFromDeg(raDeg, decDeg)
           // Absent follows Settings → Plate Solving; Simple Mode always centres.

@@ -558,6 +558,7 @@ class SimpleTarget {
     this.flats = SimpleTargetFlats.none,
     this.guide = true,
     this.positionAngleDeg,
+    this.angleChosen = true,
     this.framingRaDeg,
     this.framingDecDeg,
     this.placeKnown = true,
@@ -577,6 +578,13 @@ class SimpleTarget {
   final double? positionAngleDeg;
   final double? framingRaDeg;
   final double? framingDecDeg;
+
+  /// False: framed, and the angle left at the dial's 0°. That is no angle to
+  /// ask for, except for a mosaic, whose panels only fit together at it.
+  final bool angleChosen;
+
+  /// The angle the camera has to stand at; null for any (#2344).
+  double? get turnToDeg => angleChosen ? positionAngleDeg : null;
 
   /// When this target's flats are shot (#1757).
   final SimpleTargetFlats flats;
@@ -637,6 +645,7 @@ class SimpleTarget {
     flats: flats,
     guide: guide,
     positionAngleDeg: positionAngleDeg,
+    angleChosen: angleChosen,
     framingRaDeg: framingRaDeg,
     framingDecDeg: framingDecDeg,
   );
@@ -1227,6 +1236,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           ? SimpleTargetFlats.afterTarget
           : SimpleTargetFlats.none,
       positionAngleDeg: b.positionAngleDeg,
+      angleChosen: b.angleChosen,
       framingRaDeg: framed ? b.raDeg : null,
       framingDecDeg: framed ? b.decDeg : null,
     );
@@ -1414,6 +1424,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         raDeg: framed?.raDeg ?? sel.raJ2000Hours * 15,
         decDeg: framed?.decDeg ?? sel.decJ2000Deg,
         positionAngleDeg: framed?.rotationDeg,
+        angleChosen: framed?.rotationDeg != 0,
         targetName: sel.name,
         jumpToRun: false,
         alwaysCenter: true,
@@ -1448,6 +1459,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         flats: flats,
         guide: guide,
         positionAngleDeg: framed?.rotationDeg,
+        angleChosen: framed?.rotationDeg != 0,
         framingRaDeg: framed?.raDeg,
         framingDecDeg: framed?.decDeg,
       );
@@ -1688,6 +1700,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         raDeg: frameRa ?? t.raDeg,
         decDeg: frameDec ?? t.decDeg,
         positionAngleDeg: angle,
+        angleChosen: t.angleChosen,
         targetName: t.name,
         jumpToRun: false,
         alwaysCenter: true,
@@ -1718,6 +1731,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         flats: t.flats,
         guide: t.guide,
         positionAngleDeg: angle,
+        angleChosen: t.angleChosen,
         framingRaDeg: frameRa,
         framingDecDeg: frameDec,
         placeKnown: t.placeKnown,
@@ -1793,6 +1807,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         raDeg: t.framingRaDeg ?? t.raDeg,
         decDeg: t.framingDecDeg ?? t.decDeg,
         positionAngleDeg: t.positionAngleDeg,
+        angleChosen: t.angleChosen,
         targetName: t.name,
         jumpToRun: false,
         alwaysCenter: true,

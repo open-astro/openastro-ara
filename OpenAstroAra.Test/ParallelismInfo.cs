@@ -22,4 +22,5 @@ using NUnit.Framework;
 // logger, a fixed port, the daemon's composition root — carries [NonParallelizable], which
 // runs it alone (NUnit drains the parallel workers first). Everything else is expected to own
 // its resources: ephemeral loopback ports, per-test temp directories, per-test profile stores.
+// The attribute on one test of a parallel fixture does not run that test alone: see NotifierTurn.
 [assembly: Parallelizable(ParallelScope.Fixtures)]

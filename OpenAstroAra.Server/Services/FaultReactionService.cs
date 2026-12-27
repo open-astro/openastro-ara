@@ -948,8 +948,8 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         }
         var resumed = await ResumeRunsAsync(paused, key).ConfigureAwait(false);
         // The hub's Recovered already broadcast `recovered` and resolved the fault-log row.
-        var others = resumed == 0 && WaitsForOthers(paused);
-        if (resumed == 0 && !others) {
+        var (stillPaused, others) = resumed == 0 ? await StillPausedAsync(paused).ConfigureAwait(false) : (false, false);
+        if (resumed == 0 && !stillPaused) {
             return; // the user (or safety) already settled the pause: nothing to announce
         }
         var back = fault.Details switch {
@@ -957,9 +957,14 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             "equipment_disconnected" => "Guide camera back",
             _ => "Guiding restored",
         };
-        await NotifyFaultQuietlyAsync(fault.DeviceType, NotificationSeverity.Info, others ? back : $"{back} — sequence resumed",
-            $"'{label}' is {(guided || fault.Details != "equipment_disconnected" ? "guiding" : "sending guide frames")} again"
-            + (others ? $". {WaitsForOthersText}" : $"; {resumed} paused sequence run(s) resumed.")).ConfigureAwait(false);
+        var doing = $"'{label}' is {(guided || fault.Details != "equipment_disconnected" ? "guiding" : "sending guide frames")} again";
+        if (stillPaused) {
+            await NotifyFaultQuietlyAsync(fault.DeviceType, others ? NotificationSeverity.Info : NotificationSeverity.Warning,
+                others ? back : $"{back}, sequence still paused", $"{doing}. {(others ? WaitsForOthersText : StillPausedText)}").ConfigureAwait(false);
+            return;
+        }
+        await NotifyFaultQuietlyAsync(fault.DeviceType, NotificationSeverity.Info, $"{back} — sequence resumed",
+            $"{doing}; {resumed} paused sequence run(s) resumed.").ConfigureAwait(false);
     }
 
     // What the guider reported, in words. A lost guide camera says why, as far as the guider told until now (#1871).
@@ -1633,15 +1638,15 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     // The device is back, and so are its runs: info, which takes the fault's earlier warning back. A run that did
     // not resume keeps a warning up.
     private async Task NotifyBackQuietlyAsync(DeviceType device, string title, string message, IReadOnlyList<Guid> pausedRuns, int resumed) {
-        if (resumed < pausedRuns.Count && WaitsForOthers(pausedRuns)) {
+        var (stillPaused, others) = resumed < pausedRuns.Count ? await StillPausedAsync(pausedRuns).ConfigureAwait(false) : (false, false);
+        if (others) {
             await NotifyFaultQuietlyAsync(device, NotificationSeverity.Info, title, $"{message}. {WaitsForOthersText}").ConfigureAwait(false);
             return;
         }
-        var stillPaused = resumed < pausedRuns.Count && await AnyStillDaemonPausedAsync(pausedRuns).ConfigureAwait(false);
         await NotifyFaultQuietlyAsync(device, stillPaused ? NotificationSeverity.Warning : NotificationSeverity.Info,
             stillPaused ? $"{title}, sequence still paused" : title,
             $"{message}{(resumed > 0 ? $"; {resumed} paused sequence run(s) resumed" : "")}."
-            + (stillPaused ? " The sequence is still paused. Press Resume when the rig is ready." : "")).ConfigureAwait(false);
+            + (stillPaused ? $" {StillPausedText}" : "")).ConfigureAwait(false);
     }
 
     // A run left paused waits for the user, so the notice stays up.

@@ -1637,6 +1637,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                         // A calibration abandoned by stopping the loop sends no CalibrationFailed.
                         Calibration = null;
                         AbandonCalibrationRun(CalibrationStoppedText);
+                        LoopStopped?.Invoke(this, EventArgs.Empty);
                         break;
                     }
                 case "CalibrationComplete": {
@@ -1960,6 +1961,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
 
         /// <summary>The guider worked on a frame, in its loop or for a calibration step.</summary>
         public event EventHandler<GuiderFrameEventArgs>? FrameArrived;
+
+        /// <summary>#1871 — the guider ended its exposures (<c>LoopingExposuresStopped</c>), after a stop or an error.</summary>
+        public event EventHandler? LoopStopped;
 
         /// <summary>
         /// §63.18 — PHD2's session events other than guide steps (dither, settling, settle done,

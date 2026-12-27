@@ -4,6 +4,7 @@ import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/instruction_catalog.dart'
     show centerAndRotateType, flatPanelFlatsType, slewScopeToRaDecType;
 import 'package:openastroara/models/sequence/nina_dom.dart' show childrenOf;
+import 'package:openastroara/models/sequence/queued_targets.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/services/sequence_api.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
@@ -216,6 +217,55 @@ void main() {
         expect(g['Coordinates'], inputCoordinatesFromDeg(11.2, 41.9));
       },
     );
+
+    test('the untouched 0° keeps the framing centre and is no angle to ask for, also after an edit and an Undo', () async {
+      const steps = [FilterPlanStep(filterName: '', exposureSeconds: 60, frameCount: 10)];
+      pick(_m31);
+      frame(const PlanFraming(on: true, raDeg: 11.2, decDeg: 41.9, name: 'M31'));
+      void untouched(String when) {
+        final goTo = _goTo(body(), 'M31');
+        expect(goTo['Coordinates'], inputCoordinatesFromDeg(11.2, 41.9), reason: when);
+        expect(goTo['AngleChosen'], isFalse, reason: when);
+        expect(c.read(simpleRunProvider).targets.first.turnToDeg, isNull, reason: when);
+        expect(queuedBlocksOf(body()).first.angleChosen, isFalse, reason: when);
+      }
+
+      expect(await run().create(), isTrue);
+      untouched('added');
+      expect(await run().edit(0, steps), isTrue);
+      untouched('edited');
+      pick(_m42);
+      frame(PlanFraming.none);
+      expect(await run().create(), isTrue);
+      final gone = c.read(simpleRunProvider).targets.first;
+      expect(await run().remove(0), isTrue);
+      expect(await run().restore(gone, 0), isTrue);
+      untouched('put back');
+    });
+
+    test('a mosaic asks for its 0°, also after an edit', () async {
+      const steps = [FilterPlanStep(filterName: '', exposureSeconds: 60, frameCount: 10)];
+      expect(
+        await run().addMosaic(
+          const SimpleMosaic(
+            name: 'M31', raDeg: 10.7, decDeg: 41.3, rotationDeg: 0,
+            panels: [(raDeg: 10.2, decDeg: 41.3), (raDeg: 11.2, decDeg: 41.3)],
+          ),
+        ),
+        isTrue,
+      );
+      expect(await run().edit(0, steps), isTrue);
+      expect([for (final t in c.read(simpleRunProvider).targets) t.turnToDeg], [0, 0]);
+      expect([for (final b in queuedBlocksOf(body())) (b.positionAngleDeg, b.angleChosen)], [(0, true), (0, true)]);
+    });
+
+    test('an angle somebody dialed is one to ask for', () async {
+      pick(_m31);
+      frame(_m31Framed);
+      expect(await run().create(), isTrue);
+      expect(_goTo(body(), 'M31'), isNot(contains('AngleChosen')));
+      expect(c.read(simpleRunProvider).targets.single.turnToDeg, 135);
+    });
 
     test('a framing named by a designation reaches the Target named by its common name', () async {
       pick(_m31Page);

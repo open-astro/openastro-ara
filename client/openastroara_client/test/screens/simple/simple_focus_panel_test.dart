@@ -13,6 +13,7 @@ import 'package:openastroara/models/autofocus_run.dart';
 import 'package:openastroara/models/bahtinov_focus.dart';
 import 'package:openastroara/models/equipment_device_status.dart';
 import 'package:openastroara/models/camera_status.dart';
+import 'package:openastroara/models/collimation_verdict.dart';
 import 'package:openastroara/models/filter_offset_calibration.dart';
 import 'package:openastroara/models/filter_wheel_status.dart';
 import 'package:openastroara/models/focuser_status.dart';
@@ -22,6 +23,7 @@ import 'package:openastroara/state/equipment/camera_state.dart';
 import 'package:openastroara/state/equipment/filter_wheel_state.dart';
 import 'package:openastroara/state/focus/filter_offset_calibration_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+import 'package:openastroara/screens/simple/phone_sheet.dart' show PhoneLook;
 import 'package:openastroara/screens/simple/simple_preflight.dart';
 import 'package:openastroara/state/setup/setup_readiness.dart';
 import 'package:openastroara/state/simple_preflight_state.dart'
@@ -37,6 +39,7 @@ import 'package:openastroara/state/equipment/focuser_state.dart';
 import 'package:openastroara/state/settings/autofocus_settings_state.dart';
 import 'package:openastroara/state/focus/autofocus_live_state.dart';
 import 'package:openastroara/state/focus/bahtinov_focus_state.dart';
+import 'package:openastroara/widgets/focus/collimation_dial.dart';
 import 'package:openastroara/widgets/focus/v_curve_chart.dart';
 
 import '../../support/fake_section_rig.dart';
@@ -142,11 +145,13 @@ Future<(_Focuser, _Live)> _pump(WidgetTester tester,
     {FocuserStatus? focuser,
     AutofocusRun run = AutofocusRun.idle,
     Uint8List? frame,
+    CollimationVerdict? collimation,
+    Widget Function(Widget panel)? around,
     List<Override> extra = const [],
     Locale locale = const Locale('en'),
     bool afLoaded = true}) async {
   final f = _Focuser(focuser);
-  final l = _Live(AutofocusLive(run: run, frame: frame));
+  final l = _Live(AutofocusLive(run: run, frame: frame, collimation: collimation));
   final af = _af = FakeAutofocusSection(initial: afLoaded ? const TestAutofocusSettings() : null);
   _c = ProviderContainer(overrides: [
     profileApiProvider.overrideWithValue(FakeSectionRig({}).api()),
@@ -165,7 +170,7 @@ Future<(_Focuser, _Live)> _pump(WidgetTester tester,
       locale: locale,
       localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      home: const Scaffold(body: Center(child: SimpleFocusPanel())),
+      home: Scaffold(body: around?.call(const SimpleFocusPanel()) ?? const Center(child: SimpleFocusPanel())),
     ),
   ));
   await tester.pump();
@@ -303,6 +308,60 @@ void main() {
     fit: const AutofocusFit(
         algorithm: 'hyperbolic', rSquared: 0.554, bestPosition: 29463, predictedHfr: 1.7, withinSampledRange: true, curve: []),
   );
+
+  // A phone upright and sideways, and Preflight's two columns.
+  for (final (shape, size, sideways, columns) in [
+    ('upright', const Size(430, 932), false, 1),
+    ('sideways', const Size(780, 360), true, 1),
+    ('sideways in two columns', const Size(900, 420), true, 2),
+  ]) {
+    testWidgets('#1134 the collimation verdict of a finished run shows $shape, in both languages', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Future<void> show(CollimationVerdict? verdict, {Locale locale = const Locale('en'), AutofocusRun? run}) async {
+        await tester.pumpWidget(const SizedBox());
+        await _pump(
+          tester,
+          focuser: _focuser(),
+          run: run ?? weak,
+          collimation: verdict,
+          locale: locale,
+          around: (panel) => sideways
+              ? PhoneLook(sideways: true, columns: columns, child: panel)
+              : SingleChildScrollView(child: PhoneLook(child: panel)),
+        );
+      }
+
+      final verdict = CollimationVerdict(
+        severity: CollimationSeverity.slight,
+        offsetPercent: 9.4,
+        directionDegrees: 180,
+        starsUsed: 14,
+        focuserPosition: 29800,
+        atUtc: DateTime.utc(2026, 12, 20),
+      );
+      await show(verdict);
+      expect(find.byType(CollimationCard, skipOffstage: false), findsOneWidget);
+      expect(find.text('Slight miscollimation detected', skipOffstage: false), findsOneWidget);
+      expect(find.textContaining("9.4 % of the star's width off center, toward 9 o'clock in the picture (14 stars)", skipOffstage: false), findsOneWidget);
+      expect(find.textContaining('focuser position 29800', skipOffstage: false), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await show(verdict, locale: const Locale('pt', 'BR'));
+      expect(find.textContaining('O meio escuro das estrelas fora de foco está deslocado 9,4 %', skipOffstage: false), findsOneWidget);
+      expect(find.textContaining('na posição 29800 do focalizador', skipOffstage: false), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await show(null);
+      expect(find.byType(CollimationCard, skipOffstage: false), findsNothing);
+      await show(
+        verdict,
+        run: const AutofocusRun(state: AutofocusRunStates.running, phase: 'sweep', totalSteps: 7, stepSize: 80),
+      );
+      expect(find.byType(CollimationCard, skipOffstage: false), findsNothing, reason: 'it belongs to the run before');
+    });
+  }
 
   testWidgets('every run state keeps the Tools heading, pills and buttons, without the one-line descriptions', (tester) async {
     // Measured 2026-11-16 at 1024x768: with the descriptions an iPad scrolled
