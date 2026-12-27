@@ -3402,6 +3402,29 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 ---
 
+## 2026-12-26 — A guide camera that dropped off: `guide_camera_lost` on the guider, and the marker `camera_reconnect_failed` (#1871)
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/guider` (`GuiderStateDto`), the `guider.event` WS event, Polar Align and guide focus. No new route.
+
+**Decision:**
+- `runtime.guide_camera_lost` (string or null) says why the guider has no guide camera, while the daemon's fault for the drop is open: `not_connected` (AlpacaBridge does not see the camera), `no_pictures` (its exposures fail), `bridge_silent` (AlpacaBridge did not answer), `keeps_dropping` (several drops in a minute), `unknown`. Null when the camera is there. `state` stays `connected`: the guider itself is there. Read a token that you do not know as "disconnected".
+- `guider.event` has one more `kind`, `camera_reconnect_failed`, with the guider's text in `error`: the guider tried to reconnect the camera and could not. It is a hint to read the status, not an alarm. The drop has one `equipment.fault`, and each failed try after it changes the reason only.
+- Any single picture that comes back ends the fault, also one that Polar Align or guide focus asked for.
+- Polar Align and guide focus wait for a lost guide camera and go on by themselves. While they wait they keep the camera's custody (ADR 0016) and give the guider's lease back, because the guider does not look for its camera while a lease is held. The lease is asked for again before the next picture; a lease call that fails is tried again, not a reason to end. In the live loop Polar Align says `polar_align.paused`, as after failed solves, and waits without a limit: its tracking is off already.
+- A Polar Align measurement plans its turns for a mount that tracks for a few minutes only. So it switches tracking off for the wait, switches it on again when the camera is back, and takes the point again. After about 8 minutes without the camera, or when the camera drops at every picture of a point, the run ends: `polar_align.error` with the new `reason` `guide_camera_lost`. No turn follows.
+- A person can move the mount during that wait. So the measurement reads where the mount points when the wait starts and again when the camera is back. When the pier side is another one, an axis differs by more than 0.5°, or the mount does not say where it points, the run ends with the new `reason` `mount_moved`. No turn follows. Near the pole the hour angle is compared, not the distance on the sky. For a mount that reports J2000 within 1° of the pole, an unchanged hour angle of its own numbers, or one that turned with the sky, also counts as standing: the pole of J2000 is about 0.15° from the pole of date. The reading cannot show that the tube was turned by hand with open clutches.
+- Nothing starts guiding or looping again that a person started by hand. Only a run gets its guiding back.
+
+**Reasoning:** the app showed the guider as connected and healthy without a camera, and the reason was only in the guider's log.
+
+**Compatibility:** an older app ignores the field and the marker. A newer app on an older rig gets no field and shows the guider as before.
+
+**Spec ref:** `Services/GuideCameraLoss.cs`, `Services/GuiderService.cs` (`OnEquipmentReconnectFailed`), `Services/GuideCameraCustody.cs` (`LendLeaseAsync`), `Services/PolarAlignService.cs` (`WaitOutGuideCameraAsync`, `WaitOutGuideCameraInMeasurementAsync`), `Services/GuideFocusService.cs`; client `lib/models/guider_status.dart` (`guideCameraLostText`), `lib/util/polar_align_error_text.dart`. Tests `GuiderLinkLostGuidingTest`, `GuideCameraLossTest`, `GuideCaptureSeamTest`, `PolarAlignServiceTest`, `guide_camera_lost_test`.
+
+**Related:** #1871, #1191, #2169, ADR 0016
+
+---
+
 ## 2026-12-26 — A start of guiding is refused while the Checklist's Guiding step runs
 
 **Endpoint(s) or area:** the 409 of `POST /api/v1/equipment/guider/start`. No new route and no new cause.

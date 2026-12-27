@@ -168,6 +168,9 @@ namespace OpenAstroAra.Test.PolarAlign {
         // ── behaviours a test sets (#2048 "Reporting behaviours", "Motor model", "Firmware GoTo model") ──────────
 
         public PierSideSource PierSource { get; set; } = PierSideSource.HourAngleModel;
+
+        /// <summary>The frame of a fresh reading (<see cref="ReadNowAsync"/>); the other reads stay of date.</summary>
+        public ReportedFrame ReadingFrame { get; set; }
         public DestinationSideMode Dsop { get; set; } = DestinationSideMode.HourAngleModel;
         /// <summary>The driver answers position and Slewing from a cache refreshed at most this often (<c>cache_ms</c>;
         /// AlpacaBridge iOptron: 1 s). Zero: every read is live.</summary>
@@ -761,14 +764,19 @@ namespace OpenAstroAra.Test.PolarAlign {
                 _staleReads--;
                 age = StaleReadAge;
             }
+            var position = new Coordinates(s.RaDeg, s.DecDeg, Epoch.JNOW, Coordinates.RAType.Degrees);
+            if (ReadingFrame == ReportedFrame.ConvertedToJ2000) {
+                position = position.FoldedOverPole().Transform(Epoch.J2000);
+            }
+            var frame = ReadingFrame == ReportedFrame.OfDate ? Epoch.JNOW : Epoch.J2000;
             if (StampsReadings) {
                 // A driver that polls its mount: the request is answered now, from a sample that says itself how old it is.
-                return new MountReading(s.RaDeg / 15.0, s.DecDeg, slewing, side, _t0 + _t, _sessionEpoch, Epoch.JNOW) {
+                return new MountReading(position.RA, position.Dec, slewing, side, _t0 + _t, _sessionEpoch, frame) {
                     SampledAtUtc = _t0 + s.At + DriverClockOffset,
                 };
             }
             // A stalled driver with no stamp answers as if its sample were new.
-            return new MountReading(s.RaDeg / 15.0, s.DecDeg, slewing, side, _t0 + (_t < _readingsStalledUntil ? _t : s.At) - age, _sessionEpoch, Epoch.JNOW);
+            return new MountReading(position.RA, position.Dec, slewing, side, _t0 + (_t < _readingsStalledUntil ? _t : s.At) - age, _sessionEpoch, frame);
         }
 
         public Task<string?> PositionUnverifiedReasonAsync(CancellationToken ct) => Task.FromResult(PositionUnverifiedReason);

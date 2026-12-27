@@ -616,7 +616,11 @@ public sealed record GuiderStateDto(
     System.Collections.Generic.IReadOnlyList<GuiderProfileDto>? Profiles = null,
     /// <summary>#1665 — why the guider does not hold the active profile's guider settings, and how to fix
     /// it. Null when it does, or when that is not known yet.</summary>
-    string? OutOfStepReason = null);
+    string? OutOfStepReason = null,
+    /// <summary>#1871 — the guider lost its guide camera, and why: <c>not_connected</c>, <c>no_pictures</c>,
+    /// <c>bridge_silent</c> (AlpacaBridge does not answer), <c>keeps_dropping</c> or <c>unknown</c>. Null while the
+    /// camera is there. It is set from the drop until real guide pictures come again, whatever <c>State</c> says.</summary>
+    string? GuideCameraLost = null);
 
 /// <summary>One guider profile: the daemon's id and its name.</summary>
 public sealed record GuiderProfileDto(int Id, string Name);

@@ -5627,7 +5627,7 @@ class _GuiderGearRow extends ConsumerWidget {
     final dot = guiderStatusLevel(status);
     final (word, verb, label, action) = switch (status?.connectionState) {
       GuiderConnectionState.connected => (
-        l10n.shellConnected,
+        status!.cameraGone ? l10n.guiderStateCameraGone : l10n.shellConnected,
         'disconnect',
         l10n.shellDisconnect,
         notifier.disconnect,

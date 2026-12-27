@@ -40,6 +40,7 @@ namespace OpenAstroAra.Test {
             public GuidingTuneRecordDto? Tonight;
             public bool CalibrateOk = true;
             public string? CalibrateError;
+            public string? GuideCameraLost { get; set; }
             public TaskCompletionSource? SlewGate;
             public Queue<string> AssistantStates = new(["measuring", "measuring_backlash", "done"]);
             public InMemoryProfileStore? Store;
@@ -275,6 +276,23 @@ namespace OpenAstroAra.Test {
                 Assert.That(dto.State, Is.EqualTo(GuidingTuneService.Failed));
                 Assert.That(dto.Error, Does.Contain("star did not move enough"));
                 Assert.That(rig.Calls, Does.Not.Contain("assistant"));
+            }
+        }
+
+        [Test]
+        public async Task A_step_that_ended_with_the_guide_camera_says_so_in_plain_words() {
+            // #1871 — the guider names the calibration it lost, the step names the camera.
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.CalibrateOk = false;
+                rig.CalibrateError = "Stopped capturing";
+                rig.GuideCameraLost = "not_connected";
+                svc.Start(new GuidingTuneStartRequestDto(MoveConfirmed: true));
+                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+
+                var dto = await svc.GetAsync(CancellationToken.None).ConfigureAwait(false);
+                Assert.That(dto.State, Is.EqualTo(GuidingTuneService.Failed));
+                Assert.That(dto.Error, Is.EqualTo("The guide camera is disconnected. Check its USB cable and its power. Run the step again once it is back."));
             }
         }
 

@@ -1490,6 +1490,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                     }
                 case "GuideStep": {
                         _starSelectedWhileLooping = false;
+                        _cameraDropped = false;
                         AppState = new PhdEventAppState() { State = "Guiding" };
                         var step = message.ToObject<PhdEventGuideStep>();
                         GuideEvent?.Invoke(this, step);
@@ -1535,6 +1536,9 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                         // 2026-10-16 logged 46 empty "PHD2 error:" lines, each escalated to a warning.
                         if (ownStop) {
                             Logger.Info($"PHD2 - the guide request ended because Ara stopped the guider: {settleDone!.Error}");
+                        } else if (_cameraDropped && !string.IsNullOrEmpty(settleDone?.Error)) {
+                            // The request ended with the camera (#1871): the drop is told once, as the camera's fault.
+                            Logger.Warning("PHD2 - the guide request ended with the guide camera: " + settleDone.Error);
                         } else if (!string.IsNullOrEmpty(settleDone.Error)) {
                             Logger.Error("PHD2 error:" + settleDone.Error);
                             Notifier.ShowExternalWarning(settleDone.Error, Loc.Instance["LblPhd2Warning"]);
@@ -1712,6 +1716,7 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                         if (message.ToObject<PhdEventEquipmentDisconnected>() is { } disconnect) {
                             Logger.Warning($"PHD2 - equipment disconnected: {disconnect.DeviceType} " +
                                 $"(reason: {disconnect.Reason}; reconnecting: {disconnect.Reconnecting})");
+                            _cameraDropped |= IsCamera(disconnect.DeviceType);
                             RaiseEquipmentFault(disconnect.DeviceType, disconnect.Reason, disconnect.Reconnecting);
                         }
                         break;
@@ -1723,7 +1728,21 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
                         // re-trigger skip/abort per cycle).
                         if (message.ToObject<PhdEventEquipmentReconnected>() is { } reconnect) {
                             Logger.Info($"PHD2 - equipment reconnected: {reconnect.DeviceType}");
+                            _cameraDropped &= !IsCamera(reconnect.DeviceType);
                             RaiseEquipmentReconnected(reconnect.DeviceType);
+                        }
+                        break;
+                    }
+                case "EquipmentReconnectFailed": {
+                        // #1871: the quick reconnect ended without the camera. The fault its EquipmentDisconnected opened
+                        // goes on; the marker makes the apps read the new reason.
+                        if (message.ToObject<PhdEventEquipmentReconnectFailed>() is { } failed) {
+                            Logger.Warning($"PHD2 - equipment not reconnected: {failed.DeviceType} " +
+                                $"(attempts: {failed.Attempts}; reason: {failed.Reason})");
+                            RaiseEquipmentReconnectFailed(failed.DeviceType, failed.Attempts, failed.Reason);
+                            if (IsCamera(failed.DeviceType)) {
+                                RaiseMarker(new PhdGuiderMarkerEventArgs { Kind = "camera_reconnect_failed", Error = failed.Reason });
+                            }
                         }
                         break;
                     }
