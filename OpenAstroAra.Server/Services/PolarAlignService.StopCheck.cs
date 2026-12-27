@@ -266,7 +266,7 @@ namespace OpenAstroAra.Server.Services {
         /// of it, three times that for a driver that does not say when it sampled the mount. That one may answer from an old
         /// poll, and its answers must lie further apart than a slow poll or the stalls seen (4 s). A stamp is taken at its word:
         /// an AlpacaBridge before 7.0 stamps each answer with the time it was asked, and may serve one position for up to 30 s
-        /// after it connected to the mount.</summary>
+        /// after it connected to the mount: a lost stop is not seen in that time (a known gap).</summary>
         private TimeSpan StillTime(StillReading? reading) => reading is { SampledAt: null } ? 3 * StopVerifyStillFor : StopVerifyStillFor;
 
         /// <summary>Two reads closer than this in RA and in Dec (degrees) count as standing still.</summary>

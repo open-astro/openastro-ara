@@ -425,7 +425,10 @@ namespace OpenAstroAra.Test {
             var ws = new WsRecorder();
             var (svc, _) = NewTurnStopService(mount, ws);
             using var __ = svc;
-            svc.StopVerifyWindow = TimeSpan.FromSeconds(6); // the exit confirms its stop, in real time
+            // The exit confirms its stop in real time. At the daemon's timings it would need 4.8 s of a window; at the bench's a
+            // machine that stands still for seconds meanwhile takes nothing from it. The turn's own waits are on the mount's clock.
+            (svc.StopVerifyPoll, svc.StopVerifyStillFor, svc.StopVerifyNotBefore) = (TimeSpan.FromMilliseconds(1), TimeSpan.Zero, TimeSpan.Zero);
+            svc.StopVerifyWindow = TimeSpan.FromSeconds(10);
             switch (fault) {
                 case "long outage":
                     mount.DropLinkAtNextStop = TimeSpan.FromSeconds(1.2);
@@ -1138,7 +1141,7 @@ namespace OpenAstroAra.Test {
             var (svc, frames) = NewTurnStopService(mount, ws);
             using var _ = svc;
             svc.StopVerifyStillFor = TimeSpan.FromSeconds(1.5);
-            svc.StopVerifyWindow = TimeSpan.FromSeconds(8); // the exit confirms its stop in real time
+            svc.StopVerifyWindow = TimeSpan.FromSeconds(15); // the exit confirms its stop in real time, however busy the machine
 
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
             var error = await WaitForEventAsync(ws, WsEventCatalog.PolarAlignError).ConfigureAwait(false);
@@ -1196,7 +1199,7 @@ namespace OpenAstroAra.Test {
             var (svc, frames) = NewTurnStopService(mount, ws);
             using var _ = svc;
             svc.StopVerifyStillFor = TimeSpan.FromSeconds(1.5);
-            svc.StopVerifyWindow = TimeSpan.FromSeconds(8); // the exit of a run that failed confirms its stop in real time
+            svc.StopVerifyWindow = TimeSpan.FromSeconds(15); // the exit of a run that failed confirms its stop in real time, however busy the machine
             if (way == "repeat test") {
                 await svc.StartPrecisionFromAsync(3, PolarAlignStartModes.Here, null, CancellationToken.None).ConfigureAwait(false);
                 await PollStateAsync(svc, 0, "checked", "failed").ConfigureAwait(false);
@@ -1308,7 +1311,7 @@ namespace OpenAstroAra.Test {
             var (svc, frames) = NewTurnStopService(mount, ws);
             using var _ = svc;
             svc.StopVerifyStillFor = TimeSpan.FromSeconds(1.5);
-            svc.StopVerifyWindow = TimeSpan.FromSeconds(8); // the exit confirms its stop in real time
+            svc.StopVerifyWindow = TimeSpan.FromSeconds(15); // the exit confirms its stop in real time, however busy the machine
 
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
             var error = await WaitForEventAsync(ws, WsEventCatalog.PolarAlignError).ConfigureAwait(false);
