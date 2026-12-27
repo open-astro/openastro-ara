@@ -379,6 +379,9 @@ namespace OpenAstroAra.Test {
             Assert.That((valuesAlone, Asked(box)), Is.EqualTo((alone, alone ? "declination rightascension sideofpier slewing" : "devicestate")));
         }
 
+        /// <summary>Longer than a busy test machine takes for anything here: a test that passes never waits for it.</summary>
+        private static readonly TimeSpan HoweverBusy = TimeSpan.FromSeconds(20);
+
         // The reading that finds the state slow takes whatever comes in first: the state on its way, or the values asked for since.
         [TestCase(true)]
         [TestCase(false)]
@@ -386,7 +389,7 @@ namespace OpenAstroAra.Test {
             using var answer = new ManualResetEventSlim(true);
             var since = Stopwatch.StartNew();
             await using var box = StatefulBox(() => {
-                answer.Wait(TimeSpan.FromSeconds(8));
+                answer.Wait(HoweverBusy * 2);
                 return Stamp(since.Elapsed);
             }, () => valuesAnswer ? null : ScriptedAlpacaDevice.Error("no reply"));
             using var mount = Connected(box);
@@ -395,11 +398,12 @@ namespace OpenAstroAra.Test {
 
             var alone = false;
             var reading = Task.Run(() => mount.ReadState(out alone));
-            var waited = await Task.WhenAny(reading, Task.Delay(TimeSpan.FromSeconds(3))) != reading;
+            // The state comes in only after this: the values must end the reading, or fail and leave it to the state.
+            var ended = await Task.WhenAny(reading, Task.Delay(valuesAnswer ? HoweverBusy : TimeSpan.FromSeconds(3))) == reading;
             answer.Set();
             var state = await reading;
 
-            Assert.That(waited, Is.EqualTo(!valuesAnswer), "values that fail do not cost the state that is still on its way");
+            Assert.That(ended, Is.EqualTo(valuesAnswer), "values that fail do not cost the state that is still on its way");
             Assert.That((state!.RightAscension, state.Declination, state.Slewing), Is.EqualTo(((double?)6.0, (double?)45.0, (bool?)false)));
             Assert.That((alone, state.TimeStamp is null), Is.EqualTo((valuesAnswer, valuesAnswer)), "the state keeps the driver's stamp");
         }
@@ -409,25 +413,26 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task The_values_asked_for_instead_of_a_slow_state_are_asked_for_at_the_same_time() {
             using var all = new CountdownEvent(4);
+            using var answer = new ManualResetEventSlim(true);
             var alone = 0; // counted, as the four are answered on their own threads
-            var slow = false;
             var since = Stopwatch.StartNew();
             await using var box = StatefulBox(() => {
-                Thread.Sleep(slow ? 1500 : 0);
+                answer.Wait(HoweverBusy * 2);
                 return Stamp(since.Elapsed);
             }, onValue: () => {
                 all.Signal();
-                if (!all.Wait(TimeSpan.FromSeconds(4))) {
+                if (!all.Wait(HoweverBusy / 4)) {
                     Interlocked.Increment(ref alone);
                 }
             });
             using var mount = Connected(box);
             await LearnStampAsync(mount);
-            slow = true;
+            answer.Reset(); // the state, which names no pier side here, is in only after the reading: it cannot be the one that is taken
 
-            var state = mount.ReadState(out _);
+            var state = mount.ReadState(out var valuesAlone);
+            answer.Set();
 
-            Assert.That(Volatile.Read(ref alone), Is.Zero, "one waited for another's answer");
+            Assert.That((valuesAlone, Volatile.Read(ref alone)), Is.EqualTo((true, 0)), "one waited for another's answer");
             Assert.That(state!.SideOfPier, Is.EqualTo(ASCOM.Common.DeviceInterfaces.PointingState.Normal));
         }
 
