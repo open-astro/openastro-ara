@@ -36,7 +36,7 @@ namespace OpenAstroAra.Test {
 
         // These tests never trigger a connection drop, so recovery is wired but never runs — inert
         // mocks suffice. The recovery decision tree itself is covered by GuiderRecoveryCoordinatorTest.
-        private static GuiderRecoveryCoordinator NewRecovery() =>
+        internal static GuiderRecoveryCoordinator NewRecovery() =>
             new(Mock.Of<IGuiderProcessSupervisor>(),
                 Mock.Of<INotificationService>(),
                 Mock.Of<IDiagnosticsService>(),

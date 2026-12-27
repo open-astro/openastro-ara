@@ -1,0 +1,227 @@
+#region "copyright"
+/*
+    Copyright (c) 2026 Open Astro and the OpenAstro Ara contributors
+
+    This file is part of OpenAstro Ara (forked from N.I.N.A.).
+
+    This Source Code Form is subject to the terms of the Mozilla Public
+    License, v. 2.0. If a copy of the MPL was not distributed with this
+    file, You can obtain one at http://mozilla.org/MPL/2.0/.
+*/
+#endregion "copyright"
+
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using NUnit.Framework;
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
+using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Services;
+using OpenAstroAra.TestHarness.Guider;
+using System;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace OpenAstroAra.Test {
+
+    /// <summary>#2321 — a guide dark build over a real guider connection: how it is stopped on a guider that knows
+    /// <c>cancel_dark_build</c> and on one that does not, and what holds the guide camera meanwhile.</summary>
+    [TestFixture]
+    [Category("IO")] // #1265 — loopback TCP: not part of the quick unit run
+    public class GuideDarksOnGuiderTest {
+
+        private static readonly int[] Offered = [500, 1000, 2000];
+        private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
+
+        /// <summary>A guider whose build ends when the test says so.</summary>
+        private sealed class Bench : IAsyncDisposable {
+            public readonly FakeGuider Fake = FakeGuider.Start();
+            public readonly ConcurrentQueue<JsonObject> Builds = new();
+            public readonly SemaphoreSlim BuildBegan = new(0);
+            public readonly SemaphoreSlim EndBuild = new(0);
+            public readonly InMemoryProfileStore Store = new();
+            public readonly ConcurrentQueue<string> Events = new();
+            public volatile bool Cancelled;
+            public volatile int Exposure = 1000;
+            public string LibraryPath = "/no-such-folder/PHD2_dark_lib_1.fit";
+            public GuiderService Guider = null!;
+            public GuideDarksService Darks = null!;
+
+            public static async Task<Bench> StartAsync(bool knowsCancel, string? libraryPath = null) {
+                var b = new Bench();
+                b.LibraryPath = libraryPath ?? b.LibraryPath;
+                b.Fake.SetOnConnectEvents(PhdEvents.Version(subver: "openastroara-fake"), PhdEvents.AppState("Stopped"));
+                b.Fake.OnRpc("get_exposure_durations", new JsonArray(500, 1000, 2000));
+                b.Fake.OnRpc("get_camera_binning", 1);
+                b.Fake.OnRpc("get_exposure", _ => b.Exposure);
+                b.Fake.OnRpc("set_exposure", p => { b.Exposure = p["params"]!.AsArray()[0]!.GetValue<int>(); return 0; });
+                b.Fake.OnRpc("get_dark_build_progress", _ => new JsonObject { ["active"] = false });
+                b.Fake.OnRpc("get_calibration_files_status", _ => new JsonObject {
+                    ["profile_id"] = 1, ["dark_library_path"] = b.LibraryPath, ["dark_library_exists"] = true, ["dark_library_compatible"] = true,
+                    ["dark_library_loaded"] = true, ["dark_count_loaded"] = 3,
+                    ["dark_min_exposure_seconds_loaded"] = 0.5, ["dark_max_exposure_seconds_loaded"] = 2.0,
+                });
+                b.Fake.OnRpc("cancel_dark_build", _ => {
+                    if (!knowsCancel) {
+                        throw new InvalidOperationException("method not found");
+                    }
+                    var running = b.Builds.Count > b.Ended;
+                    if (running) {
+                        b.Cancelled = true;
+                        b.EndBuild.Release();
+                    }
+                    return new JsonObject { ["cancelling"] = running };
+                });
+                b.Fake.OnRpc("build_dark_library", request => {
+                    b.Builds.Enqueue((JsonObject)request["params"]!.DeepClone());
+                    b.BuildBegan.Release();
+                    b.EndBuild.Wait(Patience);
+                    b.Ended++;
+                    if (b.Cancelled) {
+                        throw new InvalidOperationException(PHD2Guider.DarkBuildCancelledText);
+                    }
+                    return new JsonObject {
+                        ["profile_id"] = 1, ["dark_library_path"] = b.LibraryPath, ["frame_count"] = 5, ["exposure_count"] = 1, ["exposures_ms"] = new JsonArray(1000),
+                    };
+                });
+                var ws = new Mock<IWsBroadcaster>();
+                ws.Setup(w => w.PublishAsync(It.IsAny<OpenAstroAra.Server.Contracts.WsEvents.WsEvent>(), It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
+                    .Callback((OpenAstroAra.Server.Contracts.WsEvents.WsEvent type, JsonElement _, CancellationToken _) => b.Events.Enqueue(type.Token))
+                    .Returns(Task.CompletedTask);
+                b.Guider = new GuiderService(new HeadlessProfileService(), GuiderServiceTest.NewRecovery(), NullLogger<GuiderService>.Instance,
+                    Mock.Of<IGuiderProcessSupervisor>(), ws.Object, b.Store);
+                await b.Guider.ConnectAsync(new GuiderConnectRequestDto("127.0.0.1", b.Fake.Port), idempotencyKey: null, CancellationToken.None);
+                var until = DateTimeOffset.UtcNow + Patience;
+                while ((await b.Guider.GetAsync(CancellationToken.None))?.State != EquipmentConnectionState.Connected) {
+                    Assert.That(DateTimeOffset.UtcNow, Is.LessThan(until), "the guider never connected");
+                    await Task.Delay(50);
+                }
+                b.Darks = DarksOnGuider.Service(b.Guider, b.Store);
+                return b;
+            }
+
+            public volatile int Ended;
+
+            public async Task BuildingAsync() {
+                await Darks.StartAsync(null, CancellationToken.None);
+                Darks.Continue();
+                Assert.That(await BuildBegan.WaitAsync(Patience), Is.True, "the guider was never asked to build");
+            }
+
+            public async ValueTask DisposeAsync() {
+                EndBuild.Release(100);
+                Darks?.Dispose();
+                Guider?.Dispose();
+                await Fake.DisposeAsync();
+                BuildBegan.Dispose();
+                EndBuild.Dispose();
+            }
+        }
+
+        [Test]
+        public async Task Stop_cancels_the_build_on_a_guider_that_can() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            await b.BuildingAsync();
+            Assert.That((await b.Darks.GetAsync(CancellationToken.None)).Stopping, Is.Null);
+
+            await b.Darks.StopAsync().WaitAsync(Patience);
+
+            Assert.That((await b.Darks.GetAsync(CancellationToken.None)).State, Is.EqualTo(GuideDarksService.Stopped));
+            Assert.That(b.Cancelled, Is.True);
+            Assert.That(b.Builds.Single()["min_exposure_ms"]!.GetValue<int>(), Is.EqualTo(500), "one call for the whole range");
+            Assert.That(b.Events.Last(), Is.EqualTo("guider.dark_library.failed"));
+            Assert.That(b.Store.GetCalibrationState().GuideDarks, Is.Null);
+            Assert.That(b.Guider.DarkBuildRunning, Is.False);
+        }
+
+        [Test]
+        public async Task Stop_ends_the_build_after_the_exposure_on_an_older_guider() {
+            await using var b = await Bench.StartAsync(knowsCancel: false);
+            // Darks of the same camera on the record: each exposure joins them.
+            b.Store.PutCalibrationState(b.Store.GetCalibrationState() with {
+                GuideDarks = new GuideDarksRecordDto(GuideDarksRules.CameraKey(b.Store.GetPhd2Settings()), b.Store.GetPhd2Settings().GuideCameraGain, null,
+                    [new GuideDarkSetDto(1, 500, 2000, DateTimeOffset.UtcNow)]),
+            });
+            await b.BuildingAsync();
+            var stop = b.Darks.StopAsync();
+            Assert.That((await b.Darks.GetAsync(CancellationToken.None)).Stopping, Is.EqualTo("after_frame_set"));
+
+            b.EndBuild.Release();
+            await stop.WaitAsync(Patience);
+
+            Assert.That((await b.Darks.GetAsync(CancellationToken.None)).State, Is.EqualTo(GuideDarksService.Stopped));
+            var only = b.Builds.Single();
+            Assert.That((only["min_exposure_ms"]!.GetValue<int>(), only["max_exposure_ms"]!.GetValue<int>(), only["clear_existing"]!.GetValue<bool>()),
+                Is.EqualTo((500, 500, false)));
+        }
+
+        [Test]
+        public async Task The_guide_camera_belongs_to_the_build_until_it_ends() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            await b.BuildingAsync();
+
+            await Assert.ThatAsync(() => b.Guider.StartGuidingAsync(null, CancellationToken.None), GuideDarksBuildTest.Refuses("guide_darks"));
+            IGuideCapture capture = b.Guider;
+            await Assert.ThatAsync(() => capture.TakeCameraAsync(CameraUse.LiveView, _ => Task.CompletedTask, CancellationToken.None), GuideDarksBuildTest.Refuses("guide_darks"));
+            await Assert.ThatAsync(() => b.Guider.BuildDefectMapDarksAsync(new BuildDefectMapDarksRequestDto(2000, 10), null, CancellationToken.None),
+                Throws.InstanceOf<CalibrationBuildInProgressException>());
+            await b.Darks.StopAsync().WaitAsync(Patience);
+            await (await capture.TakeCameraAsync(CameraUse.LiveView, _ => Task.CompletedTask, CancellationToken.None)).ReleaseAsync();
+        }
+
+        [Test]
+        public async Task The_guide_exposure_the_guider_had_is_set_again() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            await b.BuildingAsync();
+            b.Exposure = 2000; // a guider that leaves the last dark's exposure behind
+            b.EndBuild.Release();
+            await b.Darks.RunTask.WaitAsync(Patience);
+            Assert.That((await b.Darks.GetAsync(CancellationToken.None)).State, Is.EqualTo(GuideDarksService.Done));
+            Assert.That(b.Exposure, Is.EqualTo(1000));
+        }
+
+        [Test]
+        public async Task The_guiders_darks_and_exposures_are_read_from_it() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            var dto = await b.Darks.GetAsync(CancellationToken.None);
+            Assert.That(dto.Choices!.ExposuresMs, Is.EqualTo(Offered));
+            Assert.That(dto.Loaded, Is.EqualTo(new GuideDarksLoadedDto(3, 500, 2000)));
+            Assert.That(dto.Choices.OneBinning, Is.True, "Ara cannot write in the guider's folder");
+        }
+
+        [Test]
+        public async Task A_binnings_darks_are_kept_beside_the_guiders_file_where_Ara_may_write() {
+            var folder = Directory.CreateTempSubdirectory("ara-darks-").FullName;
+            try {
+                var library = Path.Combine(folder, "PHD2_dark_lib_1.fit");
+                await File.WriteAllTextAsync(library, "darks of 1x1");
+                await using var b = await Bench.StartAsync(knowsCancel: true, library);
+                Assert.That((await b.Darks.GetAsync(CancellationToken.None)).Choices!.OneBinning, Is.False);
+                Assert.That(Directory.GetFiles(folder), Has.Length.EqualTo(1), "the try leaves nothing");
+
+                var rig = new GuideDarksRig(b.Guider, Mock.Of<IPolarAlignFrameFetcher>(), Mock.Of<IGuideFrameDecoder>(), Mock.Of<IFlatDeviceService>(), b.Store);
+                Assert.That(await rig.CopyAsync(library, GuideDarksRules.GuiderFile, "bin1"), Is.True);
+                await File.WriteAllTextAsync(library, "other darks");
+                Assert.That(await rig.CopyAsync(library, "bin1", GuideDarksRules.GuiderFile), Is.True);
+                Assert.That(await File.ReadAllTextAsync(library), Is.EqualTo("darks of 1x1"));
+                Assert.That(await rig.CopyAsync(library, "bin2", GuideDarksRules.GuiderFile), Is.False, "there is no such copy");
+                await rig.RemoveCopyAsync(library, "bin1");
+                Assert.That(Directory.GetFiles(folder), Is.EqualTo(new[] { library }));
+            } finally {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+
+        // The guider's fields are in seconds; guiders up to 2.2.0 put milliseconds in them.
+        [TestCase(0.5, 4.0, 500)]
+        [TestCase(500.0, 4000.0, 500)]
+        [TestCase(null, null, 0)]
+        public void A_loaded_darks_exposure_reads_right_from_both_kinds_of_guider(double? value, double? longest, int ms) {
+            Assert.That(GuiderService.LoadedExposureMs(value, longest), Is.EqualTo(ms));
+        }
+    }
+}
