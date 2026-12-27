@@ -2674,7 +2674,7 @@
   },
   "shellChangeRig": "Change rig",
   "@shellChangeRig": {
-    "description": "Simple Mode Settings › Rig: screen reader label of the Change button beside the rig name"
+    "description": "Simple Mode Settings › Rig: screen reader label of the row that shows the rig and changes it"
   },
   "shellProfile": "Profile",
   "@shellProfile": {
@@ -2682,7 +2682,7 @@
   },
   "shellChangeProfile": "Change profile",
   "@shellChangeProfile": {
-    "description": "Simple Mode Settings › Rig: screen reader label of the Change button beside the profile"
+    "description": "Simple Mode Settings › Rig: screen reader label of the row that shows the profile and changes it"
   },
   "shellPlanRunning": "A plan is running. It keeps running on the rig; pick this profile again to come back to it.",
   "@shellPlanRunning": {
@@ -3243,19 +3243,6 @@
   "planStartsAt": "Starts at {time}",
   "@planStartsAt": {
     "description": "Plan sheet: the run starts at a picked time (HH:MM)",
-    "placeholders": {
-      "time": {
-        "type": "String"
-      }
-    }
-  },
-  "planStartNowInstead": "Start now instead",
-  "@planStartNowInstead": {
-    "description": "Plan sheet button: don't wait, start right away"
-  },
-  "planWaitForDark": "Wait for dark ({time})",
-  "@planWaitForDark": {
-    "description": "Plan sheet button: wait for dark to start (HH:MM)",
     "placeholders": {
       "time": {
         "type": "String"
@@ -5270,15 +5257,15 @@
   },
   "preflightNextFocus": "Next: Focus",
   "@preflightNextFocus": {
-    "description": "Preflight plan step: green button, on to focusing"
+    "description": "Preflight plan step: main button, on to focusing"
   },
   "preflightNextPolarAlign": "Next: Polar align",
   "@preflightNextPolarAlign": {
-    "description": "Preflight plan step: green button, on to polar alignment"
+    "description": "Preflight plan step: main button, on to polar alignment"
   },
   "preflightStartImaging": "Start imaging",
   "@preflightStartImaging": {
-    "description": "Preflight plan step: green button when focus and polar alignment are done already"
+    "description": "Preflight plan step: main button when focus and polar alignment are done already"
   },
   "preflightImagingStartsAfter": "Imaging starts after focus and polar alignment.",
   "@preflightImagingStartsAfter": {
@@ -5286,7 +5273,7 @@
   },
   "preflightDoneStartImaging": "Done · Start imaging",
   "@preflightDoneStartImaging": {
-    "description": "Preflight: the last setup step's green Done, which starts imaging"
+    "description": "Preflight: the last setup step's Done, which starts imaging"
   },
   "shellGuideFocalLength": "Guide scope focal length",
   "shellGuidePixelSize": "Guide camera pixel size",
@@ -11589,7 +11576,7 @@
   },
   "polarAlignerResume": "Resume",
   "@polarAlignerResume": {
-    "description": "Polar Aligner block: green button that corrects with the motors again after a stop"
+    "description": "Polar Aligner block: main button that corrects with the motors again after a stop"
   },
   "polarAlignerLinkLostCaption": "Resume once it answers again. Home comes back then.",
   "@polarAlignerLinkLostCaption": {
@@ -13171,10 +13158,6 @@
   "searchWordsSettingsAll": "advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats software updates versions",
   "@searchWordsSettingsAll": {
     "description": "Simple Mode search panel: never shown: space-separated lower-case words that also find All settings; translate as search words people might type"
-  },
-  "deviceClearanceLimitChange": "Change the clearance limit",
-  "@deviceClearanceLimitChange": {
-    "description": "Simple Mode Mount window: what a screen reader hears for the Change button beside the clearance limit; it opens the page with the limit"
   },
   "searchWordsSwitchLook": "standard full ui advanced simple mode design layout",
   "@searchWordsSwitchLook": {

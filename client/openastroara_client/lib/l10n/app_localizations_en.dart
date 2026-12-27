@@ -2664,14 +2664,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get planStartNowInstead => 'Start now instead';
-
-  @override
-  String planWaitForDark(String time) {
-    return 'Wait for dark ($time)';
-  }
-
-  @override
   String get planPickATime => 'Pick a time';
 
   @override
@@ -11349,9 +11341,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get searchWordsSettingsAll =>
       'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats software updates versions';
-
-  @override
-  String get deviceClearanceLimitChange => 'Change the clearance limit';
 
   @override
   String get searchWordsSwitchLook =>

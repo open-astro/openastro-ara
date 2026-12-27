@@ -2586,7 +2586,7 @@ void main() {
     expect(find.byType(SimpleRunSheet), findsOneWidget, reason: "the plan's sheet, open: Plan comes first");
   });
 
-  testWidgets("Preflight's plan step only queues: its green button reads Next: Focus and goes there", (tester) async {
+  testWidgets("Preflight's plan step only queues: its main button reads Next: Focus and goes there", (tester) async {
     await _pump(tester, const Size(1024, 768),
         plan: const SimpleRun(sequenceId: 'seq-1', targets: [
           SimpleTarget(name: 'M 42', steps: [FilterPlanStep(filterName: 'L', exposureSeconds: 120, frameCount: 30)]),
@@ -9026,7 +9026,7 @@ void main() {
         expect(count, findsOneWidget);
         final notNow = find.byKey(const Key('simple-rig-setup-not-now'));
         expect(tester.getCenter(notNow).dy, closeTo(tester.getCenter(count).dy, 1));
-        expect(tester.widget(notNow), isA<TextButton>());
+        expect(tester.widget(notNow), isA<OutlinedButton>());
         await end(tester);
       },
     );

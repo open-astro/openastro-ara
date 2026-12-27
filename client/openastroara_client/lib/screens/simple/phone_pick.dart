@@ -76,10 +76,9 @@ class PhonePick<T> extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.symmetric(vertical: _inset),
           child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: _inset > 0
-                  ? AraColors.bgPanel
-                  : AraColors.bgPrimary.withValues(alpha: 0.6),
+            // As under [SimpleSegments].
+            decoration: const BoxDecoration(
+              color: AraColors.tileFill,
               borderRadius: _radius,
             ),
           ),

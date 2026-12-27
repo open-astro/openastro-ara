@@ -2650,7 +2650,10 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                       mode: shown,
                                       preflight: pilot != null,
                                       chipLabel: _deckChipLabel(shown, pilot != null),
-                                      settingsOpen: _popover == _Popover.settings && !modeCovered,
+                                      settingsOpen:
+                                          (_popover == _Popover.settings ||
+                                              _adding) &&
+                                          !modeCovered,
                                       sky: _sky,
                                       menuOpen: _popover == _Popover.modes,
                                       onMenu: () => _toggle(_Popover.modes),
@@ -3439,6 +3442,9 @@ class _BannerDevices extends ConsumerWidget {
                   ? devices.length
                   : math.max(0, slots - 1);
               final rest = devices.skip(fit);
+              final more =
+                  moreOpen ||
+                  rest.any((i) => device == TopEquipmentChips.panels[i]);
               return Row(
                 children: [
                   for (final i in devices.take(fit))
@@ -3456,11 +3462,7 @@ class _BannerDevices extends ConsumerWidget {
                       excludeSemantics: true,
                       onTap: onMore,
                       child: BannerButton(
-                        selected:
-                            moreOpen ||
-                            rest.any(
-                              (i) => device == TopEquipmentChips.panels[i],
-                            ),
+                        selected: more,
                         filled: true,
                         onTap: onMore,
                         mark: BannerMark(
@@ -3480,6 +3482,7 @@ class _BannerDevices extends ConsumerWidget {
                           style: kSimpleText.copyWith(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
+                            color: more ? AraColors.selectionFg : null,
                           ),
                         ),
                       ),
@@ -3736,7 +3739,7 @@ class _StatusStrip extends ConsumerWidget {
             onMore: onGear,
           )
         : anyDevice && !side
-        ? _GearButton(open: gearOpen, onTap: onGear)
+        ? _GearButton(open: gearOpen, device: device != null, onTap: onGear)
         : anyDevice
         ? EquipmentChipCompact(
             compact: true,
@@ -3778,7 +3781,7 @@ class _StatusStrip extends ConsumerWidget {
       fixedSize: const Size.square(44),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
-    // Sideways blue says "this is open", and a second tap closes it.
+    // Blue says "this is open", and a second tap closes it.
     final blue = IconButton.styleFrom(
       backgroundColor: AraColors.selectionBg,
       foregroundColor: AraColors.selectionFg,
@@ -3786,7 +3789,7 @@ class _StatusStrip extends ConsumerWidget {
         borderRadius: BorderRadius.all(Radius.circular(AraRadius.simplePanel)),
       ),
     ).merge(tight);
-    ButtonStyle? lit(_Popover p) => side && open == p ? blue : tight;
+    ButtonStyle lit(_Popover p) => open == p ? blue : tight;
     final mark = [
       // The brand is a control: it opens the OpenAstro Ara sheet (#1602).
       IconButton(
@@ -3811,8 +3814,8 @@ class _StatusStrip extends ConsumerWidget {
       NotificationBell(
         key: const Key('simple-bell'),
         iconSize: 22,
-        // Sideways the open list is under it: nothing to count.
-        counts: !side || open != _Popover.notices,
+        // The open list is under it: nothing to count.
+        counts: open != _Popover.notices,
         style: lit(_Popover.notices),
         onPressed: onNotices,
       ),
@@ -3851,7 +3854,7 @@ class _StatusStrip extends ConsumerWidget {
         onPressed: onSettings,
       ),
       ShutdownButton(
-        style: side && ref.watch(shutdownProvider.select((s) => s.open))
+        style: ref.watch(shutdownProvider.select((s) => s.open))
             ? blue
             : tight,
       ),
@@ -3902,15 +3905,23 @@ class _StatusStrip extends ConsumerWidget {
 /// The connected devices in one button on the upright strip: the word
 /// and the worst of their states. Where the word has no room, an icon.
 class _GearButton extends ConsumerWidget {
-  const _GearButton({required this.open, required this.onTap});
+  const _GearButton({
+    required this.open,
+    required this.device,
+    required this.onTap,
+  });
 
   final bool open;
+
+  /// A device's window is open: lit, as the device's own icon is sideways.
+  final bool device;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final level = _worstDevice(ref);
-    final color = open ? AraColors.selectionFg : AraColors.textPrimary;
+    final lit = open || device;
+    final color = lit ? AraColors.selectionFg : AraColors.textPrimary;
     final style = kSimpleText.copyWith(
       fontSize: 14,
       fontWeight: FontWeight.w600,
@@ -3933,7 +3944,7 @@ class _GearButton extends ConsumerWidget {
           excludeSemantics: true,
           onTap: onTap,
           child: Material(
-            color: open ? AraColors.selectionBg : AraColors.bgInput,
+            color: lit ? AraColors.selectionBg : AraColors.bgInput,
             borderRadius: BorderRadius.circular(22),
             child: InkWell(
               onTap: onTap,
@@ -4597,13 +4608,9 @@ class SimpleSegments<T> extends StatelessWidget {
 /// Simple Mode's density (DESIGN.md "Two Densities"): 10 px corners on
 /// buttons and fields instead of Material's pills, 44 px minimum targets,
 /// fields as borderless tiles.
-/// Simple Mode's green go buttons (Start Preflight, Done, Create and start):
-/// dark text on the green, 6.3:1 (white is 2.8:1).
-final kSimpleGoStyle = FilledButton.styleFrom(
-  backgroundColor: AraColors.accentConnected,
-  foregroundColor: AraColors.bgPrimary,
-);
-
+/// A [FilledButton] is a panel's blue main button and an [OutlinedButton] a
+/// grey one ([PhoneFoot.mainColors], [PhoneFoot.quietColors]), however the
+/// device is held.
 ThemeData simpleTheme(ThemeData base) {
   const shape = RoundedRectangleBorder(
     borderRadius: BorderRadius.all(Radius.circular(AraRadius.simplePanel)),
@@ -4627,7 +4634,9 @@ ThemeData simpleTheme(ThemeData base) {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
     ),
     filledButtonTheme: FilledButtonThemeData(
-      style: buttons.merge(base.filledButtonTheme.style),
+      style: buttons
+          .merge(PhoneFoot.mainColors)
+          .merge(base.filledButtonTheme.style),
     ),
     iconButtonTheme: IconButtonThemeData(
       style: const ButtonStyle(
@@ -4635,8 +4644,7 @@ ThemeData simpleTheme(ThemeData base) {
       ).merge(base.iconButtonTheme.style),
     ),
     // The theme's primary (#1565C0) reads at 3:1 on a panel and 2:1 on a
-    // tile; labels need 4.5:1 (WCAG 2.2 AA): text buttons in linkText,
-    // outlined ones in white.
+    // tile; labels need 4.5:1 (WCAG 2.2 AA): text buttons in linkText.
     textButtonTheme: TextButtonThemeData(
       style: buttons
           .merge(TextButton.styleFrom(foregroundColor: AraColors.linkText))
@@ -4645,9 +4653,27 @@ ThemeData simpleTheme(ThemeData base) {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: buttons
           .merge(
-            OutlinedButton.styleFrom(foregroundColor: AraColors.textPrimary),
+            OutlinedButton.styleFrom(
+              backgroundColor: PhoneFoot.quietColors.backgroundColor!
+                  .resolve(const {}),
+              foregroundColor: PhoneFoot.quietColors.foregroundColor!
+                  .resolve(const {}),
+              // As a disabled FilledButton: without these it has no fill.
+              disabledBackgroundColor: base.colorScheme.onSurface.withValues(
+                alpha: 0.12,
+              ),
+              disabledForegroundColor: base.colorScheme.onSurface.withValues(
+                alpha: 0.38,
+              ),
+              side: PhoneFoot.quietEdge,
+            ),
           )
           .merge(base.outlinedButtonTheme.style),
+    ),
+    sliderTheme: base.sliderTheme.copyWith(
+      activeTrackColor: AraColors.selectionBg,
+      inactiveTrackColor: AraColors.textDisabled,
+      thumbColor: AraColors.textPrimary,
     ),
     inputDecorationTheme: base.inputDecorationTheme.copyWith(
       // 48 px tiles (DESIGN.md layout C), label inside.
@@ -5761,6 +5787,7 @@ class _GearMore extends ConsumerWidget {
             question: l10n.gearRemoveAsk(name),
             confirm: l10n.planRemove,
             keep: l10n.deviceCancel,
+            deletes: true,
             onConfirm: () => _try(context, l10n.planRemove, remove),
           ),
       ],
@@ -6092,6 +6119,7 @@ class _RigReadOnlyRow extends StatelessWidget {
             style: TextButton.styleFrom(
               backgroundColor: AraColors.tileFill,
               disabledBackgroundColor: AraColors.tileFill,
+              side: PhoneFoot.quietEdge,
               minimumSize: const Size(kSimpleRigControlWidth, 44),
             ),
             onPressed: null,
@@ -6714,8 +6742,8 @@ class _ThisRig extends ConsumerWidget {
       lines: [
         setup,
         const PhoneLoose(child: SimpleSystemPanel()),
-        Column(
-          children: [
+        PhoneGroup(
+          rows: [
             _ChangeRow(
               buttonKey: const Key('simple-rig-change-rig'),
               label: l10n.shellName,
@@ -7200,7 +7228,7 @@ class _RigWheelRowState extends State<_RigWheelRow> {
                   minimumSize: const Size(kSimpleRigControlWidth, 44),
                   side: _open
                       ? const BorderSide(color: AraColors.selectionBg, width: 2)
-                      : null,
+                      : PhoneFoot.quietEdge,
                 ),
                 onPressed: _toggle,
                 child: Text(widget.text, style: kSimpleText),
@@ -7370,7 +7398,7 @@ void _changeRigOrProfile(
   if (rig) ref.read(serverChooserRequestedProvider.notifier).request();
 }
 
-/// A fact with its change button on the same line: Rig and Profile.
+/// A fact whose line leads to its change: Rig and Profile, as sideways.
 class _ChangeRow extends StatelessWidget {
   const _ChangeRow({
     required this.buttonKey,
@@ -7389,75 +7417,10 @@ class _ChangeRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Row(
-    spacing: AraSpace.s12,
-    children: [
-      Text(label, style: kSimpleText),
-      Expanded(
-        child: Text(
-          value,
-          style: kSimpleText,
-          textAlign: TextAlign.right,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-      // A plain blue "Change"; a screen reader hears what it changes.
-      TextButton(
-        key: buttonKey,
-        // A foreground builder turns clipping on, which cuts the tint's corners.
-        clipBehavior: Clip.none,
-        style: _linkStyle(),
-        onPressed: onTap,
-        child: Text(
-          context.l10n.shellChange,
-          semanticsLabel: change,
-          style: const TextStyle(fontSize: 14),
-        ),
-      ),
-    ],
-  );
-}
-
-/// A blue text link with Simple Mode's 44 pt target (user, 2026-11-03). Its
-/// hover, focus and press tint fits the word: a target that reaches away from
-/// its line must not light up the empty space.
-ButtonStyle _linkStyle() {
-  final tint = AraColors.linkText.withValues(alpha: 0.16);
-  return TextButton.styleFrom(
-    minimumSize: const Size(0, 44),
-    padding: EdgeInsets.zero,
-    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    alignment: Alignment.center,
-    overlayColor: Colors.transparent,
-    foregroundBuilder: (context, states, child) {
-      final lit =
-          states.contains(WidgetState.hovered) ||
-          states.contains(WidgetState.focused) ||
-          states.contains(WidgetState.pressed);
-      return Stack(
-        clipBehavior: Clip.none,
-        children: [
-          // Past the word's line height, without moving the word off its row.
-          Positioned(
-            left: 0,
-            right: 0,
-            top: -2,
-            bottom: -2,
-            child: DecoratedBox(
-              key: const Key('simple-link-highlight'),
-              decoration: BoxDecoration(
-                color: lit ? tint : null,
-                borderRadius: BorderRadius.circular(AraRadius.card),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AraSpace.s8),
-            child: child,
-          ),
-        ],
-      );
-    },
+  Widget build(BuildContext context) => Semantics(
+    // A screen reader hears what it changes.
+    label: change,
+    child: PhoneRow(key: buttonKey, label: label, value: value, onTap: onTap),
   );
 }
 

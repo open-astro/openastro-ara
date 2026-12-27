@@ -256,11 +256,6 @@ void main() {
     final api = await _pump(tester, const PolarAlignLive(), mount: mount);
     expect(find.byKey(const Key('polar-align-home')), findsNothing);
     expect(find.text('The mount turns 60° in all from Home, in two halves, and measures its axis.'), findsOneWidget);
-    expect(
-      tester.widget<FilledButton>(find.byKey(const Key('polar-align-start'))).style?.backgroundColor?.resolve({}),
-      AraColors.accentConnected,
-      reason: "Simple Mode's go button",
-    );
     await tester.tap(find.widgetWithText(FilledButton, 'Start Polar Alignment'));
     await _answer(tester);
     expect(find.byType(Dialog), findsNothing);
@@ -464,15 +459,6 @@ void main() {
             .onPressed,
         isNotNull,
         reason: '14.4′ against a 1′ tolerance: still the user\'s call',
-      );
-      expect(
-        tester
-            .widget<FilledButton>(find.byKey(const Key('simple-polar-done')))
-            .style
-            ?.backgroundColor
-            ?.resolve({}),
-        AraColors.accentConnected,
-        reason: 'Done is green',
       );
       expect(find.byKey(const Key('simple-polar-stop')), findsNothing);
       expect(

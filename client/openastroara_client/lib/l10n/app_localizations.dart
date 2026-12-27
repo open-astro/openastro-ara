@@ -3576,7 +3576,7 @@ abstract class AppLocalizations {
   /// **'Name'**
   String get shellName;
 
-  /// Simple Mode Settings › Rig: screen reader label of the Change button beside the rig name
+  /// Simple Mode Settings › Rig: screen reader label of the row that shows the rig and changes it
   ///
   /// In en, this message translates to:
   /// **'Change rig'**
@@ -3588,7 +3588,7 @@ abstract class AppLocalizations {
   /// **'Profile'**
   String get shellProfile;
 
-  /// Simple Mode Settings › Rig: screen reader label of the Change button beside the profile
+  /// Simple Mode Settings › Rig: screen reader label of the row that shows the profile and changes it
   ///
   /// In en, this message translates to:
   /// **'Change profile'**
@@ -4577,18 +4577,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Starts at {time}'**
   String planStartsAt(String time);
-
-  /// Plan sheet button: don't wait, start right away
-  ///
-  /// In en, this message translates to:
-  /// **'Start now instead'**
-  String get planStartNowInstead;
-
-  /// Plan sheet button: wait for dark to start (HH:MM)
-  ///
-  /// In en, this message translates to:
-  /// **'Wait for dark ({time})'**
-  String planWaitForDark(String time);
 
   /// Plan sheet button: choose a start time
   ///
@@ -7038,19 +7026,19 @@ abstract class AppLocalizations {
   /// **'Guide'**
   String get focusScopeGuide;
 
-  /// Preflight plan step: green button, on to focusing
+  /// Preflight plan step: main button, on to focusing
   ///
   /// In en, this message translates to:
   /// **'Next: Focus'**
   String get preflightNextFocus;
 
-  /// Preflight plan step: green button, on to polar alignment
+  /// Preflight plan step: main button, on to polar alignment
   ///
   /// In en, this message translates to:
   /// **'Next: Polar align'**
   String get preflightNextPolarAlign;
 
-  /// Preflight plan step: green button when focus and polar alignment are done already
+  /// Preflight plan step: main button when focus and polar alignment are done already
   ///
   /// In en, this message translates to:
   /// **'Start imaging'**
@@ -7062,7 +7050,7 @@ abstract class AppLocalizations {
   /// **'Imaging starts after focus and polar alignment.'**
   String get preflightImagingStartsAfter;
 
-  /// Preflight: the last setup step's green Done, which starts imaging
+  /// Preflight: the last setup step's Done, which starts imaging
   ///
   /// In en, this message translates to:
   /// **'Done · Start imaging'**
@@ -15755,7 +15743,7 @@ abstract class AppLocalizations {
   /// **'Home'**
   String get polarAlignerHome;
 
-  /// Polar Aligner block: green button that corrects with the motors again after a stop
+  /// Polar Aligner block: main button that corrects with the motors again after a stop
   ///
   /// In en, this message translates to:
   /// **'Resume'**
@@ -18335,12 +18323,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'advanced safety unsafe weather limits unattended clearance notifications alerts alarm sound push plate solve autofocus polar filter names file names calibration dome backup server restart live log stats software updates versions'**
   String get searchWordsSettingsAll;
-
-  /// Simple Mode Mount window: what a screen reader hears for the Change button beside the clearance limit; it opens the page with the limit
-  ///
-  /// In en, this message translates to:
-  /// **'Change the clearance limit'**
-  String get deviceClearanceLimitChange;
 
   /// Simple Mode search panel: never shown: space-separated lower-case words that also find Switch look; translate as search words people might type
   ///

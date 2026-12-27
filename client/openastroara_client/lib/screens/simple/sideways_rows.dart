@@ -246,9 +246,6 @@ class SideSlide extends StatelessWidget {
     final track = SliderTheme(
       data: SliderTheme.of(context).copyWith(
         trackHeight: 6,
-        activeTrackColor: AraColors.selectionBg,
-        inactiveTrackColor: AraColors.textDisabled,
-        thumbColor: AraColors.textPrimary,
         thumbShape: const RoundSliderThumbShape(enabledThumbRadius: _thumb),
         // As wide as the thumb: the track starts beside the words.
         overlayShape: const RoundSliderOverlayShape(overlayRadius: _thumb),

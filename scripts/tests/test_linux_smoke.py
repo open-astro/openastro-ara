@@ -1,0 +1,255 @@
+"""The Linux smoke (#1202): what counts as an app that works, which packages it
+gets, and what linux-smoke.sh does with its container.
+
+The app itself runs in CI only. These hold the judge to account: it must turn
+down a blank picture, a missing library and a logged fault, or the green check
+says nothing.
+"""
+
+import importlib.util
+import os
+import random
+import struct
+import subprocess
+import tempfile
+import unittest
+import zlib
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = REPO_ROOT / "scripts"
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), SCRIPTS / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+check = load("check-linux-smoke")
+runtime = load("linux-runtime-packages")
+
+WIDTH, HEIGHT = 480, 360
+SKY = (30, 40, 450, 300)
+LOG = """\
+** Message: 03:21:34.399: planetarium_overlay: no DRM render node is present, setting WEBKIT_DISABLE_DMABUF_RENDERER=1
+(org.openastro.openastroara:12): Gdk-CRITICAL **: 03:21:34.420: gdk_seat_get_keyboard: assertion 'GDK_IS_SEAT (seat)' failed
+[ 234635.393]  -> xdg_toplevel@31.set_app_id("org.openastro.openastroara")
+** Message: 03:21:34.846: planetarium_overlay: Wayland display, using a subsurface
+** Message: 03:21:36.189: planetarium_overlay: setBounds 30,40 200x200 (visible 0)
+** Message: 03:21:36.189: planetarium_overlay: setBounds 30,40 874x532 (visible 1)
+** Message: 03:21:36.189: planetarium_overlay: setBounds 30,40 450x300 (visible 1)
+"""
+
+
+def png(rows, filters=(0,)):
+    """An RGB PNG of [rows] (bytes each), its rows packed with [filters] in turn."""
+    stride, packed, above = len(rows[0]), b"", bytes(len(rows[0]))
+    for y, row in enumerate(rows):
+        how, line = filters[y % len(filters)], bytearray()
+        for i in range(stride):
+            left, corner = (row[i - 3], above[i - 3]) if i >= 3 else (0, 0)
+            up = above[i]
+            guess = left + up - corner
+            nearest = min((left, up, corner), key=lambda v: abs(guess - v))
+            line.append((row[i] - (0, left, up, (left + up) // 2, nearest)[how]) & 255)
+        packed += bytes([how]) + line
+        above = row
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    head = struct.pack(">IIBBBBB", stride // 3, len(rows), 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(packed)) + chunk(b"IEND", b"")
+
+
+def screen(bars=True, sky=True, page_bar=True):
+    """The app's window: its [bars] around the sky page, that page's own row of
+    buttons ([page_bar]) and the [sky] itself. What is off is one flat colour."""
+    dice = random.Random(1)
+    x, y, w, h = SKY
+    rows = []
+    for at in range(HEIGHT):
+        row = bytearray(b"\x10\x10\x10" * WIDTH)
+        if bars and at < y:
+            row[:] = dice.randbytes(WIDTH * 3)
+        if (sky and at >= y + h * 0.15) or (page_bar and y <= at < y + h * 0.1):
+            row[x * 3 : (x + w) * 3] = dice.randbytes(w * 3)
+        rows.append(bytes(row))
+    return png(rows)
+
+
+class PictureTest(unittest.TestCase):
+    def test_a_window_with_its_bars_and_a_sky_passes(self):
+        self.assertEqual(check.picture_faults(LOG, screen()), [])
+
+    def test_a_blank_picture_fails(self):
+        faults = check.picture_faults(LOG, screen(bars=False, sky=False, page_bar=False))
+        self.assertEqual(len(faults), 2, faults)
+
+    def test_a_page_with_its_buttons_and_no_sky_under_them_fails(self):
+        faults = check.picture_faults(LOG, screen(sky=False))
+        self.assertEqual(len(faults), 1, faults)
+        self.assertIn("the sky is blank", faults[0])
+
+    def test_a_sky_in_an_app_that_drew_nothing_itself_fails(self):
+        faults = check.picture_faults(LOG, screen(bars=False))
+        self.assertEqual(len(faults), 1, faults)
+        self.assertIn("top bar is blank", faults[0])
+
+    def test_an_app_that_never_showed_the_sky_fails(self):
+        log = LOG.replace("(visible 1)", "(visible 0)")
+        self.assertIn("did not open Planning", check.picture_faults(log, screen())[0])
+
+    def test_a_picture_that_is_cut_short_or_none_fails(self):
+        self.assertIn("can't be read", check.picture_faults(LOG, b"")[0])
+        self.assertIn("can't be read", check.picture_faults(LOG, screen()[:-5000])[0])
+
+    def test_every_png_filter_is_read_back(self):
+        dice = random.Random(2)
+        rows = [dice.randbytes(30) for _ in range(10)]
+        for filters in ((0,), (1,), (2,), (3,), (4,), (4, 3, 2, 1, 0)):
+            with self.subTest(filters=filters):
+                self.assertEqual(check.read_png(png(rows, filters)), (10, 10, 3, b"".join(rows)))
+
+
+class LogTest(unittest.TestCase):
+    def test_a_clean_log_passes_with_the_complaint_about_no_keyboard(self):
+        self.assertEqual(check.log_faults(LOG), [])
+
+    def test_each_line_the_app_must_log_is_missed(self):
+        for line in LOG.splitlines()[0], LOG.splitlines()[2], LOG.splitlines()[3]:
+            with self.subTest(line=line):
+                self.assertEqual(len(check.log_faults(LOG.replace(line, ""))), 1)
+
+    def test_a_logged_overlay_or_gdk_fault_fails(self):
+        for line in (
+            "** (org.openastro.openastroara:12): WARNING **: 03:21:35.1: planetarium_overlay: WebKit web process crashed; reloading",
+            "(org.openastro.openastroara:12): Gdk-CRITICAL **: 03:21:35.1: gdk_window_show: assertion 'GDK_IS_WINDOW (window)' failed",
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(check.log_faults(f"{LOG}{line}\n"), [f"the app logged a fault: {line}"])
+
+    def test_the_lines_looked_for_are_the_ones_the_runner_writes(self):
+        overlay = (REPO_ROOT / "client/openastroara_client/linux/runner/planetarium_overlay.cc").read_text()
+        self.assertIn(f'g_message("{check.SAID[0]}")', overlay)
+        reason, _, rest = check.SAID[1].removeprefix("planetarium_overlay: ").partition(", ")
+        self.assertIn(f'reason = "{reason}";', overlay)
+        self.assertIn(f'g_message("planetarium_overlay: %s, {rest}"', overlay)
+
+
+class LibrariesTest(unittest.TestCase):
+    LDD = "/bundle/openastroara:\n\tlibflutter_linux_gtk.so => /bundle/lib/libflutter_linux_gtk.so (0x1)\n"
+
+    def test_a_missing_library_or_symbol_version_fails(self):
+        self.assertEqual(check.missing_libraries(self.LDD), [])
+        lost = check.missing_libraries(self.LDD + "\tlibwebkit2gtk-4.1.so.0 => not found\n" * 2)
+        self.assertEqual(len(lost), 1, lost)
+        self.assertIn("libwebkit2gtk-4.1.so.0", lost[0])
+        old = "/bundle/openastroara: /lib/libc.so.6: version `GLIBC_2.41' not found (required by /bundle/openastroara)\n"
+        self.assertIn("GLIBC_2.41", check.missing_libraries(self.LDD + old)[0])
+
+    def test_an_ldd_that_saw_no_bundle_fails(self):
+        self.assertEqual(len(check.missing_libraries("")), 1)
+
+
+class StartTest(unittest.TestCase):
+    def bundle(self, app):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        (root / "lib").mkdir()
+        if app is not None:
+            (root / "lib" / "libapp.so").write_bytes(app)
+        return str(root)
+
+    def run_check(self, what, folder):
+        return subprocess.run(
+            ["python3", str(SCRIPTS / "check-linux-smoke.py"), what, folder], capture_output=True, text=True
+        ).returncode
+
+    def test_a_release_bundle_with_the_smoke_start_in_it_fails(self):
+        with_it, without = self.bundle(b"\0--smoke-planning\0"), self.bundle(b"\0other\0")
+        self.assertEqual((self.run_check("no-start", with_it), self.run_check("no-start", without)), (1, 0))
+        self.assertEqual((self.run_check("has-start", with_it), self.run_check("has-start", without)), (0, 1))
+
+    def test_a_folder_that_is_no_bundle_passes_neither_way(self):
+        empty = self.bundle(None)
+        self.assertEqual((self.run_check("no-start", empty), self.run_check("has-start", empty)), (1, 1))
+
+    def test_the_start_looked_for_is_the_one_the_app_reads(self):
+        main = (REPO_ROOT / "client/openastroara_client/lib/main.dart").read_text()
+        self.assertIn(f"kSmokeBuild && args.contains('--{check.START.decode()}')", main)
+
+
+class RuntimePackagesTest(unittest.TestCase):
+    TABLE = """
+  | Need | Debian/Ubuntu | Fedora | Arch |
+  |---|---|---|---|
+  | Sound | `snd-{base,good}`, `snd-pw` | `sound` | `sound` |
+  | Files | `portal` + `-gnome`/`-kde` | same | same |
+  | GPS (optional) | `gps` | `gps` | `gps` |
+
+  | Need | `not-this-table` | x | y |
+"""
+
+    def test_a_cell_is_read_as_its_package_names(self):
+        self.assertEqual(runtime.packages(self.TABLE, "debian"), ["snd-base", "snd-good", "snd-pw", "portal"])
+        self.assertEqual(runtime.packages(self.TABLE, "arch"), ["sound", "portal"])
+
+    def test_a_table_it_cannot_read_is_an_error_and_not_fewer_packages(self):
+        for old, new in (("`sound` | `sound`", "`sound` | sound"), ("| Need | Debian/Ubuntu", "| Needs | Debian"), ("`snd-pw`", "`snd pw`")):
+            with self.subTest(new=new), self.assertRaises(ValueError):
+                text = self.TABLE.replace(old, new)
+                runtime.packages(text, "arch" if "sound" in new else "debian")
+
+    def test_running_md_names_the_web_engine_for_every_family(self):
+        text = runtime.RUNNING.read_text()
+        for family in runtime.FAMILIES:
+            with self.subTest(family=family):
+                self.assertTrue(any("webkit2gtk" in p for p in runtime.packages(text, family)))
+
+
+class ContainerTest(unittest.TestCase):
+    """linux-smoke.sh against a docker that writes down what it is told."""
+
+    def smoke(self, fail=""):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "bundle/lib").mkdir(parents=True)
+            (root / "bundle/lib/libapp.so").write_bytes(b"--smoke-planning")
+            (root / "bin").mkdir()
+            docker = root / "bin/docker"
+            docker.write_text(
+                '#!/bin/sh\necho "$@" >>"$TOLD"\n[ "$1" = run ] && echo box\n'
+                'case "$*" in *"${FAIL:-nothing at all}"*) exit 1;; esac\nexit 0\n'
+            )
+            docker.chmod(0o755)
+            run = subprocess.run(
+                [str(SCRIPTS / "linux-smoke.sh"), "debian", "ubuntu:24.04", str(root / "bundle")],
+                env={**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}", "TOLD": str(root / "told"), "FAIL": fail},
+                capture_output=True,
+                text=True,
+            )
+            return run.returncode, (root / "told").read_text().splitlines()
+
+    def test_the_app_starts_as_a_plain_user_after_the_network_is_cut(self):
+        code, told = self.smoke()
+        self.assertEqual(code, 0)
+        self.assertEqual([t.split()[0] for t in told], ["run", "exec", "network", "exec", "rm"])
+        packages = " ".join(runtime.packages(runtime.RUNNING.read_text(), "debian"))
+        self.assertEqual(told[1], f"exec box /smoke/linux-smoke-container.sh install debian {packages}")
+        self.assertEqual(told[2], "network disconnect bridge box")
+        self.assertEqual(told[3], "exec --user smoke box /smoke/linux-smoke-container.sh run")
+
+    def test_a_failure_in_the_container_fails_and_leaves_no_container(self):
+        for part in (" install ", "disconnect", "container.sh run"):
+            with self.subTest(part=part):
+                code, told = self.smoke(fail=part)
+                self.assertNotEqual(code, 0)
+                self.assertEqual(told[-1], "rm --force box")
+
+
+if __name__ == "__main__":
+    unittest.main()
