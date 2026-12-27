@@ -5,9 +5,10 @@
 #   packaging/client/build.sh <release bundle> <output folder>
 #
 # ci.yml calls this on each client pull request, installs each package on its own distro
-# (scripts/linux-smoke.sh) and throws them away: nothing publishes them. Needs curl and
-# python3. It packs for the computer it runs on. The app is x86-64 only (ADR 0006); arm64
-# is here to try the packages on such a computer.
+# (scripts/linux-smoke.sh) and throws them away: nothing publishes them. It removes the
+# packages of an earlier run from the output folder. Needs curl and python3. It packs for
+# the computer it runs on. The app is x86-64 only (ADR 0006); arm64 is here to try the
+# packages on such a computer.
 set -euo pipefail
 
 # To raise nfpm: write the new version and its two checksums, from checksums.txt of
@@ -42,6 +43,7 @@ docs="$work/$name/share/doc/openastroara-client"
 mkdir -p "$docs"
 cp client/openastroara_client/LICENSE NOTICE.md 3rd-party-licenses.txt packaging/client/copyright "$docs"
 chmod -R u=rwX,go=rX "$work/$name"
+rm -f "$out"/openastroara-client[-_]*.{tar.gz,deb,rpm,pkg.tar.zst}
 tar -C "$work" --owner=0 --group=0 --numeric-owner -czf "$out/$name.tar.gz" "$name"
 
 # The packages: the same files, with share/ in the system's own.

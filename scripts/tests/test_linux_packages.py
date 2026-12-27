@@ -38,7 +38,7 @@ echo "$target" >>"$TOLD/targets"
 
 
 class BuildTest(unittest.TestCase):
-    def build(self, version="1.0.0~beta2", app=b"\0release\0", checksum_fails=False):
+    def build(self, version="1.0.0~beta2", app=b"\0release\0", checksum_fails=False, already_there=()):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         root = Path(folder.name)
@@ -60,6 +60,10 @@ class BuildTest(unittest.TestCase):
             (bundle / name).parent.mkdir(parents=True, exist_ok=True)
             (bundle / name).write_bytes(app)
         (bundle / "openastroara").chmod(0o775)
+
+        (root / "out").mkdir()
+        for name in already_there:
+            (root / "out" / name).write_text("old")
 
         (root / "bin").mkdir()
         (root / "told").mkdir()
@@ -124,6 +128,17 @@ class BuildTest(unittest.TestCase):
             # share/ stands beside the app: it goes to /usr/share.
             got = [f.replace("./app/", "./", 1) for f in (root / "told" / f"{kind}.files").read_text().split()]
             self.assertEqual(sorted(got), want)
+
+    def test_the_packages_of_an_earlier_version_go_and_other_files_stay(self):
+        ours = ("openastroara-client_1.0.0~beta1_amd64.deb", "openastroara-client-1.0.0~beta1-1.x86_64.rpm")
+        ours += ("openastroara-client-1.0.0beta1-1-x86_64.pkg.tar.zst", "openastroara-client-1.0.0-beta.1-linux-x86_64.tar.gz")
+        others = ("openastroara-server_1.0.0~beta1_arm64.deb", "openastroara-client-notes.txt")
+        run, root = self.build("1.0.0~beta2", already_there=ours + others)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(
+            {p.name for p in (root / "out").iterdir()},
+            {"openastroara-client-1.0.0-beta.2-linux-x86_64.tar.gz", *others},
+        )
 
     def test_the_smoke_build_is_never_packed(self):
         run, root = self.build(app=b"\0--smoke-planning\0")
