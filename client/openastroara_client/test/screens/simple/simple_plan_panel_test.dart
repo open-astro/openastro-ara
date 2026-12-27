@@ -3434,7 +3434,7 @@ void main() {
         ]);
         c.read(selectedSequenceIdProvider.notifier).select('seq-1');
         await imaging(tester, c, seq, _imaging(24));
-        ws.add(WsEvent(type: SlewWsEvents.aborted, ts: DateTime.utc(2026), seq: 1));
+        ws.add(WsEvent(type: WsEventTypes.telescopeSlewAborted, ts: DateTime.utc(2026), seq: 1));
         await tester.pumpAndSettle();
         await imaging(tester, c, seq, _imaging(24, state: SequenceRunState.paused));
         await tester.tap(find.byKey(const Key('simple-run-verify')));
