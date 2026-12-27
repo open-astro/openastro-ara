@@ -59,11 +59,15 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         }
 
         /// <summary>The binning the guider runs its camera at, or null when it can't say (no camera, or a
-        /// guider without <c>get_camera_binning</c>).</summary>
-        public async Task<int?> GetCameraBinningAsync(CancellationToken ct) {
+        /// guider without <c>get_camera_binning</c>). With <paramref name="noAnswerThrows"/>, no answer at all throws
+        /// (<see cref="NoAnswerCode"/>).</summary>
+        public async Task<int?> GetCameraBinningAsync(CancellationToken ct, bool noAnswerThrows = false) {
             ct.ThrowIfCancellationRequested();
             RequireConnectedForLive();
             var response = await SendMessage<Phd2IntResponse>(new Phd2NamedGetter("get_camera_binning"), LiveRpcTimeoutMs, notifyOnError: false).ConfigureAwait(false);
+            if (noAnswerThrows && response.error is { code: NoAnswerCode }) {
+                ThrowOnError("get_camera_binning", response);
+            }
             return response.error == null && response.result is > 0 ? response.result : null;
         }
 

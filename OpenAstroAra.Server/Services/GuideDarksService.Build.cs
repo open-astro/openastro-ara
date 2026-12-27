@@ -466,6 +466,13 @@ public sealed partial class GuideDarksService {
     /// <summary>It can belong to the profile that is open: whether it does, the path the guider reports says.</summary>
     private bool MayBeHere(Waiting waiting) => waiting.Found || waiting.Profile == _rig.ProfileId();
 
+    /// <summary>The guide camera is at <paramref name="binning"/> only until Ara can put the binning from before back.</summary>
+    private bool WaitsToLeave(int binning) {
+        lock (_gate) {
+            return _waiting.Any(w => MayBeHere(w) && w.Changes.StartBinning != binning && w.Changes.Binning != w.Changes.StartBinning);
+        }
+    }
+
     private bool WaitsForThisProfile() {
         lock (_gate) {
             return _waiting.Any(MayBeHere);
@@ -580,7 +587,7 @@ public sealed partial class GuideDarksService {
     }
 
     /// <summary>The guider corrects its frames with what it did before the build: its darks, its defect map or nothing. False
-    /// when the guider is gone after it.</summary>
+    /// when the guider gave no answer or is gone after it.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Loading the earlier darks again is best-effort: the file is there, and the page shows what is loaded.")]
     private async Task<bool> LoadBeforeAsync(Changes changes) {
@@ -592,7 +599,8 @@ public sealed partial class GuideDarksService {
             return true;
         } catch (Exception ex) {
             LogDarksNotRestored(ex);
-            return await _rig.GuiderFreeAsync(CancellationToken.None).ConfigureAwait(false);
+            return ex is not GuiderRpcException { Code: PHD2Guider.NoAnswerCode }
+                && await _rig.GuiderFreeAsync(CancellationToken.None).ConfigureAwait(false);
         }
     }
 

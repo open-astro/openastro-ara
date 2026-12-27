@@ -330,20 +330,21 @@ namespace OpenAstroAra.Test {
         // dropped once already.
         [Test]
         public async Task A_link_that_drops_while_Ara_puts_back_leaves_it_waiting([Values] bool late, [Values] bool keepsCopies,
-                [Values("the binning", "its answer", "no answer, link up", "the loading")] string lostIn) {
+                [Values("the binning", "its answer", "no answer, link up", "the loading", "the loading, no answer, link up")] string lostIn) {
             var (svc, rig, _) = Make(focal: 2000);
             using (svc) {
                 rig.KeepsCopies = keepsCopies;
                 var had = rig.Has(1, "old", AraLengths);
                 var drops = 0;
+                var (linkUp, inLoading) = (lostIn.EndsWith("link up", StringComparison.Ordinal), lostIn.StartsWith("the loading", StringComparison.Ordinal));
                 void Drop() {
                     drops++;
                     (rig.OnBinning, rig.OnLoad) = (null, null);
-                    rig.Connected = lostIn == "no answer, link up";
+                    rig.Connected = linkUp;
                     throw new GuiderRpcException("set_profile_setup", PHD2Guider.NoAnswerCode, "Unable to get response from phd2");
                 }
                 void DropInPutBack() {
-                    if (lostIn == "the loading") {
+                    if (inLoading) {
                         rig.OnLoad = Drop;
                         return;
                     }
@@ -366,11 +367,11 @@ namespace OpenAstroAra.Test {
                     await StopInAsync(svc, rig, after: 2, new GuideDarksBuildRequestDto(Binnings: OnlyTwo)).ConfigureAwait(false);
                 }
                 Assert.That(drops, Is.EqualTo(1));
-                if (lostIn != "no answer, link up") {
+                if (!linkUp) {
                     Assert.That(rig.Files.ContainsKey(Before), Is.EqualTo(keepsCopies), "the copy stays until binning and darks are back");
                     var dto = await StateAsync(svc);
                     Assert.That(dto.Message ?? "", keepsCopies ? Does.Contain("Ara kept a copy") : Does.Not.Contain("kept a copy"));
-                    Assert.That(dto.Message ?? "", lostIn == "the loading" ? Does.Not.Contain("binning") : Does.Contain("puts it back when the guider is connected"));
+                    Assert.That(dto.Message ?? "", inLoading ? Does.Not.Contain("binning") : Does.Contain("puts it back when the guider is connected"));
                 }
 
                 (rig.OnExposure, rig.Connected) = (null, true);
@@ -455,12 +456,14 @@ namespace OpenAstroAra.Test {
             }
         }
 
-        // The darks are all there: only putting them back is not done yet.
-        [TestCase(false)]
-        [TestCase(true)]
-        public async Task Darks_that_wait_to_be_put_back_ask_for_no_build(bool fullDisk) {
+        // The darks are all there: only putting them back is not done yet. At 400 mm those are for 1×1 alone, and the guider
+        // is at 2×2 only until its binning is back.
+        [TestCase(false, 2000)]
+        [TestCase(true, 2000)]
+        [TestCase(false, 400)]
+        public async Task Darks_that_wait_to_be_put_back_ask_for_no_build(bool fullDisk, int focal) {
             RunningRoutine? holder = null;
-            var (svc, rig, _) = Make(focal: 2000, running: _ => holder);
+            var (svc, rig, _) = Make(focal, running: _ => holder);
             using (svc) {
                 await BuildAsync(svc).ConfigureAwait(false);
                 if (fullDisk) {
@@ -477,7 +480,7 @@ namespace OpenAstroAra.Test {
                 } else {
                     DropLinkIn(rig, at: 3);
                 }
-                await BuildAsync(svc).ConfigureAwait(false);
+                await BuildAsync(svc, focal == 400 ? new GuideDarksBuildRequestDto(Binnings: OnlyTwo) : null).ConfigureAwait(false);
                 holder = new("a sequence", "plan");
                 rig.Connected = true;
 
@@ -488,7 +491,7 @@ namespace OpenAstroAra.Test {
                 (holder, rig.CopiesWork) = (null, true);
                 await UntilAsync(() => !rig.Files.ContainsKey(Before) && !svc.IsRunning, "the darks never came back");
                 Assert.That((await StateAsync(svc)).MissingReason, Is.Null);
-                Assert.That((await svc.BeforeSwitchAsync(binning, 3000, CancellationToken.None)).Allowed, Is.True);
+                Assert.That((await svc.BeforeSwitchAsync(focal == 400 ? 1 : binning, 3000, CancellationToken.None)).Allowed, Is.True);
             }
         }
 
@@ -500,6 +503,8 @@ namespace OpenAstroAra.Test {
                 rig.Files[Before] = rig.File!;
                 await StateAsync(svc);
                 Assert.That((await svc.BeforeSwitchAsync(1, 9000, CancellationToken.None)).BuildScheduled, Is.True);
+                // The guide camera is at 1×1 and only the darks wait: 2×2 is a wish of its own.
+                Assert.That((await svc.BeforeSwitchAsync(2, 1000, CancellationToken.None)).BuildScheduled, Is.True);
             }
         }
 

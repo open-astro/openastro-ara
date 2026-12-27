@@ -62,11 +62,13 @@ namespace OpenAstroAra.Test {
                 b.Fake.OnRpc("get_exposure", _ => b.Exposure);
                 b.Fake.OnRpc("set_exposure", p => { b.Exposure = p["params"]!.AsArray()[0]!.GetValue<int>(); return 0; });
                 b.Fake.OnRpc("get_dark_build_progress", _ => new JsonObject { ["active"] = b.Builds.Count > b.Ended });
-                b.Fake.OnRpc("get_calibration_files_status", _ => new JsonObject {
+                JsonObject Status(JsonObject _) => new() {
                     ["profile_id"] = 1, ["dark_library_path"] = b.LibraryPath, ["dark_library_exists"] = true, ["dark_library_compatible"] = true,
                     ["dark_library_loaded"] = true, ["dark_count_loaded"] = 3,
                     ["dark_min_exposure_seconds_loaded"] = 0.5, ["dark_max_exposure_seconds_loaded"] = 2.0,
-                });
+                };
+                b.Fake.OnRpc("get_calibration_files_status", Status);
+                b.Fake.OnRpc("set_dark_library_enabled", Status);
                 b.Fake.OnRpc("cancel_dark_build", _ => {
                     if (!knowsCancel) {
                         throw new InvalidOperationException("method not found");
@@ -264,6 +266,54 @@ namespace OpenAstroAra.Test {
                 Throws.InstanceOf<GuiderRpcException>().With.Property(nameof(GuiderRpcException.Code)).EqualTo(1).And.Message.Contains("not now"));
             b.Fake.OnRawRpc("set_profile_setup", _ => { b.Fake.DropConnections(); return "{}"; });
             await Assert.ThatAsync(() => b.Guider.SetGuideCameraBinningAsync(2, CancellationToken.None),
+                Throws.InstanceOf<GuiderRpcException>().With.Property(nameof(GuiderRpcException.Code)).EqualTo(PHD2Guider.NoAnswerCode));
+        }
+
+        // Each question goes over its own connection, so one answer can be lost while the link stays up.
+        [TestCase("disconnect")]
+        [TestCase("set_profile_setup")]
+        [TestCase("get_connected")]
+        [TestCase("connect")]
+        [TestCase("connect", true)]
+        [TestCase("get_camera_binning")]
+        public async Task One_lost_answer_does_not_read_as_a_refused_binning(string lost, bool alsoRefused = false) {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            var (connected, binning) = (true, 1);
+            var losing = true;
+            var on = false;
+            b.Fake.OnAnyRequest(r => on = (string?)r["method"] == "set_connected" ? r["params"]!.AsArray()[0]!.GetValue<bool>() : on);
+            void Answer(string method, Func<string> result) => b.Fake.OnRawRpc(method, id => {
+                if (losing && lost == (method != "set_connected" ? method : on ? "connect" : "disconnect")) {
+                    return "{"; // cut off, and the guider never got the question
+                }
+                if (method == "set_connected") {
+                    connected = on;
+                }
+                return $"{{\"jsonrpc\":\"2.0\",{result()},\"id\":{id}}}";
+            });
+            Answer("set_connected", () => "\"result\":0");
+            Answer("get_connected", () => $"\"result\":{(connected ? "true" : "false")}");
+            Answer("get_camera_binning", () => $"\"result\":{binning}");
+            Answer("set_profile_setup", () => {
+                // openastro-guider refuses it while its equipment is connected
+                if (connected || (losing && alsoRefused)) {
+                    return "\"error\":{\"code\":1,\"message\":\"cannot change setup profile settings while equipment is connected\"}";
+                }
+                binning = 2;
+                return "\"result\":0";
+            });
+            await Assert.ThatAsync(() => b.Guider.SetGuideCameraBinningAsync(2, CancellationToken.None),
+                Throws.InstanceOf<GuiderRpcException>().With.Property(nameof(GuiderRpcException.Code)).EqualTo(PHD2Guider.NoAnswerCode));
+            losing = false;
+            Assert.That(await b.Guider.SetGuideCameraBinningAsync(2, CancellationToken.None), Is.EqualTo(2));
+            Assert.That(connected, Is.True);
+        }
+
+        [Test]
+        public async Task A_binning_the_guider_did_not_say_is_not_taken_for_one_by_one() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            b.Fake.OnRawRpc("get_camera_binning", _ => "{");
+            await Assert.ThatAsync(() => b.Guider.GuideDarksFactsAsync(CancellationToken.None),
                 Throws.InstanceOf<GuiderRpcException>().With.Property(nameof(GuiderRpcException.Code)).EqualTo(PHD2Guider.NoAnswerCode));
         }
 

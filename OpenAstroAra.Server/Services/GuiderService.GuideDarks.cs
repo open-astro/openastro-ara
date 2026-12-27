@@ -100,14 +100,14 @@ public sealed partial class GuiderService {
     private static readonly TimeSpan DarkFactsTimeout = TimeSpan.FromSeconds(5);
 
     /// <summary>What the guider says about its camera's binning, its exposures and its darks; null when none is connected.
-    /// A part it does not say is left out.</summary>
+    /// A part it does not say is left out. No answer about the binning throws: darks of the wrong binning are no darks.</summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "The darks the guider has are advisory: a guider that does not say it is one Ara knows nothing about.")]
     internal async Task<GuideDarksFacts?> GuideDarksFactsAsync(CancellationToken ct) {
         if (ConnectedGuiderOrNull() is not { } guider) {
             return null;
         }
-        var binning = await guider.GetCameraBinningAsync(ct).ConfigureAwait(false) ?? 1;
+        var binning = await guider.GetCameraBinningAsync(ct, noAnswerThrows: true).ConfigureAwait(false) ?? 1;
         var exposures = await guider.GetExposureDurationsAsync(ct).ConfigureAwait(false);
         GuideDarksLibrary? library = null;
         try {

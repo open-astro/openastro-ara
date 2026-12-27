@@ -412,7 +412,7 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
             match = match with { Matching = false, Reason = "not_kept" };
         } else if (WaitsForThisProfile()) {
             // The guider's file is not what the record says until the darks are put back.
-            waits = await RecordMismatchAsync(record, binning, exposureMs, ct).ConfigureAwait(false) is null;
+            waits = WaitsToLeave(binning) || await RecordMismatchAsync(record, binning, exposureMs, ct).ConfigureAwait(false) is null;
         }
         var chosen = match.Reason is "binning" or "exposure" && record is not null && record.Sets.Any(s => s.Chosen);
         var build = !chosen && !waits;
