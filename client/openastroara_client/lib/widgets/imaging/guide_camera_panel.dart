@@ -64,6 +64,9 @@ class GuideCameraPanel extends ConsumerWidget {
         live.connected &&
         !state.busy &&
         (!live.isGuidingPhase || live.appState == 'LostLock');
+    // #1871 — the guide camera is away and the live view starts again with it:
+    // it is on, so Stop ends it.
+    final waits = live.liveViewWaits;
     final guideWaits = canGuide && ref.watch(rigCameraTakingFramesProvider);
     // The Guiding step makes a calibration of its own and guides on it; the
     // rig refuses to clear it under the step.
@@ -196,7 +199,7 @@ class GuideCameraPanel extends ConsumerWidget {
           Row(
             children: [
               FilledButton.tonalIcon(
-                onPressed: !live.connected || state.busy || live.isBusy
+                onPressed: !live.connected || state.busy || live.isBusy || waits
                     ? null
                     : () => unawaited(notifier.loop()),
                 icon: const Icon(Icons.loop, size: 16),
@@ -216,7 +219,7 @@ class GuideCameraPanel extends ConsumerWidget {
               // read "Stop" and quietly ended a run's guiding).
               FilledButton.tonalIcon(
                 key: const Key('guide-camera-stop'),
-                onPressed: !live.connected || state.busy || !live.isBusy
+                onPressed: !live.connected || state.busy || !(live.isBusy || waits)
                     ? null
                     : () => unawaited(notifier.stop()),
                 icon: const Icon(Icons.stop, size: 16),
@@ -234,6 +237,7 @@ class GuideCameraPanel extends ConsumerWidget {
               Flexible(
                 child: Text(
                   (state.error == null ? null : failureReason(context.l10n, state.error!)) ??
+                      (waits ? context.l10n.guideCameraLostLiveViewWaits : null) ??
                       (guideWaits ? context.l10n.shellMainCameraBusy : null) ??
                       (live.connected
                           ? (live.hasFrame

@@ -4034,31 +4034,39 @@
   },
   "guideCameraLostNotConnected": "The guide camera is disconnected. Check its USB cable and its power.",
   "@guideCameraLostNotConnected": {
-    "description": "Guider without its guide camera (Simple and Standard): AlpacaBridge does not see the camera; guideCameraLostGoesOn or guideCameraLostStartAgain can follow"
+    "description": "Guider without its guide camera (Simple and Standard): AlpacaBridge does not see the camera; what happens next can follow (guideCameraLostGoesOn, guideCameraLostLiveViewWaits, guideCameraLostGuidingEnded)"
   },
   "guideCameraLostNoPictures": "The guide camera stopped sending pictures. Check its USB cable and its power.",
   "@guideCameraLostNoPictures": {
-    "description": "Guider without its guide camera (Simple and Standard): its pictures failed; guideCameraLostGoesOn or guideCameraLostStartAgain can follow"
+    "description": "Guider without its guide camera (Simple and Standard): its pictures failed; what happens next can follow (guideCameraLostGoesOn, guideCameraLostLiveViewWaits, guideCameraLostGuidingEnded)"
   },
   "guideCameraLostBridgeSilent": "AlpacaBridge did not answer, so the guide camera was lost.",
   "@guideCameraLostBridgeSilent": {
-    "description": "Guider without its guide camera (Simple and Standard): its server did not answer; guideCameraLostGoesOn or guideCameraLostStartAgain can follow"
+    "description": "Guider without its guide camera (Simple and Standard): its server did not answer; what happens next can follow (guideCameraLostGoesOn, guideCameraLostLiveViewWaits, guideCameraLostGuidingEnded)"
   },
   "guideCameraLostKeepsDropping": "The guide camera disconnects again and again. Check its USB cable, the hub and the power.",
   "@guideCameraLostKeepsDropping": {
-    "description": "Guider without its guide camera (Simple and Standard): several drops in a minute; guideCameraLostGoesOn or guideCameraLostStartAgain can follow"
+    "description": "Guider without its guide camera (Simple and Standard): several drops in a minute; what happens next can follow (guideCameraLostGoesOn, guideCameraLostLiveViewWaits, guideCameraLostGuidingEnded)"
   },
   "guideCameraLostUnknown": "The guide camera is disconnected.",
   "@guideCameraLostUnknown": {
-    "description": "Guider without its guide camera (Simple and Standard): no known reason; guideCameraLostGoesOn or guideCameraLostStartAgain can follow"
+    "description": "Guider without its guide camera (Simple and Standard): no known reason; what happens next can follow (guideCameraLostGoesOn, guideCameraLostLiveViewWaits, guideCameraLostGuidingEnded)"
   },
   "guideCameraLostGoesOn": "Ara goes on by itself when it is back.",
   "@guideCameraLostGoesOn": {
     "description": "Guider without its guide camera (Simple and Standard): the last sentence, after the reason, where a Polar Align or a guide focus waits for it"
   },
-  "guideCameraLostStartAgain": "If you started guiding or looping by hand, start it again when the camera is back.",
-  "@guideCameraLostStartAgain": {
-    "description": "Guider without its guide camera (Simple and Standard): the last sentence, after the reason, on the guider's own pages. A plan starts its guiding again itself; what a person started by hand stays stopped"
+  "guideCameraLostLiveViewWaits": "The live view starts again by itself when the camera is back.",
+  "@guideCameraLostLiveViewWaits": {
+    "description": "Guider without its guide camera (Simple and Standard): the last sentence, after the reason, or alone in Standard's guide camera window. A person had the guide camera's looping pictures on"
+  },
+  "guideCameraLostGuidingEnded": "Guiding has stopped. When the camera is back, start it again yourself, because it moves the mount.",
+  "@guideCameraLostGuidingEnded": {
+    "description": "Guider without its guide camera (Simple and Standard): the last sentence, after the reason. A person started guiding without a plan"
+  },
+  "guideCameraBackGuidingEnded": "Guiding stopped when the guide camera was lost. The camera is back: start guiding again when you are ready.",
+  "@guideCameraBackGuidingEnded": {
+    "description": "The guider's own pages (Simple and Standard), once the guide camera is back, until somebody guides again"
   },
   "guiderCardUnreachable": "Could not reach the guider. Check the connection and try again.",
   "@guiderCardUnreachable": {

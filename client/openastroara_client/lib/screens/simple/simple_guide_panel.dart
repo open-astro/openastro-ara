@@ -301,7 +301,7 @@ class SimpleGuidePanel extends ConsumerWidget {
     // Before it runs, once connected: what comes next, or what is wrong. The
     // Guiding step's own card says what that does.
     // Without its guide camera nothing else counts (#1871).
-    final line = guideCameraLostText(l10n, g, next: l10n.guideCameraLostStartAgain) ?? (connected && !active && pending == null
+    final line = guideCameraNote(l10n, g) ?? (connected && !active && pending == null
         ? g.outOfStepReason ??
               (byItself
                   ? l10n.preflightGuidingWithImaging
