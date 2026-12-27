@@ -231,7 +231,10 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task A_sweep_with_few_stars_says_nothing() {
-            var night = await Sweep(new DonutSky { Shadow = Toward(0, 0.2), StarCount = 12 });
+            // Four stars near the middle say the same, and eight more lie too far out to count.
+            var stars = new[] { (520.0, 400.0), (680, 410), (530, 510), (690, 500), (150, 150), (400, 120), (800, 130), (1050, 160), (140, 740), (390, 780), (810, 770), (1060, 750) };
+            var night = await Sweep(new DonutSky { Shadow = Toward(0, 0.2), Stars = [.. stars.Select(s => (s.Item1, s.Item2, 600_000.0))] });
+            Assert.That(night.Focused, Is.True);
             Assert.That(night.Verdict, Is.Null);
             Assert.That(night.Posted, Is.Empty);
         }
