@@ -46,7 +46,7 @@ public sealed partial class GuiderService : IGuiderEpisodeListener {
     private DateTimeOffset? _settledSinceUtc;      // the current run of guide steps inside the settle distance (under _gate)
     private double? _ditherSettleArcsec;           // the settle tolerance the latest dither used, until guiding stops (under _gate)
     private bool _guidingSeen;                     // a guide step or guiding_started since the last guiding_stopped
-    private DateTimeOffset? _guidingEndedUnaskedUtc; // the last guiding stop, when Ara had not asked for it (under _gate)
+    private DateTimeOffset? _guidingEndedUtc;      // the last guiding stop on this connection (under _gate)
     private bool _starLostReacted;                 // the reaction ran for the current lost-star episode
     private EquipmentFaultEvent? _starLostFault;   // the published star-lost fault, recovered when the star is back
     private IReadOnlyList<Guid> _starLostPausedRuns = []; // the runs the shared reaction paused for that fault
@@ -76,7 +76,7 @@ public sealed partial class GuiderService : IGuiderEpisodeListener {
                     // outstanding stays until guide steps return, a later daemon pause adopts it, or the
                     // user resumes.
                     if (_guidingSeen) {
-                        _guidingEndedUnaskedUtc = _guider?.StoppedByAra == false ? DateTimeOffset.UtcNow : null;
+                        _guidingEndedUtc = DateTimeOffset.UtcNow;
                     }
                     _guidingSeen = false;
                     _settledSinceUtc = null;
@@ -116,7 +116,7 @@ public sealed partial class GuiderService : IGuiderEpisodeListener {
         DisarmStarLostWatchLocked();
         DisarmStarLostRecoveryLocked();
         _guidingSeen = false;
-        _guidingEndedUnaskedUtc = null;
+        _guidingEndedUtc = null;
         _settledSinceUtc = null;
     }
 

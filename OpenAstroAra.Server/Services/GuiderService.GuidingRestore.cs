@@ -209,8 +209,10 @@ public sealed partial class GuiderService {
 
     // Caller holds _gate, as the link goes down. A guider that is shut down (a service restart, a package update)
     // says "guiding stopped" just before it closes the link: the frame in progress was a guided one all the same.
+    // Not when Ara asked for that stop, or sent one after it (during a new calibration, for one): guiding is to stay off.
     private bool GuidedUntilTheLinkClosedLocked() =>
-        GuidingOnLocked() || (_guidingEndedUnaskedUtc is { } ended && DateTimeOffset.UtcNow - ended < GuiderClosingTime);
+        GuidingOnLocked() || (_guidingEndedUtc is { } ended && DateTimeOffset.UtcNow - ended < GuiderClosingTime
+            && _guider?.StoppedByAra == false);
 
     bool IGuiderEpisodeListener.GuidedWhenLost(EquipmentFaultEvent fault) {
         lock (_gate) {

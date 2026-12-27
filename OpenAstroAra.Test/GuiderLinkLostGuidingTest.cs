@@ -261,6 +261,32 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Restarts(), Is.Zero, "nobody asked for guiding");
         }
 
+        [TestCase(true)] // Stop during the calibration of a new start
+        [TestCase(false)] // Stop while the guider only loops: no second "guiding stopped" follows
+        public async Task A_stop_after_guiding_ended_by_itself_keeps_guiding_off_when_the_link_closes(bool calibrating) {
+            using var rig = new Rig();
+            rig.Service.GuiderClosingTime = TimeSpan.FromMinutes(5);
+            await using var fake = await ConnectedFakeAsync(rig, guiding: true).ConfigureAwait(false);
+            await GuidingStopsAsync(rig, fake).ConfigureAwait(false);
+            var guider = rig.Service.RequireConnectedGuider();
+            var state = calibrating ? "Calibrating" : "Looping";
+            fake.OnRpc("get_app_state", JsonValue.Create(state));
+            await fake.BroadcastAsync(calibrating ? PhdEvents.Calibrating("West", 1, 2) : PhdEvents.LoopingExposures()).ConfigureAwait(false);
+            Assert.That(await WaitUntilAsync(() => guider.AppState?.State == state).ConfigureAwait(false), Is.True);
+
+            fake.OnRpc("stop_capture", JsonValue.Create(0));
+            await rig.Service.StopGuidingAsync(idempotencyKey: null, CancellationToken.None).ConfigureAwait(false);
+            Assert.That(await WaitUntilAsync(() => fake.ReceivedMethods.Contains("stop_capture")).ConfigureAwait(false), Is.True);
+            if (calibrating) {
+                await GuidingStopsAsync(rig, fake).ConfigureAwait(false);
+            }
+            await DropAndReconnectStoppedAsync(rig, fake).ConfigureAwait(false);
+
+            Assert.That(await WaitUntilAsync(() => rig.Resumed() == 1).ConfigureAwait(false), Is.True, "the run never resumed");
+            Assert.That(rig.FramePauses(), Is.Zero, "the frame was not a guided one");
+            Assert.That(rig.Restarts(), Is.Zero, "the last word was Stop");
+        }
+
         private static async Task GuidingStopsAsync(Rig rig, FakeGuider fake) {
             var guider = rig.Service.RequireConnectedGuider();
             fake.OnRpc("get_app_state", JsonValue.Create("Stopped"));
