@@ -51,7 +51,6 @@ String? _guardText(AppLocalizations l, String? reason) => switch (reason) {
   'guide_camera_lost' => l.polarAlignErrorCameraLost,
   // #1871 somebody moved the mount while the measurement waited for it.
   'mount_moved' => l.polarAlignErrorMountMoved,
-
   // The mount took Find Home and stood still.
   'home_stalled' => l.polarAlignErrorHomeStalled,
   // What the photo after a turn showed the mount did instead.
