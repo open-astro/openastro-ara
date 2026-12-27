@@ -54,7 +54,7 @@ namespace OpenAstroAra.Server.Services {
                     }
                     if (Clock.GetElapsedTime(began) >= MaxMountWait) {
                         LogMountWaitGivenUp(MaxMountWait.TotalSeconds);
-                        throw new RoutineFailedException("slew_failed", MountNotAnsweringMessage, cause: CauseMountNotAnswering);
+                        throw new RoutineFailedException("slew_failed", MountReconnectingMessage, cause: CauseMountReconnecting);
                     }
                     if (!told) {
                         told = true;

@@ -10455,6 +10455,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The mount did not answer an earlier command, so Ara did not move it. Check the mount and its connection, then start again.';
 
   @override
+  String get polarAlignErrorMountReconnecting =>
+      'The connection to the mount dropped again and again, so Ara did not move it. Check the mount and its connection, then start again.';
+
+  @override
   String get refusalPolarAlignMountBusy =>
       'The mount is moving or the guider is guiding. Let the slew finish or stop guiding, then start polar alignment again.';
 

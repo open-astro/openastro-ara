@@ -2810,6 +2810,7 @@
   "polarAlignErrorConnectionLost": "A conexão com a montagem caiu enquanto ela girava, e ela pode ter girado demais. Verifique a montagem e a conexão, envie-a para Home e comece de novo.",
   "polarAlignErrorMotorNoAnswer": "A montagem não respondeu quando o Ara ligou o motor, e o Ara mandou parar. Verifique a montagem e a conexão, envie-a para Home e comece de novo.",
   "polarAlignErrorMountNotAnswering": "A montagem não respondeu a um comando anterior, e o Ara não a moveu. Verifique a montagem e a conexão e comece de novo.",
+  "polarAlignErrorMountReconnecting": "A conexão com a montagem caiu várias vezes, e o Ara não a moveu. Verifique a montagem e a conexão e comece de novo.",
   "refusalPolarAlignMountBusy": "A montagem está se movendo ou o guia está guiando. Espere o movimento terminar ou pare a guiagem, e inicie o alinhamento polar de novo.",
   "actionConfirmFlip": "confirmar a virada de meridiano",
   "safetyFirstFlipConfirmedStatus": "Virada de meridiano confirmada: as próximas viradas rodam sem o alerta. Rearme depois de rebalancear ou mudar o setup.",

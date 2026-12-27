@@ -55,6 +55,7 @@ String? _guardText(AppLocalizations l, String? reason, String? cause) => switch 
     'connection_lost' => l.polarAlignErrorConnectionLost,
     'motor_no_answer' => l.polarAlignErrorMotorNoAnswer,
     'mount_not_answering' => l.polarAlignErrorMountNotAnswering,
+    'mount_reconnecting' => l.polarAlignErrorMountReconnecting,
     _ => null,
   },
   // #1871 the guide camera stayed away from a measurement too long.

@@ -12362,6 +12362,8 @@
   "@polarAlignErrorMotorNoAnswer": {"description": "Polar Align card (both modes): why the run ended, polar_align.error slew_failed with cause motor_no_answer: a motor start or its renewal got no answer within 10 s (#2067)"},
   "polarAlignErrorMountNotAnswering": "The mount did not answer an earlier command, so Ara did not move it. Check the mount and its connection, then start again.",
   "@polarAlignErrorMountNotAnswering": {"description": "Polar Align card (both modes): why the run ended, polar_align.error slew_failed with cause mount_not_answering: an earlier command is still unanswered when the next turn or Find Home is due (#2067)"},
+  "polarAlignErrorMountReconnecting": "The connection to the mount dropped again and again, so Ara did not move it. Check the mount and its connection, then start again.",
+  "@polarAlignErrorMountReconnecting": {"description": "Polar Align card (both modes): why the run ended, polar_align.error slew_failed with cause mount_reconnecting: for 2 minutes the mount connected anew before the next turn or Find Home could start (#2067)"},
   "refusalPolarAlignMountBusy": "The mount is moving or the guider is guiding. Let the slew finish or stop guiding, then start polar alignment again.",
   "@refusalPolarAlignMountBusy": {"description": "Refusal (polar-align-mount-busy, #2066): polar alignment was started while something else moves the mount (a GoTo, Park or Home in progress), or while the guider guides or calibrates; it would turn the mount beside another motion"},
   "actionConfirmFlip": "confirm the meridian flip",

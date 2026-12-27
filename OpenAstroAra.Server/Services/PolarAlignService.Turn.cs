@@ -237,13 +237,14 @@ namespace OpenAstroAra.Server.Services {
         private Task<StopSent> SendTurnStopAsync(int gen, StopsTaken? taken = null) =>
             StopCommandAsync("MoveAxis primary 0", () => RunAxisAsync(TelescopeAxes.Primary, 0), RunFence(gen), taken);
 
-        // The cause tokens of the five sentences below (polar_align.error's `cause`): the app words the end from them in its own
+        // The cause tokens of the six sentences below (polar_align.error's `cause`): the app words the end from them in its own
         // language (polar_align_error_text.dart). The sentences are for the log and an app that does not know the token.
         internal const string CauseKeptTurning = "kept_turning";
         internal const string CauseNotSeenStill = "not_seen_still";
         internal const string CauseConnectionLost = "connection_lost";
         internal const string CauseMotorNoAnswer = "motor_no_answer";
         internal const string CauseMountNotAnswering = "mount_not_answering";
+        internal const string CauseMountReconnecting = "mount_reconnecting";
 
         internal const string TurnKeptTurningMessage =
             "the mount kept turning after Ara told it to stop, so polar alignment ended. Check the mount, send it Home, then start again";
@@ -259,6 +260,9 @@ namespace OpenAstroAra.Server.Services {
 
         internal const string MountNotAnsweringMessage =
             "the mount did not answer an earlier command, so Ara did not move it. Check the mount and its connection, then start again";
+
+        internal const string MountReconnectingMessage =
+            "the mount's connection dropped again and again, so Ara did not move it. Check the mount and its connection, then start again";
 
         /// <summary>The next wait of a turn with <paramref name="left"/> to run: to its end or to the next lease renewal,
         /// whichever comes first, in whole milliseconds rounded up (a timer waits whole milliseconds: a wait rounded down

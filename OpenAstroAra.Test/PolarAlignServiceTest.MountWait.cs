@@ -337,7 +337,8 @@ namespace OpenAstroAra.Test {
             await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
             var error = await WaitForEventAsync(ws, WsEventCatalog.PolarAlignError).ConfigureAwait(false);
 
-            Assert.That(error.GetProperty("cause").GetString(), Is.EqualTo("mount_not_answering"), "the app words the end from it");
+            Assert.That(error.GetProperty("cause").GetString(), Is.EqualTo("mount_reconnecting"), "the app words the end from it");
+            Assert.That(error.GetProperty("message").GetString(), Does.StartWith(PolarAlignService.MountReconnectingMessage));
             Assert.That(mount.Motions, Is.Empty, mount.Describe());
             Assert.That(mount.Now, Is.InRange(PolarAlignService.MaxMountWait, PolarAlignService.MaxMountWait + TimeSpan.FromSeconds(5)));
         }

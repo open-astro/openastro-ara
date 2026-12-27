@@ -122,6 +122,7 @@ void main() {
       'connection_lost': ('connection to the mount was lost', 'conexão com a montagem caiu'),
       'motor_no_answer': ('did not answer when Ara started its motor', 'não respondeu quando o Ara ligou o motor'),
       'mount_not_answering': ('did not answer an earlier command', 'não respondeu a um comando anterior'),
+      'mount_reconnecting': ('connection to the mount dropped again and again', 'conexão com a montagem caiu várias vezes'),
     };
     for (final MapEntry(key: cause, value: (inEn, inPt)) in cases.entries) {
       for (final (l, words) in [(en, inEn), (pt, inPt)]) {

@@ -16965,6 +16965,12 @@ abstract class AppLocalizations {
   /// **'The mount did not answer an earlier command, so Ara did not move it. Check the mount and its connection, then start again.'**
   String get polarAlignErrorMountNotAnswering;
 
+  /// Polar Align card (both modes): why the run ended, polar_align.error slew_failed with cause mount_reconnecting: for 2 minutes the mount connected anew before the next turn or Find Home could start (#2067)
+  ///
+  /// In en, this message translates to:
+  /// **'The connection to the mount dropped again and again, so Ara did not move it. Check the mount and its connection, then start again.'**
+  String get polarAlignErrorMountReconnecting;
+
   /// Refusal (polar-align-mount-busy, #2066): polar alignment was started while something else moves the mount (a GoTo, Park or Home in progress), or while the guider guides or calibrates; it would turn the mount beside another motion
   ///
   /// In en, this message translates to:
