@@ -1692,11 +1692,17 @@ jobs:
             exit 1
           fi
 
-      # #1202: start the app where nothing but the runtime packages of docs/RUNNING.md is
-      # installed, with no GPU and no network, and look at its picture. Here and not in a job of
-      # its own: that would need the bundle as an artifact, and would wait for the macOS runners
-      # that this matrix waits for. The container is as clean either way. From here on the
-      # release bundle is gone: a step that needs it goes above.
+      # #1203: the packages hold the release bundle, so they are made before the smoke build
+      # replaces it. They are tried below and then gone with the runner: no artifact, no release.
+      - name: Linux packages and tarball
+        if: matrix.target == 'linux'
+        run: packaging/client/build.sh client/openastroara_client/build/linux/x64/release/bundle "$RUNNER_TEMP/linux-packages"
+
+      # #1202, #1203: install the app's package where nothing else is installed, start it with
+      # no GPU and no network, and look at its picture. Here and not in a job of its own: that
+      # would need the bundle as an artifact, and would wait for the macOS runners that this
+      # matrix waits for. The container is as clean either way. From here on the release bundle
+      # is gone: a step that needs it goes above.
       - name: flutter build (Linux smoke bundle)
         if: matrix.target == 'linux'
         working-directory: client/openastroara_client
@@ -1706,7 +1712,7 @@ jobs:
           # As in the release bundle: built only where there is a JDK, and used by nothing.
           find build/linux/x64/release/bundle -name libdartjni.so -print -delete
 
-      - name: Linux app starts and draws the sky in a clean container
+      - name: Linux packages install, and the app draws the sky, in a clean container
         if: matrix.target == 'linux'
         env:
           # One row for each supported distro: the package family and the image. No moving tag.
@@ -1725,7 +1731,7 @@ jobs:
           while read -r family image; do
             [ -n "$family" ] || continue
             scripts/linux-smoke.sh "$family" "$image" client/openastroara_client/build/linux/x64/release/bundle \
-              </dev/null >"$RUNNER_TEMP/smoke-$family.log" 2>&1 &
+              "$RUNNER_TEMP/linux-packages" </dev/null >"$RUNNER_TEMP/smoke-$family.log" 2>&1 &
             started+=("$! $family $image")
           done <<<"$DISTROS"
           failed=0

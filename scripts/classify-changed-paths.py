@@ -36,8 +36,8 @@ The two buckets are not symmetrical, on purpose:
           `.gitattributes` can rewrite the bytes of `client/**` at checkout,
           so an unrecognised root file sets both buckets.
           `.github/workflows/ci.yml`, SHARED_FIXTURES and what the Linux
-          smoke of `client-build` reads (its scripts and docs/RUNNING.md,
-          #1202) are the directory-path exceptions.
+          smoke of `client-build` reads (its scripts, docs/RUNNING.md and
+          packaging/client/, #1202, #1203) are the directory-path exceptions.
 """
 
 from __future__ import annotations
@@ -92,6 +92,10 @@ INERT_DIR_BUILD_INPUTS = {
 # nina_import_upload_test.dart and the daemon's NinaImportUploadTest are both
 # held to these files, so a change to one runs both sides.
 SHARED_FIXTURES = "OpenAstroAra.Test/fixtures/nina-import/"
+
+# The Linux app's packages, which client-build makes and installs (#1203). The rest of
+# packaging/ is the server's.
+CLIENT_PACKAGING = "packaging/client/"
 
 # Root-level files that are prose and nothing else. Deliberately short:
 # every other root file falls through to the open `dotnet` default. In
@@ -231,6 +235,8 @@ def buckets_for(path: str) -> frozenset:
         return INERT_DIR_BUILD_INPUTS[path]
     if path.startswith(SHARED_FIXTURES):
         return ALL
+    if path.startswith(CLIENT_PACKAGING):
+        return frozenset({"client"})
 
     for prefix in INERT_DIRS:
         if path.startswith(prefix):

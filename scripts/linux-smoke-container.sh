@@ -1,24 +1,26 @@
 #!/usr/bin/env bash
-# The part of the Linux smoke that runs inside the container (#1202); called by
+# The part of the Linux smoke that runs inside the container (#1202, #1203); called by
 # linux-smoke.sh, which says what it is for.
 #
-#   linux-smoke-container.sh install <family> <image> <runtime package>...   as root
-#   linux-smoke-container.sh probes                                          as root
-#   linux-smoke-container.sh run                                             as the user "smoke"
+#   linux-smoke-container.sh install <family> <image> <app's package file> <optional package>...   as root
+#   linux-smoke-container.sh probes                                                                as root
+#   linux-smoke-container.sh run                                                                   as the user "smoke"
 #
-# The app is in /bundle, these scripts are in /smoke, the library of the probes is in /stub,
-# and what they see is left in /tmp/smoke.
+# The packages are in /packages, the smoke build of the app is in /bundle, these scripts are in
+# /smoke, the library of the probes is in /stub, the AUR recipe is in /aur, and what they see is
+# left in /tmp/smoke.
 set -euo pipefail
 export LC_ALL=C.UTF-8
 seen=/tmp/smoke
+app_folder=/opt/openastroara-client
 here="$(cd "$(dirname "$0")" && pwd)"
 
 # A download can fail for a moment.
 retry() { "$@" || { sleep 5; "$@"; } || { sleep 20; "$@"; }; }
 
 # What differs between the families: the package command, and in tools() the names
-# of the packages that the smoke itself needs. No recommended packages: the table
-# alone has to be enough.
+# of the packages that the smoke itself needs. No recommended packages: what the app's
+# package depends on has to be enough.
 refresh() {
   case "$family" in
     debian) apt-get update -q --error-on=any ;;
@@ -38,15 +40,25 @@ add() {
   case "$family" in
     debian) DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "$@" ;;
     fedora) dnf install -y --setopt=install_weak_deps=False "$@" ;;
-    arch) pacman -S --noconfirm --needed "$@" ;;
+    arch) pacman "$([ -f "$1" ] && echo -U || echo -S)" --noconfirm --needed "$@" ;;
+  esac
+}
+
+# The optional packages are not installed. They must only be there: the package managers
+# say nothing of a recommended package that does not exist.
+known() {
+  case "$family" in
+    debian) apt-get install --simulate --no-install-recommends "$@" ;;
+    fedora) for name in "$@"; do dnf repoquery --quiet "$name" | grep . || { echo "no package $name"; return 1; }; done ;;
+    arch) pacman -Si "$@" ;;
   esac
 }
 
 tools() {
   case "$family" in
-    debian) echo weston python3-minimal gstreamer1.0-tools ;;
+    debian) echo weston python3-minimal gstreamer1.0-tools lintian ;;
     fedora) echo weston python3 gstreamer1 dbus-daemon ;;
-    arch) echo weston python gstreamer ;;
+    arch) echo weston python gstreamer namcap ;;
   esac
 }
 
@@ -54,28 +66,54 @@ packages() {
   retry "$@" >>"$seen/packages.log" 2>&1 || { tail -30 "$seen/packages.log"; echo "::error::failed three times: $*"; exit 1; }
 }
 
+# What the family's own tools say of the package, and on Arch of the AUR recipe too.
+lint() {
+  case "$family" in
+    debian)
+      dpkg-deb --info "$1"
+      # Rules of Debian's own archive that a ready-made app under /opt does not follow: no
+      # changelog of its own, Flutter's library with others inside, symbols left in, and libc
+      # (every other package needs that too).
+      lintian --allow-root --suppress-tags \
+        dir-or-file-in-opt,no-changelog,embedded-library,unstripped-binary-or-object,missing-dependency-on-libc "$1"
+      ;;
+    fedora) rpm -qip "$1"; rpm -qpR "$1" ;;
+    arch)
+      pacman -Qip "$1"
+      # makepkg does not run as root, nor in a folder that it can't write to. namcap ends
+      # well with errors too.
+      (cd /home/smoke && cp /aur/PKGBUILD . && runuser -u smoke -- makepkg --printsrcinfo)
+      namcap /aur/PKGBUILD | tee "$seen/namcap.txt"
+      ! grep ' E: ' "$seen/namcap.txt"
+      ;;
+  esac
+}
+
 install() {
   family="$1"
   image="$2"
-  shift 2
   mkdir -p "$seen"
   packages refresh
-  echo "Runtime packages: $*"
-  packages add "$@"
+  # The package manager gets everything that the package depends on.
+  echo "Package: ${3##*/}"
+  packages add "$3"
+  packages known "${@:4}"
 
   # Before the packages of the smoke itself come in, which could bring a
   # library along that a person's computer would lack.
-  find /bundle -type f \( -name '*.so' -o -name '*.so.*' -o -perm -u+x \) -print0 |
-    LD_LIBRARY_PATH=/bundle/lib xargs -0 ldd >"$seen/ldd.txt" 2>&1 || true
+  find "$app_folder" -type f \( -name '*.so' -o -name '*.so.*' -o -perm -u+x \) -print0 |
+    LD_LIBRARY_PATH="$app_folder/lib" xargs -0 ldd >"$seen/ldd.txt" 2>&1 || true
   # Load the app without running it, and say which library each unwind function comes from.
-  LD_TRACE_LOADED_OBJECTS=1 LD_WARN=yes LD_BIND_NOW=1 LD_DEBUG=bindings /bundle/openastroara 2>&1 |
+  LD_TRACE_LOADED_OBJECTS=1 LD_WARN=yes LD_BIND_NOW=1 LD_DEBUG=bindings "$app_folder/openastroara" 2>&1 |
     grep _Unwind_ >"$seen/unwind.txt" || true
 
   # shellcheck disable=SC2046  # one argument for each package
   packages add $(tools)
   python3 "$here/check-linux-smoke.py" libraries "$seen"
+  python3 "$here/check-linux-smoke.py" no-start "$app_folder"
   useradd --create-home smoke
   chown -R smoke "$seen"
+  lint "$3"
 }
 
 # The app chooses how WebKit draws before it looks for a screen. With no screen it
@@ -95,6 +133,29 @@ probes() {
   python3 "$here/check-linux-smoke.py" probes "$seen"
 }
 
+# The app from the package, by the name a person types and the menu entry runs. It opens
+# its first screen, up to 60 s for a slow computer.
+installed() {
+  WAYLAND_DEBUG=client HOME="$(mktemp -d)" openastroara >"$seen/installed.log" 2>&1 &
+  app=$!
+  for _ in 1 2 3 4 5 6; do
+    sleep 10
+    if ! kill -0 "$app" 2>/dev/null || python3 "$here/check-linux-smoke.py" installed "$seen" >"$seen/installed.txt"; then break; fi
+  done
+  if ! kill -0 "$app" 2>/dev/null; then
+    echo "::error::the installed app ended by itself" >"$seen/installed.txt"
+  elif [ ! -s "$seen/installed.txt" ]; then
+    echo "The installed app is up."
+    kill "$app"
+    wait "$app" || true
+    return
+  fi
+  cat "$seen/installed.txt"
+  echo "--- the installed app's log, without the Wayland messages"
+  grep -v '^\[[ 0-9:.]*\]' "$seen/installed.log" | tail -60 || true
+  return 1
+}
+
 # Under dbus-run-session: a screen and the app. There is no Secret Service, as on
 # a small desktop (sway, Hyprland): the app must start without one.
 session() {
@@ -110,6 +171,7 @@ session() {
     sleep 0.1
   done
   export WAYLAND_DISPLAY=wayland-smoke
+  installed || { kill "$screen"; return 1; }
   WAYLAND_DEBUG=client ARA_OVERLAY_DEBUG=1 /bundle/openastroara --smoke-planning >"$seen/app.log" 2>&1 &
   app=$!
   started=$SECONDS
@@ -155,7 +217,7 @@ case "$1" in
     # In a container only: WebKit's own sandbox needs rights that a container has not.
     export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
     # The bus and the services it starts talk a lot: shown only when something is wrong.
-    timeout 180 dbus-run-session -- "$0" session 2>"$seen/session.log" ||
+    timeout 240 dbus-run-session -- "$0" session 2>"$seen/session.log" ||
       { echo "--- the session's log"; tail -40 "$seen/session.log"; exit 1; }
     ;;
   session) session ;;

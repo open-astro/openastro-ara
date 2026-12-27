@@ -209,7 +209,9 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
 - `libgstreamer1.0-dev` + `libgstreamer-plugins-base1.0-dev` are required by the
   `audioplayers_linux` plugin (the safety alarm), at CMake configure too.
 - **Runtime packages** for running a built bundle on another machine, per
-  supported family (Ubuntu/Kubuntu 24.04, Fedora KDE, Arch; #1203):
+  supported family (Ubuntu/Kubuntu 24.04, Fedora KDE, Arch). Ara's own Linux
+  packages (next point) ask for exactly these: the rows marked "(optional)" as
+  recommended, the others as needed.
 
   | Need | Debian/Ubuntu | Fedora | Arch |
   |---|---|---|---|
@@ -217,7 +219,7 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   | GTK3 | `libgtk-3-0t64` | `gtk3` | `gtk3` |
   | Safety-alarm audio | `gstreamer1.0-plugins-{base,good}`, `gstreamer1.0-pipewire` | `gstreamer1-plugins-{base,good}`, `pipewire-gstreamer` | `gst-plugins-{base,good}`, `gst-plugin-pipewire` |
   | Secret library (linked to; no Secret Service needed) | `libsecret-1-0` | `libsecret` | `libsecret` |
-  | File picker | `xdg-desktop-portal` + `-gnome`/`-kde`/`-gtk` | same | same |
+  | File picker (optional) | `xdg-desktop-portal` + `-gnome`/`-kde`/`-gtk` | same | same |
   | GPS via GeoClue (optional) | `geoclue-2.0` | `geoclue2` | `geoclue` |
 
   Serial GPS needs the user in `dialout` (Debian, Fedora) or `uucp` (Arch).
@@ -226,23 +228,28 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   none: it keeps no password and no server address, and looks for the server on
   the network at each start.
 
-  CI reads this table (#1202). On each client pull request it starts the app in
-  three clean containers: `ubuntu:24.04`, a Fedora release and a dated Arch image
-  with the Arch packages of that date. The images are named in
-  `.github/workflows/ci.yml`, with how to raise them. Each container gets the
-  packages of its column, without the optional row and without what the package
-  only recommends, and no Secret Service. CI also checks that an error a plugin
+  CI reads this table (#1202, #1203). On each client pull request it makes the
+  packages, installs each one in a clean container of its family and starts the app
+  there: `ubuntu:24.04`, a Fedora release and a dated Arch image with the Arch
+  packages of that date. The images are named in `.github/workflows/ci.yml`, with how
+  to raise them. Each container gets the needed packages of its column only, without
+  the optional rows and without what a package only recommends, and no Secret
+  Service. CI also checks that an error a plugin
   catches can't end the app: `linux/runner/CMakeLists.txt` says why `libgcc_s` is
   linked first. A name that the package manager does not know is a red check, and
-  so is a missing package that the app can't start without. The file picker and PipeWire packages are
-  installed but not tried, so CI does not notice when one of them is missing,
-  nor when another package in the table brings the missing one along (GTK3).
+  so is a missing package that the app can't start without. The PipeWire package is
+  installed but not tried, and the optional ones are only looked up, so CI does not
+  notice when one of them is missing from the table, nor when another package in
+  the table brings the missing one along (GTK3).
   How a cell is read is at the top of `scripts/linux-runtime-packages.py`. To
   run the same on an x86-64 computer with Docker:
 
   ```bash
+  bundle=client/openastroara_client/build/linux/x64/release/bundle
+  (cd client/openastroara_client && flutter build linux --release)
+  packaging/client/build.sh "$bundle" dist
   (cd client/openastroara_client && flutter build linux --release --dart-define=ARA_SMOKE=true)
-  scripts/linux-smoke.sh debian ubuntu:24.04 client/openastroara_client/build/linux/x64/release/bundle
+  scripts/linux-smoke.sh debian ubuntu:24.04 "$bundle" dist
   ```
 
   For the other two, write `fedora` or `arch` and the image from `ci.yml`.
@@ -251,8 +258,20 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   the ones it rents out have an NVIDIA card, which takes the separate path
   described below. Check a change to that path on a real desktop (#1204).
 
-  That build knows one more argument, `--smoke-planning`, which opens Planning
+  The second build knows one more argument, `--smoke-planning`, which opens Planning
   over a made-up site with no rig. An ordinary build does not contain it.
+- **Packages** (#1203): `packaging/client/build.sh <release bundle> <folder>` packs
+  your release build as a tarball, a `.deb`, a `.rpm` and an Arch package. Ara
+  publishes none of them yet. To install the one you made, with what it needs:
+
+  ```bash
+  sudo apt install ./dist/openastroara-client_*.deb          # Ubuntu, Kubuntu
+  sudo dnf install ./dist/openastroara-client-*.rpm          # Fedora
+  sudo pacman -U dist/openastroara-client-*.pkg.tar.zst      # Arch
+  ```
+
+  The app goes to `/opt/openastroara-client`, with an entry in the menu and the
+  command `openastroara`. Pacman does not install the optional packages by itself.
 - **Wayland only** (#1201, #1204): the runner restricts GDK to the Wayland
   backend and exits with "OpenAstro Ara needs a Wayland session" when
   `WAYLAND_DISPLAY` is unset. Run the bundle as is; do not set
