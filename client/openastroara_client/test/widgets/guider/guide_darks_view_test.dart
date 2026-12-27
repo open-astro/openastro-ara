@@ -556,7 +556,7 @@ void main() {
     const reasons = [
       'cover_not_closed', 'stars', 'light', 'no_copy', 'binning_not_restored', //
       'no_bin_two', 'finished_anyway', 'profile_changed', 'cover_not_opened',
-      'darks_not_back',
+      'darks_not_back', 'darks_may_be_gone',
     ];
     final l10n = lookupAppLocalizations(const Locale('pt', 'BR'));
     final words = {

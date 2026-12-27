@@ -33,6 +33,7 @@ namespace OpenAstroAra.Test {
         private static readonly int[] Both = [1, 2];
         private static readonly int[] OnlyOne = [1];
         private static readonly int[] AraLengths = [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000];
+        private static readonly string Before = GuideDarksRules.BeforeBuild(1);
 
         private static (GuideDarksService Svc, FakeGuideDarksRig Rig, InMemoryProfileStore Store) Make(int focal = 400, Func<RigHolding, RunningRoutine?>? running = null) {
             var rig = new FakeGuideDarksRig { Profile = FakeGuideDarksRig.ProfileSettings(focal) };
@@ -149,17 +150,17 @@ namespace OpenAstroAra.Test {
 
                 var dto = await StateAsync(svc);
                 Assert.That((dto.State, dto.MessageReason), Is.EqualTo((GuideDarksService.Failed, "darks_not_back")));
-                Assert.That(rig.Files[GuideDarksRules.BeforeBuild], Is.EqualTo(had));
+                Assert.That(rig.Files[Before], Is.EqualTo(had));
 
                 // The guider went on with its call, and writes its file at the end of it.
                 rig.Connected = true;
                 if (!knowsCancel) {
                     await Task.Delay(200);
-                    Assert.That(rig.Files.Keys, Does.Contain(GuideDarksRules.BeforeBuild), "not while the guider still builds");
+                    Assert.That(rig.Files.Keys, Does.Contain(Before), "not while the guider still builds");
                     rig.Files[GuideDarksRules.GuiderFile] = new FakeGuideDarksRig.Darks(2, new Dictionary<int, string> { [500] = "new" });
                     rig.StillBuilds = false;
                 }
-                await UntilAsync(() => !rig.Files.ContainsKey(GuideDarksRules.BeforeBuild), "the darks never came back");
+                await UntilAsync(() => !rig.Files.ContainsKey(Before), "the darks never came back");
                 await UntilAsync(() => StateAsync(svc).Result.MessageReason is null, "the page still says that they are not back");
                 Assert.That((rig.Binning, rig.File, rig.InUse), Is.EqualTo((1, had, had)));
                 Assert.That((await StateAsync(svc)).Message, Does.Contain("no answer from the guider").And.Not.Contain("not back"));
@@ -181,9 +182,9 @@ namespace OpenAstroAra.Test {
                 };
                 await BuildAsync(svc).ConfigureAwait(false);
                 Assert.That((await StateAsync(svc)).MessageReason, Is.EqualTo("darks_not_back"));
-                Assert.That(rig.Files[GuideDarksRules.BeforeBuild], Is.EqualTo(had));
+                Assert.That(rig.Files[Before], Is.EqualTo(had));
                 rig.CopiesWork = true;
-                await UntilAsync(() => !rig.Files.ContainsKey(GuideDarksRules.BeforeBuild), "the darks never came back");
+                await UntilAsync(() => !rig.Files.ContainsKey(Before), "the darks never came back");
                 Assert.That(rig.File, Is.EqualTo(had));
             }
         }
@@ -200,7 +201,7 @@ namespace OpenAstroAra.Test {
             var built = rig.Built().Count;
             await BuildAsync(svc).ConfigureAwait(false);
             Assert.That((await StateAsync(svc)).MessageReason, Is.EqualTo("darks_not_back"));
-            Assert.That((rig.Built().Count, rig.Files[GuideDarksRules.BeforeBuild]), Is.EqualTo((built, had)), "nothing was built over them");
+            Assert.That((rig.Built().Count, rig.Files[Before]), Is.EqualTo((built, had)), "nothing was built over them");
 
             rig.CopiesWork = true;
             await StopInAsync(svc, rig, after: 2).ConfigureAwait(false);
@@ -213,11 +214,175 @@ namespace OpenAstroAra.Test {
             var (svc, rig, _) = Make();
             using (svc) {
                 var had = rig.Has(1, "old", AraLengths);
-                rig.Files[GuideDarksRules.BeforeBuild] = had;
+                rig.Files[Before] = had;
                 rig.Has(1, "half", 500, 1000);
                 await StateAsync(svc);
-                await UntilAsync(() => !rig.Files.ContainsKey(GuideDarksRules.BeforeBuild), "the darks never came back");
+                await UntilAsync(() => !rig.Files.ContainsKey(Before), "the darks never came back");
                 Assert.That((rig.File, rig.InUse), Is.EqualTo((had, had)));
+            }
+        }
+
+        // Every default build of two binnings takes 2×2 first, so a power cut often leaves the camera there.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_copy_left_behind_at_the_other_binning_brings_the_binning_back_too(bool recorded) {
+            var (svc, rig, store) = Make(focal: 2000);
+            using (svc) {
+                var had = rig.Has(1, "old", AraLengths);
+                rig.Files[Before] = had;
+                if (recorded) {
+                    Put(store);
+                }
+                rig.Has(2, "half", 500, 1000);
+                rig.Binning = 2;
+                await StateAsync(svc);
+                await UntilAsync(() => !rig.Files.ContainsKey(Before), "the darks never came back");
+                Assert.That((rig.Binning, rig.File, rig.InUse), Is.EqualTo((1, had, had)));
+            }
+        }
+
+        // Everything that puts back acts on the profile that the guider has open.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task What_waits_for_one_profile_leaves_another_profile_alone(bool hadDarks) {
+            var (svc, rig, _) = Make(focal: 2000);
+            using (svc) {
+                var had = hadDarks ? rig.Has(1, "old", AraLengths) : null;
+                DropLinkIn(rig, at: 3);
+                await BuildAsync(svc).ConfigureAwait(false);
+                var (first, path, files) = (rig.Active, rig.LibraryPath, rig.Files);
+                Assert.That(rig.Binning, Is.EqualTo(2), "the link dropped at the other binning");
+
+                var others = new FakeGuideDarksRig.Darks(2, AraLengths.ToDictionary(ms => ms, _ => "theirs"));
+                rig.OpenOther(Guid.NewGuid(), "/darks/PHD2_dark_lib_2.fit", new() { [GuideDarksRules.GuiderFile] = others }, binning: 2);
+                var calls = rig.Calls.Count;
+                (rig.OnExposure, rig.Connected, rig.StillBuilds) = (null, true, false);
+                await Task.Delay(200);
+                Assert.That((rig.Binning, rig.File, rig.InUse), Is.EqualTo((2, others, others)));
+                Assert.That(rig.Calls.Skip(calls), Is.Empty, "nothing was asked of the guider");
+
+                // The other profile can build meanwhile, and the message of its build stays.
+                await BuildAsync(svc, new GuideDarksBuildRequestDto(Binnings: OnlyTwo)).ConfigureAwait(false);
+                Assert.That((await StateAsync(svc)).State, Is.EqualTo(GuideDarksService.Done));
+
+                rig.OpenOther(first, path, files, binning: 2);
+                await UntilAsync(() => rig.Binning == 1 && !rig.Files.ContainsKey(Before), "the first profile never got back what it had");
+                await UntilAsync(() => !svc.IsRunning, "putting back never ended");
+                Assert.That((rig.File, rig.InUse), Is.EqualTo((had, had)));
+                Assert.That((await StateAsync(svc)).State, Is.EqualTo(GuideDarksService.Done));
+            }
+        }
+
+        // The Ara profile changes first, and the guider's own a moment later (or on another computer, at the same path).
+        [Test]
+        public async Task What_waits_needs_both_the_profile_and_the_guiders_file_to_be_its_own() {
+            var (svc, rig, _) = Make(focal: 2000);
+            using (svc) {
+                rig.Has(1, "old", AraLengths);
+                DropLinkIn(rig, at: 3);
+                await BuildAsync(svc).ConfigureAwait(false);
+                var (first, path) = (rig.Active, rig.LibraryPath);
+                var calls = rig.Calls.Count;
+                (rig.KeepsCopies, rig.Active) = (false, Guid.NewGuid());
+                rig.Connected = true;
+                await Task.Delay(200);
+                (rig.Active, rig.LibraryPath) = (first, "/darks/PHD2_dark_lib_2.fit");
+                await Task.Delay(200);
+                Assert.That(rig.Calls.Skip(calls), Is.Empty);
+                (rig.KeepsCopies, rig.LibraryPath) = (true, path);
+                await UntilAsync(() => rig.Binning == 1 && !rig.Files.ContainsKey(Before), "the darks never came back");
+            }
+        }
+
+        [Test]
+        public async Task Putting_back_later_waits_for_a_routine_and_then_holds_the_guide_camera() {
+            RunningRoutine? holder = null;
+            var (svc, rig, _) = Make(focal: 2000, running: _ => holder);
+            using (svc) {
+                var had = rig.Has(1, "old", AraLengths);
+                DropLinkIn(rig, at: 3);
+                await BuildAsync(svc).ConfigureAwait(false);
+                var calls = rig.Calls.Count;
+                holder = new("polar alignment", "polar_align"); // it is between two frames: the guider reads as free
+                rig.Connected = true;
+                await Task.Delay(200);
+                Assert.That(rig.Calls.Skip(calls), Is.Empty, "the camera stays with the routine");
+
+                (bool Running, bool Claimed)? during = null;
+                string? build = null;
+                rig.OnBinning = async () => {
+                    during = (svc.IsRunning, rig.Claimed);
+                    try {
+                        await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+                    } catch (RefusalException ex) {
+                        build = ex.Message;
+                    }
+                };
+                holder = null;
+                await UntilAsync(() => !rig.Files.ContainsKey(Before) && !svc.IsRunning, "the darks never came back");
+                Assert.That(during, Is.EqualTo((true, true)), "guiding, a plan and the other uses are refused meanwhile");
+                Assert.That(build, Does.Contain("Try again in a moment"));
+                Assert.That((rig.Binning, rig.InUse, rig.Claimed), Is.EqualTo((1, had, false)));
+            }
+        }
+
+        // ── a guider whose file Ara cannot copy (the packages) ──
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task Without_copies_a_lost_link_says_that_the_darks_may_be_gone_and_no_longer_counts_them(bool knowsCancel) {
+            var (svc, rig, _) = Make(focal: 2000);
+            using (svc) {
+                (rig.KnowsCancel, rig.KeepsCopies) = (knowsCancel, false);
+                await BuildAsync(svc).ConfigureAwait(false);
+                Assert.That((await svc.MatchAsync(1, 1000, CancellationToken.None)).Matching, Is.True);
+
+                DropLinkIn(rig, at: 3);
+                await BuildAsync(svc, new GuideDarksBuildRequestDto(Binnings: OnlyTwo)).ConfigureAwait(false);
+                // The guider ends its call and writes its file.
+                rig.Files[GuideDarksRules.GuiderFile] = new FakeGuideDarksRig.Darks(2, AraLengths.ToDictionary(ms => ms, _ => "new"));
+                (rig.InUse, rig.Connected, rig.StillBuilds) = (null, true, false);
+                await UntilAsync(() => rig.Binning == 1 && !svc.IsRunning, "the binning never came back");
+
+                var dto = await StateAsync(svc);
+                Assert.That((dto.Missing, dto.MessageReason), Is.EqualTo((true, "darks_may_be_gone")));
+                Assert.That(dto.Message, Does.Contain("no answer from the guider").And.Contain("may be gone"));
+                Assert.That((await svc.MatchAsync(1, 1000, CancellationToken.None)).Matching, Is.False);
+                Assert.That((await svc.BeforeSwitchAsync(1, 1000, CancellationToken.None)).Allowed, Is.False);
+            }
+        }
+
+        // The file can be the one from before or the new one. Both match only when the new darks do for the old ones too.
+        [TestCase(50, 500, true)]
+        [TestCase(30, 500, false)]
+        [TestCase(50, 1000, false)]
+        public async Task Darks_that_may_be_gone_stay_on_the_record_only_when_the_new_ones_do_for_them(int gainBefore, int min, bool stays) {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                rig.KeepsCopies = false;
+                rig.Has(1, "old", AraLengths);
+                store.PutCalibrationState(store.GetCalibrationState() with { GuideDarks = Put(store) with { Gain = gainBefore } });
+                DropLinkIn(rig, at: 3);
+                await BuildAsync(svc, new GuideDarksBuildRequestDto(MinExposureMs: min)).ConfigureAwait(false);
+                Assert.That((await StateAsync(svc)).MessageReason, Is.EqualTo("darks_may_be_gone"));
+                Assert.That(store.GetCalibrationState().GuideDarks!.Sets, Has.Count.EqualTo(stays ? 1 : 0));
+            }
+        }
+
+        // Ara ended in a build at the other binning, and the guider wrote its file after that. The record knows nothing of it.
+        [Test]
+        public async Task A_dark_file_of_another_binning_does_not_count_whatever_the_record_says() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                rig.KeepsCopies = false;
+                Put(store);
+                rig.Has(2, "new", AraLengths);
+                rig.InUse = null;
+                Assert.That((await StateAsync(svc)).MissingReason, Is.EqualTo("binning"));
+                Assert.That((await svc.MatchAsync(1, 1000, CancellationToken.None)).Reason, Is.EqualTo("binning"));
+                Assert.That((await svc.BeforeSwitchAsync(1, 1000, CancellationToken.None)).Allowed, Is.False);
+                await rig.DeleteLibraryAsync(CancellationToken.None);
+                Assert.That((await svc.MatchAsync(1, 1000, CancellationToken.None)).Reason, Is.EqualTo("none"));
             }
         }
 
@@ -664,6 +829,23 @@ namespace OpenAstroAra.Test {
                 await svc.ForgetAsync();
                 Assert.That(store.GetCalibrationState().GuideDarks, Is.Null);
                 Assert.That(rig.Files.Keys, Is.EquivalentTo(List(GuideDarksRules.GuiderFile)));
+            }
+        }
+
+        [Test]
+        public async Task Deleted_darks_do_not_come_back_from_a_build_that_ended_early() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.Has(1, "old", AraLengths);
+                DropLinkIn(rig, at: 3);
+                await BuildAsync(svc).ConfigureAwait(false);
+                Assert.That((await StateAsync(svc)).MessageReason, Is.EqualTo("darks_not_back"));
+                rig.Files.TryRemove(GuideDarksRules.GuiderFile, out var _);
+                await svc.ForgetAsync();
+                Assert.That((await StateAsync(svc)).MessageReason, Is.Null, "nothing waits any more");
+                rig.Connected = true;
+                await Task.Delay(200);
+                Assert.That(rig.Files, Is.Empty);
             }
         }
 

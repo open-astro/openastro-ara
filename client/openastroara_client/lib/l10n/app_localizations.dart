@@ -21116,6 +21116,12 @@ abstract class AppLocalizations {
   /// Guide darks: how a build ended
   ///
   /// In en, this message translates to:
+  /// **'The build ended early, and the darks from before may be gone. Ara can\'t keep a copy of them on this rig.'**
+  String get darksMsgMayBeGone;
+
+  /// Guide darks: how a build ended
+  ///
+  /// In en, this message translates to:
   /// **'The guide camera\'s binning could not be put back. Reconnect the guider.'**
   String get darksMsgBinningNotRestored;
 

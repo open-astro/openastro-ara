@@ -37,11 +37,12 @@ namespace OpenAstroAra.Test {
         // Hot pixels and all, and small, so that each test stays quick.
         public static readonly GuideCameraFrames SmallCamera = new() { Width = 320, Height = 240 };
 
-        public const string LibraryPath = "/darks/PHD2_dark_lib_1.fit";
+        /// <summary>The guider's file for the guider profile it has open: <see cref="OpenOther"/> opens another.</summary>
+        public string LibraryPath = "/darks/PHD2_dark_lib_1.fit";
 
         public readonly List<string> Calls = [];
         public readonly List<(string Type, JsonObject Payload)> Events = [];
-        public readonly ConcurrentDictionary<string, Darks> Files = [];
+        public ConcurrentDictionary<string, Darks> Files = [];
 
         public Phd2SettingsDto? Profile = ProfileSettings();
         public Guid Active = Guid.NewGuid();
@@ -73,6 +74,15 @@ namespace OpenAstroAra.Test {
 
         /// <summary>Runs while the cover moves (open or close).</summary>
         public Func<bool, Task>? OnCover;
+
+        /// <summary>Runs while the guider changes its binning.</summary>
+        public Func<Task>? OnBinning;
+
+        /// <summary>Another Ara profile is opened, and the guider profile that goes with it, with its own files.</summary>
+        public void OpenOther(Guid profile, string libraryPath, ConcurrentDictionary<string, Darks> files, int binning) {
+            (Active, LibraryPath, Files, Binning) = (profile, libraryPath, files, binning);
+            InUse = File is { } file && file.Binning == Binning ? file : null;
+        }
 
         /// <summary>Runs while the guider takes an exposure (ms).</summary>
         public Func<int, Task>? OnExposure;
@@ -119,13 +129,16 @@ namespace OpenAstroAra.Test {
             return Task.FromResult<GuideDarksFacts?>(new GuideDarksFacts(Binning, Exposures, library, KeepsCopies));
         }
 
-        public Task<int> SetBinningAsync(int binning, CancellationToken ct) {
+        public async Task<int> SetBinningAsync(int binning, CancellationToken ct) {
             ThrowWithoutLink();
             Add($"bin {binning}");
+            if (OnBinning is { } during) {
+                await during().ConfigureAwait(false);
+            }
             Binning = Math.Min(binning, MaxBinning);
             // The camera is connected again: darks of another frame size go out of use.
             InUse = File is { } file && file.Binning == Binning && InUse is not null ? file : null;
-            return Task.FromResult(Binning);
+            return Binning;
         }
 
         public Task<int?> ExposureAsync(CancellationToken ct) => Task.FromResult<int?>(Connected ? Exposure : null);
@@ -239,6 +252,8 @@ namespace OpenAstroAra.Test {
         }
 
         public bool HasCopy(string libraryPath, string name) => Files.ContainsKey(name);
+
+        public IReadOnlyList<string> Copies(string libraryPath) => Files.Keys.Where(name => name != GuideDarksRules.GuiderFile).ToList();
 
         public Task RemoveCopyAsync(string libraryPath, string name) {
             Files.TryRemove(name, out _);

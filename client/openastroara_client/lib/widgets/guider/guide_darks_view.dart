@@ -77,6 +77,7 @@ String? guideDarksMessage(AppLocalizations l10n, GuideDarks d) =>
       'light' => l10n.darksMsgLight,
       'no_copy' => l10n.darksMsgNoCopy,
       'darks_not_back' => l10n.darksMsgNotBack,
+      'darks_may_be_gone' => l10n.darksMsgMayBeGone,
       'binning_not_restored' => l10n.darksMsgBinningNotRestored,
       'no_bin_two' => l10n.darksMsgNoBinTwo,
       'finished_anyway' => l10n.darksMsgFinishedAnyway,

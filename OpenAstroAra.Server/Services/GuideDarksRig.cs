@@ -15,8 +15,10 @@ using OpenAstroAra.Profile;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -222,6 +224,17 @@ public sealed class GuideDarksRig : IGuideDarksRig {
     }
 
     public bool HasCopy(string libraryPath, string name) => File.Exists(CopyPath(libraryPath, name));
+
+    public IReadOnlyList<string> Copies(string libraryPath) {
+        var own = CopyPath(libraryPath, string.Empty); // …_ara_.fit
+        var (start, extension) = (Path.GetFileNameWithoutExtension(own), Path.GetExtension(own));
+        try {
+            return Directory.EnumerateFiles(Path.GetDirectoryName(libraryPath) ?? string.Empty, start + "*" + extension)
+                .Select(f => Path.GetFileNameWithoutExtension(f)[start.Length..]).ToList();
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) {
+            return [];
+        }
+    }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A copy that stays behind only takes space: the next build writes over it.")]

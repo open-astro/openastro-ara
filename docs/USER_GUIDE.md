@@ -161,8 +161,11 @@ in Simple Mode that is under **⋯** in **Settings › Devices**.
   exposures and the binning that it guides with. **Change** picks another shortest or longest exposure,
   or 1×1, 2×2 or both, and the time follows your choice. Ara then guides only with what the darks
   cover. **Stop** keeps the darks that you had; an older guider first finishes the frames of its current
-  exposure. If the link to the guider drops during a build, Ara keeps a copy of the darks that you had
-  and puts it back when the guider is connected again. When Ara asks for new darks it says why: another camera, gain, temperature, binning or
+  exposure. If the link to the guider drops during a build, the guider ends that build by itself. Where
+  Ara can keep a copy of the darks that you had, it puts them back when the guider is connected again
+  and nothing uses the guide camera. With the packages Ara cannot keep a copy, because the guider runs
+  as another user: it then says that the darks from before may be gone, and asks for a build when they
+  no longer match. When Ara asks for new darks it says why: another camera, gain, temperature, binning or
   exposure, or darks older than 90 days. For darks that Ara did not build, it cannot know the gain and
   the temperature, so it asks for a build. Where the guider keeps darks for one binning at a time, you
   choose one. No plan and no guiding starts during a build.

@@ -13144,6 +13144,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'The build ended early, and the darks from before are not back yet. Ara kept a copy, and puts it back when the guider is connected and the rig has free space.';
 
   @override
+  String get darksMsgMayBeGone =>
+      'The build ended early, and the darks from before may be gone. Ara can\'t keep a copy of them on this rig.';
+
+  @override
   String get darksMsgBinningNotRestored =>
       'The guide camera\'s binning could not be put back. Reconnect the guider.';
 
@@ -28052,6 +28056,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get darksMsgNotBack =>
       'O processo terminou antes da hora, e os darks de antes ainda não voltaram. O Ara guardou uma cópia e a coloca de volta quando o guia estiver conectado e o setup tiver espaço livre.';
+
+  @override
+  String get darksMsgMayBeGone =>
+      'O processo terminou antes da hora, e os darks de antes podem ter se perdido. O Ara não consegue guardar uma cópia deles neste setup.';
 
   @override
   String get darksMsgBinningNotRestored =>

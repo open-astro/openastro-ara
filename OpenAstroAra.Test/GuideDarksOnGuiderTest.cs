@@ -36,6 +36,7 @@ namespace OpenAstroAra.Test {
 
         private static readonly int[] Offered = [500, 1000, 2000];
         private static readonly int[] OnlyOne = [1];
+        private static readonly string[] OnlyBinOne = ["bin1"];
         private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
 
         /// <summary>A guider whose build ends when the test says so.</summary>
@@ -209,6 +210,9 @@ namespace OpenAstroAra.Test {
 
                 var rig = new GuideDarksRig(b.Guider, Mock.Of<IPolarAlignFrameFetcher>(), Mock.Of<IGuideFrameDecoder>(), Mock.Of<IFlatDeviceService>(), b.Store);
                 Assert.That(await rig.CopyAsync(library, GuideDarksRules.GuiderFile, "bin1"), Is.True);
+                await File.WriteAllTextAsync(Path.Combine(folder, "PHD2_dark_lib_10_ara_bin2.fit"), "of another profile");
+                Assert.That(rig.Copies(library), Is.EqualTo(OnlyBinOne));
+                File.Delete(Path.Combine(folder, "PHD2_dark_lib_10_ara_bin2.fit"));
                 await File.WriteAllTextAsync(library, "other darks");
                 Assert.That(await rig.CopyAsync(library, "bin1", GuideDarksRules.GuiderFile), Is.True);
                 Assert.That(await File.ReadAllTextAsync(library), Is.EqualTo("darks of 1x1"));
@@ -251,6 +255,19 @@ namespace OpenAstroAra.Test {
             } finally {
                 Directory.Delete(folder, recursive: true);
             }
+        }
+
+        // Between two guided parts or frames the guider itself reads as free.
+        [Test]
+        public async Task The_guider_is_not_free_while_a_setup_activity_has_the_guide_camera() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            b.Fake.OnRpc("set_pa_session", _ => new JsonObject { ["active"] = true });
+            Assert.That(await b.Guider.NoDarkBuildOnGuiderAsync(CancellationToken.None), Is.True);
+            IGuideCapture capture = b.Guider;
+            var claim = await capture.TakeCameraAsync(CameraUse.GuideFocus, _ => Task.CompletedTask, CancellationToken.None);
+            Assert.That(await b.Guider.NoDarkBuildOnGuiderAsync(CancellationToken.None), Is.False);
+            await claim.ReleaseAsync();
+            Assert.That(await b.Guider.NoDarkBuildOnGuiderAsync(CancellationToken.None), Is.True);
         }
 
         [TestCase("cover_open", true, true)]

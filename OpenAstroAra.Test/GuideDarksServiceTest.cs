@@ -108,6 +108,7 @@ namespace OpenAstroAra.Test {
         public async Task A_new_gain_or_old_darks_do_not_match() {
             var (svc, rig, store) = Make();
             using (svc) {
+                rig.Has(1, "old", 500, 4000);
                 store.PutCalibrationState(store.GetCalibrationState() with { GuideDarks = Built(gain: 30) });
                 Assert.That((await svc.MatchAsync(1, 1000, CancellationToken.None).ConfigureAwait(false)).Reason, Is.EqualTo("gain"));
 

@@ -15,6 +15,7 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
 using System;
+using System.Collections.Generic;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -57,6 +58,7 @@ namespace OpenAstroAra.Test {
             public Task DeleteLibraryAsync(CancellationToken ct) => real.DeleteLibraryAsync(ct);
             public Task<bool> CopyAsync(string libraryPath, string source, string target) => real.CopyAsync(libraryPath, source, target);
             public bool HasCopy(string libraryPath, string name) => real.HasCopy(libraryPath, name);
+            public IReadOnlyList<string> Copies(string libraryPath) => real.Copies(libraryPath);
             public Task RemoveCopyAsync(string libraryPath, string name) => real.RemoveCopyAsync(libraryPath, name);
             public Task PublishAsync(WsEvent type, JsonObject payload) => real.PublishAsync(type, payload);
         }

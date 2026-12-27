@@ -131,9 +131,10 @@ public sealed partial class GuiderService {
     internal async Task<bool> CanCancelDarkBuildAsync(CancellationToken ct) =>
         await RequireConnectedGuider().CancelDarkBuildAsync(ct).ConfigureAwait(false) is not null;
 
-    /// <summary>The guider answers, and says that it takes no darks. A build goes on when the link to it drops.</summary>
+    /// <summary>The guider answers and says that it takes no darks, and no setup activity has the guide camera. A build goes
+    /// on when the link to it drops.</summary>
     internal async Task<bool> NoDarkBuildOnGuiderAsync(CancellationToken ct) {
-        if (ConnectedGuiderOrNull() is not { } guider) {
+        if (ConnectedGuiderOrNull() is not { } guider || Custody.HeldReason(guider.State) is not null) {
             return false;
         }
         try {
