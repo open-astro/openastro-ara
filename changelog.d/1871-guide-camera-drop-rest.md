@@ -1,0 +1,5 @@
+### Fixed (guiding)
+- **The guide camera's live view starts again by itself** (#1871): when the guide camera drops off and comes back, its live view goes on. It stays off when you stopped it meanwhile, or when guiding, a plan or another routine has the camera. While it waits, Ara says so and Stop ends it.
+- **Ara says when guiding that you started by hand is off after a camera drop** (#1871): guiding moves the mount, so Ara does not start it again without you. The Guide page, the guider's page and a message now say it plainly until you guide again.
+- **Two devices on one USB hub** (#1871): when the main camera and the guide camera drop at the same time, the plan now waits for both and gets its guiding back first. Before, it went on when the first one was back, without the other camera or without guiding.
+- **No false "Equipment error" for a dither while guiding settles** (#1871): a dither that is asked for too early now waits for the guider. No button in the app does this, only a program that uses Ara's API.

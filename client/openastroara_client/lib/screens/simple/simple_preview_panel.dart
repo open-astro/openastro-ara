@@ -138,15 +138,16 @@ bool simplePreviewGuide(WidgetRef ref) {
 }
 
 /// The guider loops plain frames, a star picked or not: Preview › Guide's
-/// loop (#1875 slice 3).
+/// loop (#1875 slice 3). One that waits for its camera is on too (#1871).
 bool simpleGuideLooping(GuiderStatus? guider) =>
     guider != null &&
     guider.isConnected &&
-    const {
-      GuiderRuntimeState.looping,
-      GuiderRuntimeState.starSelected,
-      GuiderRuntimeState.starLost,
-    }.contains(guider.runtimeState);
+    (guider.liveViewWaits ||
+        const {
+          GuiderRuntimeState.looping,
+          GuiderRuntimeState.starSelected,
+          GuiderRuntimeState.starLost,
+        }.contains(guider.runtimeState));
 
 /// Preview › Guide's shutter: loops the guider's plain frames, and its square
 /// stops them. A guide-camera focus loop found running gets its stop here

@@ -379,7 +379,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             // not keep exposing into a dead camera or slewing an unwatched mount while the
             // ladder runs.
             IReadOnlyList<Guid> pausedRuns = plan.PauseWhileRecovering
-                ? await PauseActiveRunsAsync().ConfigureAwait(false)
+                ? await PauseOrJoinAsync(key, join: fault.Kind == EquipmentFaultKind.Disconnected).ConfigureAwait(false)
                 : [];
             if (pausedRuns.Count > 0) {
                 await PublishActionAsync(fault, "sequence_paused", extra: p => p["paused_runs"] = pausedRuns.Count)
@@ -413,7 +413,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                         return;
                     }
                     if (recovered) {
-                        var resumed = pausedRuns.Count > 0 ? await ResumeRunsAsync(pausedRuns).ConfigureAwait(false) : 0;
+                        var resumed = pausedRuns.Count > 0 ? await ResumeRunsAsync(pausedRuns, key).ConfigureAwait(false) : 0;
                         var n = attempt;
                         await PublishActionAsync(fault, "recovered", extra: p => {
                             p["attempts"] = n;
@@ -441,7 +441,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             // back — no user surgery. The episode keeps holding its device-type slot so a
             // re-fire can't stack a second ladder on top of the linger.
             if (fault.Kind == EquipmentFaultKind.Disconnected) {
-                await LingerForReadoptionAsync(fault, label, stillPaused).ConfigureAwait(false);
+                await LingerForReadoptionAsync(key, fault, label, stillPaused).ConfigureAwait(false);
             }
         } catch (OperationCanceledException) {
             // daemon shutting down — the episode just stops
@@ -450,6 +450,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         } finally {
             bool guiderEpisode;
             EquipmentFaultEvent? lastHeld = null;
+            LeavePausedRuns(key);
             lock (_gate) {
                 _episodes.Remove(key);
                 guiderEpisode = _recoveryWaiters.Remove(key, out var waiter);
@@ -867,7 +868,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         // and guiding is restarted before the runs resume.
         var guided = _guiderEpisodes?.Invoke()?.GuidedWhenLost(fault) == true;
         var interruptFrames = plan.Adoptable || guided;
-        var paused = await PauseActiveRunsAsync(plan.Adoptable, interruptFrames).ConfigureAwait(false);
+        var paused = await PauseOrJoinAsync(key, join: fault.Kind == EquipmentFaultKind.Disconnected, plan.Adoptable, interruptFrames).ConfigureAwait(false);
         _guiderEpisodes?.Invoke()?.Paused(fault, paused);
         if (paused.Count == 0) {
             await NotifyNoRunGuiderFaultAsync(fault, plan, label, what, advice, recovered, disconnectsAtFault, cameraStayedGone).ConfigureAwait(false);
@@ -945,9 +946,10 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             }
             break;
         }
-        var resumed = await ResumeRunsAsync(paused).ConfigureAwait(false);
+        var resumed = await ResumeRunsAsync(paused, key).ConfigureAwait(false);
         // The hub's Recovered already broadcast `recovered` and resolved the fault-log row.
-        if (resumed == 0) {
+        var others = resumed == 0 && WaitsForOthers(paused);
+        if (resumed == 0 && !others) {
             return; // the user (or safety) already settled the pause: nothing to announce
         }
         var back = fault.Details switch {
@@ -955,8 +957,9 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
             "equipment_disconnected" => "Guide camera back",
             _ => "Guiding restored",
         };
-        await NotifyFaultQuietlyAsync(fault.DeviceType, NotificationSeverity.Info, $"{back} — sequence resumed",
-            $"'{label}' is {(guided || fault.Details != "equipment_disconnected" ? "guiding" : "sending guide frames")} again; {resumed} paused sequence run(s) resumed.").ConfigureAwait(false);
+        await NotifyFaultQuietlyAsync(fault.DeviceType, NotificationSeverity.Info, others ? back : $"{back} — sequence resumed",
+            $"'{label}' is {(guided || fault.Details != "equipment_disconnected" ? "guiding" : "sending guide frames")} again"
+            + (others ? $". {WaitsForOthersText}" : $"; {resumed} paused sequence run(s) resumed.")).ConfigureAwait(false);
     }
 
     // What the guider reported, in words. A lost guide camera says why, as far as the guider told until now (#1871).
@@ -1171,7 +1174,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     // paused are resumed, and the recovery is published + notified. A Disconnected state stops the
     // linger silently: that is the shape of a DELIBERATE user disconnect (the services only park
     // in Error on a lost device), and the daemon must not fight the user for the device.
-    private async Task LingerForReadoptionAsync(EquipmentFaultEvent fault, string label,
+    private async Task LingerForReadoptionAsync(object key, EquipmentFaultEvent fault, string label,
             IReadOnlyList<Guid> pausedRuns) {
         for (var attempt = 1; attempt <= LingerMaxAttempts; attempt++) {
             await DelayAsync(LingerInterval).ConfigureAwait(false);
@@ -1203,7 +1206,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
                     LogLingerStopped(fault.DeviceType, state);
                     return;
             }
-            var resumed = pausedRuns.Count > 0 ? await ResumeRunsAsync(pausedRuns).ConfigureAwait(false) : 0;
+            var resumed = pausedRuns.Count > 0 ? await ResumeRunsAsync(pausedRuns, key).ConfigureAwait(false) : 0;
             var n = attempt;
             await PublishActionAsync(fault, "readopted", extra: p => {
                 p["linger_attempts"] = n;
@@ -1361,7 +1364,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort rung: a sequencer fault must not stop the remaining reaction steps. CA1031's log-and-recover boundary applies.")]
-    private async Task<int> ResumeRunsAsync(IReadOnlyList<Guid> ids) {
+    private async Task<int> ResumeRunsQuietlyAsync(IReadOnlyList<Guid> ids) {
         var sequencer = _sequencerResolver?.Invoke();
         if (sequencer is null) {
             return 0;
@@ -1630,6 +1633,10 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
     // The device is back, and so are its runs: info, which takes the fault's earlier warning back. A run that did
     // not resume keeps a warning up.
     private async Task NotifyBackQuietlyAsync(DeviceType device, string title, string message, IReadOnlyList<Guid> pausedRuns, int resumed) {
+        if (resumed < pausedRuns.Count && WaitsForOthers(pausedRuns)) {
+            await NotifyFaultQuietlyAsync(device, NotificationSeverity.Info, title, $"{message}. {WaitsForOthersText}").ConfigureAwait(false);
+            return;
+        }
         var stillPaused = resumed < pausedRuns.Count && await AnyStillDaemonPausedAsync(pausedRuns).ConfigureAwait(false);
         await NotifyFaultQuietlyAsync(device, stillPaused ? NotificationSeverity.Warning : NotificationSeverity.Info,
             stillPaused ? $"{title}, sequence still paused" : title,
@@ -1684,6 +1691,7 @@ public sealed partial class FaultReactionService : IHostedService, IDisposable {
         }
         _cts.Cancel();
         _cts.Dispose();
+        _pauseTurn.Dispose();
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Fault reaction: {DeviceType} {Kind} on '{Device}' — plan has {Attempts} recovery attempt(s), terminal {Terminal} (§42.3)")]

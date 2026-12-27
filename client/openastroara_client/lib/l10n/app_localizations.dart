@@ -5562,31 +5562,31 @@ abstract class AppLocalizations {
   /// **'Guide camera disconnected'**
   String get guiderStateCameraGone;
 
-  /// Guider without its guide camera (Simple and Standard): AlpacaBridge does not see the camera; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
+  /// Guider without its guide camera (Simple and Standard): AlpacaBridge does not see the camera; what happens next can follow (guideCameraLostGoesOn, guideCameraLostLiveViewWaits, guideCameraLostGuidingEnded)
   ///
   /// In en, this message translates to:
   /// **'The guide camera is disconnected. Check its USB cable and its power.'**
   String get guideCameraLostNotConnected;
 
-  /// Guider without its guide camera (Simple and Standard): its pictures failed; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
+  /// Guider without its guide camera (Simple and Standard): its pictures failed; what happens next can follow (guideCameraLostGoesOn, guideCameraLostLiveViewWaits, guideCameraLostGuidingEnded)
   ///
   /// In en, this message translates to:
   /// **'The guide camera stopped sending pictures. Check its USB cable and its power.'**
   String get guideCameraLostNoPictures;
 
-  /// Guider without its guide camera (Simple and Standard): its server did not answer; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
+  /// Guider without its guide camera (Simple and Standard): its server did not answer; what happens next can follow (guideCameraLostGoesOn, guideCameraLostLiveViewWaits, guideCameraLostGuidingEnded)
   ///
   /// In en, this message translates to:
   /// **'AlpacaBridge did not answer, so the guide camera was lost.'**
   String get guideCameraLostBridgeSilent;
 
-  /// Guider without its guide camera (Simple and Standard): several drops in a minute; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
+  /// Guider without its guide camera (Simple and Standard): several drops in a minute; what happens next can follow (guideCameraLostGoesOn, guideCameraLostLiveViewWaits, guideCameraLostGuidingEnded)
   ///
   /// In en, this message translates to:
   /// **'The guide camera disconnects again and again. Check its USB cable, the hub and the power.'**
   String get guideCameraLostKeepsDropping;
 
-  /// Guider without its guide camera (Simple and Standard): no known reason; guideCameraLostGoesOn or guideCameraLostStartAgain can follow
+  /// Guider without its guide camera (Simple and Standard): no known reason; what happens next can follow (guideCameraLostGoesOn, guideCameraLostLiveViewWaits, guideCameraLostGuidingEnded)
   ///
   /// In en, this message translates to:
   /// **'The guide camera is disconnected.'**
@@ -5598,11 +5598,23 @@ abstract class AppLocalizations {
   /// **'Ara goes on by itself when it is back.'**
   String get guideCameraLostGoesOn;
 
-  /// Guider without its guide camera (Simple and Standard): the last sentence, after the reason, on the guider's own pages. A plan starts its guiding again itself; what a person started by hand stays stopped
+  /// Guider without its guide camera (Simple and Standard): the last sentence, after the reason, or alone in Standard's guide camera window. A person had the guide camera's looping pictures on
   ///
   /// In en, this message translates to:
-  /// **'If you started guiding or looping by hand, start it again when the camera is back.'**
-  String get guideCameraLostStartAgain;
+  /// **'The live view starts again by itself when the camera is back.'**
+  String get guideCameraLostLiveViewWaits;
+
+  /// Guider without its guide camera (Simple and Standard): the last sentence, after the reason. A person started guiding without a plan
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding has stopped. When the camera is back, start it again yourself, because it moves the mount.'**
+  String get guideCameraLostGuidingEnded;
+
+  /// The guider's own pages (Simple and Standard), once the guide camera is back, until somebody guides again
+  ///
+  /// In en, this message translates to:
+  /// **'Guiding stopped when the guide camera was lost. The camera is back: start guiding again when you are ready.'**
+  String get guideCameraBackGuidingEnded;
 
   /// Standard, the guider page: the card of the connection
   ///
