@@ -194,6 +194,19 @@ void main() {
     }
   });
 
+  test('a run from Home with no room for another turn sends the mount Home, in en and pt-BR', () {
+    PolarAlignLive end({String? cause}) => failed('not_safe_here', cause: cause);
+    expect(
+      polarAlignErrorText(en, end(cause: 'no_turn_left_from_home')),
+      allOf(startsWith('A turn ran too far'), contains('counterweight above level'), contains('back to its Home position')),
+    );
+    expect(
+      polarAlignErrorText(pt, end(cause: 'no_turn_left_from_home')),
+      allOf(startsWith('Um giro foi longe demais'), contains('contrapeso acima do nível'), contains('de volta à posição Home')),
+    );
+    expect(polarAlignErrorText(pt, end()), 'the daemon sentence', reason: 'from here only the daemon knows which limit it was');
+  });
+
   test('a guard reason keeps the cut-power warnings the daemon sent, in both languages', () {
     for (final l in [en, pt]) {
       expect(

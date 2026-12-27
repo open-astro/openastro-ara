@@ -32,8 +32,11 @@ namespace OpenAstroAra.Server.Services {
     /// start from here turns <see cref="FirstLookDeg"/> first and looks.
     /// <para>From here the photos also say how far a turn ran past what it was told (a stop that came late or was lost), and
     /// the turns after it are shortened, so a sweep ends where its plan ended (<see cref="NextTurn"/>). Only an overrun of a
-    /// sweep's last turn stays: nothing knows of it before it is made. From Home the turns stay as told: they start with the
-    /// counterweight down, and two overruns of 12° each leave the default 60° under level.</para>
+    /// sweep's last turn stays: nothing knows of it before it is made.</para>
+    /// <para>From Home the turns stay as told while they fit under level: the counterweight starts down, and the photos say how
+    /// far the motor has turned since. The next turn must end under level with room for the run's tracking and for one more
+    /// overrun as large as the largest seen; a turn that does not fit is made shorter, and with too little left to measure
+    /// the run ends (<see cref="NextTurnFromHome"/>).</para>
     /// </summary>
     public sealed partial class PolarAlignService {
 
@@ -61,9 +64,17 @@ namespace OpenAstroAra.Server.Services {
         /// need be: a shorter one measures less surely.</summary>
         internal const double GoodTurnShare = 0.5;
 
-        // From here: how far the photos show the motor turned since the sweep's plan was checked (degrees, east positive).
-        // Written by the run task; Measure again's plan reads it while the run adjusts.
+        // How far the photos show the motor turned (degrees, east positive): from here since the sweep's plan was checked, in a run
+        // from Home since the mount last stood there (its start, on a mount that cannot find Home). Written by the run task;
+        // Measure again's plan reads it while the run adjusts.
         private double _turnedDeg;
+
+        // From Home: the most a turn since then ran past what it was told (degrees). The run task's own.
+        private double _overrunDeg;
+
+        // From Home: the way the motor goes for a positive rate, as the photos last showed it: 1 = east, or not known; -1 = west.
+        // The run task's own.
+        private int _senseFromHome = 1;
 
         // From here: where the sweep's plan was checked from: the mount's reading, and the first solve when it was off that.
         private (double HaHours, double DecDeg, PierSide Side)[] _sweepFrom = [];
@@ -94,8 +105,15 @@ namespace OpenAstroAra.Server.Services {
         private void BeginTurnJudging() {
             _lastCheckPoint = null;
             _turnToJudge = null;
-            Volatile.Write(ref _turnedDeg, 0.0);
+            CounterweightIsDown();
             _runMotorSense = _motorSense.TryGetValue(MountKey(), out var sense) ? sense : null;
+            _senseFromHome = _runMotorSense ?? 1;
+        }
+
+        /// <summary>The mount stands at Home: its turns are counted from there.</summary>
+        private void CounterweightIsDown() {
+            Volatile.Write(ref _turnedDeg, 0.0);
+            _overrunDeg = 0.0;
         }
 
         /// <summary>Turns the mount from where <paramref name="from"/> was taken. The caller judges it with the next photo
@@ -127,13 +145,13 @@ namespace OpenAstroAra.Server.Services {
         /// that plan, the run's tracking included. When little is left the turn goes on past it, to
         /// <see cref="GoodTurnShare"/> of the step, if that breaks none of the plan's limits from the plan's own place;
         /// otherwise what is left must do, down to the <see cref="MinSolvedTurnRatio"/> a fit takes. Null when nothing does
-        /// (<paramref name="risk"/>: what one more turn would break).</summary>
+        /// (<paramref name="risk"/>: what one more turn would break). From Home: <see cref="NextTurnFromHome"/>.</summary>
         /// <param name="stepDeg">The planned turn, east positive.</param>
         /// <param name="endDeg">Where the sweep ends, from where its plan was checked.</param>
-        private double? NextTurn(PolarAlignSettingsDto settings, SiteSettingsDto site, double stepDeg, double endDeg, int turnsLeft, out FromHereRisk risk) {
-            risk = FromHereRisk.None;
+        /// <param name="points">The points of the measurement the turn belongs to.</param>
+        private double? NextTurn(PolarAlignSettingsDto settings, SiteSettingsDto site, double stepDeg, double endDeg, int turnsLeft, out FromHereRisk risk, int points = 3) {
             if (!IsFromHere(settings)) {
-                return stepDeg;
+                return NextTurnFromHome(settings, stepDeg, points, out risk);
             }
             var left = (endDeg - _turnedDeg) / turnsLeft / stepDeg;
             var turnDeg = stepDeg * Math.Clamp(left, GoodTurnShare, 1.0);
@@ -143,6 +161,30 @@ namespace OpenAstroAra.Server.Services {
                 return turnDeg;
             }
             return left >= MinSolvedTurnRatio ? stepDeg * left : null;
+        }
+
+        /// <summary>The next turn of a run from Home: as told, unless it could lift the counterweight above level. Counted are
+        /// what the photos show the motor turned since the mount stood at Home, this turn, one more overrun as large as the largest
+        /// seen since then, and the tracking the run's plan allows for (<see cref="TrackingAllowanceDeg"/>). A turn that does not
+        /// fit is cut to the room there is, down to the <see cref="MinSolvedTurnRatio"/> a fit takes. Null when that does not fit
+        /// either. The limit is the same on both sides of Home, and the photos say which side the mount is on and which way its
+        /// motor goes, so a turn back toward Home has more room. A mount without a counterweight has no such limit.</summary>
+        private double? NextTurnFromHome(PolarAlignSettingsDto settings, double stepDeg, int points, out FromHereRisk risk) {
+            risk = FromHereRisk.None;
+            if (!CounterweightGuard.HasCounterweight(_motionControl.MountAlignmentMode)) {
+                return stepDeg;
+            }
+            // A spread the start took fits as long as no turn runs over, also where the tracking of many measurements is more than 90° leave.
+            var levelDeg = Math.Max(settings.TurnSpreadDeg,
+                CounterweightLevelDeg - TrackingAllowanceDeg(settings, settings.TurnSpreadDeg, MeasurementsFromOneStart(settings), points));
+            var liftedDeg = _turnedDeg * Math.Sign(stepDeg) * _senseFromHome;
+            var roomDeg = levelDeg - liftedDeg - _overrunDeg;
+            if (roomDeg >= Math.Abs(stepDeg)) {
+                return stepDeg;
+            }
+            risk = FromHereRisk.Counterweight;
+            LogRoomUnderLevel(stepDeg, roomDeg, _turnedDeg, _overrunDeg);
+            return roomDeg >= MinSolvedTurnRatio * Math.Abs(stepDeg) ? Math.CopySign(roomDeg, stepDeg) : null;
         }
 
         /// <summary>What a sweep from the plan's place to <paramref name="toDeg"/> (degrees turned, east positive) would break:
@@ -164,10 +206,18 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary><see cref="NextTurn"/>, or the run ends here (<see cref="NotSafeHere"/>).</summary>
         private double NextTurnOrFail(PolarAlignSettingsDto settings, SiteSettingsDto site, double stepDeg, double endDeg, int turnsLeft) =>
-            NextTurn(settings, site, stepDeg, endDeg, turnsLeft, out var risk) ?? throw NoTurnLeft(risk);
+            NextTurn(settings, site, stepDeg, endDeg, turnsLeft, out var risk) ?? throw NoTurnLeft(settings, risk);
 
-        private static RoutineFailedException NoTurnLeft(FromHereRisk risk) => new(NotSafeHere,
-            $"A turn ran too far, and one more that is long enough to measure {RiskPhrase(risk)}, so Ara stopped. Point the scope back at open sky, then start again. If it happens again, check the mount's connection.");
+        /// <summary>The <c>cause</c> of a <see cref="NotSafeHere"/> in a run from Home: the app words that end in its own
+        /// language (polar_align_error_text.dart).</summary>
+        internal const string CauseNoTurnLeftFromHome = "no_turn_left_from_home";
+
+        private static RoutineFailedException NoTurnLeft(PolarAlignSettingsDto settings, FromHereRisk risk) {
+            var (back, cause) = IsFromHere(settings) ? ("Point the scope back at open sky", null) : ("Bring the mount back to its Home position", CauseNoTurnLeftFromHome);
+            return new(NotSafeHere,
+                $"A turn ran too far, and one more that is long enough to measure {RiskPhrase(risk)}, so Ara stopped. {back}, then start again. If it happens again, check the mount's connection.",
+                cause: cause);
+        }
 
         /// <summary>The turn, the way this mount's motor makes it. From Home the motor is told as the profile says: either way
         /// is safe there, and the user chose it by what the mount did.</summary>
@@ -187,8 +237,11 @@ namespace OpenAstroAra.Server.Services {
             var judged = PolarAlignTurnJudge.Judge(turn.Before, turn.BeforeAt, after.S, after.At, turn.ToldDeg,
                 (after.At - turn.BeforeAt - (_measurementCameraWaited - turn.WaitedBefore)).TotalSeconds, site);
             LogTurnJudged(turn.ToldDeg, judged.MotorDeg, judged.AxisOffPoleDeg, judged.Verdict);
-            Volatile.Write(ref _turnedDeg, turn.TurnedBefore + (judged.MotorDeg ?? turn.ToldDeg));
             var fromHere = IsFromHere(settings);
+            // A turn the photos cannot tell counts as told, the way this mount's motor goes.
+            var turnedDeg = judged.MotorDeg ?? (fromHere ? turn.ToldDeg : turn.ToldDeg * _senseFromHome);
+            Volatile.Write(ref _turnedDeg, turn.TurnedBefore + turnedDeg);
+            _overrunDeg = Math.Max(_overrunDeg, Math.Abs(turnedDeg) - Math.Abs(turn.ToldDeg));
             switch (judged.Verdict) {
                 case PolarAlignTurnVerdict.AsTold:
                 case PolarAlignTurnVerdict.WrongWay:
@@ -200,6 +253,8 @@ namespace OpenAstroAra.Server.Services {
                     }
                     if (fromHere) {
                         _runMotorSense ??= told;
+                    } else {
+                        _senseFromHome = _motorSense[MountKey()];
                     }
                     break;
                 case PolarAlignTurnVerdict.TooLittle:
@@ -220,22 +275,23 @@ namespace OpenAstroAra.Server.Services {
         /// A measurement's two turns, turned back: with a photo between them, judged like any other, so the mount never turns
         /// on after a turn nobody has seen. One turn of double length would save that photo (one frame, a few seconds), and
         /// let a mount that runs off go up to 90° before the next look, twice the longest turn of a measurement. From here the
-        /// two turns go back by what the photos show the mount has turned, not by what it was told.
+        /// two turns go back by what the photos show the mount has turned, not by what it was told; from Home they are turns like
+        /// any other of the run (<see cref="NextTurnFromHome"/>).
         /// </summary>
         /// <param name="from">The photo the first turn starts from. Nothing but the sky may have moved the mount since: a bolt
         /// turned after it would count as a part of the turn.</param>
-        /// <param name="needsBoth">False when nothing is measured afterwards: a middle photo that does not solve then leaves
-        /// the mount standing there, and the run ends as it would have.</param>
+        /// <param name="needsBoth">False when nothing is measured afterwards: a middle photo that does not solve, or no room for a
+        /// turn, then leaves the mount standing there, and the run ends as it would have.</param>
         /// <param name="turnDeg">Each turn as told on the way out, turned round.</param>
         /// <returns>The second turn, for the next photo to judge; null when it was left out.</returns>
         private async Task<TurnMade?> TurnBackAsync(LiveCapture capture, string pointId, (PolarAlignSolveOutcome S, DateTimeOffset At) from,
                 double turnDeg, PolarAlignSettingsDto settings, SiteSettingsDto site, bool needsBoth, int gen, CancellationToken ct) {
             var fromHere = IsFromHere(settings);
-            if (fromHere) {
-                turnDeg = -_turnedDeg / 2.0;
+            if ((fromHere ? -_turnedDeg / 2.0 : FromHome()) is not double firstDeg) {
+                return null;
             }
-            await TurnMotorAsync(turnDeg, settings, gen, ct).ConfigureAwait(false);
-            var first = JustTurned(gen, from, turnDeg);
+            await TurnMotorAsync(firstDeg, settings, gen, ct).ConfigureAwait(false);
+            var first = JustTurned(gen, from, firstDeg);
             (PolarAlignSolveOutcome S, DateTimeOffset At) middle;
             try {
                 middle = await SolveSeedFrameAsync(capture, pointId + "-back", (from.S.RaDegJnow, from.S.DecDegJnow),
@@ -245,25 +301,39 @@ namespace OpenAstroAra.Server.Services {
                 return null;
             }
             JudgeTurnOrFail(first, middle, settings, site);
-            if (fromHere) {
-                turnDeg = -_turnedDeg;
-                if (Math.Abs(turnDeg) < ReturnRoomDeg) {
-                    return null; // the first turn ran on to the place itself
-                }
+            if (fromHere && Math.Abs(_turnedDeg) < ReturnRoomDeg) {
+                return null; // the first turn ran on to the place itself
             }
-            await TurnMotorAsync(turnDeg, settings, gen, ct).ConfigureAwait(false);
-            return JustTurned(gen, middle, turnDeg);
+            if ((fromHere ? -_turnedDeg : FromHome()) is not double secondDeg) {
+                return null;
+            }
+            await TurnMotorAsync(secondDeg, settings, gen, ct).ConfigureAwait(false);
+            return JustTurned(gen, middle, secondDeg);
+
+            double? FromHome() {
+                var stepDeg = NextTurnFromHome(settings, turnDeg, points: 3, out var risk);
+                if (stepDeg is null) {
+                    var none = NoTurnLeft(settings, risk);
+                    LogTurnBackLeftOut(none.Message);
+                    if (needsBoth) {
+                        throw none;
+                    }
+                }
+                return stepDeg;
+            }
         }
 
-        /// <summary>The first photo of a measurement judges the turn that brought the mount to it, if one did. The sweep that
-        /// begins there was planned from there.</summary>
+        /// <summary>The first photo of a measurement judges the turn that brought the mount to it, if one did. From here the sweep
+        /// that begins there was planned from there; from Home the turns go on counting from Home.</summary>
         private void JudgeTurnBackOrFail((PolarAlignSolveOutcome S, DateTimeOffset At) first, PolarAlignSettingsDto settings, SiteSettingsDto site, int gen) {
             var turn = _turnToJudge;
             _turnToJudge = null;
             if (turn is not null && turn.Gen == gen) {
                 JudgeTurnOrFail(turn, first, settings, site);
             }
-            Volatile.Write(ref _turnedDeg, 0.0);
+            if (IsFromHere(settings)) {
+                Volatile.Write(ref _turnedDeg, 0.0);
+            }
         }
 
         [LoggerMessage(EventId = 4604, Level = LogLevel.Information, Message = "§45 polar-align: the turn judged by its photos: told {ToldDeg:F1}°, solved {SolvedDeg}°, its axis {AxisOffPoleDeg}° from the pole: {Verdict}")]
@@ -272,10 +342,13 @@ namespace OpenAstroAra.Server.Services {
         [LoggerMessage(EventId = 4608, Level = LogLevel.Information, Message = "§45 polar-align from here: the next turn is {TurnDeg:F1}° of the {StepDeg:F1}° planned, {TurnedDeg:F1}° turned so far; past a limit: {Risk}")]
         private partial void LogNextTurn(double turnDeg, double stepDeg, double turnedDeg, FromHereRisk risk);
 
+        [LoggerMessage(EventId = 4609, Level = LogLevel.Warning, Message = "§45 polar-align: a turn of {StepDeg:F1}° does not fit under level, only {RoomDeg:F1}° do: {TurnedDeg:F1}° turned since Home, the largest overrun {OverrunDeg:F1}°")]
+        private partial void LogRoomUnderLevel(double stepDeg, double roomDeg, double turnedDeg, double overrunDeg);
+
         [LoggerMessage(EventId = 4605, Level = LogLevel.Information, Message = "§45 polar-align from here: which way this mount turns is not known, and a full step the wrong way would not be safe: {LookDeg:F0}° first, then a look")]
         private partial void LogFirstLook(double lookDeg);
 
-        [LoggerMessage(EventId = 4607, Level = LogLevel.Warning, Message = "§45 polar-align: the photo between the two turns back did not solve; the mount stays where it is: {Why}")]
+        [LoggerMessage(EventId = 4607, Level = LogLevel.Warning, Message = "§45 polar-align: the turn back is left out; the mount stays where it is: {Why}")]
         private partial void LogTurnBackLeftOut(string why);
     }
 }

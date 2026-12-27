@@ -90,6 +90,10 @@ public interface IMountMotionControl {
     /// default body: one that says nothing would quietly put the routine back on the cache.</summary>
     Task<(bool? Tracking, bool? Slewing)> ReadTrackingNowAsync(CancellationToken ct);
 
+    /// <summary>#2067 — whether the mount reports AtHome, asked of the driver now, not of the refresh cache. Null when the driver
+    /// did not answer. No default body, for the same reason.</summary>
+    Task<bool?> ReadAtHomeNowAsync(CancellationToken ct);
+
     /// <summary>#2067, #2083 — the rate <see cref="MoveAxisAsync"/> runs <paramref name="axis"/> at for a routine that asks
     /// for <paramref name="requested"/> degrees per second: the fastest rate the mount offers at or below it, sign kept,
     /// never one above it (NINA's rule: a rate is never rounded up). Null when the mount offers no rate at or below it, or

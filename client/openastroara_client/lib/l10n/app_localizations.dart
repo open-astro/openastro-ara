@@ -16953,10 +16953,10 @@ abstract class AppLocalizations {
   /// **'The mount did not answer when Ara started its motor, so Ara sent it a stop. Check the mount and its connection, send it Home, then start again.'**
   String get polarAlignErrorMotorNoAnswer;
 
-  /// Polar Align card (both modes): why the run ended, polar_align.error slew_failed with cause mount_not_answering: an earlier command is still unanswered when the next turn is due (#2067)
+  /// Polar Align card (both modes): why the run ended, polar_align.error slew_failed with cause mount_not_answering: an earlier command is still unanswered when the next turn or Find Home is due (#2067)
   ///
   /// In en, this message translates to:
-  /// **'The mount did not answer an earlier command, so Ara did not turn it. Check the mount and its connection, then start again.'**
+  /// **'The mount did not answer an earlier command, so Ara did not move it. Check the mount and its connection, then start again.'**
   String get polarAlignErrorMountNotAnswering;
 
   /// Refusal (polar-align-mount-busy, #2066): polar alignment was started while something else moves the mount (a GoTo, Park or Home in progress), or while the guider guides or calibrates; it would turn the mount beside another motion
@@ -18131,6 +18131,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The scope did not turn on the mount\'s RA axis alone, so Ara stopped. Check the Dec clutch and that the camera sits tight. Then start again.'**
   String get polarAlignErrorTurnOffAxis;
+
+  /// polar_align.error reason not_safe_here with cause no_turn_left_from_home (#2067): in a run from Home a turn ran so far that no other turn long enough to measure fits under the counterweight's level
+  ///
+  /// In en, this message translates to:
+  /// **'A turn ran too far, and one more that is long enough to measure would lift the counterweight above level, so Ara stopped. Bring the mount back to its Home position, then start again. If it happens again, check the mount\'s connection.'**
+  String get polarAlignErrorNoTurnLeft;
 
   /// polar_align.error reason guide_camera_lost: the measurement ended because the guide camera stayed away for minutes, or dropped again and again
   ///

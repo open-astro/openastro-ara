@@ -422,7 +422,8 @@ framing/focus loop when you need to point or focus by eye.
   mount that goes wrong turns once and no more. Started away from Home, a mount that turns the other way
   is stopped too; start again, and Ara turns it the right way. A turn that ran a few degrees long because the mount was slow to take
   its stop still measures; away from Home, Ara makes the turns after it shorter, so the scope ends where
-  Ara checked that it is safe. When there is no safe turn left, Ara stops and says so. It cannot take back
+  Ara checked that it is safe. From Home, Ara makes a turn shorter only when it could lift the
+  counterweight above level. When there is no safe turn left, Ara stops and says so. It cannot take back
   the last turn: leave some room when you point near a limit.
 - **One button starts Polar Align, one button finishes it.** **Start**: from Home, the RA motor makes
   two 10° turns, never a GoTo, the camera solving a frame at each of the three stops; the circle

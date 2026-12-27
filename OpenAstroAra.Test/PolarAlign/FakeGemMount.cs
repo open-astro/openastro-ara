@@ -507,7 +507,7 @@ namespace OpenAstroAra.Test.PolarAlign {
 
         public long SessionEpoch => Interlocked.Read(ref _sessionEpoch);
 
-        public ASCOM.Common.DeviceInterfaces.AlignmentMode? MountAlignmentMode => ASCOM.Common.DeviceInterfaces.AlignmentMode.GermanPolar;
+        public ASCOM.Common.DeviceInterfaces.AlignmentMode? MountAlignmentMode { get; set; } = ASCOM.Common.DeviceInterfaces.AlignmentMode.GermanPolar;
 
         public Task MoveAxisAsync(int axis, double rate, int? leaseMs, CancellationToken ct) =>
             MoveAxisAsync(axis, rate, leaseMs, unlessAbortedSince: null, ct);
@@ -927,6 +927,31 @@ namespace OpenAstroAra.Test.PolarAlign {
             }
         }
 
+        /// <summary>The daemon learns this much later that a Find Home arrived, in its cached status and at the end of the Find
+        /// Home alike: on a slow link one round of its questions takes many seconds. The driver asked now
+        /// (<see cref="ReadAtHomeNowAsync"/>) knows better.</summary>
+        public TimeSpan HomeSeenAfter { get; set; }
+
+        private bool HomeNotSeenYetLocked() =>
+            _motions.Count > 0 && _motions[^1] is { Kind: MotionKind.FindHome, End: MotionEnd.Arrived, EndedAt: { } arrived } && _t < arrived + HomeSeenAfter;
+
+        /// <summary>What the driver answers to the question whether the mount is at Home, by its number (from 1). Unset: the truth.</summary>
+        public Func<int, Task<bool?>>? AtHomeAnswer { get; set; }
+
+        /// <summary>How often the driver was asked now whether the mount is at Home.</summary>
+        public int AtHomeAsked { get; private set; }
+
+        public Task<bool?> ReadAtHomeNowAsync(CancellationToken ct) {
+            int number;
+            bool atHome;
+            lock (_lock) {
+                IntegrateLocked();
+                number = ++AtHomeAsked;
+                atHome = ReportedAtHomeLocked();
+            }
+            return AtHomeAnswer is { } answer ? answer(number) : Task.FromResult<bool?>(atHome);
+        }
+
         public TelescopeInfo GetInfo() {
             lock (_lock) {
                 IntegrateLocked();
@@ -941,7 +966,7 @@ namespace OpenAstroAra.Test.PolarAlign {
                     Slewing = (DaemonCacheLags && _everMoved) || (!SlewingReadFails && !_slewReadsThrow && ReportedSlewingLocked(s)),
                     SideOfPier = PierSource is PierSideSource.Unknown or PierSideSource.Error ? PierSide.pierUnknown : s.Side,
                     AtPark = _atPark,
-                    AtHome = ReportedAtHomeLocked(),
+                    AtHome = ReportedAtHomeLocked() && !HomeNotSeenYetLocked(),
                     CanFindHome = CanFindHome,
                     CanPark = true,
                     CanSlew = true,
@@ -1417,7 +1442,7 @@ namespace OpenAstroAra.Test.PolarAlign {
                     if (e.End == MotionEnd.Refused && !_slewReadsThrow) {
                         return false;
                     }
-                    if (e.End is not (MotionEnd.Running or MotionEnd.Refused)) {
+                    if (e.End is not (MotionEnd.Running or MotionEnd.Refused) && !HomeNotSeenYetLocked()) {
                         return e.End == MotionEnd.Arrived;
                     }
                 }

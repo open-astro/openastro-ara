@@ -133,17 +133,20 @@ namespace OpenAstroAra.Server.Services {
         /// Find Home is still refused while the mount goes Home. The run's
         /// token ends the wait (Stop); a stop from outside (Stop Mount, Emergency Stop) ends it too, and the run with it.
         /// A Find Home the mount refuses or does not finish fails the run with <see cref="HomeFailed"/>, one it stands still
-        /// in with <see cref="HomeStalled"/> (PolarAlignService.HomeWatch.cs).
+        /// in with <see cref="HomeStalled"/> (PolarAlignService.HomeWatch.cs). One that is not sent, because an earlier command
+        /// still has no answer, ends the run as a turn does then (<see cref="MountNotAnsweringMessage"/>).
         /// </summary>
         [SuppressMessage("Design", "CA1031:Do not catch general exception types",
             Justification = "Any fault of the mount's Find Home is this routine's home_failed with a recovery sentence, never internal_error.")]
         private async Task GoHomeAsync(Func<Task> renewLeaseIfDue, RunEnd end, int gen, CancellationToken ct) {
             await renewLeaseIfDue().ConfigureAwait(false);
+            ThrowIfRunEnded(gen); // the mount is somebody else's after a stop from outside: no tracking write any more
             // Both before the last look at whether the run was stopped: the tracking write can block on a slow link, and a Stop
             // meanwhile has answered by the time it returns. Nothing that waits may stand between BeginMotion and Find Home.
             TrackingOffForHome(gen);
             if (!await MayMoveAfterLateCommandsAsync(gen, ct).ConfigureAwait(false)) {
-                throw new RoutineFailedException(HomeFailed, HomeFailedMessage); // a late stop would end the Find Home half way
+                // A late stop would end the Find Home half way: it is not sent.
+                throw new RoutineFailedException("slew_failed", MountNotAnsweringMessage, cause: CauseMountNotAnswering);
             }
             BeginMotion(MountMotion.Home, gen, ct);
             LogGoingHome();
@@ -184,6 +187,7 @@ namespace OpenAstroAra.Server.Services {
             }
             ThrowIfRunEnded(gen);
             EndMotion();
+            CounterweightIsDown();
             LogAtHome();
         }
 

@@ -39,9 +39,9 @@ const _alignerNotStopped =
 /// #2067 the app's sentence for a `polar_align.error` reason whose cause is
 /// one thing the app can say in full; null for a reason whose daemon text
 /// carries what only the daemon knows (the solver's fix, a driver's fault, one
-/// of several causes), which then shows as sent. A `slew_failed` is worded from
-/// its [cause] (PolarAlignService.Turn.cs), when the daemon names one the app
-/// knows.
+/// of several causes), which then shows as sent. A `slew_failed` and a
+/// `not_safe_here` are worded from their [cause] (PolarAlignService.Turn.cs,
+/// PolarAlignService.TurnJudge.cs), when the daemon names one the app knows.
 String? _guardText(AppLocalizations l, String? reason, String? cause) => switch (reason) {
   'tracking_off' => l.polarAlignErrorTrackingOff,
   'mount_parked' => l.refusalPolarAlignMountParked,
@@ -67,6 +67,8 @@ String? _guardText(AppLocalizations l, String? reason, String? cause) => switch 
   'turn_wrong_way' => l.polarAlignErrorTurnWrongWay,
   'turn_not_as_told' => l.polarAlignErrorTurnNotAsTold,
   'turn_off_axis' => l.polarAlignErrorTurnOffAxis,
+  // From Home a turn ran so far that no other fits. From here the daemon's sentence names the limits.
+  'not_safe_here' when cause == 'no_turn_left_from_home' => l.polarAlignErrorNoTurnLeft,
   _ => null,
 };
 

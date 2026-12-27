@@ -86,6 +86,10 @@ public sealed partial class TelescopeService {
         return (await tracking.ConfigureAwait(false), await slewing.ConfigureAwait(false));
     }
 
+    /// <inheritdoc />
+    public async Task<bool?> ReadAtHomeNowAsync(CancellationToken ct) =>
+        ConnectedClientOrNull() is { } client ? await Task.Run(() => ReadOrNull(() => client.AtHome), ct).ConfigureAwait(false) : null;
+
     /// <summary>#2067 — the driver's state in one answer with its own time stamp (ASCOM DeviceState): position, Slewing, pier
     /// side and stamp belong together, and the stamp tells an old state from a new one. One with no stamp, or one that makes
     /// no sense, is a reading of which nobody knows when the mount was sampled. Null when the driver has no state, or
@@ -167,7 +171,7 @@ public sealed partial class TelescopeService {
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "Per-field read boundary: a failed Slewing or Tracking read is 'unknown' (null), never a failed reading.")]
+        Justification = "Per-field read boundary: a failed Slewing, Tracking or AtHome read is 'unknown' (null), never a failed reading.")]
     private static bool? ReadOrNull(Func<bool> read) {
         try {
             return read();

@@ -34,7 +34,8 @@ namespace OpenAstroAra.Server.Services {
     /// </summary>
     public sealed partial class PolarAlignService {
 
-        /// <summary>The most time a fourth point may add to the check. Settable for tests.</summary>
+        /// <summary>The most time a fourth point may add to the check: its photos, the settle and the motor commands. Not in it is
+        /// how much longer than the settle a slow link takes to show that the mount stands still. Settable for tests.</summary>
         internal TimeSpan FourthPointBudget { get; set; } = TimeSpan.FromSeconds(20);
 
         // What the motor commands and the stop of one more turn take, beyond its settle.
@@ -73,11 +74,9 @@ namespace OpenAstroAra.Server.Services {
                 return "the camera looks almost down the mount axis";
             }
             var spreadDeg = Math.Abs(IsFromHere(settings) ? _turnedDeg : 2.0 * turnDeg);
-            var checkSeconds = MeasurementSecondsEstimate(settings, spreadDeg, points: 4);
             if (!IsFromHere(settings)) {
                 // From Home the check is the first measurement; on a mount that cannot find Home the align ones tracked before it.
-                var before = findsHome ? 0 : (end.Plan?.Aligns ?? 1) * MeasurementSecondsEstimate(settings, spreadDeg);
-                var tracking = Math.Max(MinTrackingAllowanceDeg, (before + checkSeconds) * SiderealDegPerSecond);
+                var tracking = TrackingAllowanceDeg(settings, spreadDeg, findsHome ? 1 : (end.Plan?.Aligns ?? 1) + 1, points: 4);
                 return spreadDeg + tracking <= CounterweightLevelDeg ? null : "its tracking could lift the counterweight above level";
             }
             if (await ReadPointingAsync(site, ct).ConfigureAwait(false) is not { } here) {
@@ -86,7 +85,7 @@ namespace OpenAstroAra.Server.Services {
             var risk = TurnRisk(here.HaHours, here.DecDeg, CounterweightThetaDeg(here.HaHours, here.Side),
                 CounterweightGuard.HasCounterweight(_motionControl.MountAlignmentMode), east: turnDeg > 0, spreadDeg, site,
                 az => HorizonGuard.HorizonLimitDeg(_profileStore, site, az),
-                ClearanceGuard.LimitDeg(_profileStore.GetSafetyPolicies()), checkSeconds);
+                ClearanceGuard.LimitDeg(_profileStore.GetSafetyPolicies()), MeasurementSecondsEstimate(settings, spreadDeg, points: 4));
             return risk == FromHereRisk.None ? null : $"its tracking {RiskPhrase(risk)}";
         }
 

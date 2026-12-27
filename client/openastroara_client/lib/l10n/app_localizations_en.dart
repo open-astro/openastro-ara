@@ -10447,7 +10447,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get polarAlignErrorMountNotAnswering =>
-      'The mount did not answer an earlier command, so Ara did not turn it. Check the mount and its connection, then start again.';
+      'The mount did not answer an earlier command, so Ara did not move it. Check the mount and its connection, then start again.';
 
   @override
   String get refusalPolarAlignMountBusy =>
@@ -11205,6 +11205,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get polarAlignErrorTurnOffAxis =>
       'The scope did not turn on the mount\'s RA axis alone, so Ara stopped. Check the Dec clutch and that the camera sits tight. Then start again.';
+
+  @override
+  String get polarAlignErrorNoTurnLeft =>
+      'A turn ran too far, and one more that is long enough to measure would lift the counterweight above level, so Ara stopped. Bring the mount back to its Home position, then start again. If it happens again, check the mount\'s connection.';
 
   @override
   String get polarAlignErrorCameraLost =>

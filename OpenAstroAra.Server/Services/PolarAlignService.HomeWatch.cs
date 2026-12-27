@@ -23,7 +23,8 @@ namespace OpenAstroAra.Server.Services {
     /// <summary>
     /// The watch on the mount's Find Home (<see cref="PolarAlignHomeWatch"/>): a mount that stands still on the way ends the
     /// run about 15 s after the command, not after the minutes Find Home is given. Readings that prove nothing end nothing:
-    /// Find Home's own bound then stands as before.
+    /// Find Home's own bound then stands as before. A mount that stands still at Home looks the same, and the daemon's own status
+    /// can be many seconds behind it on a slow link, so the driver is asked before the run ends.
     /// </summary>
     public sealed partial class PolarAlignService {
 
@@ -49,30 +50,63 @@ namespace OpenAstroAra.Server.Services {
             }
         }
 
-        /// <summary>One Find Home's watch: reads the mount beside the wait, one read at a time, and never holds the wait up.</summary>
+        /// <summary>One Find Home's watch: reads the mount beside the wait, one read at a time, and never holds the wait up. When the
+        /// readings show a mount that stands still, the driver is asked whether it is at Home. Only a no proves the stall. After a
+        /// yes the watch starts afresh, and Find Home's own next look ends the trip: to leave it behind here would send the mount
+        /// a stop. With no answer the driver is asked again after the next reading.</summary>
         private sealed class HomeTrip(PolarAlignService svc) {
             private readonly PolarAlignHomeWatch _watch = new();
             private readonly DateTimeOffset _sentAt = svc.Clock.GetUtcNow();
             private Task<MountReading?>? _read;
             private long _readBegan = svc.Clock.GetTimestamp();
+            private bool _still;
+            private Task<bool?>? _atHome;
 
-            /// <summary>Takes a finished read, starts the next when it is due. True when the mount stood still too long.</summary>
+            /// <summary>Takes a finished read, starts the next when it is due. True when the mount stood still too long, and not at
+            /// Home.</summary>
             public bool Stalled(CancellationToken ct) {
-                var stalled = false;
                 if (_read is { IsCompleted: true } done) {
                     _read = null;
                     if (svc._mount.GetInfo().AtHome) {
-                        _watch.Reset();
-                    } else if (svc.Clock.GetElapsedTime(_readBegan) <= HomeReadSlow) {
-                        var reading = done.Result;
-                        stalled = _watch.Stalled(UntrustedForStillness(reading, _sentAt) ? null : reading);
+                        IsHome();
+                    } else if (svc.Clock.GetElapsedTime(_readBegan) <= HomeReadSlow && done.Result is { } reading && !UntrustedForStillness(reading, _sentAt)) {
+                        _still = _watch.Stalled(reading);
+                    }
+                    if (_still) {
+                        _atHome ??= svc.AskAtHomeAsync(ct);
+                    }
+                }
+                if (_atHome is { IsCompleted: true } asked) {
+                    _atHome = null;
+                    if (asked.Result == false && _still) {
+                        return true;
+                    }
+                    if (asked.Result == true) {
+                        IsHome();
                     }
                 }
                 if (_read is null && svc.Clock.GetElapsedTime(_readBegan) >= HomeReadEvery) {
                     _readBegan = svc.Clock.GetTimestamp();
                     _read = svc.ReadOnTheWayHomeAsync(ct);
                 }
-                return stalled;
+                return false;
+            }
+
+            private void IsHome() {
+                _watch.Reset();
+                _still = false;
+            }
+        }
+
+        /// <summary>Whether the mount is at Home, asked of the driver now; null when it gave no answer within
+        /// <see cref="TurnReadTimeout"/>.</summary>
+        [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+            Justification = "No answer proves nothing: the watch asks again.")]
+        private async Task<bool?> AskAtHomeAsync(CancellationToken ct) {
+            try {
+                return await _motionControl.ReadAtHomeNowAsync(ct).WaitAsync(TurnReadTimeout, ct).ConfigureAwait(false);
+            } catch (Exception) {
+                return null;
             }
         }
 

@@ -10447,7 +10447,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get polarAlignErrorMountNotAnswering =>
-      'The mount did not answer an earlier command, so Ara did not turn it. Check the mount and its connection, then start again.';
+      'The mount did not answer an earlier command, so Ara did not move it. Check the mount and its connection, then start again.';
 
   @override
   String get refusalPolarAlignMountBusy =>
@@ -11205,6 +11205,10 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get polarAlignErrorTurnOffAxis =>
       'The scope did not turn on the mount\'s RA axis alone, so Ara stopped. Check the Dec clutch and that the camera sits tight. Then start again.';
+
+  @override
+  String get polarAlignErrorNoTurnLeft =>
+      'A turn ran too far, and one more that is long enough to measure would lift the counterweight above level, so Ara stopped. Bring the mount back to its Home position, then start again. If it happens again, check the mount\'s connection.';
 
   @override
   String get polarAlignErrorCameraLost =>
@@ -25243,7 +25247,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get polarAlignErrorMountNotAnswering =>
-      'A montagem não respondeu a um comando anterior, e o Ara não a girou. Verifique a montagem e a conexão e comece de novo.';
+      'A montagem não respondeu a um comando anterior, e o Ara não a moveu. Verifique a montagem e a conexão e comece de novo.';
 
   @override
   String get refusalPolarAlignMountBusy =>
@@ -26011,6 +26015,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get polarAlignErrorTurnOffAxis =>
       'O telescópio não girou só no eixo RA da montagem, então o Ara parou. Verifique a embreagem de Dec e se a câmera está firme. Depois comece de novo.';
+
+  @override
+  String get polarAlignErrorNoTurnLeft =>
+      'Um giro foi longe demais, e mais um giro longo o bastante para medir levantaria o contrapeso acima do nível, então o Ara parou. Leve a montagem de volta à posição Home e comece de novo. Se acontecer outra vez, verifique a conexão da montagem.';
 
   @override
   String get polarAlignErrorCameraLost =>

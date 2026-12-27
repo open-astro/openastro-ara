@@ -1349,6 +1349,19 @@ namespace OpenAstroAra.Test {
             Assert.That(await svc.ReadTrackingNowAsync(CancellationToken.None).WaitAsync(Limit), Is.EqualTo(((bool?)false, (bool?)null)), "a failed read is unknown");
         }
 
+        [Test]
+        public async Task ReadAtHomeNow_asks_the_driver_and_not_the_cache() {
+            using var device = new FakeTelescopeDevice();
+            var (svc, _) = await ConnectedAsync(device, refreshMs: 60_000);
+            using var __ = svc;
+            device.ReportsAtHome = true;
+
+            Assert.That(svc.GetInfo().AtHome, Is.False, "the cache");
+            Assert.That(await svc.ReadAtHomeNowAsync(CancellationToken.None).WaitAsync(Limit), Is.True);
+            device.AtHomeReadFails = true;
+            Assert.That(await svc.ReadAtHomeNowAsync(CancellationToken.None).WaitAsync(Limit), Is.Null, "a failed read is unknown");
+        }
+
         // A driver with no DeviceState is asked for each property by itself. On a slow link four answers one after the other
         // would take longer than Polar Align gives one reading, so they are asked for together.
         [Test]

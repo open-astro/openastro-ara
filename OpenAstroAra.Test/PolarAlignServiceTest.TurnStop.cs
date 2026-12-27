@@ -389,7 +389,12 @@ namespace OpenAstroAra.Test {
             var moves = mount.Motions.Count;
             stuck.TrySetResult();
 
-            Assert.That(error.GetProperty("reason").GetString(), Is.EqualTo(atDone ? PolarAlignService.HomeFailed : "slew_failed"));
+            Assert.That(error.GetProperty("reason").GetString(), Is.EqualTo("slew_failed"));
+            if (atDone) {
+                // Find Home never went out: that the mount refused it would not be true.
+                Assert.That(error.GetProperty("message").GetString(), Does.StartWith(PolarAlignService.MountNotAnsweringMessage));
+                Assert.That(error.GetProperty("cause").GetString(), Is.EqualTo("mount_not_answering"), "the app words the end from it");
+            }
             Assert.That(moves, Is.EqualTo(atDone ? 2 : 1), "nothing moved after the turn whose stop hung. " + mount.Describe());
         }
 

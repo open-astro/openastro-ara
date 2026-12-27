@@ -4,4 +4,4 @@
 
 ### Changed
 
-- **The check after Polar Align's Done takes a fourth point**: a mount that does not turn cleanly now shows, in a larger ± and in a line beside the result; the check takes up to 20 s longer, and keeps three points where there is no time or safe room for a fourth.
+- **The check after Polar Align's Done takes a fourth point**: a mount that does not turn cleanly now shows, in a larger ± and in a line beside the result; the check takes up to about 20 s longer (more when the mount answers slowly), and keeps three points where there is no time or safe room for a fourth.

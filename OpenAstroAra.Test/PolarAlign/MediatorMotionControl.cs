@@ -49,6 +49,8 @@ namespace OpenAstroAra.Test.PolarAlign {
         public Task<(bool? Tracking, bool? Slewing)> ReadTrackingNowAsync(CancellationToken ct) =>
             Task.FromResult<(bool?, bool?)>((null, null));
 
+        public Task<bool?> ReadAtHomeNowAsync(CancellationToken ct) => Task.FromResult<bool?>(null);
+
         public Task<MountReading?> ReadNowAsync(CancellationToken ct) {
             var pos = mount.GetCurrentPosition();
             if (pos is null) {

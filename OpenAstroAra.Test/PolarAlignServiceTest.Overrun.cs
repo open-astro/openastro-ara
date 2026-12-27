@@ -14,6 +14,7 @@
 
 using NUnit.Framework;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
 using OpenAstroAra.Test.PolarAlign;
 using System;
@@ -26,7 +27,8 @@ namespace OpenAstroAra.Test {
     /// <summary>
     /// #2067 — a turn that ran long because its stop came late, on a start from here: the photo after it says by how much, and
     /// the turns after it are shortened, so that a sweep ends where it was planned to end and no turn starts that would end
-    /// past a limit. At 3°/s a stop that is lost once adds about 6°, one that is lost twice about 12°.
+    /// past a limit. At 3°/s a stop that is lost once adds about 6°, one that is lost twice about 12°. From Home the turns keep
+    /// their size while they fit under level.
     /// </summary>
     public partial class PolarAlignServiceTest {
 
@@ -256,20 +258,191 @@ namespace OpenAstroAra.Test {
             Assert.That(mount.MaxTruePhiDeg, Is.LessThan(90.0), mount.Describe());
         }
 
+        // ── from Home ────────────────────────────────────────────────────────────────────────
+
+        /// <summary>A mount at Home, or one that stands there and cannot find it by itself, whose turns run over by
+        /// <paramref name="late"/>, with a camera whose photos tell how far each turned.</summary>
+        private static (PolarAlignService Svc, FakeGemMount Mount, WsRecorder Ws) LateFromHome(double[] late, bool findsHome = true, double? spreadDeg = null) {
+            var mount = GemAtHome();
+            mount.CanFindHome = findsHome;
+            var ws = new WsRecorder();
+            var camera = LateStops(mount, late);
+            camera.ConeDeg = 0.5;
+            var store = NewStore();
+            store.PutPolarAlignSettings(store.GetPolarAlignSettings() with { TurnSpreadDeg = spreadDeg ?? 60.0 });
+            return (NewJudgedService(mount, ws, camera, store), mount, ws);
+        }
+
+        private static double[] Turns(FakeGemMount mount) => RaTurns(mount).Select(t => t.TrueDeltaHaDeg).ToArray();
+
         [Test]
         public async Task From_Home_the_default_turns_keep_their_size_and_two_that_run_long_stay_under_level() {
-            var mount = GemAtHome();
-            var ws = new WsRecorder();
-            var camera = LateStops(mount, 12.0, 12.0, 12.0, 12.0);
-            camera.ConeDeg = 0.5;
-            using var svc = NewJudgedService(mount, ws, camera, NewStore());
+            var (svc, mount, ws) = LateFromHome([12.0, 12.0, 12.0, 12.0, 12.0]);
+            using var _ = svc;
 
             Assert.That(await RunToAdjustingOrFailedAsync(svc, PolarAlignStartModes.Home).ConfigureAwait(false), Is.EqualTo("adjusting"), ErrorMessage(ws) + " " + mount.Describe());
 
-            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg).ToArray(), Has.Length.EqualTo(2).And.All.EqualTo(-42.0).Within(0.5), "30° told, 12° over, twice. " + mount.Describe());
+            Assert.That(Turns(mount), Has.Length.EqualTo(2).And.All.EqualTo(-42.0).Within(0.5), "30° told, 12° over, twice. " + mount.Describe());
             var status = await DoneAsync(svc, ws).ConfigureAwait(false);
             Assert.That(status.State, Is.EqualTo("checked"), ErrorMessage(ws) + " " + mount.Describe());
-            Assert.That(mount.MaxTruePhiDeg, Is.LessThan(90.0), "the measurement's two, then two of the check's. " + mount.Describe());
+            Assert.That(Turns(mount), Is.EqualTo(new[] { -42.0, -42.0, -32.0, -32.0, -24.0 }).Within(0.5), "the check's third is told what is left, less one more overrun. " + mount.Describe());
+            Assert.That(mount.MaxTruePhiDeg, Is.LessThan(90.0), mount.Describe());
+        }
+
+        // How far every turn runs over, which way the motor goes for a positive rate, and the points of the check. The first two
+        // are the review's lost stops at 3°/s. A check that has three points when there is no room for a fourth ends with them.
+        [TestCase(30.9, 1.0, false, "not_safe_here", 1)]
+        [TestCase(27.9, 1.0, false, "not_safe_here", 1)]
+        [TestCase(30.9, -1.0, false, "not_safe_here", 1)]
+        [TestCase(20.0, 1.0, false, "checked", 4)]
+        [TestCase(20.0, 1.0, true, "checked", 4)]
+        [TestCase(20.0, -1.0, true, "checked", 4)]
+        [TestCase(12.0, -1.0, false, "checked", 5)]
+        [TestCase(12.0, 1.0, true, "checked", 4)]
+        public async Task From_Home_no_turn_that_runs_as_long_as_the_ones_before_it_lifts_the_counterweight_over_level(
+                double lateDeg, double motorSign, bool threePoints, string end, int turns) {
+            var (svc, mount, ws) = LateFromHome([lateDeg, lateDeg, lateDeg, lateDeg, lateDeg]);
+            using var _ = svc;
+            mount.RaMotorSign = motorSign;
+            if (threePoints) {
+                svc.FourthPointBudget = TimeSpan.Zero;
+            }
+
+            var state = await RunToAdjustingOrFailedAsync(svc, PolarAlignStartModes.Home).ConfigureAwait(false);
+            if (state == "adjusting") {
+                state = (await DoneAsync(svc, ws).ConfigureAwait(false)).State;
+            }
+
+            Assert.That(state == "failed" ? ErrorReason(ws) : state, Is.EqualTo(end), ErrorMessage(ws) + " " + mount.Describe());
+            Assert.That(RaTurns(mount), Has.Length.EqualTo(turns), mount.Describe());
+            Assert.That(mount.MaxTruePhiDeg, Is.LessThan(90.0), mount.Describe());
+            if (state == "failed") {
+                Assert.That(ErrorMessage(ws), Does.StartWith("A turn ran too far").And.Contain("lift the counterweight above level").And.Contain("back to its Home position, then start again"));
+                var error = ws.Events.Last(e => e.Type == WsEventCatalog.PolarAlignError).Payload;
+                Assert.That(error.GetProperty("cause").GetString(), Is.EqualTo("no_turn_left_from_home"), "the app words the end from it");
+                mount.AssertEndedStopped(tracking: false);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task From_Home_a_run_whose_stops_all_come_a_few_degrees_late_turns_as_told(bool threePoints) {
+            var (svc, mount, ws) = LateFromHome([6.0, 6.0, 6.0, 6.0, 6.0]);
+            using var _ = svc;
+            if (threePoints) {
+                svc.FourthPointBudget = TimeSpan.Zero;
+            }
+
+            Assert.That(await RunToAdjustingOrFailedAsync(svc, PolarAlignStartModes.Home).ConfigureAwait(false), Is.EqualTo("adjusting"), ErrorMessage(ws) + " " + mount.Describe());
+            Assert.That((await DoneAsync(svc, ws).ConfigureAwait(false)).State, Is.EqualTo("checked"), ErrorMessage(ws) + " " + mount.Describe());
+
+            Assert.That(Turns(mount), Is.EqualTo(threePoints ? new[] { -36.0, -36.0, -36.0, -36.0 } : new[] { -36.0, -36.0, -26.0, -26.0, -26.0 }).Within(0.5), mount.Describe());
+        }
+
+        // Two long turns leave no room for a third; at Home the counterweight is down again.
+        [Test]
+        public async Task From_Home_each_measurement_counts_its_turns_from_Home() {
+            var (svc, mount, ws) = LateFromHome([12.0, 12.0]);
+            using var _ = svc;
+            Assert.That(await RunToAdjustingOrFailedAsync(svc, PolarAlignStartModes.Home).ConfigureAwait(false), Is.EqualTo("adjusting"), ErrorMessage(ws) + " " + mount.Describe());
+
+            await MeasureAgainToAdjustingAsync(svc, ws, mount).ConfigureAwait(false);
+
+            Assert.That(ErrorReason(ws), Is.Null, ErrorMessage(ws));
+            Assert.That(Turns(mount), Is.EqualTo(new[] { -42.0, -42.0, -30.0, -30.0 }).Within(0.5), mount.Describe());
+            Assert.That((await DoneAsync(svc, ws).ConfigureAwait(false)).State, Is.EqualTo("checked"), ErrorMessage(ws) + " " + mount.Describe());
+            Assert.That(Turns(mount).Skip(4), Is.EqualTo(new[] { -20.0, -20.0, -20.0 }).Within(0.5), mount.Describe());
+        }
+
+        [Test]
+        public async Task From_Home_a_repeat_test_counts_each_measurement_from_Home() {
+            var (svc, mount, ws) = LateFromHome([12.0, 12.0, 12.0, 12.0, 12.0, 12.0]);
+            using var _ = svc;
+
+            await svc.StartPrecisionFromAsync(3, PolarAlignStartModes.Home, null, CancellationToken.None).ConfigureAwait(false);
+            var status = await PollStateAsync(svc, 0, "checked", "failed").ConfigureAwait(false);
+
+            Assert.That((status.State, status.Precision?.Done), Is.EqualTo(("checked", (int?)3)), ErrorMessage(ws) + " " + mount.Describe());
+            Assert.That(Turns(mount), Has.Length.EqualTo(6).And.All.EqualTo(-42.0).Within(0.5), mount.Describe());
+            Assert.That(mount.MaxTruePhiDeg, Is.LessThan(90.0), mount.Describe());
+        }
+
+        // Two turns out that each ran 12° over and two turns back as told: the next measurement starts 24° up.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task On_a_mount_that_cannot_find_Home_the_turns_of_all_its_measurements_count(bool repeatTest) {
+            var (svc, mount, ws) = LateFromHome([12.0, 12.0, 0.0, 0.0, 12.0, 12.0], findsHome: false);
+            using var _ = svc;
+
+            if (repeatTest) {
+                await svc.StartPrecisionFromAsync(3, PolarAlignStartModes.Home, null, CancellationToken.None).ConfigureAwait(false);
+                var status = await PollStateAsync(svc, 0, "checked", "failed").ConfigureAwait(false);
+                Assert.That((status.State, status.Precision?.Done), Is.EqualTo(("checked", (int?)3)), ErrorMessage(ws) + " " + mount.Describe());
+            } else {
+                Assert.That(await RunToAdjustingOrFailedAsync(svc, PolarAlignStartModes.Home).ConfigureAwait(false), Is.EqualTo("adjusting"), ErrorMessage(ws) + " " + mount.Describe());
+                await MeasureAgainToAdjustingAsync(svc, ws, mount).ConfigureAwait(false);
+            }
+
+            Assert.That(Turns(mount).Take(5), Is.EqualTo(new[] { -42.0, -42.0, 30.0, 30.0, -42.0 }).Within(0.5), mount.Describe());
+            Assert.That(Turns(mount)[5], Is.InRange(-23.0, -20.0), "the room that is left, and 12° over. " + mount.Describe());
+            Assert.That(mount.MaxTruePhiDeg, Is.LessThan(90.0), mount.Describe());
+        }
+
+        // The first turn back runs on over the start, 58° too far: the second would go over level on the other side.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task On_a_mount_that_cannot_find_Home_a_way_back_that_ran_far_past_the_start_turns_no_further(bool repeatTest) {
+            var (svc, mount, ws) = LateFromHome(repeatTest ? [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 58.0, 58.0] : [0.0, 0.0, 58.0, 58.0], findsHome: false);
+            using var _ = svc;
+
+            if (repeatTest) {
+                await svc.StartPrecisionFromAsync(3, PolarAlignStartModes.Home, null, CancellationToken.None).ConfigureAwait(false);
+                var status = await PollStateAsync(svc, 0, "checked", "failed").ConfigureAwait(false);
+                Assert.That((status.State, status.Precision?.Done), Is.EqualTo(("checked", (int?)3)), "its result stands. " + ErrorMessage(ws) + " " + mount.Describe());
+            } else {
+                Assert.That(await RunToAdjustingOrFailedAsync(svc, PolarAlignStartModes.Home).ConfigureAwait(false), Is.EqualTo("adjusting"), ErrorMessage(ws) + " " + mount.Describe());
+                await svc.MeasureAgainAsync(null, CancellationToken.None).ConfigureAwait(false);
+                await WaitForEventAsync(ws, WsEventCatalog.PolarAlignError).ConfigureAwait(false);
+                Assert.That(ErrorReason(ws), Is.EqualTo(PolarAlignService.NotSafeHere), mount.Describe());
+            }
+
+            Assert.That(Turns(mount), Has.Length.EqualTo(repeatTest ? 7 : 3), mount.Describe());
+            Assert.That(mount.MaxTruePhiDeg, Is.LessThan(90.0), mount.Describe());
+        }
+
+        [Test]
+        public async Task A_mount_without_a_counterweight_turns_as_told_from_Home_however_long_its_turns_ran() {
+            var (svc, mount, ws) = LateFromHome([20.0, 20.0, 20.0, 20.0, 20.0]);
+            using var _ = svc;
+            mount.MountAlignmentMode = ASCOM.Common.DeviceInterfaces.AlignmentMode.Polar;
+
+            Assert.That(await RunToAdjustingOrFailedAsync(svc, PolarAlignStartModes.Home).ConfigureAwait(false), Is.EqualTo("adjusting"), ErrorMessage(ws) + " " + mount.Describe());
+            Assert.That((await DoneAsync(svc, ws).ConfigureAwait(false)).State, Is.EqualTo("checked"), ErrorMessage(ws) + " " + mount.Describe());
+
+            Assert.That(Turns(mount), Is.EqualTo(new[] { -50.0, -50.0, -40.0, -40.0, -40.0 }).Within(0.5), mount.Describe());
+        }
+
+        // The widest a user may set, and one whose photos may take so long that the start cuts it to the narrowest there is.
+        [TestCase(true, 90.0, null)]
+        [TestCase(false, 90.0, null)]
+        [TestCase(false, 90.0, 1000.0)]
+        public async Task From_Home_the_widest_plan_a_start_takes_is_turned_as_told(bool findsHome, double spreadDeg, double? exposureSeconds) {
+            var mount = GemAtHome();
+            mount.CanFindHome = findsHome;
+            var ws = new WsRecorder();
+            var store = NewStore();
+            store.PutPolarAlignSettings(store.GetPolarAlignSettings() with { TurnSpreadDeg = spreadDeg, ExposureSeconds = exposureSeconds ?? store.GetPolarAlignSettings().ExposureSeconds });
+            using var svc = NewJudgedService(mount, ws, new GemCamera(mount) { ConeDeg = 0.5 }, store);
+
+            Assert.That(await RunToAdjustingOrFailedAsync(svc, PolarAlignStartModes.Home).ConfigureAwait(false), Is.EqualTo("adjusting"), ErrorMessage(ws) + " " + mount.Describe());
+            var spread = (await svc.GetStatusAsync(CancellationToken.None).ConfigureAwait(false)).TurnSpreadDeg!.Value;
+            Assert.That(spread, exposureSeconds is null ? Is.InRange(80.0, 89.0) : Is.EqualTo(20.0), "what the start took");
+            Assert.That(Turns(mount), Has.Length.EqualTo(2).And.All.EqualTo(-spread / 2.0).Within(0.1), mount.Describe());
+
+            var status = await DoneAsync(svc, ws).ConfigureAwait(false);
+
+            Assert.That((status.State, status.CheckSolvesDone), Is.EqualTo(("checked", status.CheckSolvesTotal)), ErrorMessage(ws) + " " + mount.Describe());
+            Assert.That(Turns(mount).Skip(2).Sum(), Is.EqualTo(findsHome ? -spread : spread).Within(0.2), mount.Describe());
         }
     }
 }

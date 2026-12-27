@@ -262,7 +262,7 @@ namespace OpenAstroAra.Server.Services {
             "the mount did not answer when Ara started its motor, so Ara sent it a stop and ended polar alignment. Check the mount and its connection, send it Home, then start again";
 
         internal const string MountNotAnsweringMessage =
-            "the mount did not answer an earlier command, so Ara did not turn it. Check the mount and its connection, then start again";
+            "the mount did not answer an earlier command, so Ara did not move it. Check the mount and its connection, then start again";
 
         /// <summary>The next wait of a turn with <paramref name="left"/> to run: to its end or to the next lease renewal,
         /// whichever comes first, in whole milliseconds rounded up (a timer waits whole milliseconds: a wait rounded down
