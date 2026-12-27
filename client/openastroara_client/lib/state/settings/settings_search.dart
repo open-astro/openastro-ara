@@ -1,5 +1,6 @@
 import 'dart:ui' show Locale;
 
+import '../../help/help_words.dart';
 import '../../help/registry.dart';
 import '../../l10n/l10n.dart';
 import '../../settings/registry.dart';
@@ -577,11 +578,12 @@ List<SettingsSearchEntry> buildSearchIndex({
   // 3. §68.4 — index help entries as informational hits. The body doubles as
   // the description so a phrase from the help text itself still matches (the
   // lowest-score tier, same as setting descriptions).
-  for (final h in helpRegistry.values) {
+  for (final help in helpRegistry.values) {
+    final h = help.inLanguage(words);
     entries.add(SettingsSearchEntry(
       helpKey: h.key,
       label: h.title,
-      groupLabel: 'Help',
+      groupLabel: words.helpGroup,
       keywords: h.keywords,
       description: h.body,
     ));
