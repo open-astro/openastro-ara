@@ -819,7 +819,13 @@ namespace OpenAstroAra.Test {
             await svc.MoveAxisAsync(0, 0, null, CancellationToken.None);
             // The read-back runs on after the command's answer.
             string? line = null;
+            var sentAgain = TimeSpan.Zero;
             for (var watch = Stopwatch.StartNew(); line is null && watch.Elapsed < TimeSpan.FromSeconds(10); await Task.Delay(20)) {
+                if (watch.Elapsed - sentAgain > TimeSpan.FromSeconds(2)) {
+                    // A status poll was running: it took this command's read-back along, so the command had none of its own to time.
+                    sentAgain = watch.Elapsed;
+                    await svc.MoveAxisAsync(0, 0, null, CancellationToken.None);
+                }
                 // Not the line of the first command, whose own read-back the slow answer held up.
                 line = log.Messages.LastOrDefault(m => m.Contains("MoveAxis on axis 0 at 0°/s was slow", StringComparison.Ordinal)
                     && (!driverHangs || !m.Contains("took it in 0.0", StringComparison.Ordinal)));
