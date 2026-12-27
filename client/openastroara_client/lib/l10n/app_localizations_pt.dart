@@ -27881,15 +27881,15 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get darksMsgCoverNotClosed =>
-      'A tampa não fechou. Feche-a, ou tampe a luneta de guiagem, e tente de novo.';
+      'A tampa não fechou. Feche-a, ou tampe a luneta guia, e tente de novo.';
 
   @override
   String get darksMsgStars =>
-      'A câmera de guiagem vê estrelas. Tampe bem a luneta de guiagem e tente de novo.';
+      'A câmera de guiagem vê estrelas. Tampe bem a luneta guia e tente de novo.';
 
   @override
   String get darksMsgLight =>
-      'A câmera de guiagem vê luz. Tampe bem a luneta de guiagem e tente de novo.';
+      'A câmera de guiagem vê luz. Tampe bem a luneta guia e tente de novo.';
 
   @override
   String get darksMsgNoCopy =>
