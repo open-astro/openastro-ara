@@ -63,6 +63,11 @@ internal static class PolarAlignTurnJudge {
     /// to a short turn as to a long one.</summary>
     internal const double MinOverrunDeg = 20.0;
 
+    /// <summary>The largest turn the photos may show for a told one (both without a sign): the final fit takes what the judge
+    /// of the single turns took.</summary>
+    internal static double MostTurnDeg(double toldDeg) =>
+        Math.Max(PolarAlignService.MaxSolvedTurnRatio * toldDeg, toldDeg + MinOverrunDeg);
+
     /// <param name="before">The photo before the turn.</param>
     /// <param name="beforeAt">When the camera stood there, the mount still.</param>
     /// <param name="after">The photo after it.</param>
@@ -106,7 +111,7 @@ internal static class PolarAlignTurnJudge {
         if (Math.Abs(motorDeg) < least) {
             return PolarAlignTurnVerdict.TooLittle;
         }
-        if (Math.Abs(motorDeg) > Math.Max(PolarAlignService.MaxSolvedTurnRatio * told, told + MinOverrunDeg)) {
+        if (Math.Abs(motorDeg) > MostTurnDeg(told)) {
             return PolarAlignTurnVerdict.TooFar;
         }
         return Math.Sign(motorDeg) == Math.Sign(toldDeg) ? PolarAlignTurnVerdict.AsTold : PolarAlignTurnVerdict.WrongWay;

@@ -145,14 +145,17 @@ namespace OpenAstroAra.Test {
             await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
         }
 
-        // The spread, and the points of the check: every turn of the run runs 6° over, as on a slow link.
-        [TestCase(60.0, false)]
-        [TestCase(60.0, true)]
-        [TestCase(20.0, false)]
-        [TestCase(20.0, true)]
-        public async Task An_ordinary_run_whose_stops_all_come_late_still_measures_and_checks_well(double spreadDeg, bool threePoints) {
+        // The spread, the points of the check, and how far every turn of the run runs over, as on a slow link. 20° is the
+        // smallest spread: a turn cut to half of its 10° and 12° over is more than three times what it was told.
+        [TestCase(60.0, false, 6.0)]
+        [TestCase(60.0, true, 6.0)]
+        [TestCase(20.0, false, 6.0)]
+        [TestCase(20.0, true, 6.0)]
+        [TestCase(20.0, false, 12.0)]
+        [TestCase(20.0, true, 12.0)]
+        public async Task An_ordinary_run_whose_stops_all_come_late_still_measures_and_checks_well(double spreadDeg, bool threePoints, double lateDeg) {
             var onTime = await CheckedRunAsync(spreadDeg, threePoints).ConfigureAwait(false);
-            var late = await CheckedRunAsync(spreadDeg, threePoints, 6.0, 6.0, 6.0, 6.0, 6.0).ConfigureAwait(false);
+            var late = await CheckedRunAsync(spreadDeg, threePoints, lateDeg, lateDeg, lateDeg, lateDeg, lateDeg).ConfigureAwait(false);
 
             Assert.That(late.Measured, Is.EqualTo(onTime.Measured).Within(1.0));
             Assert.That(late.Check.AltitudeErrorArcmin, Is.EqualTo(onTime.Check.AltitudeErrorArcmin).Within(1.0));

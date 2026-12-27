@@ -44,7 +44,8 @@ namespace OpenAstroAra.Server.Services {
         /// mount barely turned (a slipping clutch, a stalled motor).</summary>
         internal const double MinSolvedTurnRatio = 0.3;
 
-        /// <summary>The fit is refused when a solved turn is larger than this many times the turn the motor was told. A
+        /// <summary>The fit is refused when a solved turn is larger than this many times the turn the motor was told, and
+        /// <see cref="PolarAlignTurnJudge.MinOverrunDeg"/> over it at least (<see cref="PolarAlignTurnJudge.MostTurnDeg"/>). A
         /// timed turn overruns when its stop command stalls on a slow link (4 s at 2°/s adds 8° to a 10° turn), and three
         /// distinct points still fit the axis: only a turn far outside what a late stop explains is refused.</summary>
         internal const double MaxSolvedTurnRatio = 3.0;
@@ -276,7 +277,8 @@ namespace OpenAstroAra.Server.Services {
             await NoteCheckSolveAsync(gen, 1).ConfigureAwait(false);
 
             var solved = new List<(PolarAlignSolveOutcome S, DateTimeOffset At)> { (s1, t1) };
-            // From here the way back goes from where the way out really ended to where it began.
+            // From here the way back goes from where the way out really ended to where it began. A motor that turns less than
+            // it is told ends short of that, as it did on the way out.
             var plannedDeg = 2.0 * SignedTurnDeg(settings, site);
             var endDeg = turnDeg * plannedDeg > 0.0 ? plannedDeg : 0.0;
             var planned = (IsFromHere(settings) ? endDeg - _turnedDeg : 2.0 * turnDeg) / (points - 1);
@@ -386,7 +388,7 @@ namespace OpenAstroAra.Server.Services {
         /// alt/az for the same reason). The solves are the truth about what the mount did; the turns the motor was told
         /// only cross-check them. The fit is refused (<c>axis_fit_failed</c>) when two of the three points are closer than
         /// <see cref="MinPointSeparationArcsec"/> on the sky (the frames show the same field), or when a solved turn is
-        /// under <see cref="MinSolvedTurnRatio"/> or over <see cref="MaxSolvedTurnRatio"/> times the told one.</summary>
+        /// under <see cref="MinSolvedTurnRatio"/> times the told one or over <see cref="PolarAlignTurnJudge.MostTurnDeg"/>.</summary>
         /// <param name="toldTurn1Deg">The turn the RA motor was told between the first two points (degrees). Only its
         /// size is compared: which way a positive motor rate turns is the driver's own convention, and from Home either
         /// way is safe, so a mount that turns the other way still fits.</param>
@@ -449,7 +451,7 @@ namespace OpenAstroAra.Server.Services {
             var solved = toldTurnsDeg.Select((_, i) => MotorTurnDeg(PolarAlignGeometry.TurnAboutAxisDeg(
                 axis.RaDeg, axis.DecDeg, at[i].RaDeg, at[i].DecDeg, at[i + 1].RaDeg, at[i + 1].DecDeg), points[i].At, points[i + 1].At)).ToArray();
             static bool AsTold(double solvedDeg, double toldDeg) =>
-                Math.Abs(solvedDeg) >= MinSolvedTurnRatio * Math.Abs(toldDeg) && Math.Abs(solvedDeg) <= MaxSolvedTurnRatio * Math.Abs(toldDeg);
+                Math.Abs(solvedDeg) >= MinSolvedTurnRatio * Math.Abs(toldDeg) && Math.Abs(solvedDeg) <= PolarAlignTurnJudge.MostTurnDeg(Math.Abs(toldDeg));
             var mismatch = solved.Zip(toldTurnsDeg, (s, told) => Math.Abs(Math.Abs(s) - Math.Abs(told))).Max();
             if (!solved.Zip(toldTurnsDeg, AsTold).All(ok => ok)) {
                 static string Turns(IEnumerable<double> turns) =>
