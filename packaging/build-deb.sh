@@ -82,7 +82,11 @@ if [ -f "$SEED_MANIFEST" ]; then
       continue
     fi
     echo "seed: $pkg_id <- $fname"
-    curl -fsSL --retry 3 -o "$dest/$fname" "$url"
+    # A short outage must not end the build: eight more tries with a pause that
+    # doubles from 1 s, none after 5 minutes. A transfer that stands still for
+    # 60 s counts as failed.
+    curl -fsSL --connect-timeout 20 --speed-limit 1 --speed-time 60 \
+      --retry 8 --retry-all-errors --retry-max-time 300 -o "$dest/$fname" "$url"
     actual="$(sha256sum "$dest/$fname" | cut -d' ' -f1)"
     if [ "$actual" != "$sha" ]; then
       echo "error: seed $pkg_id sha256 mismatch (expected $sha, got $actual)" >&2

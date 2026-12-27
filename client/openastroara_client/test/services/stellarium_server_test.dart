@@ -1173,6 +1173,18 @@ void main() {
           .readAsStringSync();
       expect(runner, contains('"araViewCaps.enable()"'));
       expect(runner, contains('g_heavy_compositing'));
+      // #1204 — ARA_SKY_LIMITS=0, and no other value, leaves them off; that and
+      // the frame times are how to compare on a card, as RUNNING.md tells.
+      String flat(String text) => text.replaceAll(RegExp(r'\s+'), ' ');
+      final code = flat(runner).replaceAll('" "', '');
+      final doc = flat(File('../../docs/RUNNING.md').readAsStringSync());
+      const said = 'planetarium_overlay: ARA_SKY_LIMITS=0, the sky draws at full detail';
+      expect(code, contains('return g_strcmp0(g_getenv("ARA_SKY_LIMITS"), "0") == 0;'));
+      expect(code, contains('if (sky_limits_off()) { g_message("$said"); } '
+          'else { run_js(view, "araViewCaps.enable()"); }'));
+      expect(doc, contains('`$said`'));
+      expect(code, contains('sky %.1f frames/s, paint %.1f ms average, %.1f ms longest"'));
+      expect(doc, contains('sky 29.8 frames/s, paint 3.1 ms average, 5.0 ms longest`'));
     });
 
     test('view-motion detection uses a threshold, not exact equality', () {

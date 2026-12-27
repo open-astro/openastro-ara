@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../l10n/l10n.dart';
+import '../../../state/alarm/alarm_sound_state.dart';
 import '../../../state/alarm/safety_alarm_state.dart';
 import '../../../state/settings/notifications_settings_state.dart';
 import '../../../state/settings/panel_save_registry.dart';
 import '../../../state/settings/storage_settings_state.dart';
+import '../../../widgets/alarm_sound_text.dart';
 import '../../../widgets/settings/editable_field.dart';
 import '../../../widgets/notifications/notification_center.dart';
 import '../../../widgets/settings/section_panel.dart';
@@ -26,6 +31,13 @@ class _SessionNotificationsPanelState
     extends ConsumerState<SessionNotificationsPanel>
     with PanelSaveRegistration, SectionPanel {
   String? _lastError;
+
+  @override
+  void initState() {
+    super.initState();
+    // Here a person sets the alarm up, long before it has to ring.
+    unawaited(ref.read(alarmSoundProblemProvider.notifier).check());
+  }
 
   @override
   List<PanelSection> get sections => [notificationsSettingsProvider];
@@ -97,6 +109,13 @@ class _SessionNotificationsPanelState
                       if (v != null) an.setTone(v);
                     },
                   ),
+                  if (ref.watch(alarmSoundProblemProvider) case final silent?)
+                    Text(
+                      alarmSoundText(context.l10n, silent),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
                 ],
               );
             },

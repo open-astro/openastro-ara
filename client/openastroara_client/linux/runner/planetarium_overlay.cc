@@ -19,9 +19,18 @@
 namespace {
 
 // Set when every planetarium frame still goes through a CPU copy in this
-// process (the shm renderer, or NVIDIA where GTK3 copies the DMABUF frame on
-// the UI thread); the page then caps its backing resolution on large views.
+// process (the shm renderer), and on NVIDIA; the page then caps its backing
+// resolution on large views. NVIDIA's copy was GTK3 reading Flutter's frame
+// back; that ended when the sky got a surface of its own, so the cap may no
+// longer be needed there. Not measured on a card yet (#1204): sky_limits_off()
+// is how to compare.
 bool g_heavy_compositing = false;
+
+// ARA_SKY_LIMITS=0 draws the sky at full detail and rate where
+// g_heavy_compositing would limit it (docs/RUNNING.md, "sky on an NVIDIA card").
+bool sky_limits_off() {
+  return g_strcmp0(g_getenv("ARA_SKY_LIMITS"), "0") == 0;
+}
 
 // The sky's container: a GtkBin whose GdkWindow is a Wayland subsurface of the
 // app window. Since Flutter 3.50 FlView presents on a subsurface of its own,
@@ -112,7 +121,8 @@ struct OverlayState {
 };
 
 // ARA_OVERLAY_DEBUG=1 logs every bounds/visibility call and the webview's
-// actual allocation, for chasing geometry bugs on a real compositor.
+// actual allocation, for chasing geometry bugs on a real compositor, and once
+// a second how many sky frames GTK painted and how long they took.
 bool overlay_debug() {
   static const bool on = g_getenv("ARA_OVERLAY_DEBUG") != nullptr;
   return on;
@@ -126,6 +136,42 @@ void webview_allocated_cb(GtkWidget* widget, GdkRectangle* allocation,
     g_message("planetarium_overlay: allocated %d,%d %dx%d", allocation->x,
               allocation->y, allocation->width, allocation->height);
   }
+}
+
+// What GTK spends on the UI thread for the sky's frames. The sky's window has a
+// frame clock of its own, so Flutter's frames are not in these figures.
+struct SkyFrameTimes {
+  gint64 paint_started = 0;
+  gint64 second_started = 0;
+  gint64 total_us = 0;
+  gint64 longest_us = 0;
+  int frames = 0;
+};
+SkyFrameTimes g_sky_frames;
+
+void sky_before_paint_cb(GdkFrameClock* clock, gpointer user_data) {
+  (void)clock;
+  (void)user_data;
+  g_sky_frames.paint_started = g_get_monotonic_time();
+}
+
+void sky_after_paint_cb(GdkFrameClock* clock, gpointer user_data) {
+  (void)clock;
+  (void)user_data;
+  SkyFrameTimes& t = g_sky_frames;
+  const gint64 now = g_get_monotonic_time();
+  const gint64 took = now - t.paint_started;
+  if (t.frames == 0) t.second_started = t.paint_started;
+  t.frames++;
+  t.total_us += took;
+  t.longest_us = MAX(t.longest_us, took);
+  const gint64 span = now - t.second_started;
+  if (span < G_USEC_PER_SEC) return;
+  g_message("planetarium_overlay: sky %.1f frames/s, paint %.1f ms average, "
+            "%.1f ms longest",
+            t.frames * static_cast<double>(G_USEC_PER_SEC) / span,
+            t.total_us / 1000.0 / t.frames, t.longest_us / 1000.0);
+  t = SkyFrameTimes();
 }
 
 // Read a numeric arg that Dart may encode as float or int.
@@ -277,10 +323,15 @@ void load_changed_cb(WebKitWebView* view,
   if (event == WEBKIT_LOAD_FINISHED && state->night) {
     run_js(view, kNightOnJs);
   }
-  // Where every frame still costs a CPU copy (shm renderer, NVIDIA), let the
-  // page cap its backing resolution and interactive rate on very large views.
+  // Where a frame costs a CPU copy (see g_heavy_compositing), let the page cap
+  // its backing resolution and interactive rate on very large views.
   if (event == WEBKIT_LOAD_FINISHED && g_heavy_compositing) {
-    run_js(view, "araViewCaps.enable()");
+    if (sky_limits_off()) {
+      g_message("planetarium_overlay: ARA_SKY_LIMITS=0, the sky draws at full "
+                "detail");
+    } else {
+      run_js(view, "araViewCaps.enable()");
+    }
   }
 }
 
@@ -499,6 +550,8 @@ namespace {
 void webview_widget_destroyed_cb(GtkWidget* widget, gpointer user_data) {
   (void)widget;
   OverlayState* state = static_cast<OverlayState*>(user_data);
+  // The view inside is destroyed after this handler.
+  webkit_web_view_terminate_web_process(state->webview);
   state->webview_widget = nullptr;
   state->webview = nullptr;
 }
@@ -545,7 +598,9 @@ gboolean pinch_event_cb(GtkWidget* widget, GdkEvent* event, gpointer user_data) 
 // the NVIDIA failure above (or a cousin of it): record it so the next launch
 // starts on the shm renderer, tell the user plainly, and reload the page once
 // so the current session isn't left blank. The env var can't be flipped here
-// (threads exist now), so a second crash in the same session just logs.
+// (threads exist now), so a second crash in the same session just logs. Ara's
+// own end of the process at the close (planetarium_overlay_shutdown) comes here
+// as TERMINATED_BY_API and is no crash.
 void web_process_terminated_cb(WebKitWebView* view,
                                WebKitWebProcessTerminationReason reason,
                                gpointer user_data) {
@@ -596,9 +651,9 @@ void ensure_webview(OverlayState* state) {
   GtkWidget* sky_surface =
       GTK_WIDGET(g_object_new(ara_sky_surface_get_type(), nullptr));
   gtk_widget_set_can_focus(sky_surface, FALSE);
-  // The overlay owns the container: a normal window close destroys it before
-  // GApplication::shutdown runs, so drop our pointers then and
-  // planetarium_overlay_shutdown becomes a no-op instead of a use-after-free.
+  // The overlay owns the container. If GTK destroys the window before
+  // GApplication::shutdown runs, end the web process and drop our pointers
+  // then, so that planetarium_overlay_shutdown has nothing left to do.
   g_signal_connect(sky_surface, "destroy", G_CALLBACK(webview_widget_destroyed_cb),
                    state);
   gtk_container_add(GTK_CONTAINER(sky_surface), GTK_WIDGET(state->webview));
@@ -622,6 +677,14 @@ void ensure_webview(OverlayState* state) {
   // Relying on the async show→map→realize cycle didn't work: hiding the
   // child before it kept Planning hidden races the realize.
   gtk_widget_realize(sky_surface);
+  if (overlay_debug()) {
+    GdkFrameClock* clock =
+        gdk_window_get_frame_clock(gtk_widget_get_window(sky_surface));
+    g_signal_connect(clock, "before-paint", G_CALLBACK(sky_before_paint_cb),
+                     nullptr);
+    g_signal_connect(clock, "after-paint", G_CALLBACK(sky_after_paint_cb),
+                     nullptr);
+  }
   // #1200: never gdk_window_ensure_native() here. On GDK3's Wayland backend it
   // makes a parentless xdg_toplevel that never receives a buffer.
   g_message("planetarium_overlay: Wayland display, using a subsurface");
@@ -725,15 +788,19 @@ namespace {
 OverlayState* g_registered_state = nullptr;
 }  // namespace
 
-// Destroys the WebKit view so its web process is told to exit. Without this a
-// SIGTERM to the app orphans WebKitWebProcess, which then segfaults inside
-// NVIDIA's EGL during its own teardown (Kubuntu, 2026-10-05) and leaves a
-// coredump behind. Safe to call more than once.
+// Ends the sky's web process and destroys its view. Each way out comes here:
+// the window's close button (Flutter turns it into a quit), a quit, SIGTERM and
+// SIGINT. The process is killed first: when it exits by itself, orphaned or
+// told to by the view's end, NVIDIA's EGL segfaults in its teardown and the
+// desktop shows a crash report (Kubuntu, 2026-10-05 and 2026-12-27). The page
+// keeps nothing that this could lose: what it remembers, Dart has stored. Safe
+// to call more than once.
 void planetarium_overlay_shutdown() {
   OverlayState* state = g_registered_state;
   if (state == nullptr || state->webview_widget == nullptr) return;
+  webkit_web_view_terminate_web_process(state->webview);
   // Destroys the child webview too; webview_widget_destroyed_cb clears the
-  // pointers. After a normal window close they are already null.
+  // pointers.
   gtk_widget_destroy(state->webview_widget);
 }
 

@@ -13170,6 +13170,30 @@ abstract class AppLocalizations {
   /// **'This phone sounds and vibrates until you silence the alarm.'**
   String get safetyAlarmPhoneNote;
 
+  /// In place of safetyAlarmPhoneNote when the sound failed; alarmSoundFailed stands above it
+  ///
+  /// In en, this message translates to:
+  /// **'This phone vibrates until you silence the alarm.'**
+  String get safetyAlarmPhoneNoteSilent;
+
+  /// On an alarm, and on the page with the alarm tone, on Linux: why the alarm is silent. plugins is base or good, as in the package name gst-plugins-base
+  ///
+  /// In en, this message translates to:
+  /// **'No alarm sound. Install GStreamer\'s {plugins} plugins on this computer.'**
+  String alarmSoundNoPlugins(String plugins);
+
+  /// Same place as alarmSoundNoPlugins: nothing to play the sound on
+  ///
+  /// In en, this message translates to:
+  /// **'No alarm sound. This computer has no speaker or other sound output.'**
+  String get alarmSoundNoOutput;
+
+  /// Same place as alarmSoundNoPlugins, on any device: any other error of the player
+  ///
+  /// In en, this message translates to:
+  /// **'No alarm sound. This device could not play it.'**
+  String get alarmSoundFailed;
+
   /// Safety alarm on a phone: the hold-to-confirm abort button, same hold and fill as STOP
   ///
   /// In en, this message translates to:

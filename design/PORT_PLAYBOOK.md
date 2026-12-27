@@ -2003,7 +2003,7 @@ Order (left-to-right, the most used first, then the rest in device-type order):
 Two vertical sections:
 
 **Profile selector** (top, fixed-height):
-- Dropdown listing all profiles from `~/.config/openastroara/profiles/`
+- Dropdown listing all profiles that the daemon has (`GET /api/v1/profiles`)
 - "Active profile: <name>" label
 - Gear icon → opens profile editor in a modal
 
@@ -2750,7 +2750,7 @@ Goes in platform-default app data directory:
 - iOS: app sandbox documents
 - Android: app sandbox files dir
 - Windows: `%APPDATA%\OpenAstroAra\`
-- Linux: `~/.local/share/openastroara/`
+- Linux: `~/.local/share/org.openastro.openastroara/`
 
 Contents:
 | Sub-directory | Contents | Size budget |
@@ -12901,7 +12901,7 @@ The client ships from **GitHub Releases only** today — no Homebrew tap, no Cho
 **Profile + settings persistence across updates**: WILMA reads/writes its state to per-OS user-data dirs (not inside the .app, the unzipped folder or `/opt`), so updating the app never loses preferences:
 - macOS: `~/Library/Application Support/net.openastro.ara/`
 - Windows: `%APPDATA%\OpenAstroAra\`
-- Linux: `${XDG_CONFIG_HOME:-~/.config}/openastroara/`
+- Linux: `${XDG_DATA_HOME:-~/.local/share}/org.openastro.openastroara/` (an older `openastroara` folder beside it is used only while this one does not exist), WebKit's cache in `~/.cache/org.openastro.openastroara/`; `~/.config/openastroara/` holds nothing but the `webkit-no-dmabuf` marker (`docs/RUNNING.md`)
 
 Implementation: `path_provider` package's `getApplicationSupportDirectory()` returns the right path per OS. Bundled catalogs (§36) live in `getApplicationDocumentsDirectory()` so they're user-visible.
 
@@ -12968,7 +12968,7 @@ jobs:
 
 - **macOS**: drag `OpenAstro Ara.app` to Trash. Optional user-data cleanup: `rm -rf ~/Library/Application\ Support/net.openastro.ara/`
 - **Windows**: delete the unzipped folder. Optional: `rmdir /s %APPDATA%\OpenAstroAra`
-- **Linux**: `sudo apt remove openastroara-client` (Fedora `sudo dnf remove`, Arch `sudo pacman -R`), or delete the unpacked tarball. Optional: `rm -rf ~/.config/openastroara/`
+- **Linux**: `sudo apt remove openastroara-client` (Fedora `sudo dnf remove`, Arch `sudo pacman -R`), or delete the unpacked tarball. Optional: `rm -rf ~/.local/share/org.openastro.openastroara ~/.cache/org.openastro.openastroara ~/.config/openastroara`. Leave `~/.local/share/openastroara` alone on a computer that also runs the daemon by hand: its profiles are there
 
 README's "Uninstall" section documents this. No in-app uninstaller in the initial release; portable formats don't typically have one.
 

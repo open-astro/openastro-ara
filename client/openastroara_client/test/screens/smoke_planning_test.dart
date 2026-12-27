@@ -75,8 +75,20 @@ void main() {
     await tester.pump(const Duration(minutes: 5));
   });
 
+  testWidgets('the smoke start with an alarm shows the safety alert over Planning', (tester) async {
+    HttpOverrides.global = _Outside();
+    await tester.pumpWidget(SmokePlanning(errorLog: ClientErrorLog(), alarm: true));
+    await settle(tester);
+    expect(find.byType(AppShell), findsOneWidget);
+    expect(find.text('SAFETY ALERT'), findsOneWidget);
+    await tester.tap(find.text('Silence alarm'));
+    await settle(tester);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 5));
+  });
+
   test('the app people get does not know the smoke argument', () {
-    final root = rootFor(['--smoke-planning'], ClientErrorLog());
+    final root = rootFor(['--smoke-planning', '--smoke-alarm'], ClientErrorLog());
     expect(root, isNot(isA<SmokePlanning>()));
     expect(((root as ProviderScope).child as OpenAstroAraApp).home, isNull);
   });
