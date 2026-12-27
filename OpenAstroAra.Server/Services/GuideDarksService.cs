@@ -575,10 +575,10 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
             if (RunningLocked) {
                 throw AlreadyBuilding();
             }
-            ResetLocked(plan);
             if (device) {
-                BeginLocked(useCover: true);
+                BeginLocked(useCover: true, plan);
             } else {
+                ResetLocked(plan);
                 _state = WaitingCap;
             }
         }
@@ -637,8 +637,7 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
             if (RunningLocked) {
                 throw new CalibrationBuildInProgressException();
             }
-            ResetLocked(plan);
-            BeginLocked(useCover: device);
+            BeginLocked(useCover: device, plan);
         }
         return accepted;
     }
@@ -659,9 +658,7 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
             if (RunningLocked) {
                 throw AlreadyBuilding();
             }
-        }
-        if (_puttingBack) {
-            throw InUseBy(RigOccupancy.GuideDarksToken, "Ara is putting the darks from before back. Try again in a moment.");
+            ThrowIfPuttingBackLocked();
         }
         // A cap or cover over an off-axis guider covers the main camera too.
         var needs = RigHolding.GuideCamera | (_rig.SharesMainOptics() ? RigHolding.MainCamera : RigHolding.None);
@@ -670,6 +667,12 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
         }
         if (_rig.GuiderBusy()) {
             throw InUseBy(RigOccupancy.GuidingToken, "Stop guiding first: guide darks need the guide camera.");
+        }
+    }
+
+    private void ThrowIfPuttingBackLocked() {
+        if (_puttingBack) {
+            throw InUseBy(RigOccupancy.GuideDarksToken, "Ara is putting the darks from before back. Try again in a moment.");
         }
     }
 
@@ -712,17 +715,23 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
         _startedAt = null;
     }
 
-    private void BeginLocked(bool useCover) {
+    /// <param name="plan">The build's plan; null for the one that waited for the cap.</param>
+    private void BeginLocked(bool useCover, BuildPlan? plan = null) {
+        ThrowIfPuttingBackLocked();
         var claim = _rig.ClaimBuild();
+        // Only now: a claim that is refused leaves what the page shows of the last build.
+        if (plan is not null) {
+            ResetLocked(plan);
+        }
         _cts?.Dispose();
         _cts = new CancellationTokenSource();
         _startedAt = _clock();
         _state = useCover ? ClosingCover : Checking;
         var token = _cts.Token;
-        var plan = _plan!;
+        var begun = _plan!;
         // The darks belong to the profile that is open now, also when another one is opened during the build.
         var profile = _rig.ProfileId();
-        _run = Task.Run(() => RunAsync(plan, profile, useCover, claim, token), CancellationToken.None);
+        _run = Task.Run(() => RunAsync(begun, profile, useCover, claim, token), CancellationToken.None);
     }
 
     /// <summary>Stop a build (or the wait for the cap): what it took so far is thrown away and the guider has the darks,

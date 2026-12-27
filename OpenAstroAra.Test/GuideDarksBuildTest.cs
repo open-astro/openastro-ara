@@ -841,6 +841,68 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        // The guider builds a defect map: the claim is refused.
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task A_build_that_is_refused_leaves_what_the_page_shows_of_the_last_one(bool darkLibraryRoute) {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.Cover = "device";
+                rig.Frames = (FakeGuideDarksRig.SmallCamera with { Sky = 2100 }).Pair();
+                await svc.StartAsync(null, CancellationToken.None);
+                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
+                var last = await StateAsync(svc);
+                Assert.That(last.State, Is.EqualTo(GuideDarksService.Failed));
+                Assert.That(last.Message, Is.Not.Null);
+                rig.Claimed = true;
+                await Assert.ThatAsync(() => darkLibraryRoute
+                        ? svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), null, CancellationToken.None)
+                        : svc.StartAsync(null, CancellationToken.None),
+                    Throws.InstanceOf<CalibrationBuildInProgressException>());
+                var after = await StateAsync(svc);
+                Assert.That((after.State, after.Message, after.MessageReason), Is.EqualTo((last.State, last.Message, last.MessageReason)));
+            }
+        }
+
+        // It begins just after the request found the rig free.
+        [Test]
+        public async Task A_build_is_refused_while_the_darks_from_before_begin_to_be_put_back() {
+            using var begun = new ManualResetEventSlim();
+            var goOn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var (asks, held) = (0, true);
+            RunningRoutine? Running(RigHolding needs) {
+                if (Volatile.Read(ref asks) == 0) {
+                    return null;
+                }
+                if (Environment.CurrentManagedThreadId == Volatile.Read(ref asks)) {
+                    Volatile.Write(ref held, false);
+                    Assert.That(begun.Wait(TimeSpan.FromSeconds(10)), Is.True, "putting back never began");
+                    return null;
+                }
+                return Volatile.Read(ref held) ? new RunningRoutine("the plan", "plan") : null;
+            }
+            var (svc, rig, _) = Make(focal: 2000, running: Running);
+            using var darks = svc;
+            rig.Has(1, "old", AraLengths);
+            DropLinkIn(rig, at: 3);
+            await BuildAsync(darks);
+            var built = rig.Built().Count;
+            rig.OnBinning = () => {
+                begun.Set();
+                return goOn.Task;
+            };
+            Volatile.Write(ref asks, Environment.CurrentManagedThreadId);
+            rig.Connected = true;
+            try {
+                await Assert.ThatAsync(() => darks.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), null, CancellationToken.None), Refuses(RigOccupancy.GuideDarksToken));
+            } finally {
+                Volatile.Write(ref asks, -1);
+                goOn.SetResult();
+            }
+            await UntilAsync(() => rig.Binning == 1 && !darks.IsRunning, "putting back never ended");
+            Assert.That(rig.Built(), Has.Count.EqualTo(built));
+        }
+
         [Test]
         public async Task A_bad_dark_library_request_is_refused_before_the_guider_is_asked_for() {
             var (svc, rig, _) = Make();
