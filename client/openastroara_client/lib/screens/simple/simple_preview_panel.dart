@@ -82,7 +82,7 @@ import 'simple_guide_panel.dart'
         simpleGuiderColour,
         simpleGuiderExposureText,
         simpleGuiderPendingProvider;
-import 'simple_plan_panel.dart' show simpleRunEndedWithErrors, simpleRunErrorWords, simpleRunProvider;
+import 'simple_plan_panel.dart' show simpleRunEndedWithErrors, simpleRunErrorWords, simpleRunProvider, simpleStartAhead;
 import 'simple_device_windows.dart'
     show
         SimpleGainSlider,
@@ -2049,8 +2049,13 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
     final looping = ref.watch(liveViewControllerProvider);
     final run = ref.watch(sequenceRunStateProvider).value;
     // A scheduled plan waits on the rig: it says when it starts instead.
-    final startAt = ref.watch(simpleRunProvider.select((r) => r.startAt));
-    final waitsToStart = startAt != null && startAt.isAfter(DateTime.now());
+    final startAt = simpleStartAhead(
+      ref.watch(simpleRunProvider.select((r) => r.sequenceId)),
+      ref.watch(simpleRunProvider.select((r) => r.startAt)),
+      run,
+      DateTime.now(),
+    );
+    final waitsToStart = startAt != null;
     final planFrame = waitsToStart ? null : ref.watch(planFrameProvider);
     final l10n = context.l10n;
     final step = waitsToStart

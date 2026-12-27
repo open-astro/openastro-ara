@@ -782,6 +782,16 @@ void main() {
       expect(r.read().flip.step, 'Exposure 180 s LIGHT — 2/2');
     });
 
+    test('a plan stopped before its start time waits for nothing any more', () async {
+      final r = await _rig(
+          plan: SimpleRun(
+              sequenceId: 'seq-1', started: true, targets: const [_m42], startAt: _t0.add(const Duration(hours: 1))),
+          run: const SequenceRunStateInfo(sequenceId: 'seq-1', runId: 'r1', state: SequenceRunState.stopped));
+      expect(r.read().verdict.kind, MonitorVerdictKind.noPlan);
+      expect(r.read().now.word, MonitorNowWord.idle);
+      expect(r.read().now.countdownTo, isNull);
+    });
+
     test('a meridian flip in progress, the wait before it, a pause and the wait for dark', () async {
       final flipping = await _rig(run: _running(flip: const MeridianFlipInfo(state: 'flipping')));
       expect(flipping.read().verdict.kind, MonitorVerdictKind.flipping);

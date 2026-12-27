@@ -921,6 +921,20 @@ bool simpleRunNeverBegan(SequenceRunStateInfo? info) =>
 bool simpleListOver(SequenceRunStateInfo? info) =>
     simpleRunOver(info?.state) && !simpleRunNeverBegan(info);
 
+/// When the plan [id] with the start time [startAt] starts, while that is still
+/// to come. Null once its run is over (it gave up, failed or was stopped):
+/// nothing starts at that time any more, so nothing may say that it does.
+DateTime? simpleStartAhead(
+  String? id,
+  DateTime? startAt,
+  SequenceRunStateInfo? info,
+  DateTime now,
+) {
+  final over =
+      id != null && info?.sequenceId == id && simpleRunOver(info?.state);
+  return startAt != null && startAt.isAfter(now) && !over ? startAt : null;
+}
+
 /// A finished run in which a step failed (`instruction_failed`) or that
 /// stopped on an error (`run_failed`): the daemon's reason text says why.
 bool simpleRunHadErrors(String? reasonCode) =>

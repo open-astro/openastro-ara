@@ -746,7 +746,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     final waitLeft = active ? info?.meridianWaitLeft : null;
     // The daemon says `flipping` for the whole flip trigger, the pass-meridian wait included; while that wait runs the mount stands still.
     final flipping = active && info?.meridianFlip?.state == 'flipping' && waitLeft == null;
-    final startAt = run.started && !active && run.startAt != null && run.startAt!.isAfter(now) ? run.startAt : null;
+    final startAt = run.started && !active ? simpleStartAhead(run.sequenceId, run.startAt, info, now) : null;
     final ours = run.sequenceId != null && info?.sequenceId == run.sequenceId;
     final targets = ours || (!run.started && !active) ? run.targets : const <SimpleTarget>[];
     final captured = info?.framesCaptured ?? 0;

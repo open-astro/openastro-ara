@@ -7818,6 +7818,25 @@ void main() {
         findsOneWidget);
   });
 
+  testWidgets('a scheduled plan that gave up: the pill says so, and promises no start', (tester) async {
+    await _pump(tester, const Size(1024, 768),
+        plan: SimpleRun(
+            sequenceId: 'seq-1',
+            startAt: DateTime.now().add(const Duration(hours: 2)),
+            targets: const [
+              SimpleTarget(name: 'M31', steps: [FilterPlanStep(filterName: 'L', exposureSeconds: 120, frameCount: 30)]),
+            ]),
+        runState: const SequenceRunStateInfo(
+            sequenceId: 'seq-1',
+            state: SequenceRunState.failed,
+            reasonCode: 'rig_not_free',
+            reasonText: 'The plan did not start: the last step of the plan before it did not end.'));
+    await tester.pump();
+    final pill = find.byType(SimpleStatusPill);
+    expect(find.descendant(of: pill, matching: find.textContaining('The rig was not free in time')), findsOneWidget);
+    expect(find.descendant(of: pill, matching: find.textContaining('Starts at')), findsNothing);
+  });
+
   for (final size in const [Size(1024, 768), Size(768, 1024)]) {
     testWidgets('at $size: the safety alarm covers the whole screen, no dialog, a red circled "!"; Silence closes it',
         (tester) async {
