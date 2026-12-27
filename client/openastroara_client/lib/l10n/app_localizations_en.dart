@@ -9901,6 +9901,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String sequenceImportSafetyLoop(String set) {
+    return '\"$set\" follows your safety monitor. If the rig\'s software is too old for that, it skips everything in \"$set\". Update the rig\'s software before you run this sequence.';
+  }
+
+  @override
   String sequenceImportDevice(String device, String step) {
     return 'The device \"$device\" of \"$step\" is not one of this rig\'s equipment roles. It was kept as found; assign it in the editor.';
   }

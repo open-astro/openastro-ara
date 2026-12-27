@@ -267,6 +267,10 @@ Import is client-side and one-way. The NINA file lives on the client machine, so
 
    `Ara does not know the loop condition "<originalType>", so "<instruction set>" does not run: everything in it is skipped. Remove the condition in the editor, or use another one.`
 
+   `loop-while-safe` and `loop-while-unsafe` came later than the other loops, and an older daemon leaves out their instruction set without a word. A daemon that runs them says `safety_loops: true` in `GET /api/v1/server/info`. If the daemon does not say it, does not answer, or none is connected, the client warns:
+
+   `"<instruction set>" follows your safety monitor. If the rig's software is too old for that, it skips everything in "<instruction set>". Update the rig's software before you run this sequence.`
+
    The text of an `equipment_unmatched` warning is `The device "<id>" of "<kind>" is not one of this rig's equipment roles. It was kept as found; assign it in the editor.` (`<id>` is the device number for an `alpacaDeviceNumber`).
 
    The placeholder node itself shows, in the editor and in the sequence's validation list, today's engine text unchanged: the name `<Unknown Instruction - <name>> ` (the node's `name`, which the importer sets to `originalType`) and the issue "Unknown instruction detected! Please double check your sequence and inspect which instructions became invalid. Furthermore validate that everything is up to date." (`LblUnknownInstruction`, `LblUnknownInstructionValidation`). When the engine reaches it, the run log says "Unknown instruction will be skipped - <name>". The client banner counts the warnings ("3 issues need attention"). An import with at least one placeholder still saves; it cannot start until the user removes or replaces each placeholder, because a sequence with a placeholder fails its validation (`Validate()` is `false`).

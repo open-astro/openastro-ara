@@ -30,6 +30,10 @@ enum NinaWarning {
   /// does not run, since a condition that cannot be checked is never met.
   loop,
 
+  /// The instruction set `where` has a loop on the safety monitor, which only a
+  /// rig that says so runs ([ServerInfo.safetyLoops]).
+  safetyLoop,
+
   /// The device `name` of the step `where` is none of the rig's.
   device,
 }
@@ -373,6 +377,13 @@ class _Mapper {
         type,
         core ? _reasonNoKind : _reasonPlugin,
       );
+    }
+    if (kind.kind == 'loop-while-safe' || kind.kind == 'loop-while-unsafe') {
+      warnings.add((
+        what: NinaWarning.safetyLoop,
+        name: type,
+        where: _setName(of),
+      ));
     }
     return node(src, kind);
   }

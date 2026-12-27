@@ -250,7 +250,8 @@ The **Sequencer** tab is where the night gets defined.
 - **Import from NINA** — existing NINA JSON sequences import with high fidelity (the common
   instruction set executes natively; anything unknown is shown and skipped safely). **Loop While Safe**
   and **Loop While Unsafe** follow your safety monitor: a monitor that is not connected, or cannot be
-  read, is not safe. If Ara does not know a loop condition, the block that has it does not run, and the
+  read, is not safe. A rig with older software skips such a block, so the import tells you to update it
+  first. If Ara does not know a loop condition, the block that has it does not run, and the
   import names that block before you accept it.
 - Templates let you save shapes you reuse ("LRGB target", "flats at dawn").
 - Start/pause/resume/abort from the toolbar; a running sequence's file is protected from edits.

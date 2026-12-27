@@ -9901,6 +9901,11 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String sequenceImportSafetyLoop(String set) {
+    return '\"$set\" follows your safety monitor. If the rig\'s software is too old for that, it skips everything in \"$set\". Update the rig\'s software before you run this sequence.';
+  }
+
+  @override
   String sequenceImportDevice(String device, String step) {
     return 'The device \"$device\" of \"$step\" is not one of this rig\'s equipment roles. It was kept as found; assign it in the editor.';
   }
@@ -23630,6 +23635,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String sequenceImportLoop(String type, String set) {
     return 'O Ara não conhece a condição de repetição \"$type\", então \"$set\" não roda: tudo o que há ali é pulado. Remova a condição no editor ou use outra.';
+  }
+
+  @override
+  String sequenceImportSafetyLoop(String set) {
+    return '\"$set\" segue o seu monitor de segurança. Se o software do setup for antigo demais para isso, ele pula tudo o que há em \"$set\". Atualize o software do setup antes de rodar esta sequência.';
   }
 
   @override

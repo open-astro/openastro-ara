@@ -14,7 +14,11 @@ import 'package:openastroara/models/sequence/draft_sequence.dart';
 import 'package:openastroara/services/draft_sequence_service.dart';
 import 'package:openastroara/models/sequence/nina_dom.dart';
 import 'package:openastroara/models/sequence/slew_target_body.dart' show sequenceSchemaVersion;
+import 'package:openastroara/models/server.dart';
 import 'package:openastroara/services/sequence_api.dart';
+import 'package:openastroara/services/server_api.dart' show ServerInfo;
+import 'package:openastroara/state/box_state.dart' show newRigInfoProvider;
+import 'package:openastroara/state/saved_server_state.dart' show activeServerProvider;
 import 'package:openastroara/state/sequencer/draft_sequences_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/util/nina_import.dart';
@@ -186,6 +190,25 @@ const _ninaWithPlaceholder = <String, dynamic>{
   },
 };
 
+/// A NINA export that runs only while the safety monitor says safe.
+const _ninaWhileSafe = <String, dynamic>{
+  ..._nina,
+  'Conditions': {
+    r'$values': [
+      {r'$type': 'NINA.Sequencer.Conditions.SafetyMonitorCondition, NINA.Sequencer'},
+    ],
+  },
+};
+
+const _rig = AraServer(hostname: 'rig', port: 5555);
+
+ServerInfo _info({bool safetyLoops = false}) => ServerInfo(
+  name: 'rig',
+  version: '0.0.1.0',
+  apiVersion: 'v1',
+  safetyLoops: safetyLoops,
+);
+
 const _placeholderWarning =
     '"$_exampleType" is not supported by OpenAstro Ara and was not imported. '
     'It stays in the sequence as a placeholder that is skipped when the '
@@ -214,12 +237,16 @@ void main() {
     _ImportClient? client, {
     Map<String, dynamic> ninaJson = _nina,
     _MemDraftService? drafts,
+    AraServer? rig,
+    Future<ServerInfo> Function(AraServer)? info,
   }) async {
     returnedId = null;
     returned = false;
     final container = ProviderContainer(
       overrides: [
         sequenceApiProvider.overrideWithValue(client),
+        activeServerProvider.overrideWithValue(rig),
+        if (info != null) newRigInfoProvider.overrideWithValue(info),
         if (drafts != null)
           draftSequenceServiceProvider.overrideWithValue(drafts),
       ],
@@ -318,6 +345,7 @@ void main() {
   ) async {
     const type = 'NINA.Plugin.Example.LoopWhileExample, NINA.Plugin.Example';
     const loop = (what: NinaWarning.loop, name: type, where: 'M 31');
+    const safety = (what: NinaWarning.safetyLoop, name: type, where: 'M 31');
     const device = (what: NinaWarning.device, name: 'Camera 7', where: 'connect-equipment');
     const step = (what: NinaWarning.step, name: _exampleType, where: '');
     final en = await AppLocalizations.delegate.load(const Locale('en'));
@@ -335,9 +363,39 @@ void main() {
     );
     final pt = await AppLocalizations.delegate.load(const Locale('pt', 'BR'));
     expect(ninaWarningText(pt, loop), contains('"M 31" não roda'));
+    expect(ninaWarningText(pt, safety), contains('pula tudo o que há em "M 31"'));
     expect(ninaWarningText(pt, step), contains('é pulado quando a sequência roda'));
     expect(ninaWarningText(pt, device), contains('atribua-o no editor'));
   });
+
+  for (final (what, rig, info, warned) in [
+    ('a rig that says it runs them gives no warning', _rig, (AraServer _) async => _info(safetyLoops: true), false),
+    ('an older rig is warned of', _rig, (AraServer _) async => _info(), true),
+    ('a rig that does not answer is warned of', _rig, (AraServer _) async => throw StateError('no answer'), true),
+    ('without a rig there is a warning too', null, (AraServer _) async => _info(safetyLoops: true), true),
+  ]) {
+    testWidgets('a NINA loop on the safety monitor: $what', (tester) async {
+      final client = _ImportClient();
+      await pump(tester, client, ninaJson: _ninaWhileSafe, rig: rig, info: info);
+      await tester.tap(find.text('import'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          '"M42" follows your safety monitor. If the rig\'s software is too old '
+          'for that, it skips everything in "M42". Update the rig\'s software '
+          'before you run this sequence.',
+        ),
+        warned ? findsOneWidget : findsNothing,
+      );
+      if (warned) {
+        expect(client.lastBody, isNull);
+        await tester.tap(find.text('Import'));
+        await tester.pumpAndSettle();
+      }
+      expect(returnedId, 'imp-1');
+    });
+  }
 
   testWidgets('cancelling the warnings uploads nothing and selects nothing', (
     tester,

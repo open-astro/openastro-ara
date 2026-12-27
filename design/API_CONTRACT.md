@@ -3367,3 +3367,19 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Spec ref:** `Services/ManualFilterWheelService.cs` (`RequestSwap`), `Services/EquipmentEventPublisher.cs` (`ManualFilterSwap`), `Endpoints/EquipmentEndpoints.cs` (`ClearGuiderCalibrationAsync`); client `lib/state/rig_prompts_state.dart`, `lib/widgets/imaging/guide_camera_panel.dart`. Tests `ManualFilterWheelServiceTest`, `EquipmentEndpointsGuiderCalibrationTest`, `rig_prompts_state_test`, `guide_camera_panel_test`.
 
 **Related:** #1185, #1298, ADR 0021, ADR 0022
+
+---
+
+## 2026-12-26 — `/server/info` says if plans run the loops on the safety monitor (#1185)
+
+**Endpoint(s) or area:** `GET /api/v1/server/info` (`ServerInfoDto`) gains `safety_loops` (bool, always true).
+
+**Decision:** the daemon says that its plans run `SafetyMonitorCondition` (Loop While Safe) and `LoopWhileUnsafe`. An older daemon loads them as unknown conditions and leaves out their whole block. The app reads the field when an imported NINA plan has one of the two, and warns before the upload if the field is missing, the rig does not answer, or none is connected.
+
+**Reasoning:** the version number does not tell the two daemons apart, and the older one says nothing itself.
+
+**Compatibility:** additive. A client reads a missing field as false. An older client ignores it; it warns of the two loops with every rig.
+
+**Spec ref:** `Contracts/ServerStateDtos.cs`; client `lib/services/server_api.dart`, `lib/widgets/sequencer/sequence_import.dart`; `docs/specs/sequence-v2.md`. Tests `CompositionRootSmokeTest`, `server_api_info_test`, `sequence_import_test`.
+
+**Related:** #1185, ADR 0018

@@ -1055,7 +1055,7 @@ void main() {
       },
     };
 
-    test('Loop While Safe and Loop While Unsafe import with no warning', () {
+    test('Loop While Safe and Loop While Unsafe import, and an older rig is warned of', () {
       for (final (cls, kind) in [
         ('SafetyMonitorCondition', 'loop-while-safe'),
         ('LoopWhileUnsafe', 'loop-while-unsafe'),
@@ -1064,7 +1064,9 @@ void main() {
         expect(_root(t)['conditions'], [
           {'kind': kind},
         ]);
-        expect(t.warnings, isEmpty);
+        expect(_blocksThatDoNotRun(t), isEmpty);
+        expect(t.warnings.single.what, NinaWarning.safetyLoop);
+        expect(t.warnings.single.where, 'Root');
         expect(schemaViolations(t.body), isEmpty);
       }
     });

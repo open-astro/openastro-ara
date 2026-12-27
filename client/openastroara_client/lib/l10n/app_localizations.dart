@@ -16107,6 +16107,12 @@ abstract class AppLocalizations {
   /// **'Ara does not know the loop condition \"{type}\", so \"{set}\" does not run: everything in it is skipped. Remove the condition in the editor, or use another one.'**
   String sequenceImportLoop(String type, String set);
 
+  /// Sequencer, Import NINA: a warning; the instruction set named has a loop on the safety monitor, and the rig is older, not connected or does not answer
+  ///
+  /// In en, this message translates to:
+  /// **'\"{set}\" follows your safety monitor. If the rig\'s software is too old for that, it skips everything in \"{set}\". Update the rig\'s software before you run this sequence.'**
+  String sequenceImportSafetyLoop(String set);
+
   /// Sequencer, Import NINA: a warning; a step names a device that is not on this rig
   ///
   /// In en, this message translates to:
