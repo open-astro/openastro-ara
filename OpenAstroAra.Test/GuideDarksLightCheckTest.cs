@@ -51,6 +51,7 @@ namespace OpenAstroAra.Test {
             ["old darks taken off"] = Camera with { AfterOldDarks = 0.3, Step = 1, BlackLevel = 0 },
             ["hot pixels leak into their neighbours"] = Camera with { Crosstalk = 0.02 },
             ["strong amplifier glow"] = Camera with { Glow = 250, Warm = 4 },
+            ["a narrow strip of amplifier glow"] = Camera with { Glow = 4000, GlowReach = 0.01 },
             ["cooled"] = Camera with { HotPart = 0.0005, Glow = 0 },
             ["cooled, no pixel above 4095"] = Camera with { HotPart = 0.0005, HotSpread = 0.1, BlackLevel = 2000, Step = 4 },
             ["large sensor, four times the hot pixels"] = Camera with { Width = 3096, Height = 2080, Warm = 4 },
@@ -83,6 +84,7 @@ namespace OpenAstroAra.Test {
         private static readonly Dictionary<string, GuideCameraFrames> WithLight = new() {
             ["twilight"] = Camera with { Sky = 20_000 },
             ["late twilight"] = Camera with { Sky = 1500 },
+            ["late twilight, 12 bits as they are"] = Camera with { Sky = 1500, Step = 1, Full = 4095 },
             ["late twilight, 8 bits as they are"] = Camera with { Sky = 8000, Step = 1, Full = 255 },
             ["twilight, cap half on"] = Camera with { Sky = 8000, Capped = 0.6 },
             ["leak at one edge"] = Camera with { Leak = 3000 },
@@ -148,8 +150,8 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public void A_small_rise_of_the_whole_frame_is_dark_current_and_a_larger_one_is_light() {
-            Assert.That(GuideDarksLightCheck.Judge(Flat(5000, 5390)).Seen, Is.Null);
-            Assert.That(GuideDarksLightCheck.Judge(Flat(5000, 5410)).Seen, Is.EqualTo("light"));
+            Assert.That(GuideDarksLightCheck.Judge(Flat(5000, 5790)).Seen, Is.Null);
+            Assert.That(GuideDarksLightCheck.Judge(Flat(5000, 5810)).Seen, Is.EqualTo("light"));
         }
 
         [Test]
