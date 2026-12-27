@@ -398,6 +398,55 @@ namespace OpenAstroAra.Test {
             mount.AssertEndedStopped(tracking: false);
         }
 
+        // The mount's link hangs in the tracking write that comes before the last Find Home. The run is stopped meanwhile, and
+        // the write returns before the stop has answered, or only after it gave up on the run.
+        [Test]
+        public async Task A_run_stopped_while_its_tracking_write_hangs_does_not_send_the_mount_Home(
+                [Values(MountStopReasons.UserRequest, MountStopReasons.EmergencyStop)] string by, [Values] bool answeredFirst) {
+            var mount = GemAtHome();
+            var ws = new WsRecorder();
+            using var svc = NewHomeService(mount, ws);
+            await FineRunToAdjustingAsync(svc).ConfigureAwait(false);
+            if (answeredFirst) {
+                svc.RunUnwindGrace = TimeSpan.FromMilliseconds(200); // the daemon's 15 s
+                svc.TakeoverStopBound = TimeSpan.FromMilliseconds(200); // the daemon's 9 s
+            }
+            using var release = new ManualResetEventSlim();
+            var hung = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var back = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            mount.OnTrackingWrite = on => {
+                if (!on && mount.Motions.Count(m => m.Kind == MotionKind.RaMotor) == 5 && hung.TrySetResult()) {
+                    release.Wait(SignalTimeout);
+                    back.TrySetResult();
+                }
+            };
+            try {
+                await svc.CompleteAsync(null, CancellationToken.None).ConfigureAwait(false);
+                await hung.Task.WaitAsync(SignalTimeout).ConfigureAwait(false);
+                Task stop;
+                if (by == MountStopReasons.EmergencyStop) {
+                    mount.FenceMotion(by); // Emergency Stop's first step
+                    stop = svc.StopForTakeoverAsync(by, CancellationToken.None);
+                } else {
+                    stop = svc.StopAsync(null, CancellationToken.None);
+                }
+                if (answeredFirst) {
+                    await stop.WaitAsync(SignalTimeout).ConfigureAwait(false);
+                }
+                var moves = mount.Motions.Count;
+                release.Set();
+                await back.Task.WaitAsync(SignalTimeout).ConfigureAwait(false);
+                await stop.WaitAsync(SignalTimeout).ConfigureAwait(false);
+                await Task.Delay(200).ConfigureAwait(false); // room for a Find Home to come
+
+                Assert.That(mount.Motions, Has.Count.EqualTo(moves), "nothing moved after the stop. " + mount.Describe());
+                Assert.That(mount.IsMoving, Is.False);
+                Assert.That(mount.Tracking, Is.False);
+            } finally {
+                release.Set();
+            }
+        }
+
         // Degrees per second, and whether its readings repeat themselves: neither is a stall.
         [TestCase(0.2, false)]
         [TestCase(0.2, true)]
