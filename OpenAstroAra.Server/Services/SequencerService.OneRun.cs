@@ -74,6 +74,10 @@ public sealed partial class SequencerService {
         }
     }
 
+    /// <summary>The reason code of a run that failed before its first step, because the run before it did not let go of the rig
+    /// in time. Its plan did not begin, so a client keeps it ready to start.</summary>
+    public const string RigNotFreeReasonCode = "rig_not_free";
+
     internal const string WaitsForFlatsDescription = "Waiting for the flats to stop";
     internal const string WaitsForStoppedPlanDescription = "Waiting for the last step of the stopped plan to end";
     internal const string FlatsMountNotAtRest = "The plan did not start: the telescope still turned for the flats and did not come to rest. Check the telescope, then start the plan again.";
@@ -160,12 +164,15 @@ public sealed partial class SequencerService {
             _runSessions?.Exit(session);
         }
         _lettingGo.TryRemove(run, out _);
+        var next = _runs.Values.Any(r => r.State == SequenceRunState.Starting && r.CurrentInstructionDescription == WaitsForStoppedPlanDescription);
         run.GivenUp.TrySetResult(); // a plan that waits already goes on too
         LogLastStepGivenUp(id, LastStepLimit.TotalSeconds);
         await EmitAsync(aborted ? WsEventCatalog.SequenceAborted : WsEventCatalog.SequenceStopped, id, run).ConfigureAwait(false);
         await NotifyQuietlyAsync("A plan did not stop as it should",
             "The last step of the plan did not end after it was stopped, and Ara no longer waits for it. "
-            + "Check the mount and the camera before you start another plan.", sequenceId: id).ConfigureAwait(false);
+            + (next
+                ? "The next plan starts now. Check the mount and the camera."
+                : "Check the mount and the camera before you start another plan."), sequenceId: id).ConfigureAwait(false);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The name of the running sequence {SequenceId} could not be read for a refusal")]

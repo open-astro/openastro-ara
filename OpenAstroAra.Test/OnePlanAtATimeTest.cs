@@ -528,8 +528,9 @@ namespace OpenAstroAra.Test {
             await daemon.StartAsync(_m42, Request, null, None);
 
             await ReadsAsync(daemon, _m42, SequenceRunState.Failed);
-            Assert.That((await daemon.GetRunStateAsync(_m42, None))!.ReasonText,
-                Is.EqualTo("The plan did not start: the last step of the stopped plan did not end in time. Wait a moment, then start the plan again."));
+            var ended = (await daemon.GetRunStateAsync(_m42, None))!;
+            Assert.That((ended.ReasonCode, ended.ReasonText),
+                Is.EqualTo(("rig_not_free", "The plan did not start: the last step of the stopped plan did not end in time. Wait a moment, then start the plan again.")));
             Assert.That(string.Join(", ", rig.Events.Where(e => e.Sequence == _m42.ToString()).Select(e => e.Type)), Does.Not.Contain("sequence.started"), "no step of it has run");
             saves.SetResult(0);
         }
@@ -549,6 +550,7 @@ namespace OpenAstroAra.Test {
 
             Assert.That(await SoonAsync(() => Task.FromResult(!rig.Told.IsEmpty)), Is.True, "the person hears of it");
             Assert.That((rig.Told.Single().Title, rig.Sessions.HasAny), Is.EqualTo(("A plan did not stop as it should", false)));
+            Assert.That(rig.Told.Single().Message, Does.EndWith("Check the mount and the camera before you start another plan."));
             daemon.RigWaitLimit = TimeSpan.FromMilliseconds(200);
             await daemon.StartAsync(_m42, Request, null, None);
             await ReadsAsync(daemon, _m42, SequenceRunState.Running);
@@ -576,6 +578,7 @@ namespace OpenAstroAra.Test {
 
             await ReadsAsync(daemon, _m42, SequenceRunState.Running);
             Assert.That(await SoonAsync(() => Task.FromResult(!rig.Told.IsEmpty)), Is.True, "the person hears of it");
+            Assert.That(rig.Told.Single().Message, Does.EndWith("The next plan starts now. Check the mount and the camera."));
             Assert.That(saves.Task.IsCompleted, Is.False, "the last step has not ended");
             saves.SetResult(0);
             await StopAsync(daemon, _m42);

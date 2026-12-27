@@ -127,7 +127,8 @@ public sealed record SequenceRunStateDto(
     // with a step, trigger or condition that failed ("instruction_failed": "A step failed in <target>: <error>",
     // plus "N steps failed in all." when more than one did; it wins over "target_skipped"), and a Failed run
     // the engine ended or whose plan did not load ("run_failed": "The run stopped on an error: ..." or "The
-    // plan could not be loaded ..."). Code is for clients to branch on, text is shown as-is. Both null
+    // plan could not be loaded ..."), and a Failed run that gave up before its first step because the run before it did
+    // not let go of the rig in time ("rig_not_free", #1185: the plan did not begin, so a client keeps it ready to start). Code is for clients to branch on, text is shown as-is. Both null
     // otherwise (a Stopped run never carries one).
     string? ReasonCode = null,
     string? ReasonText = null,

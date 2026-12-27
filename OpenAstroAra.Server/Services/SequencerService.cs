@@ -288,7 +288,7 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
         }
 
         if (await WaitForTheRigAsync(id, run) is { } notOver) {
-            run.SetReason("run_failed", notOver);
+            run.SetReason(RigNotFreeReasonCode, notOver);
             run.State = SequenceRunState.Failed;
             await EmitAsync(WsEventCatalog.SequenceFailed, id, run);
             return;

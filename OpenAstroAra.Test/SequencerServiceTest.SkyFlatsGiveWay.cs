@@ -332,7 +332,7 @@ namespace OpenAstroAra.Test {
             var stops = it.Rig.Fake.Aborts;
 
             Assert.Multiple(() => {
-                Assert.That((plan.State, plan.ReasonCode), Is.EqualTo((SequenceRunState.Failed, "run_failed")));
+                Assert.That((plan.State, plan.ReasonCode), Is.EqualTo((SequenceRunState.Failed, "rig_not_free")));
                 Assert.That(plan.ReasonText, Is.EqualTo("The plan did not start: the telescope still turned for the flats and did not come to rest. Check the telescope, then start the plan again."));
                 Assert.That(it.Found, Is.Null, "no step of the plan has run");
                 Assert.That(stops, Is.EqualTo(3));
@@ -457,7 +457,7 @@ namespace OpenAstroAra.Test {
 
             Assert.Multiple(() => {
                 Assert.That((waiting!.State, waiting.CurrentInstructionDescription), Is.EqualTo((SequenceRunState.Starting, "Waiting for the flats to stop")));
-                Assert.That((plan.State, plan.ReasonCode), Is.EqualTo((SequenceRunState.Failed, "run_failed")));
+                Assert.That((plan.State, plan.ReasonCode), Is.EqualTo((SequenceRunState.Failed, "rig_not_free")));
                 Assert.That(plan.ReasonText, Is.EqualTo("The plan did not start: the flats did not stop in time. Wait a moment, then start the plan again."));
                 Assert.That(it.Found, Is.Null, "no step of the plan has run");
             });
