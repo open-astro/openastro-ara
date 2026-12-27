@@ -978,9 +978,6 @@ class AppLocalizationsPt extends AppLocalizations {
       'Rotator angle is set by the center-and-rotate step whenever a target carries a position angle; there is no separate toggle.';
 
   @override
-  String get rotatorPanelReverse => 'Reverse direction';
-
-  @override
   String get rotatorPanelAngleField => 'Angle (°)';
 
   @override
@@ -2332,6 +2329,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get planFramingClear => 'Clear framing';
 
   @override
+  String get tonightSkyTitle => 'Tonight\'s Sky';
+
+  @override
   String get planRotateCamera => 'Rotate camera';
 
   @override
@@ -2432,6 +2432,14 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String rotateFrameCheck(String frame) {
     return '$frame (1×1 check)';
+  }
+
+  @override
+  String get rotateOverlayMatch => 'framing matches';
+
+  @override
+  String rotateOverlayPlanned(String angle) {
+    return 'planned framing · $angle°';
   }
 
   @override
@@ -13610,6 +13618,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get deviceReverse => 'Reverse';
 
   @override
+  String get rotatorReverseDirection => 'Reverse direction';
+
+  @override
   String get padStopGuidingShort => 'Stop guiding to move';
 
   @override
@@ -14510,6 +14521,17 @@ class AppLocalizationsPt extends AppLocalizations {
   String versionTestBuild(String server, String app) {
     return 'Ara on the SBC ($server) and this app ($app) have different versions, and one of them is a test build.';
   }
+
+  @override
+  String get helpGroup => 'Help';
+
+  @override
+  String helpForDevice(String device) {
+    return 'For your $device';
+  }
+
+  @override
+  String get helpRelatedSettings => 'Related settings:';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -15500,9 +15522,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get rotatorPanelFramingNote =>
       'O ângulo do rotador é definido pela etapa que centraliza e gira, sempre que um alvo tem um ângulo de posição; não há uma opção separada.';
-
-  @override
-  String get rotatorPanelReverse => 'Inverter o sentido';
 
   @override
   String get rotatorPanelAngleField => 'Ângulo (°)';
@@ -16869,6 +16888,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get planFramingClear => 'Remover enquadramento';
 
   @override
+  String get tonightSkyTitle => 'Céu desta noite';
+
+  @override
   String get planRotateCamera => 'Girar câmera';
 
   @override
@@ -16969,6 +16991,14 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String rotateFrameCheck(String frame) {
     return '$frame (conferência 1×1)';
+  }
+
+  @override
+  String get rotateOverlayMatch => 'o enquadramento bate';
+
+  @override
+  String rotateOverlayPlanned(String angle) {
+    return 'enquadramento planejado · $angle°';
   }
 
   @override
@@ -21263,7 +21293,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get actionSetParkPosition => 'definir a posição de estacionamento';
 
   @override
-  String get actionSetReverse => 'inverter o sentido';
+  String get actionSetReverse => 'inverter a direção';
 
   @override
   String get actionSetFan => 'ajustar a ventoinha';
@@ -28270,6 +28300,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get deviceReverse => 'Inverter';
 
   @override
+  String get rotatorReverseDirection => 'Inverter direção';
+
+  @override
   String get padStopGuidingShort => 'Pare o guiamento para mover';
 
   @override
@@ -29178,4 +29211,15 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String versionTestBuild(String server, String app) {
     return 'O Ara no SBC ($server) e este app ($app) têm versões diferentes, e um deles é uma versão de teste.';
   }
+
+  @override
+  String get helpGroup => 'Ajuda';
+
+  @override
+  String helpForDevice(String device) {
+    return 'Para o seu $device';
+  }
+
+  @override
+  String get helpRelatedSettings => 'Configurações relacionadas:';
 }

@@ -399,6 +399,27 @@ void main() {
     });
 
 
+    // #1751: the help of this page explains "Azimute" by that word.
+    testWidgets('every layout of the readout names the axes in Brazilian Portuguese', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const live = PolarAlignLive(
+        phase: PolarAlignStates.adjusting,
+        azErrorArcmin: 2.0,
+        altErrorArcmin: -1.0,
+        totalErrorArcmin: 2.24,
+      );
+      // Side by side, stacked, and the strip of a short window.
+      for (final size in const [Size(1400, 1000), Size(600, 1400), Size(1100, 420)]) {
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(_harness(_FakePolarAlignClient(), live, locale: const Locale('pt', 'BR')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Azimute · '), findsOneWidget, reason: '$size');
+        expect(find.textContaining('Azimuth'), findsNothing, reason: '$size');
+      }
+    });
+
     testWidgets('the live readout says what it measures, and warns where it reads altitude poorly (#2072)', (tester) async {
       tester.view.physicalSize = const Size(1400, 1000);
       tester.view.devicePixelRatio = 1;

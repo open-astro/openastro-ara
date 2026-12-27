@@ -325,4 +325,26 @@ void main() {
       reason: 'the guard reports that the manual edit won the race',
     );
   });
+
+  // #1751: the message sends the user back to the button by its name.
+  testWidgets('the message about an edited site names the GPS button in Brazilian Portuguese',
+      (tester) async {
+    final gate = Completer<DeviceLocationResult?>();
+    debugMacLocationProvider = () => gate.future;
+    addTearDown(() => debugMacLocationProvider = null);
+
+    final container = await pumpPanel(tester, locale: const Locale('pt', 'BR'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Preencher pelo GPS'));
+    await tester.tap(find.text('Preencher pelo GPS'));
+    await tester.pump();
+    await tester.pump();
+    container.read(siteSettingsProvider.notifier).setLatitudeDeg(12.5);
+    gate.complete(const (lat: 30.5, lng: -97.75, alt: null));
+    await tester.pumpAndSettle();
+
+    expect(container.read(siteSettingsProvider).value!.latitudeDeg, 12.5);
+    expect(find.textContaining('Toque em Preencher pelo GPS de novo'), findsOneWidget);
+    expect(find.textContaining('Fill from GPS'), findsNothing);
+  });
 }

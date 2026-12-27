@@ -85,8 +85,7 @@ class _SafetySitePanelState extends ConsumerState<SafetySitePanel>
       if (result.success) {
         if (!_siteUnchangedSince(before)) {
           if (mounted) {
-            setState(() => _gpsStatus =
-                context.l10n.wizardBasicsGpsEdited);
+            setState(() => _gpsStatus = context.l10n.wizardBasicsGpsEdited);
           }
           return;
         }

@@ -38,7 +38,10 @@ Map<String, List<HardcodedString>> _scanLib() {
           .where(
             (f) =>
                 f.path.endsWith('.dart') &&
-                !ratchetKey(f.path).startsWith('lib/l10n/'),
+                !ratchetKey(f.path).startsWith('lib/l10n/') &&
+                // The English help; test/help/help_pt_br_test.dart counts the
+                // entries without Portuguese words.
+                ratchetKey(f.path) != 'lib/help/registry.dart',
           )
           .toList()
         ..sort((a, b) => a.path.compareTo(b.path));

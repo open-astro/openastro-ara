@@ -1,6 +1,5 @@
 # File and the number of hard-coded user-visible literals still allowed (#1751).
 # Counts only go down. See test/hardcoded_strings_test.dart.
-lib/help/registry.dart 226
 lib/main.dart 2
 lib/models/sequence/condition_catalog.dart 5
 lib/models/sequence/instruction_catalog.dart 30
@@ -47,7 +46,6 @@ lib/widgets/backup_stream_chip.dart 2
 lib/widgets/command_palette.dart 12
 lib/widgets/equipment/alpaca_device_row.dart 3
 lib/widgets/guider/guider_setup_wizard.dart 53
-lib/widgets/help_icon.dart 2
 lib/widgets/imaging/guide_calibration_panel.dart 7
 lib/widgets/imaging/guide_camera_panel.dart 18
 lib/widgets/imaging/guider_advanced_dialog.dart 15
@@ -80,9 +78,9 @@ lib/widgets/sky_atlas/planning_visuals.dart 2
 lib/widgets/sky_atlas/rotation_assist_panel.dart 1
 lib/widgets/sky_atlas/session_plan_dialog.dart 38
 lib/widgets/sky_atlas/sky_slot.dart 3
-lib/widgets/sky_atlas/stellarium_view.dart 7
+lib/widgets/sky_atlas/stellarium_view.dart 5
 lib/widgets/sky_atlas/target_preview.dart 8
-lib/widgets/sky_atlas/tonight_sky_panel.dart 36
+lib/widgets/sky_atlas/tonight_sky_panel.dart 35
 lib/widgets/stats/achievements_section.dart 6
 lib/widgets/stats/best_frames_section.dart 4
 lib/widgets/stats/charts/calendar_heatmap.dart 7

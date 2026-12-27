@@ -1270,10 +1270,6 @@
   "@rotatorPanelFramingNote": {
     "description": "Standard, the rotator page: under the header Framing"
   },
-  "rotatorPanelReverse": "Reverse direction",
-  "@rotatorPanelReverse": {
-    "description": "Standard, the rotator page: switch"
-  },
   "rotatorPanelAngleField": "Angle (°)",
   "@rotatorPanelAngleField": {
     "description": "Standard, the rotator page: field"
@@ -3021,8 +3017,10 @@
   "@planFramingOffCenter": {"description": "Plan sheet row: as planFraming, and the frame is not centered on the target", "placeholders": {"angle": {"type": "String"}}},
   "planFramingClear": "Clear framing",
   "@planFramingClear": {"description": "Plan sheet button: plans the target centered, at any camera angle"},
+  "tonightSkyTitle": "Tonight's Sky",
+  "@tonightSkyTitle": {"description": "Standard's Planning tab: the button that opens the list of the best targets for tonight, and the title of that list. Help texts name it"},
   "planRotateCamera": "Rotate camera",
-  "@planRotateCamera": {"description": "Plan sheet button: opens the live readout for turning the camera to the planned angle by hand"},
+  "@planRotateCamera": {"description": "Plan sheet button, and a button above the sky in Standard's Planning tab: opens the live readout for turning the camera to the planned angle by hand"},
   "rotateTitle": "Rotate camera by hand",
   "@rotateTitle": {"description": "Title of the readout for turning the camera by hand; the full UI shows it in capitals"},
   "rotateClose": "Close",
@@ -3079,6 +3077,10 @@
   "@rotateFrameNoteOff": {"description": "Under the picture, when the angle is off; {frame} is its number, e.g. '3 (2×2)'", "placeholders": {"frame": {"type": "String"}}},
   "rotateFrameCheck": "{frame} (1×1 check)",
   "@rotateFrameCheck": {"description": "The number of the frame that checked the angle at full resolution", "placeholders": {"frame": {"type": "String"}}},
+  "rotateOverlayMatch": "framing matches",
+  "@rotateOverlayMatch": {"description": "Written small on the picture while turning the camera by hand: its edges line up with the planned framing"},
+  "rotateOverlayPlanned": "planned framing · {angle}°",
+  "@rotateOverlayPlanned": {"description": "Written small on the picture while turning the camera by hand, beside the rectangle of the planned framing", "placeholders": {"angle": {"type": "String"}}},
   "rotateHintChecking": "Checking at full resolution",
   "@rotateHintChecking": {"description": "Readout for turning the camera: what happens now"},
   "rotateHintCheckingDetail": "One 1×1 frame at the full plate-solve exposure — hold the camera still.",
@@ -14644,6 +14646,10 @@
   "@deviceReverse": {
     "description": "Rotator panel on a sideways phone: switches the rotator's direction round"
   },
+  "rotatorReverseDirection": "Reverse direction",
+  "@rotatorReverseDirection": {
+    "description": "Rotator page in Settings: the switch that turns the rotator's direction round. The help of the rotator limits names it"
+  },
   "padStopGuidingShort": "Stop guiding to move",
   "@padStopGuidingShort": {
     "description": "Mount pad on a sideways phone, in place of the speeds: why the pad is off"
@@ -15328,5 +15334,11 @@
   "versionServerOlder": "Ara on the SBC ({server}) is older than this app ({app}). Update the SBC in Settings, under Software & updates.",
   "@versionServerOlder": {"description": "App and SBC come from different release lines", "placeholders": {"server": {"type": "String"}, "app": {"type": "String"}}},
   "versionTestBuild": "Ara on the SBC ({server}) and this app ({app}) have different versions, and one of them is a test build.",
-  "@versionTestBuild": {"description": "App and SBC come from different release lines, and the number of one of them is that of a test build", "placeholders": {"server": {"type": "String"}, "app": {"type": "String"}}}
+  "@versionTestBuild": {"description": "App and SBC come from different release lines, and the number of one of them is that of a test build", "placeholders": {"server": {"type": "String"}, "app": {"type": "String"}}},
+  "helpGroup": "Help",
+  "@helpGroup": {"description": "Search, beside a hit that opens a help text"},
+  "helpForDevice": "For your {device}",
+  "@helpForDevice": {"description": "Help sheet, over the note about the connected device; device is its name, such as ZWO EAF", "placeholders": {"device": {"type": "String"}}},
+  "helpRelatedSettings": "Related settings:",
+  "@helpRelatedSettings": {"description": "Help sheet, over the buttons that open a setting"}
 }

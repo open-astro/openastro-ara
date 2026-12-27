@@ -1740,12 +1740,6 @@ abstract class AppLocalizations {
   /// **'Rotator angle is set by the center-and-rotate step whenever a target carries a position angle; there is no separate toggle.'**
   String get rotatorPanelFramingNote;
 
-  /// Standard, the rotator page: switch
-  ///
-  /// In en, this message translates to:
-  /// **'Reverse direction'**
-  String get rotatorPanelReverse;
-
   /// Standard, the rotator page: field
   ///
   /// In en, this message translates to:
@@ -4068,7 +4062,13 @@ abstract class AppLocalizations {
   /// **'Clear framing'**
   String get planFramingClear;
 
-  /// Plan sheet button: opens the live readout for turning the camera to the planned angle by hand
+  /// Standard's Planning tab: the button that opens the list of the best targets for tonight, and the title of that list. Help texts name it
+  ///
+  /// In en, this message translates to:
+  /// **'Tonight\'s Sky'**
+  String get tonightSkyTitle;
+
+  /// Plan sheet button, and a button above the sky in Standard's Planning tab: opens the live readout for turning the camera to the planned angle by hand
   ///
   /// In en, this message translates to:
   /// **'Rotate camera'**
@@ -4241,6 +4241,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{frame} (1×1 check)'**
   String rotateFrameCheck(String frame);
+
+  /// Written small on the picture while turning the camera by hand: its edges line up with the planned framing
+  ///
+  /// In en, this message translates to:
+  /// **'framing matches'**
+  String get rotateOverlayMatch;
+
+  /// Written small on the picture while turning the camera by hand, beside the rectangle of the planned framing
+  ///
+  /// In en, this message translates to:
+  /// **'planned framing · {angle}°'**
+  String rotateOverlayPlanned(String angle);
 
   /// Readout for turning the camera: what happens now
   ///
@@ -21911,6 +21923,12 @@ abstract class AppLocalizations {
   /// **'Reverse'**
   String get deviceReverse;
 
+  /// Rotator page in Settings: the switch that turns the rotator's direction round. The help of the rotator limits names it
+  ///
+  /// In en, this message translates to:
+  /// **'Reverse direction'**
+  String get rotatorReverseDirection;
+
   /// Mount pad on a sideways phone, in place of the speeds: why the pad is off
   ///
   /// In en, this message translates to:
@@ -23368,6 +23386,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ara on the SBC ({server}) and this app ({app}) have different versions, and one of them is a test build.'**
   String versionTestBuild(String server, String app);
+
+  /// Search, beside a hit that opens a help text
+  ///
+  /// In en, this message translates to:
+  /// **'Help'**
+  String get helpGroup;
+
+  /// Help sheet, over the note about the connected device; device is its name, such as ZWO EAF
+  ///
+  /// In en, this message translates to:
+  /// **'For your {device}'**
+  String helpForDevice(String device);
+
+  /// Help sheet, over the buttons that open a setting
+  ///
+  /// In en, this message translates to:
+  /// **'Related settings:'**
+  String get helpRelatedSettings;
 }
 
 class _AppLocalizationsDelegate

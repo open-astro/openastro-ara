@@ -77,15 +77,19 @@ class _RotatorBody extends ConsumerStatefulWidget {
 }
 
 class _RotatorBodyState extends ConsumerState<_RotatorBody> {
-  // Seeded once from the current sky angle; the user's target, not a live value.
-  late final TextEditingController _target = TextEditingController(
-    text: widget.status.skyAngleDeg?.toStringAsFixed(1) ?? '',
+  // Seeded once from the current sky angle, when the field first shows; the user's target, not a live value.
+  TextEditingController? _angle;
+  TextEditingController get _target => _angle ??= TextEditingController(
+    text: switch (widget.status.skyAngleDeg) {
+      final angle? => context.l10n.decimal(angle, 1),
+      null => '',
+    },
   );
   bool _useSkyAngle = true;
 
   @override
   void dispose() {
-    _target.dispose();
+    _angle?.dispose();
     super.dispose();
   }
 
@@ -179,7 +183,7 @@ class _RotatorBodyState extends ConsumerState<_RotatorBody> {
         if (caps?.canReverse ?? false)
           Row(
             children: [
-              Flexible(child: Text(l10n.rotatorPanelReverse)),
+              Flexible(child: Text(l10n.rotatorReverseDirection)),
               const HelpIcon(helpKey: 'eq.rotator.reverse'),
               const Spacer(),
               Switch(

@@ -176,6 +176,12 @@ void main() {
         reason: api.calls.toString());
   });
 
+  // #1751: the help of the rotator limits names this switch.
+  testWidgets('the reverse toggle has its name in Brazilian Portuguese', (tester) async {
+    await _pump(tester, _status(), locale: const Locale('pt', 'BR'));
+    expect(find.text('Inverter direção'), findsOneWidget);
+  });
+
   testWidgets('no reverse toggle when the device cannot reverse', (tester) async {
     await _pump(tester, _status(canReverse: false));
     expect(find.text('Reverse direction'), findsNothing);
