@@ -97,6 +97,44 @@ namespace OpenAstroAra.Test {
             Assert.That((await new TargetRecenter(() => throwing.Object).RecenterAsync(Target, TimeSpan.FromSeconds(5), CancellationToken.None)).Outcome, Is.EqualTo(TargetRecenterOutcome.Failed));
         }
 
+        // #2067 — a mount that was stopped is not a re-center that failed: a caller goes on after that one.
+        [TestCase(MountStopReasons.UserRequest, true)]
+        [TestCase(MountStopReasons.PadStop, true)]
+        [TestCase(MountStopReasons.SafetyPark, false)]
+        public async Task A_stopped_mount_is_an_outcome_of_its_own_that_says_who_stopped_it(string reason, bool byPerson) {
+            var (mount, stop) = StoppableMount();
+            var solving = Centering(async ct => { stop(reason); await Task.Delay(TimeSpan.FromSeconds(30), ct); return new PlateSolveResult(); });
+            var dropped = Centering(_ => { stop(reason); throw new MountStoppedException(); });
+            var solved = Centering(_ => { stop(reason); return Task.FromResult(new PlateSolveResult()); });
+            foreach (var centering in new[] { solving, dropped, solved }) {
+                var result = await new TargetRecenter(() => centering.Object, mount: () => mount).RecenterAsync(Target, TimeSpan.FromSeconds(20), CancellationToken.None);
+                Assert.That((result.Outcome, result.StoppedByPerson), Is.EqualTo((TargetRecenterOutcome.MountStopped, byPerson)));
+            }
+        }
+
+        [Test]
+        public async Task A_stop_before_the_re_center_began_holds_it_when_the_caller_had_decided_earlier() {
+            var (mount, stop) = StoppableMount();
+            var centering = Centering(_ => Task.FromResult(new PlateSolveResult()));
+            var recenter = new TargetRecenter(() => centering.Object, mount: () => mount);
+            var decided = mount.AbortEpoch;
+            stop(MountStopReasons.UserRequest);
+
+            Assert.That((await recenter.RecenterAsync(Target, TimeSpan.FromSeconds(5), CancellationToken.None, decided)).Outcome, Is.EqualTo(TargetRecenterOutcome.MountStopped));
+            centering.VerifyNoOtherCalls();
+            Assert.That((await recenter.RecenterAsync(Target, TimeSpan.FromSeconds(5), CancellationToken.None)).Outcome, Is.EqualTo(TargetRecenterOutcome.Recentered),
+                "asked for after the stop");
+        }
+
+        /// <summary>A mount that only counts its stops.</summary>
+        internal static (IMountMotionControl Mount, Action<string> Stop) StoppableMount() {
+            var stops = new List<string>();
+            var mount = new Mock<IMountMotionControl>();
+            mount.SetupGet(m => m.AbortEpoch).Returns(() => { lock (stops) { return stops.Count; } });
+            mount.Setup(m => m.AbortReasonsSince(It.IsAny<long>())).Returns((long since) => { lock (stops) { return stops.GetRange((int)since, stops.Count - (int)since); } });
+            return (mount.Object, reason => { lock (stops) { stops.Add(reason); } });
+        }
+
         [Test]
         public async Task The_first_run_with_a_coordinate_target_is_the_one_centered() {
             var centering = Centering(_ => Task.FromResult(new PlateSolveResult()));

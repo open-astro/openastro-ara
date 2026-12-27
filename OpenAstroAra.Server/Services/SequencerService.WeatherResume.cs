@@ -120,7 +120,7 @@ public sealed partial class SequencerService {
         string? failure = null;
         var safety = _safetyReactionResolver?.Invoke();
         var stops = mount as IMountMotionControl;
-        var stopsAtStart = stops?.AbortEpoch;
+        var stopsAtStart = run.MountStopsAtResume ?? stops?.AbortEpoch;
         try {
             using var move = CancellationTokenSource.CreateLinkedTokenSource(run.Cts.Token);
             // The frame that was in hand when the weather turned may still finish: the mount stays where it is until then.
@@ -178,8 +178,11 @@ public sealed partial class SequencerService {
                 : await RestAgainAsync(mount).ConfigureAwait(false);
             run.PausedBehindDome = true;
             var line = $"Resume could not go on: {failure}. {rest}. Check the mount and the dome, then press Resume";
-            if (run.PauseAgainAfterRecovery(line)) {
-                AnnouncePause(id, run, needsUser: true);
+            // #2067 — a person stopped the mount, and is there: no clock, whose end would park it.
+            var person = MountStopWatch.PersonStoppedSince(stops, stopsAtStart);
+            run.HeldByMountStop |= person;
+            if (run.PauseAgainAfterRecovery(line, needsUser: !person)) {
+                AnnouncePause(id, run, needsUser: !person);
                 await NotifyFlipResumeAsync(NotificationSeverity.Critical, FlipHoldTitle, line + ".").ConfigureAwait(false);
             }
             return;

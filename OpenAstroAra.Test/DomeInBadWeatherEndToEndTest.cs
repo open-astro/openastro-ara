@@ -85,10 +85,13 @@ namespace OpenAstroAra.Test {
             gear.Dispose();
         }
 
-        private async Task StartAsync(bool withFrame = false, bool withDome = true) {
+        private async Task StartAsync(bool withFrame = false, bool withDome = true, bool aimed = false) {
             var factory = HeadlessSequencerFactory.WithDefaults();
             factory.Items.Add(new FrameInHand());
             var target = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "M31" };
+            if (aimed) {
+                target.Target.InputCoordinates = new InputCoordinates(new Coordinates(Angle.ByDegree(10.7), Angle.ByDegree(41.3), Epoch.J2000));
+            }
             target.Items.Add(withFrame ? new FrameInHand() : new WaitForTimeSpan { Time = 2 });
             target.Items.Add(new Annotation { Name = "after the pause" });
             var root = new SequentialContainer { Name = "Night" };
@@ -570,6 +573,66 @@ namespace OpenAstroAra.Test {
             lock (told) {
                 Assert.That(told, Is.Empty, "a stop is no fault");
             }
+        }
+
+        // #2067 — as POST /telescope/abort does it.
+        private Task PressStopMountAsync() => MountStopHandler.ExecuteAsync(() => gear.Mount.Service.AbortSlewAsync(CancellationToken.None),
+            () => sequencer.HoldRunsAfterMountStopAsync(CancellationToken.None), gear.Mount.Service.HoldPlanMovesWhileRunsAreTold);
+
+        // #2067 — safe again, and Ara brings the plan back by itself. The person stopped the mount before that, while it unparks, or
+        // while it re-centers: Ara moves it no more, does not park it, and the plan waits for their Resume.
+        [TestCase("before")]
+        [TestCase("unpark")]
+        [TestCase("recenter")]
+        public async Task After_Stop_Mount_the_automatic_resume_moves_nothing_and_the_plan_waits_for_Resume(string moment) {
+            await StartAsync(withDome: false, aimed: true);
+            var centring = new Mock<ICenteringService>();
+            centring.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(),
+                It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>())).Returns(async () => {
+                    if (moment == "recenter") {
+                        await PressStopMountAsync();
+                    }
+                    return new PlateSolveResult { Success = true };
+                });
+            rig.Restart(sequencer: () => sequencer, dome: () => null, telescope: gear.Mount.Service, centering: () => centring.Object);
+            await rig.WeatherAsync(safe: false);
+            await DomeRigForSafety.UntilAsync(() => ((ITelescopeMediator)gear.Mount.Service).GetInfo().AtPark, "the mount to read parked");
+            await PausedAsync();
+            if (moment == "before") {
+                await PressStopMountAsync();
+            } else if (moment == "unpark") {
+                gear.Driver.StaysParked = true;
+                gear.Driver.OnUnpark = () => Task.Run(PressStopMountAsync);
+            }
+
+            await rig.WeatherAsync(safe: true);
+            await rig.ToldAsync("Safe again — the plan stays paused");
+            await DomeRigForSafety.AWhileAsync();
+
+            Assert.That(await StateAsync(), Is.EqualTo(SequenceRunState.Paused));
+            Assert.That(gear.Driver.Moves, Is.EqualTo(moment switch { "before" => (0, 0), "unpark" => (1, 0), _ => (1, 1) }));
+            Assert.That(gear.Mount.Fake.Parks, Is.EqualTo(1), "only the weather's own park");
+            Assert.That(rig.Titles, Has.None.EqualTo("Safe again — sequence resumed"));
+        }
+
+        // #2067 — no clock, whose end would park the mount: the person is there.
+        [Test]
+        public async Task Stop_Mount_while_the_mount_unparks_for_the_persons_Resume_leaves_it_and_the_plan_waits() {
+            await StartAsync();
+            await ItRainsAsync();
+            await ItIsSafeAgainAsync();
+            await gear.ByHandAsync(AscomShutter.Open, ShutterState.ShutterOpen);
+            gear.Driver.StaysParked = true;
+            await ResumeAsync();
+            await DomeRigForSafety.UntilAsync(() => gear.Driver.Moves.Unparks == 1, "the unpark");
+
+            await PressStopMountAsync();
+            await UntilAsync(s => s?.State is SequenceRunState.Paused or SequenceRunState.PausedAwaitingUser, "the run to wait");
+            await DomeRigForSafety.AWhileAsync();
+
+            Assert.That(sequencer.WaitsAfterMountStop(id), Is.True);
+            Assert.That(gear.Driver.Moves, Is.EqualTo((1, 0)));
+            Assert.That(gear.Mount.Fake.Parks, Is.EqualTo(1), "only the weather's own park");
         }
 
         // A long frame outlasts the shower: the mount leaves its park only when the frame has ended.

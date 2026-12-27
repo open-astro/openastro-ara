@@ -352,6 +352,58 @@ namespace OpenAstroAra.Test {
             Assert.That(_faults.Faults, Is.Empty, "three faults in a row park the mount");
         }
 
+        // #2067 — the stop is counted, the runs are told a moment later, and a plan begins its next GoTo in between.
+        [Test]
+        public async Task A_plans_GoTo_that_begins_before_the_run_heard_of_Stop_Mount_is_dropped_and_a_persons_is_not() {
+            using var mount = new FakeTelescopeDevice { ArrivesAtTarget = true };
+            using var svc = await ConnectedAsync(mount, KeepTheLongSettleBound);
+
+            await MountStopHandler.ExecuteAsync(() => svc.AbortSlewAsync(CancellationToken.None),
+                () => Assert.ThatAsync(() => svc.SlewToCoordinatesAsync(There, MoveAsker.Session, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15)),
+                    Throws.InstanceOf<MountStoppedException>()),
+                svc.HoldPlanMovesWhileRunsAreTold);
+            Assert.That(mount.Gotos, Is.Zero);
+
+            Assert.That(await svc.SlewToCoordinatesAsync(There, MoveAsker.Session, CancellationToken.None), Is.True, "a plan that was resumed goes on");
+            using (svc.HoldPlanMovesWhileRunsAreTold()) {
+                await svc.AbortSlewAsync(CancellationToken.None);
+                await svc.SlewAsync(new SlewRequestDto(5.5, 12.0), null, CancellationToken.None);
+                await UntilTheGoToAsync(mount, 2);
+            }
+        }
+
+        private static async Task UntilTheGoToAsync(FakeTelescopeDevice mount, int number) {
+            var watch = Stopwatch.StartNew();
+            while (mount.Gotos < number) {
+                Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(15)), "the person's GoTo went out");
+                await Task.Delay(5);
+            }
+        }
+
+        [Test]
+        public async Task A_GoTo_of_a_routine_that_began_before_a_stop_is_dropped() {
+            using var mount = new FakeTelescopeDevice { ArrivesAtTarget = true };
+            using var svc = await ConnectedAsync(mount, KeepTheLongSettleBound);
+            var began = svc.AbortEpoch;
+            await svc.AbortSlewAsync(CancellationToken.None);
+
+            using (svc.HoldGoTosAfterStopSince(began)) {
+                await Assert.ThatAsync(() => svc.SlewToCoordinatesAsync(There, MoveAsker.Center, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15)),
+                    Throws.InstanceOf<MountStoppedException>());
+            }
+            Assert.That(mount.Gotos, Is.Zero);
+            Assert.That(await svc.SlewToCoordinatesAsync(There, MoveAsker.Center, CancellationToken.None), Is.True, "the hold ends with the routine");
+        }
+
+        [Test]
+        public async Task A_GoTo_whose_plan_paused_before_it_was_sent_is_not_sent() {
+            using var mount = new FakeTelescopeDevice { ArrivesAtTarget = true };
+            using var svc = await ConnectedAsync(mount, KeepTheLongSettleBound);
+            await Assert.ThatAsync(() => svc.SlewToCoordinatesAsync(There, MoveAsker.Session, new CancellationToken(canceled: true)), Throws.InstanceOf<OperationCanceledException>());
+            await Task.Delay(100);
+            Assert.That(mount.Gotos, Is.Zero);
+        }
+
         // The driver ends the call of a GoTo that is stopped with an error.
         [Test]
         public async Task A_GoTo_whose_call_fails_after_a_stop_is_a_stopped_one_with_no_fault() {

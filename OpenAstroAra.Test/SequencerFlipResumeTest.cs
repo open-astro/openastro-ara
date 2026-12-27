@@ -825,6 +825,29 @@ namespace OpenAstroAra.Test {
             Assert.That(bench.Alerts.Select(a => a.Title), Has.None.EqualTo(SequencerService.FlipHoldTitle));
         }
 
+        // #2067 — turning tracking on takes seconds on a slow mount, and the run reads paused all that time: the pause that Stop Mount
+        // asks for finds nothing to pause.
+        [Test]
+        public async Task Stop_Mount_while_Resume_turns_tracking_on_ends_that_Resume() {
+            using var bench = new Bench();
+            HoldForATrackingStopDuringTheFlip(bench);
+            await RunUntilGuidingWasLostAsync(bench);
+            bench.Mount = new TelescopeInfo { Connected = true, TrackingEnabled = false, TimeToMeridianFlip = 11, Coordinates = Target };
+            bench.TrackingService.Setup(t => t.SetTrackingAsync(true, It.IsAny<CancellationToken>()))
+                .Returns(async () => {
+                    bench.Mount = Tracking(hoursToFlip: 11);
+                    await StopMountAsync(bench);
+                });
+
+            await bench.ResumeAsync(recenter: false);
+            await Task.Delay(300);
+
+            Assert.That((await bench.StateAsync()).State, Is.EqualTo(SequenceRunState.PausedAwaitingUser));
+            Assert.That(bench.Svc.WaitsAfterMountStop(bench.Id), Is.True);
+            Assert.That(bench.Events, Has.None.EqualTo("sequence.resumed"), "nothing says that the run goes on");
+            Assert.That(bench.Shutdown.IsCountingDown, Is.False);
+        }
+
         // 2026-12-03 merge review — the tracking watch holds the run while Resume's go-to owns the gate (the run reads
         // Running): when the mount is back the run waits for the user, with the unattended clock, not as a bare Pause.
         [Test]
@@ -1418,7 +1441,7 @@ namespace OpenAstroAra.Test {
         /// <summary>What the Stop Mount button does: the mount service counts the stop, then every running run is paused.</summary>
         private static async Task StopMountAsync(Bench bench) {
             bench.CountMountStop("user_request");
-            await bench.Svc.PauseActiveRunsAsync(CancellationToken.None);
+            await bench.Svc.HoldRunsAfterMountStopAsync(CancellationToken.None);
         }
 
         [Test]
@@ -1441,6 +1464,7 @@ namespace OpenAstroAra.Test {
             Assert.That(after.CurrentInstructionDescription, Is.EqualTo(StoppedLine));
             Assert.That(after.InstructionsCompleted, Is.EqualTo(paused.InstructionsCompleted), "no step ran");
             Assert.That(bench.Sent, Is.EqualTo(new[] { "unpark", GoToTheTarget }), "no park on top of the user's stop");
+            Assert.That(bench.Shutdown.IsCountingDown, Is.False, "the end of the countdown parks the mount");
         }
 
         private static readonly string[] OnlyTheGuiderStop = { "guider stop" };

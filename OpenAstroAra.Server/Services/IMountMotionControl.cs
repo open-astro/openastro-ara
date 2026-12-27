@@ -67,6 +67,16 @@ public interface IMountMotionControl {
     /// when <paramref name="ct"/> is already cancelled.</summary>
     Task AbortSlewAsync(string reason, CancellationToken ct);
 
+    /// <summary>#2067 — until the returned scope is disposed, a plan's, a Center's or the flip's GoTo sent from the calling flow is dropped when a stop was
+    /// counted after <paramref name="abortEpoch"/>. For a routine that decided to move the mount before that GoTo is asked for: by
+    /// itself a GoTo looks for a stop only from its own start on.</summary>
+    IDisposable HoldGoTosAfterStopSince(long abortEpoch) => MotionHold.None;
+
+    /// <summary>#2067 — a person presses Stop Mount, and the runs hear of it only after the stop was counted. Until the returned
+    /// scope is disposed, a GoTo, park or Find Home of a plan that begins in between counts as asked for before the stop, so the
+    /// stop drops it. A person's own GoTo is not held.</summary>
+    IDisposable HoldPlanMovesWhileRunsAreTold() => MotionHold.None;
+
     /// <summary>Start (rate != 0) or stop (rate 0) constant-rate motion on one mount axis (0 = primary/RA, 1 = secondary/Dec),
     /// on a lease: a non-zero <paramref name="rate"/> with <paramref name="leaseMs"/> stops by itself when no renewal comes
     /// within the lease. Refused (InvalidOperationException, nothing reaches the driver) when a non-zero rate would start

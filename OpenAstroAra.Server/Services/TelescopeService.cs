@@ -873,6 +873,46 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         }
     }
 
+    // #2067 — the count from which on a stop drops the GoTos of the calling flow (HoldGoTosAfterStopSince).
+    private static readonly AsyncLocal<long?> s_goTosHeldSince = new();
+    // #2067 — how many stops the runs are being told of now, and the count before the first of them. Under _abortReasonsGate.
+    private int _runsBeingTold;
+    private long _beforeRunsWereTold;
+
+    /// <inheritdoc />
+    public IDisposable HoldGoTosAfterStopSince(long abortEpoch) {
+        var prior = s_goTosHeldSince.Value;
+        s_goTosHeldSince.Value = abortEpoch;
+        return new Scope(() => s_goTosHeldSince.Value = prior);
+    }
+
+    /// <inheritdoc />
+    public IDisposable HoldPlanMovesWhileRunsAreTold() {
+        lock (_abortReasonsGate) {
+            if (_runsBeingTold++ == 0) {
+                _beforeRunsWereTold = _abortEpoch;
+            }
+        }
+        return new Scope(() => {
+            lock (_abortReasonsGate) {
+                _runsBeingTold--;
+            }
+        });
+    }
+
+    /// <summary>#2067 — the stop count that a move of a plan, a Center or the flip is asked for at: a later stop drops it.</summary>
+    private long PlanMoveAskedAt(bool goTo) {
+        lock (_abortReasonsGate) {
+            var now = _runsBeingTold > 0 ? _beforeRunsWereTold : _abortEpoch;
+            return goTo && s_goTosHeldSince.Value is long since && since < now ? since : now;
+        }
+    }
+
+    private sealed class Scope(Action end) : IDisposable {
+        private Action? _end = end;
+        public void Dispose() => Interlocked.Exchange(ref _end, null)?.Invoke();
+    }
+
     /// <summary>#2066 — a park or Find Home counts as a stop for the routines that drive the motors, unless a stop came since
     /// <paramref name="abortEpoch"/> (the request's own reading): then the request is dropped later, as before, and the count
     /// stays. Returns the reading the request fences its own steps on from here.</summary>

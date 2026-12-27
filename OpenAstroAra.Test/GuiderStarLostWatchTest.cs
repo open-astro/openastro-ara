@@ -579,6 +579,69 @@ namespace OpenAstroAra.Test {
             Assert.That(rig.Notifications.Count(n => n.Title.Contains("re-center failed", StringComparison.Ordinal)), Is.EqualTo(1), "one warning per episode, not one per retry");
         }
 
+        // #2067 — the recovery moves and guides the mount by itself: after a person's stop it does neither, tonight's episode is theirs.
+        [TestCase("recenter")]
+        [TestCase("guiding start")]
+        [TestCase("settle")]
+        public async Task Stop_Mount_during_the_recovery_ends_it_with_no_other_move_and_no_guiding(string moment) {
+            using var rig = new Rig(runActive: true);
+            var (mount, stop) = TargetRecenterTest.StoppableMount();
+            rig.Service.Recenter = new TargetRecenter(() => rig.Centering.Object, rig.Profiles.Object, mount: () => mount);
+            var stopped = false;
+            void PressStopMount() {
+                stopped = true;
+                stop(MountStopReasons.UserRequest);
+            }
+            rig.Sequencer.Setup(s => s.DaemonPausedRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => stopped ? Array.Empty<Guid>() : (IReadOnlyList<Guid>)ids.ToList());
+            rig.Sequencer.Setup(s => s.ResumeRunsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(0);
+            await using var fake = await LostStarPastTheGraceAsync(rig).ConfigureAwait(false);
+            if (moment == "recenter") {
+                rig.Centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
+                    .Returns(() => { PressStopMount(); throw new MountStoppedException(); });
+            } else {
+                rig.Profile.ActiveProfile.GuiderSettings.SettleTime = 3600; // guiding never counts as settled here
+                var guidingStarts = rig.OnRestart!;
+                rig.OnRestart = async () => {
+                    await guidingStarts().ConfigureAwait(false);
+                    if (moment == "guiding start") {
+                        PressStopMount();
+                    } else {
+                        _ = Task.Delay(Grace).ContinueWith(_ => PressStopMount(), TaskScheduler.Default);
+                    }
+                };
+            }
+            fake.OnRpc("get_star_centroids", _ => Stars());
+
+            Assert.That(await WaitUntilAsync(() => stopped).ConfigureAwait(false), Is.True);
+            await Task.Delay(Grace * 4).ConfigureAwait(false);
+
+            Assert.That(rig.Centered(), Is.EqualTo(1), "no second try");
+            Assert.That(rig.Restarts, Is.EqualTo(moment == "recenter" ? 0 : 1));
+            Assert.That(fake.ReceivedMethods.Count(m => m == "stop_capture"), Is.EqualTo(moment == "recenter" ? 1 : 2), "guiding that had just started is stopped again");
+            Assert.That(rig.Notifications, Has.Count.EqualTo(1), "nothing says that Ara tries again");
+        }
+
+        [Test]
+        public async Task A_mount_that_a_reaction_stopped_during_the_recovery_is_tried_again() {
+            using var rig = new Rig(runActive: true);
+            var (mount, stop) = TargetRecenterTest.StoppableMount();
+            rig.Service.Recenter = new TargetRecenter(() => rig.Centering.Object, rig.Profiles.Object, mount: () => mount);
+            var tries = 0;
+            rig.Centering.Setup(c => c.CenterOnTarget(It.IsAny<Coordinates>(), It.IsAny<CenterOptions>(), It.IsAny<IProgress<PlateSolveProgress>?>(), It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => {
+                    if (++tries == 1) {
+                        stop(MountStopReasons.FaultReaction);
+                    }
+                    return new PlateSolveResult();
+                });
+            await using var fake = await LostStarPastTheGraceAsync(rig).ConfigureAwait(false);
+            fake.OnRpc("get_star_centroids", _ => Stars());
+
+            Assert.That(await WaitUntilAsync(() => rig.Resumed() == 1).ConfigureAwait(false), Is.True, "the second attempt resumed the run");
+            Assert.That(tries, Is.EqualTo(2));
+        }
+
         [Test]
         public async Task A_restart_that_guides_but_does_not_settle_is_left_guiding_and_its_relock_resumes_the_run() {
             // Common after cloud: PHD2 starts guiding, the settle times out, StartGuiding returns false.

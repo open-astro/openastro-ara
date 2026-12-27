@@ -193,6 +193,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
         // From here on, not from the slew on: the wait for the meridian says that the mount will move, and somebody who stops
         // the mount then does not want that move.
         await using var stop = new MountStopWatch(telescopeMediator as IMountMotionControl, token);
+        using var held = stop.HoldGoTos();
         try {
             return await MeridianFlipCore(targetCoordinates, timeToFlip, recalibrateGuider, progress, stop, token);
         } finally {
@@ -202,61 +203,6 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
     }
 
     public bool MountStoppedByPerson { get; private set; }
-
-    /// <summary>#2067 — looks for a stop of the mount all through one flip. The flip runs through a pause, and each of its moves
-    /// looks for a stop only from its own start on, so a stop between two moves (a settle, a picture) held neither.</summary>
-    private sealed class MountStopWatch : IAsyncDisposable {
-        private static readonly TimeSpan Period = TimeSpan.FromMilliseconds(100);
-        private readonly IMountMotionControl? _mount;
-        private readonly long _since;
-        private readonly CancellationTokenSource _held;
-        private readonly CancellationTokenSource _ended = new();
-        private readonly Task _loop;
-
-        public MountStopWatch(IMountMotionControl? mount, CancellationToken run) {
-            _mount = mount;
-            _since = mount?.AbortEpoch ?? 0;
-            _held = CancellationTokenSource.CreateLinkedTokenSource(run);
-            _loop = mount is null ? Task.CompletedTask : Task.Run(LoopAsync, CancellationToken.None);
-        }
-
-        /// <summary>Cancelled when the run is, or when the mount was stopped: for the steps that wait.</summary>
-        public CancellationToken Token => _held.Token;
-
-        /// <summary>The mount was stopped since the flip began. Not by the flip's own watchdog: that ends the flip with its reason,
-        /// and the safe rest follows. Reasons that are not known count as a stop.</summary>
-        public bool Stopped => _mount is not null && _mount.AbortEpoch != _since
-            && _mount.AbortReasonsSince(_since)?.All(reason => reason == MountStopReasons.Watchdog) != true;
-
-        /// <summary>Asked after a stop: a person made it. A park during a run is never a person's (it is refused): the weather or
-        /// the fault reaction sent it. When nobody can tell, it is a person's: no clock then parks the mount.</summary>
-        public bool ByPerson => _mount?.AbortReasonsSince(_since)?.Any(reason => reason is MountStopReasons.UserRequest
-            or MountStopReasons.EmergencyStop or MountStopReasons.PadStop or MountStopReasons.FindHome) ?? true;
-
-        public void ThrowIfStopped() {
-            if (Stopped) {
-                throw new MountStoppedException();
-            }
-        }
-
-        private async Task LoopAsync() {
-            try {
-                while (!Stopped) {
-                    await Task.Delay(Period, _ended.Token);
-                }
-                await _held.CancelAsync();
-            } catch (OperationCanceledException) when (_ended.IsCancellationRequested) {
-                // the flip ended with no stop
-            }
-        }
-
-        public async ValueTask DisposeAsync() {
-            await _ended.CancelAsync();
-            await _loop;
-            _ended.Dispose();
-            _held.Dispose();
-        }
-    }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Flip-recovery boundary: any step (mount slew/flip, tracking toggle, plate-solve recenter, guider resume) can throw arbitrary driver/HTTP/IO exceptions. A flip MUST fail safe on ANY of them — restore tracking + resume the guider, then halt the sequence (return false) — never let an escape leave the OTA mid-flip or fault the engine. CA1031's fail-safe boundary applies.")]

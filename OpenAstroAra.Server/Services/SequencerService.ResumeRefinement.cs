@@ -54,7 +54,7 @@ public sealed partial class SequencerService {
 
     /// <summary>The shared re-center (horizon guard + bounded CenterOnTarget), built lazily over
     /// the resolver so a test's resolver swap is honoured.</summary>
-    private TargetRecenter Recenter => _recenter ??= new TargetRecenter(() => _centeringResolver?.Invoke(), _profileStore);
+    private TargetRecenter Recenter => _recenter ??= new TargetRecenter(() => _centeringResolver?.Invoke(), _profileStore, mount: MountStops);
 
     /// <summary>Bound on the pre-release re-center (mirrors §35's RecenterTimeout);
     /// internal-settable so tests can trip the timeout quickly.</summary>
@@ -150,8 +150,26 @@ public sealed partial class SequencerService {
 
             if (recenter && coords is not null) {
                 LogResumeRecenterStarted(id);
-                var result = await Recenter.RecenterAsync(coords, ResumeRecenterTimeout, runToken).ConfigureAwait(false);
+                TargetRecenterResult result;
+                long? stopsAtResume;
+                do {
+                    stopsAtResume = run.MountStopsAtResume;
+                    result = await Recenter.RecenterAsync(coords, ResumeRecenterTimeout, runToken, stopsAtResume).ConfigureAwait(false);
+                    // A stop, and then another Resume while this one still held the gate: that Resume asks for the re-center again.
+                } while (result.Outcome == TargetRecenterOutcome.MountStopped && run.MountStopsAtResume != stopsAtResume);
                 switch (result.Outcome) {
+                    case TargetRecenterOutcome.MountStopped:
+                        // #2067 — the mount stands where the stop left it, not on the target. Whatever the plan does next would
+                        // move it or image there, so the run waits. A person's stop is their ordinary pause; when a reaction of
+                        // the daemon stopped the mount and did not pause the run, nobody is there and the user is asked for.
+                        LogResumeRecenterMountStopped(id);
+                        if (result.StoppedByPerson) {
+                            run.HeldByMountStop = true;
+                            run.RequestDaemonPause(interruptFrames: false);
+                        } else if (!run.PauseAskedDuringRefinement) {
+                            run.RequestHoldForUser();
+                        }
+                        return;
                     case TargetRecenterOutcome.Cancelled:
                         return; // abort/stop — the finally still releases the gate
                     case TargetRecenterOutcome.Recentered:
@@ -202,6 +220,9 @@ public sealed partial class SequencerService {
                 }
             }
 
+            if (PersonStoppedMountSinceResume(run)) {
+                return; // #2067 — during the refocus: the run stays paused, so nothing says that it goes on
+            }
             await NotifyResumeRefinementAsync(centeringOutcome, focusOutcome, refocus).ConfigureAwait(false);
         } finally {
             // The one release this task owns — imaging continues no matter how
@@ -246,6 +267,11 @@ public sealed partial class SequencerService {
     /// prompt start the §58.12 unattended clock, as OnPauseEntered does.</summary>
     private void EndResumeRefinement(Guid id, RunState run, ISequenceContainer? target) {
         run.SkippedFlip = null; // the mount is in use: a target skipped meanwhile left nothing to undo
+        // #2067 — whatever Resume did last, the gate stays shut after a person's stop. The pause that Stop Mount asks for may
+        // still be on its way here.
+        if (HoldAfterStopSinceResume(id, run)) {
+            run.RequestDaemonPause(interruptFrames: false);
+        }
         if (run.EndResumeRefinement(target) is { } heldAs) {
             LogResumeRefinementEndedPaused(id);
             // The words of the step that needs the user stay ("… press Resume to try again").
@@ -359,6 +385,12 @@ public sealed partial class SequencerService {
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "§38.10 resume refinement on run {SequenceId}: no plate solver configured — re-center skipped")]
     private partial void LogResumeRecenterUnconfigured(Guid sequenceId);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "§38.10 resume refinement on run {SequenceId}: the mount was stopped during the re-center — the run stays paused")]
+    private partial void LogResumeRecenterMountStopped(Guid sequenceId);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "The mount was stopped after Resume of run {SequenceId} — the run waits for another Resume")]
+    private partial void LogResumeOvertakenByMountStop(Guid sequenceId);
 
     [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "§38.10 resume refinement on run {SequenceId}: re-center failed — resuming with a verify-pointing warning")]
     private partial void LogResumeRecenterFailed(Guid sequenceId);

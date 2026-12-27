@@ -286,9 +286,12 @@ namespace OpenAstroAra.Test {
         /// <summary>The unattended shutdown of a night that has one (<see cref="FlipNightPlan.UnattendedShutdown"/>).</summary>
         public UnattendedShutdownService? Shutdown { get; }
 
-        /// <summary>Awaited while a step of the night is under way: <c>announce</c>, <c>recentre</c>, <c>autofocus</c>,
-        /// <c>guider start</c>.</summary>
+        /// <summary>Awaited while a step of the night is under way: <c>announce</c>, <c>recentre</c>, <c>resume recentre</c>,
+        /// <c>autofocus</c>, <c>guider start</c>.</summary>
         public Func<string, Task>? During { get; set; }
+
+        /// <summary>Called as the run tells each of its events, before it goes on.</summary>
+        public Action<string>? OnEvent { get; set; }
 
         private Task DuringAsync(string step) => During?.Invoke(step) ?? Task.CompletedTask;
 
@@ -296,7 +299,7 @@ namespace OpenAstroAra.Test {
         public async Task PressStopMountAsync() {
             Note("STOP MOUNT");
             await MountStopHandler.ExecuteAsync(() => _telescope.AbortSlewAsync(CancellationToken.None),
-                () => Sequencer.PauseActiveRunsAsync(CancellationToken.None));
+                () => Sequencer.HoldRunsAfterMountStopAsync(CancellationToken.None), _telescope.HoldPlanMovesWhileRunsAreTold);
         }
 
         /// <summary>A reaction of the daemon stops the mount; nobody is there.</summary>
@@ -646,7 +649,7 @@ namespace OpenAstroAra.Test {
                 await before();
                 throw new CenteringStoppedException();
             }
-            if (who == "recentre" && During is not null) {
+            if (who is "recentre" or "resume recentre" && During is not null) {
                 await DuringAsync(who);
                 await Task.Delay(500, token); // the picture and its solve, before the slew
             }
@@ -1031,6 +1034,7 @@ namespace OpenAstroAra.Test {
                 lock (rig._gate) {
                     rig._events.Add(eventType);
                 }
+                rig.OnEvent?.Invoke(eventType);
                 return Task.CompletedTask;
             }
         }

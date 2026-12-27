@@ -417,7 +417,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     // are checked for the position limits too (lowest altitude, counterweight); a refusal fails the instruction carrying the
     // Refusal and posts a notice. Target recenter and the resume refinement still ask the horizon up front and skip.
     private Task<bool> GotoAsync(Coordinates coords, MoveAsker asker, CancellationToken token, long? askedAt = null) {
-        var abortEpoch = askedAt ?? AbortEpoch; // #2067 — a stop from here on wins over this GoTo, however long its checks take
+        var abortEpoch = askedAt ?? PlanMoveAskedAt(goTo: true); // #2067 — a stop from here on wins over this GoTo, however long its checks take
         var parkedBinds = MoveAdmission.Binds(asker, MoveKind.Slew, MoveRule.Parked);
         ITelescopeDevice client;
         bool parked;
@@ -676,7 +676,9 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     // admits); the owner and position checks run where the table binds the asker (record 0026).
     private async Task<bool> RunMountCommandAsync(DeviceCommandPolicy policy, string op, (MoveAsker Asker, MoveKind Kind)? move, Action<ITelescopeDevice> action, Func<ITelescopeDevice, bool> isDone, CancellationToken ct,
             double? gotoTargetDecDeg = null, long? askedAt = null) {
-        var abortEpoch = askedAt ?? AbortEpoch; // #2067 — a stop since then drops the move
+        // #2067 — a stop since then drops the move. The ladder's own moves are not a plan's.
+        var abortEpoch = askedAt ?? (move is { Asker: MoveAsker.Session } ? PlanMoveAskedAt(goTo: false) : AbortEpoch);
+        ct.ThrowIfCancellationRequested(); // whoever asked for it does not want it any more: the command module would send it all the same
         bool Binds(MoveRule rule) => move is { } m && MoveAdmission.Binds(m.Asker, m.Kind, rule);
         if (move is { } asked) {
             _ = MoveAdmission.RulesFor(asked.Asker, asked.Kind); // an asker with no row for this move cannot ask for it
@@ -1055,7 +1057,7 @@ public sealed partial class TelescopeService : ITelescopeMediator {
     // not the 2 s-old one.
     public async Task<bool> MeridianFlip(Coordinates targetCoordinates, CancellationToken token) {
         ArgumentNullException.ThrowIfNull(targetCoordinates);
-        var abortEpoch = AbortEpoch; // #2067 — a stop while the pier-side write moves the mount drops the GoTo after it
+        var abortEpoch = PlanMoveAskedAt(goTo: true); // #2067 — a stop while the pier-side write moves the mount drops the GoTo after it
         var client = ConnectedClientOrNull();
         if (client is null) {
             return false;

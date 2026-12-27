@@ -314,6 +314,9 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        /// <summary>From now on a slew goes on until it is stopped, or until this is false again.</summary>
+        public volatile bool SlewsGoOn;
+
         /// <summary>A slew is under way and somebody read that: the GoTo that started it has its answer.</summary>
         public bool SlewWasSeen {
             get {
@@ -396,7 +399,7 @@ namespace OpenAstroAra.Test {
                         if (!_slewing) {
                             return "false";
                         }
-                        if (_behaviour == FakeGemBehaviour.NeverArrives || _slewReadsLeft > 0) {
+                        if (_behaviour == FakeGemBehaviour.NeverArrives || SlewsGoOn || _slewReadsLeft > 0) {
                             _slewReadsLeft--;
                             return "true";
                         }
