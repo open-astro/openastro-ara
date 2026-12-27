@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -14,6 +17,7 @@ import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/guider/guiding_tune_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/theme/ara_colors.dart';
+import 'package:openastroara/util/friendly_error.dart';
 import 'package:openastroara/widgets/guider/guide_darks_view.dart';
 import 'package:openastroara/widgets/guider/guiding_step_card.dart';
 
@@ -252,6 +256,20 @@ void main() {
     expect(darks.calls, ['build']);
   });
 
+  testWidgets('a server from before guide darks gets no guide darks line', (tester) async {
+    await _pump(tester, const GuideDarksLine(), darks: FakeGuideDarks()..tooOld = true);
+    expect(find.byKey(const Key('guide-darks-line')), findsNothing);
+    expect(find.byKey(const Key('guide-darks-line-build')), findsNothing);
+  });
+
+  testWidgets('the line does not say Build again where there are no darks', (tester) async {
+    // No guide camera in the profile: none are missing.
+    await _pump(tester, const GuideDarksLine(), darks: FakeGuideDarks(missing: false));
+    expect(find.text('Guide darks: none yet'), findsOneWidget);
+    expect(find.text('Build again'), findsNothing);
+    expect(find.text('Build guide darks'), findsOneWidget);
+  });
+
   // ── #2321 — what a build covers ──
 
   const choices = GuideDarksChoices(
@@ -401,6 +419,70 @@ void main() {
     });
   }
 
+  bool stopIsOn(WidgetTester tester) =>
+      tester.widget<FilledButton>(find.byKey(const Key('guide-darks-stop'))).onPressed != null;
+
+  testWidgets('Stop says so at once, and the page goes on reading while the server takes its time', (
+    tester,
+  ) async {
+    final darks = FakeGuideDarks()
+      ..state = 'building'
+      ..stopAnswers = Completer<void>();
+    await _pump(tester, const GuideDarksFlow(), darks: darks);
+    await tester.tap(find.byKey(const Key('guide-darks-stop')));
+    await tester.pump();
+    expect(find.text('Stopping…'), findsOneWidget);
+    expect(stopIsOn(tester), isFalse);
+    darks.stopping = 'after_frame_set';
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.text('Stopping after this frame set…'), findsOneWidget);
+    darks
+      ..stopping = null
+      ..stopAnswers!.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Stopped. No new guide darks were kept.'), findsOneWidget);
+    expect(darks.calls, ['stop']);
+  });
+
+  testWidgets('a server that answers Stop only at the end of the build has stopped it all the same', (
+    tester,
+  ) async {
+    final darks = FakeGuideDarks()
+      ..state = 'building'
+      ..stopThrows = DioException.receiveTimeout(
+        timeout: const Duration(seconds: 10),
+        requestOptions: RequestOptions(path: '/guide-darks/stop'),
+      );
+    await _pump(tester, const GuideDarksFlow(), darks: darks);
+    await tester.tap(find.byKey(const Key('guide-darks-stop')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.text('Stopping…'), findsOneWidget);
+    expect(find.textContaining('timeout'), findsNothing);
+    darks.state = 'stopped';
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.text('Stopped. No new guide darks were kept.'), findsOneWidget);
+  });
+
+  testWidgets('a Stop that did not get through says so and can be pressed again', (tester) async {
+    final error = Exception('no link');
+    final darks = FakeGuideDarks()
+      ..state = 'building'
+      ..stopThrows = error;
+    await _pump(tester, const GuideDarksFlow(), darks: darks);
+    await tester.tap(find.byKey(const Key('guide-darks-stop')));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Stopping…'), findsNothing);
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    expect(find.text(failureReason(l10n, error)), findsOneWidget);
+    expect(stopIsOn(tester), isTrue);
+  });
+
   testWidgets('after a build: its lengths, binning and day, and Build again', (
     tester,
   ) async {
@@ -474,6 +556,7 @@ void main() {
     const reasons = [
       'cover_not_closed', 'stars', 'light', 'no_copy', 'binning_not_restored', //
       'no_bin_two', 'finished_anyway', 'profile_changed', 'cover_not_opened',
+      'darks_not_back',
     ];
     final l10n = lookupAppLocalizations(const Locale('pt', 'BR'));
     final words = {

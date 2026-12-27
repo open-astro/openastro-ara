@@ -157,11 +157,12 @@ in Simple Mode that is under **⋯** in **Settings › Devices**.
 - **Guide darks** — the guide camera's dark library is the same build everywhere: in the Checklist's
   Guiding step, Rig setup, the setup wizard, Simple's Calibration page and Settings → Guider. Build it
   once and every page knows it. **Build again** takes them anew at any time. Press **Build guide darks**: Ara asks for the cap on the guide scope
-  (or closes a cover that it can close), checks that no light gets in, and takes darks for the
+  (or closes a cover that it can close, and leaves it as it was after), checks that no light gets in, and takes darks for the
   exposures and the binning that it guides with. **Change** picks another shortest or longest exposure,
   or 1×1, 2×2 or both, and the time follows your choice. Ara then guides only with what the darks
   cover. **Stop** keeps the darks that you had; an older guider first finishes the frames of its current
-  exposure. When Ara asks for new darks it says why: another camera, gain, temperature, binning or
+  exposure. If the link to the guider drops during a build, Ara keeps a copy of the darks that you had
+  and puts it back when the guider is connected again. When Ara asks for new darks it says why: another camera, gain, temperature, binning or
   exposure, or darks older than 90 days. For darks that Ara did not build, it cannot know the gain and
   the temperature, so it asks for a build. Where the guider keeps darks for one binning at a time, you
   choose one. No plan and no guiding starts during a build.

@@ -3,5 +3,5 @@
 
 ### Fixed (guiding)
 - **Guide darks are built once for every page** (#2321): darks built from the Calibration page or from the guider's settings were not noted, so the Checklist asked for them again. All pages now use one build and one record. When the darks do not match, Ara says why: another guide camera, gain, temperature, binning or exposure, or darks that are too old.
-- **Stop on a guide dark build keeps the darks that you had** (#2321): a build that is stopped or fails puts back the guider's darks, binning and exposure. A guider up to 3.1.0 first finishes the frames of its current exposure, and Ara says so.
+- **Stop on a guide dark build keeps the darks that you had** (#2321): a build that is stopped or fails puts back the guider's darks, binning and exposure. If the link to the guider drops, Ara keeps a copy of the darks and puts it back when the guider is connected again. A guider up to 3.1.0 first finishes the frames of its current exposure, and Ara says so.
 - **A guide dark build and other work do not take the guide camera from each other** (#2321): a plan, guiding, the Guiding step and guide-camera focus do not start during a build, and a build does not start during them.

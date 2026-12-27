@@ -76,6 +76,7 @@ String? guideDarksMessage(AppLocalizations l10n, GuideDarks d) =>
       'stars' => l10n.darksMsgStars,
       'light' => l10n.darksMsgLight,
       'no_copy' => l10n.darksMsgNoCopy,
+      'darks_not_back' => l10n.darksMsgNotBack,
       'binning_not_restored' => l10n.darksMsgBinningNotRestored,
       'no_bin_two' => l10n.darksMsgNoBinTwo,
       'finished_anyway' => l10n.darksMsgFinishedAnyway,
@@ -104,7 +105,7 @@ class GuideDarksLine extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final s = ref.watch(guideDarksProvider);
-    if (!s.loaded) return const SizedBox.shrink();
+    if (!s.loaded || s.unsupported) return const SizedBox.shrink();
     final d = s.darks;
     // "None yet" says it all; of others it says what is wrong with them.
     final why = d.missing && !(d.sets.isEmpty && d.missingReason == 'none')
@@ -133,7 +134,7 @@ class GuideDarksLine extends ConsumerWidget {
           key: const Key('guide-darks-line-build'),
           style: TextButton.styleFrom(minimumSize: const Size(64, 44)),
           onPressed: () => showGuideDarksDialog(context),
-          child: Text(d.missing ? l10n.darksBuild : l10n.darksBuildAgain),
+          child: Text(d.missing || d.sets.isEmpty ? l10n.darksBuild : l10n.darksBuildAgain),
         ),
       ],
     );
@@ -230,7 +231,7 @@ class _GuideDarksFlowState extends ConsumerState<GuideDarksFlow> {
     } else if (d.isRunning) {
       final (:fraction, :leftSec) = _progress(d);
       children.add(
-        Text(_doing(l10n, d), key: const Key('guide-darks-progress')),
+        Text(_doing(l10n, d, s.stopping), key: const Key('guide-darks-progress')),
       );
       children.add(
         LinearProgressIndicator(
@@ -238,7 +239,7 @@ class _GuideDarksFlowState extends ConsumerState<GuideDarksFlow> {
           backgroundColor: AraColors.bgPanel,
         ),
       );
-      if (d.stopping == null) {
+      if (s.stopping == null) {
         children.add(
           Text(
             l10n.darksTimeLeft(guideDarksTime(l10n, leftSec)),
@@ -254,7 +255,7 @@ class _GuideDarksFlowState extends ConsumerState<GuideDarksFlow> {
             backgroundColor: AraColors.emergencyStop,
             foregroundColor: AraColors.onEmergencyStop,
           ),
-          onPressed: s.busy || d.stopping != null ? null : notifier.stop,
+          onPressed: s.busy || s.stopping != null ? null : notifier.stop,
           child: Text(l10n.darksStop),
         ),
       );
@@ -359,9 +360,9 @@ class _GuideDarksFlowState extends ConsumerState<GuideDarksFlow> {
       );
 
   /// What a running build does now.
-  static String _doing(AppLocalizations l10n, GuideDarks d) {
-    if (d.stopping == 'after_frame_set') return l10n.darksStoppingAfterSet;
-    if (d.stopping != null) return l10n.darksStopping;
+  static String _doing(AppLocalizations l10n, GuideDarks d, String? stopping) {
+    if (stopping == 'after_frame_set') return l10n.darksStoppingAfterSet;
+    if (stopping != null) return l10n.darksStopping;
     final p = d.progress;
     return switch (d.state) {
       'closing_cover' => l10n.darksClosingCover,

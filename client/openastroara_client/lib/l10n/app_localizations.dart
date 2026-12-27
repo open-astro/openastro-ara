@@ -20768,7 +20768,7 @@ abstract class AppLocalizations {
   /// Guide darks (guide camera dark frames per binning)
   ///
   /// In en, this message translates to:
-  /// **'Ara closes the cover for this and opens it again after.'**
+  /// **'Ara closes the cover for this, and leaves it as it was after.'**
   String get darksCoverAuto;
 
   /// Guide darks (guide camera dark frames per binning)
@@ -21046,6 +21046,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ara could not keep a copy of the darks that the guider has. Check the free space on the rig, then try again.'**
   String get darksMsgNoCopy;
+
+  /// Guide darks: how a build ended
+  ///
+  /// In en, this message translates to:
+  /// **'The build ended early, and the darks from before are not back yet. Ara kept a copy, and puts it back when the guider is connected and the rig has free space.'**
+  String get darksMsgNotBack;
 
   /// Guide darks: how a build ended
   ///

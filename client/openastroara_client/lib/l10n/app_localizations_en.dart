@@ -12936,7 +12936,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get darksCoverAuto =>
-      'Ara closes the cover for this and opens it again after.';
+      'Ara closes the cover for this, and leaves it as it was after.';
 
   @override
   String get darksCapNote => 'Ara asks you to cap the guide scope first.';
@@ -13101,6 +13101,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get darksMsgNoCopy =>
       'Ara could not keep a copy of the darks that the guider has. Check the free space on the rig, then try again.';
+
+  @override
+  String get darksMsgNotBack =>
+      'The build ended early, and the darks from before are not back yet. Ara kept a copy, and puts it back when the guider is connected and the rig has free space.';
 
   @override
   String get darksMsgBinningNotRestored =>

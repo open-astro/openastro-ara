@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:openastroara/models/guide_darks.dart';
 import 'package:openastroara/services/guide_darks_api.dart';
@@ -29,6 +31,12 @@ class FakeGuideDarks implements GuideDarksClient {
   String? messageReason;
   String? missingReason;
   String? stopping;
+
+  /// Stop answers once this is done; else at once.
+  Completer<void>? stopAnswers;
+
+  /// What Stop ends with instead of an answer.
+  Object? stopThrows;
   GuideDarksProgress? progress;
   GuideDarksLoaded? loaded;
   GuideDarksChoice? asked;
@@ -86,6 +94,8 @@ class FakeGuideDarks implements GuideDarksClient {
   @override
   Future<void> stop() async {
     calls.add('stop');
+    await stopAnswers?.future;
+    if (stopThrows case final error?) throw error;
     state = 'stopped';
   }
 

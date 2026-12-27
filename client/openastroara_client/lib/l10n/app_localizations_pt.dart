@@ -12936,7 +12936,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get darksCoverAuto =>
-      'Ara closes the cover for this and opens it again after.';
+      'Ara closes the cover for this, and leaves it as it was after.';
 
   @override
   String get darksCapNote => 'Ara asks you to cap the guide scope first.';
@@ -13101,6 +13101,10 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get darksMsgNoCopy =>
       'Ara could not keep a copy of the darks that the guider has. Check the free space on the rig, then try again.';
+
+  @override
+  String get darksMsgNotBack =>
+      'The build ended early, and the darks from before are not back yet. Ara kept a copy, and puts it back when the guider is connected and the rig has free space.';
 
   @override
   String get darksMsgBinningNotRestored =>
@@ -27802,7 +27806,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get darksCoverAuto =>
-      'O Ara fecha a tampa para isso e a abre de novo depois.';
+      'O Ara fecha a tampa para isso e depois a deixa como estava.';
 
   @override
   String get darksCapNote => 'O Ara pede que você tampe a luneta guia antes.';
@@ -27969,6 +27973,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get darksMsgNoCopy =>
       'O Ara não conseguiu guardar uma cópia dos darks que o guia tem. Verifique o espaço livre no setup e tente de novo.';
+
+  @override
+  String get darksMsgNotBack =>
+      'O processo terminou antes da hora, e os darks de antes ainda não voltaram. O Ara guardou uma cópia e a coloca de volta quando o guia estiver conectado e o setup tiver espaço livre.';
 
   @override
   String get darksMsgBinningNotRestored =>
