@@ -221,8 +221,13 @@ class _Seq implements SequenceClient {
   @override
   Future<String> pauseAfterFrame(String id) async => _op('pause-after-frame $id');
   @override
-  Future<String> resume(String id, {bool recenter = true, bool refocus = false}) async =>
-      _op('resume $id${recenter ? '' : ' no-recenter'}${refocus ? ' refocus' : ''}');
+  Future<String> resume(String id, {bool recenter = true, bool refocus = false}) async {
+    if (resumeError case final e?) throw e;
+    return _op('resume $id${recenter ? '' : ' no-recenter'}${refocus ? ' refocus' : ''}');
+  }
+
+  /// What resume throws instead.
+  Object? resumeError;
   /// What skipTarget throws instead.
   Object? skipError;
   @override
@@ -3788,6 +3793,19 @@ void main() {
       expect(find.text('Pausing…'), findsOneWidget);
       await imaging(tester, c, seq, _imaging(24, state: SequenceRunState.paused));
       expect(find.text('Paused'), findsOneWidget);
+      seq.resumeError = DioException(
+        requestOptions: RequestOptions(),
+        response: Response(requestOptions: RequestOptions(), statusCode: 409, data: const {
+          'title': 'The dome is not open',
+          'reason': 'dome-not-open',
+          'detail': 'THE DAEMON SENTENCE',
+          'dome': 'closed',
+        }),
+      );
+      await tester.tap(find.byKey(const Key('simple-shutter')));
+      await tester.pumpAndSettle();
+      expect(c.read(simpleMessagesProvider).single.title, 'The dome is closed. Open it, then press Resume.');
+      seq.resumeError = null;
       await tester.tap(find.byKey(const Key('simple-shutter')));
       await tester.pumpAndSettle();
       expect(seq.calls.last, 'resume seq-1');

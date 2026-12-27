@@ -13,6 +13,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Contracts.WsEvents;
@@ -20,6 +21,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -32,12 +34,12 @@ namespace OpenAstroAra.Server.Services;
 /// safe→unsafe transition, executes the profile's <c>safety_policies.on_unsafe</c>
 /// action: <c>ignore</c> (notify only), <c>park_only</c> (stop guiding + park, the
 /// sequence untouched), <c>pause_and_park</c> (pause active runs at the instruction
-/// boundary + stop guiding + park — the default), or <c>abort_and_park</c>. The
+/// boundary + stop guiding + park, then close the dome once the mount reads parked — the default), or <c>abort_and_park</c>. The
 /// <c>safety.unsafe</c> WS event fires BEFORE the action per §35.4 so WILMA can raise
 /// its alarm modal while the daemon reacts. When conditions turn safe again and the
 /// engine paused the runs itself, <c>auto_resume_when_safe</c> + <c>resume_delay_min</c>
 /// drive the resume: unpark → wait for the mount to report unparked → tracking on →
-/// release exactly the runs this engine paused. A <c>PausedAwaitingUser</c> run is
+/// release exactly the runs this engine paused, and with a dome only while that reads fully open. A <c>PausedAwaitingUser</c> run is
 /// never auto-resumed, and an automated action never counts as §58.12 user activity.
 /// </summary>
 public sealed partial class SafetyReactionService : IHostedService, IDisposable {
@@ -75,6 +77,8 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
     // Single-flight: reactions and resumes run on background tasks; a poll tick
     // never starts a second one while the first is still executing.
     private bool _reacting;
+    // What the sources said last, a poll without a reading left out: the reaction asks for it when it ends.
+    private bool _lastReadSafe;
     [SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
         Justification = "Owned by the auto-resume countdown task, which disposes its local reference in a finally after nulling this field; disposing here would race that owner (the UnattendedShutdownService._ladderCts pattern).")]
     private CancellationTokenSource? _resumeCountdown;
@@ -129,8 +133,14 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             Func<DomeFollower?>? domeFollower = null,
             RigOccupancy? occupancy = null,
             IPolarAlignerService? polarAligner = null,
-            HostGoingDown? goingDown = null) {
+            HostGoingDown? goingDown = null,
+            Func<IDomeMediator?>? dome = null,
+            Func<long>? emergencyStops = null,
+            Func<bool>? shutdownLadderRuns = null) {
         _goingDown = goingDown;
+        _dome = dome;
+        _emergencyStops = emergencyStops;
+        _shutdownLadderRuns = shutdownLadderRuns;
         _domeFollower = domeFollower;
         _occupancy = occupancy;
         _polarAligner = polarAligner;
@@ -208,12 +218,14 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
         }
         try {
             SafetyMonitorDto? dto = null;
+            var monitorFailed = false;
             if (_safetyMonitor is not null) {
                 try {
                     dto = await _safetyMonitor.GetAsync(CancellationToken.None).ConfigureAwait(false);
                 } catch (Exception ex) {
                     LogMonitorReadFailed(ex);
                     dto = null;
+                    monitorFailed = true;
                 }
             }
             bool? monitorSafe = dto is { State: EquipmentConnectionState.Connected } ? dto.Safe : null;
@@ -225,34 +237,69 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             bool? weatherSafe = null;
             IReadOnlyList<string> breaches = Array.Empty<string>();
             var tickPolicy = ReadPolicies();
+            ObservingConditionsDto? weather = null;
+            var stationFailed = false;
             if (tickPolicy is { WeatherTriggersEnabled: true } && _weather is not null) {
-                ObservingConditionsDto? weather = null;
                 try {
                     weather = await _weather.GetAsync(CancellationToken.None).ConfigureAwait(false);
                 } catch (Exception ex) {
                     LogWeatherReadFailed(ex);
+                    stationFailed = true;
                 }
                 if (weather is { State: EquipmentConnectionState.Connected }) {
                     breaches = EvaluateWeatherBreaches(weather, tickPolicy);
-                    weatherSafe = breaches.Count == 0;
+                    // #1901 — a station that gives none of these numbers does not watch the weather: it says nothing.
+                    weatherSafe = breaches.Count > 0 ? false : ReadLimits(weather, tickPolicy).Any(limit => limit.Over is not null) ? true : null;
                 }
             }
+
+            // #1901 — a source that last said "unsafe" and is lost keeps saying it. Only the person takes a source away.
+            var monitorGone = !monitorFailed && dto is null or { State: EquipmentConnectionState.Disconnected };
+            var stationGone = tickPolicy is { WeatherTriggersEnabled: false }
+                || (tickPolicy is not null && !stationFailed && weather is null or { State: EquipmentConnectionState.Disconnected });
+            var silent = SilentSinceOverTheLimit(weather, tickPolicy, stationGone);
+            if (silent.Count > 0) {
+                weatherSafe = false;
+            }
+            _monitorSaid = monitorGone ? null : monitorSafe ?? _monitorSaid;
+            _stationSaid = stationGone ? null : weatherSafe ?? _stationSaid;
 
             // Combined verdict: unknown only when NO source has a reading;
             // otherwise any unsafe source wins (auto-resume therefore requires
             // monitor AND weather to read safe, which is the conservative side).
-            bool? nowSafe = (monitorSafe, weatherSafe) switch {
-                (null, null) => null,
-                _ => (monitorSafe ?? true) && (weatherSafe ?? true),
-            };
+            bool? nowSafe = _monitorSaid == false || weatherSafe == false ? false : monitorSafe ?? weatherSafe;
+            await TellOfSilenceAsync(silent, monitorSafe, weatherSafe, nowSafe,
+                nothingElseIsUnsafe: breaches.Count == 0 && monitorSafe != false, ParseAction(tickPolicy?.OnUnsafe)).ConfigureAwait(false);
 
+            // #1901 — only "Pause + park + close dome" knows a dome.
+            var dome = nowSafe == false && ParseAction(tickPolicy?.OnUnsafe) is UnsafeAction.PauseAndPark ? ReadDome() : DomeReads.None;
             Transition transition;
+            IReadOnlyCollection<Guid>? theirWord = null;
             lock (_lock) {
                 if (_disposed) {
                     return;
                 }
                 transition = ClassifyTransition(_lastSafe, nowSafe);
+                if (transition == Transition.None && nowSafe == true
+                        && (_unsafeReactionLatched || (_lastSafe is null && _pausedRunIds.Count > 0))) {
+                    // Unsafe, or an automatic resume that counted down, then no reading, then safe: the plan goes on, or the
+                    // person hears that the dome can be opened. And the next bad weather gets its reaction.
+                    transition = Transition.BecameSafe;
+                }
+                if (transition == Transition.BecameSafe && _reacting) {
+                    transition = Transition.None; // the reaction in hand ends first, and turns to it then
+                }
+                _lastReadSafe = nowSafe ?? _lastReadSafe;
                 _lastSafe = nowSafe;
+                if (nowSafe is null && TheirWordCountsLocked()) {
+                    theirWord = [.. _pausedRunIds];
+                    _leftToThePerson = _behindDome ? [] : theirWord;
+                    _pausedRunIds.Clear();
+                    _unsafeReactionLatched = false; // a source that comes back and says "unsafe" gets its own reaction
+                }
+                if (nowSafe == true) {
+                    EndTheWaitingClosingLocked(); // a dome that is still open stays open
+                }
                 if (nowSafe is null or false) {
                     // Unsafe again (or the monitor vanished) — a pending resume
                     // countdown is no longer standing on solid ground.
@@ -275,21 +322,39 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     } else {
                         _reacting = true;
                         _unsafeReactionLatched = true;
+                        _behindDome = dome is not (DomeReads.None or DomeReads.NoShutter);
                     }
                 }
             }
 
             switch (transition) {
                 case Transition.BecameUnsafe:
+                    Action? closeTheDome = null;
+                    var safeMeanwhile = false;
                     try {
-                        await ReactToUnsafeAsync(dto, breaches, monitorSafe == false).ConfigureAwait(false);
+                        closeTheDome = await ReactToUnsafeAsync(dto, breaches, monitorSafe == false, tickPolicy, dome).ConfigureAwait(false);
                     } finally {
-                        lock (_lock) { _reacting = false; }
+                        lock (_lock) {
+                            _reacting = false;
+                            safeMeanwhile = _lastSafe == true;
+                            if (_lastReadSafe) {
+                                _unsafeReactionLatched = false; // the next bad weather gets its reaction, also if the source is lost since
+                            }
+                            if (!safeMeanwhile) {
+                                closeTheDome?.Invoke(); // beside the reaction, and its words come after the reaction's
+                            }
+                        }
+                    }
+                    if (safeMeanwhile) {
+                        await OnBecameSafeAsync().ConfigureAwait(false);
                     }
                     break;
                 case Transition.BecameSafe:
                     await OnBecameSafeAsync().ConfigureAwait(false);
                     break;
+            }
+            if (theirWord is not null) {
+                await OnTheirWordAsync(theirWord, ParseAction(tickPolicy?.OnUnsafe)).ConfigureAwait(false);
             }
         } catch (Exception ex) {
             LogTickFailed(ex);
@@ -329,8 +394,10 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
     // breaches/monitorUnsafe ride in as the FIRING tick's own locals — an
     // overlapping slow tick must not be able to re-attribute the reasons
     // (round-2 review race).
-    private async Task ReactToUnsafeAsync(SafetyMonitorDto? monitor, IReadOnlyList<string> breaches, bool monitorUnsafe) {
-        var policy = ReadPolicies();
+    // Returns the closing of the dome, for the caller to start, or null: there is none to close.
+    private async Task<Action?> ReactToUnsafeAsync(SafetyMonitorDto? monitor, IReadOnlyList<string> breaches, bool monitorUnsafe,
+            SafetyPoliciesDto? policy, DomeReads dome) {
+        var emergencyStops = EmergencyStopCount();
         var action = ParseAction(policy?.OnUnsafe);
         if (policy is not null && ParseActionIsFallback(policy.OnUnsafe)) {
             LogUnknownActionToken(policy.OnUnsafe);
@@ -352,9 +419,15 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
 
         var pausedRuns = 0;
         var abortedRuns = 0;
+        var waitingRuns = 0;
+        var behindDome = dome is not (DomeReads.None or DomeReads.NoShutter);
         if (action is UnsafeAction.PauseAndPark) {
-            var ids = await PauseActiveRunsAsync().ConfigureAwait(false);
+            IReadOnlyCollection<Guid> ids = await PauseActiveRunsAsync().ConfigureAwait(false);
             pausedRuns = ids.Count;
+            ids = behindDome ? await MarkBehindTheDomeAsync(ids).ConfigureAwait(false)
+                : _leftToThePerson is { Count: > 0 } left ? [.. ids.Union(left.Intersect(await MarkBehindTheDomeAsync([]).ConfigureAwait(false)))]
+                : ids;
+            waitingRuns = ids.Count;
             lock (_lock) {
                 // UNION, never clear: on a second unsafe reaction (unsafe → safe,
                 // resume armed → unsafe again) the still-paused run is excluded
@@ -373,10 +446,17 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
 
         var guidingStopped = false;
         var parkRequested = false;
+        var domeSentence = string.Empty;
+        Action? closeTheDome = null;
         if (action is not UnsafeAction.Ignore) {
             _domeFollower?.Invoke()?.TurnOff("conditions are unsafe");
             guidingStopped = await StopGuidingQuietlyAsync().ConfigureAwait(false);
-            parkRequested = await ParkQuietlyAsync().ConfigureAwait(false);
+            var park = await ParkQuietlyAsync().ConfigureAwait(false);
+            parkRequested = park.WhyNot is null;
+            if (behindDome) {
+                domeSentence = DomeSentence(dome, park, waitingRuns);
+                closeTheDome = () => BeginClosingTheDome(park, string.Join("; ", reasons), emergencyStops);
+            }
         }
 
         LogReacted(ActionToken(action), pausedRuns, abortedRuns, guidingStopped, parkRequested);
@@ -404,8 +484,8 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 + "guiding was stopped, and the mount was told to park."),
             _ => (NotificationSeverity.Critical, "Unsafe — sequence paused, mount parking",
                 deviceName + " reports conditions are UNSAFE. " + (pausedRuns > 0 ? "The running sequence pauses at the current instruction, " : "No sequence was running, ")
-                + "guiding was stopped, and the mount was told to park."
-                + (policy is { AutoResumeWhenSafe: true } && pausedRuns > 0
+                + "guiding was stopped, and the mount was told to park." + domeSentence
+                + (!behindDome && policy is { AutoResumeWhenSafe: true } && pausedRuns > 0
                     ? " It will auto-resume after conditions stay safe for " + policy.ResumeDelayMin + " min."
                     : string.Empty)),
         };
@@ -415,6 +495,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             message += " Weather thresholds also breached: " + string.Join("; ", breaches) + ".";
         }
         await NotifyQuietlyAsync(severity, title, message, NotificationConditions.Unsafe).ConfigureAwait(false);
+        return closeTheDome;
     }
 
     private static bool ParseActionIsFallback(string? token) =>
@@ -427,20 +508,25 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
 
         var policy = ReadPolicies();
         bool armResume;
+        IReadOnlyCollection<Guid> waiting;
         lock (_lock) {
+            waiting = [.. _pausedRunIds];
             armResume = _pausedRunIds.Count > 0 && policy is { AutoResumeWhenSafe: true } && _resumeCountdown is null;
         }
         if (!armResume) {
             if (policy is { AutoResumeWhenSafe: false }) {
                 lock (_lock) { _pausedRunIds.Clear(); }
             }
+            if (waiting.Count == 0 || policy is not { AutoResumeWhenSafe: true }) {
+                _ = Task.Run(() => TellThatItIsSafeAsync(waiting), CancellationToken.None); // a shutter that still closes is waited for
+            }
             return;
         }
 
         var delay = ResumeDelayFromMinutes(policy!.ResumeDelayMin);
         lock (_lock) {
-            if (_disposed || _resumeCountdown is not null) {
-                return;
+            if (_disposed || _resumeCountdown is not null || _lastSafe != true) {
+                return; // it can rain again while the lines above run: a closing would wait for this countdown
             }
             // Task.Run + stored worker (the §58.12 CountdownAsync launch pattern):
             // the countdown owns cts and disposes it in its finally.
@@ -457,6 +543,15 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
         try {
             try {
                 await Task.Delay(delay, cts.Token).ConfigureAwait(false);
+                Task closing;
+                lock (_lock) {
+                    if (_disposed || _lastSafe != true) {
+                        return;
+                    }
+                    closing = _closing;
+                }
+                // A shutter that closes finishes closing. A countdown that rain ended does not wait: the next closing waits for it.
+                await closing.WaitAsync(cts.Token).ConfigureAwait(false);
             } catch (OperationCanceledException) {
                 LogResumeCancelled();
                 return;
@@ -470,6 +565,11 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 _pausedRunIds.Clear();
             }
             if (ids.Count == 0) {
+                return;
+            }
+
+            if (DomeInTheWayOfAutoResume() is { } notOpen) {
+                await WaitForThePersonAsync(ids, notOpen).ConfigureAwait(false);
                 return;
             }
 
@@ -512,6 +612,10 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 return;
             }
 
+            if (await ParkAgainBehindTheDomeAsync(ids).ConfigureAwait(false)) {
+                return; // somebody closed it while the mount left its park
+            }
+
             // §35 refinement (PORT_TODO auto-resume pointing): best-effort re-center on the
             // paused run's target BEFORE the release, so the first post-resume frames aren't
             // pointed wherever the park left the mount. A relapse to unsafe mid-recenter
@@ -527,6 +631,10 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 }
                 await ParkQuietlyAsync().ConfigureAwait(false);
                 LogResumeCancelled();
+                return;
+            }
+
+            if (await ParkAgainBehindTheDomeAsync(ids).ConfigureAwait(false)) {
                 return;
             }
 
@@ -564,12 +672,18 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
         } catch (Exception ex) {
             LogResumeFailed(ex);
         } finally {
+            bool safeSince;
             lock (_lock) {
                 if (ReferenceEquals(_resumeCountdown, cts)) {
                     _resumeCountdown = null;
                 }
+                // A missing reading ended this resume, and the next one was safe while the mount still went back to its park.
+                safeSince = cts.IsCancellationRequested && !_disposed && !_reacting && _lastSafe == true && _pausedRunIds.Count > 0;
             }
             cts.Dispose();
+            if (safeSince) {
+                await OnBecameSafeAsync().ConfigureAwait(false);
+            }
         }
     }
 
@@ -665,23 +779,25 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Best-effort rung: a disconnected mount (or one that can't park) must not abort the reaction; logged, never rethrown.")]
-    private async Task<bool> ParkQuietlyAsync() {
+    private async Task<ParkAttempt> ParkQuietlyAsync() {
+        var stopsBefore = 0L;
         try {
             if (_telescope is null) {
-                return false;
+                return new ParkAttempt("no mount is connected", stopsBefore);
             }
             // #2066, #2142 — a routine that holds the mount (a polar alignment turning the RA motor, a Center) and the Polar
             // Aligner are stopped before the park: a next turn or re-slew, or a routine's own stop, would otherwise land on it.
             await StopMountHoldersQuietlyAsync().ConfigureAwait(false);
+            stopsBefore = _telescope.AbortEpoch;
             await _telescope.ParkAsync(new ParkRequestDto("safety.unsafe"), null, CancellationToken.None).ConfigureAwait(false);
-            return true;
+            return new ParkAttempt(null, stopsBefore);
         } catch (RefusalException refusal) when (refusal.Cause == RefusalCatalog.MountPositionUnverified) {
             // #2070 — a park from a false zero drives the tube to the wrong place: the mount stops instead.
             await StopTrackingInsteadOfParkAsync(refusal).ConfigureAwait(false);
-            return false;
+            return new ParkAttempt("its position is unverified, so it was not parked", stopsBefore);
         } catch (Exception ex) {
             LogRungFailed("park", ex);
-            return false;
+            return new ParkAttempt(ex.Message, stopsBefore);
         }
     }
 
@@ -877,6 +993,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             _timer?.Dispose();
             _timer = null;
             CancelResumeCountdownLocked();
+            EndTheWaitingClosingLocked();
         }
     }
 

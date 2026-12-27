@@ -332,8 +332,11 @@ const Map<String, Help> helpRegistry = {
     title: 'Unsafe Weather Actions',
     body:
         'Determines what the system does when the safety monitor reports '
-        'unsafe conditions (rain, high wind, clouds). "Pause + Park" is the '
-        'safest default for unattended imaging.',
+        'unsafe conditions (rain, high wind, clouds). "Pause + park + close dome" is the '
+        'safest default for unattended imaging: Ara pauses the plan, parks the mount and, '
+        'once the mount reports that it is parked, closes the dome. If the mount does not '
+        'park, the dome stays open and Ara tells you to go to the rig. Ara never opens the '
+        'dome: you open it. The other choices leave the dome alone.',
     relatedSettings: ['safety.policies.on_unsafe'],
   ),
   'safety.policies.weather_triggers': Help(
@@ -346,7 +349,8 @@ const Map<String, Help> helpRegistry = {
         'your dew-delta of the dew point each make conditions UNSAFE — the same reaction '
         'as the safety monitor ("When conditions turn unsafe" runs, and the alert names '
         'exactly which threshold tripped). A sensor your station does not report simply '
-        'skips its check. Auto-resume waits for the weather to clear too: conditions must '
+        'skips its check; one that went over its limit and then gives no reading still '
+        'counts as unsafe. Auto-resume waits for the weather to clear too: conditions must '
         'read safe on every source before the countdown starts. Off by default.',
     relatedSettings: [
       'safety.policies.max_wind_kmh',
@@ -431,9 +435,11 @@ const Map<String, Help> helpRegistry = {
     key: 'safety.policies.auto_resume',
     title: 'Auto-resume',
     body:
-        'If enabled, the sequence will automatically resume as soon as the '
-        'safety monitor reports "Safe" again. If disabled, the sequence '
-        'stays paused until you manually resume it.',
+        'If enabled, the sequence resumes by itself when conditions have read '
+        '"Safe" for the resume delay. If disabled, the sequence '
+        'stays paused until you manually resume it. With a dome, Ara resumes by itself '
+        'only if the dome reads fully open. Ara closes the dome in bad weather and never '
+        'opens it, so it tells you when it is safe: open the dome, then press Resume.',
     relatedSettings: ['safety.policies.auto_resume'],
   ),
   'safety.policies.resume_delay': Help(
@@ -1761,7 +1767,7 @@ const Map<String, Help> helpRegistry = {
     title: 'On unsafe',
     body:
         'What happens the moment the safety monitor reports UNSAFE (rain, clouds, power problem — whatever the device '
-        'watches): typically pause the sequence, stop exposures, park the mount and close covers. This is the reaction '
+        'watches): typically pause the sequence, park the mount and close the dome. This is the reaction '
         'chain that protects the equipment when you\'re asleep — configure the details under Settings → Safety → Policies.',
   ),
   'eq.safety.auto_resume': Help(
@@ -1770,7 +1776,8 @@ const Map<String, Help> helpRegistry = {
     body:
         'Whether the sequence starts back up on its own after the safety monitor returns to SAFE (e.g. the clouds pass). '
         'With this off, an unsafe event ends your night until you intervene. With it on, the resume delay below is honored '
-        'first so a flickering sensor can\'t bounce the roof open and closed.',
+        'first so a flickering sensor can\'t start and stop the plan. With a dome, the plan starts back up only if the dome reads '
+        'fully open: Ara never opens it. Open it yourself, then press Resume.',
   ),
   'eq.safety.resume_delay': Help(
     key: 'eq.safety.resume_delay',
@@ -2250,7 +2257,8 @@ const Map<String, Help> helpRegistry = {
     title: 'Dome shutter',
     body:
         'Opens or closes the dome\'s shutter (or the roof on a roll-off). The shutter is the weather barrier: '
-        'the safety system closes it automatically on an unsafe condition, and end-of-night shutdown closes it too. '
+        'with "Pause + park + close dome", Ara closes it in unsafe conditions once the mount is parked. Ara never opens it '
+        'after bad weather, and End Night leaves it as it is. '
         'Opening manually is fine for setup — just remember an open shutter with safety monitoring disabled means '
         'nothing will protect the telescope if weather turns.',
   ),

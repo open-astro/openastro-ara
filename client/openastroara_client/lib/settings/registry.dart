@@ -158,7 +158,7 @@ const List<Setting> settingsRegistry = [
     ],
     path: ['Settings', 'Unattended running', 'When to stop'],
     type: SettingType.enumValue([
-      'Pause + park',
+      'Pause + park + close dome',
       'Park only',
       'Abort + park',
       'Ignore',
@@ -203,7 +203,7 @@ const List<Setting> settingsRegistry = [
     id: 'safety.policies.auto_resume',
     tier: SettingTier.advanced,
     label: 'Auto-resume when safe',
-    description: 'Automatically resume the paused sequence when the safety monitor reports safe again. Off = manual unpause required.',
+    description: 'Automatically resume the paused sequence when the safety monitor reports safe again; with a dome, only if the dome is open. Off = manual unpause required.',
     keywords: ['resume', 'safe', 'automatic', 'weather', 'restart'],
     path: ['Settings', 'Unattended running', 'When to stop'],
     type: SettingType.bool(),
