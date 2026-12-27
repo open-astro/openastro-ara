@@ -11,7 +11,6 @@
 #endregion "copyright"
 
 using NUnit.Framework;
-using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -239,7 +238,7 @@ namespace OpenAstroAra.Test {
             var (svc, rig, _) = Make();
             using (svc) {
                 rig.Busy = true;
-                await Assert.ThatAsync(() => svc.StartAsync(null, CancellationToken.None), Throws.InstanceOf<GuiderBusyException>()).ConfigureAwait(false);
+                await Assert.ThatAsync(() => svc.StartAsync(null, CancellationToken.None), GuideDarksBuildTest.Refuses("guiding")).ConfigureAwait(false);
             }
         }
 

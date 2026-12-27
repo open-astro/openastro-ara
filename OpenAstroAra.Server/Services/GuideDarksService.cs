@@ -358,9 +358,12 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
         }
     }
 
-    internal static RefusalException Refused(string what) =>
-        new(RefusalCatalog.AnotherRoutineRunning, $"{what} while the guide dark build is running.",
-            new Dictionary<string, object?> { ["routine"] = RigOccupancy.GuideDarksToken });
+    internal static RefusalException Refused(string what) => InUseBy(RigOccupancy.GuideDarksToken, $"{what} while the guide dark build is running.");
+
+    private static RefusalException InUseBy(string routine, string detail) =>
+        new(RefusalCatalog.AnotherRoutineRunning, detail, new Dictionary<string, object?> { ["routine"] = routine });
+
+    private static RefusalException AlreadyBuilding() => InUseBy(RigOccupancy.GuideDarksToken, "Guide darks are already being built.");
 
     public GuideDarksRecordDto? Record() => ReadQuietly(() => _store?.GetCalibrationState().GuideDarks);
 
@@ -557,18 +560,18 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
     }
 
     /// <summary>Start a build of <paramref name="request"/>, or of what Ara guides with. With a cover Ara can close it starts
-    /// at once; else it waits for the person's cap (<see cref="Continue"/>). Refused (409) without a connected guider, while
-    /// guiding, while one runs, and (ADR 0022) while a routine uses the guide camera.</summary>
+    /// at once; else it waits for the person's cap (<see cref="Continue"/>). Refused (409) without a connected guider that
+    /// answers, and (ADR 0022) while one runs, while guiding and while a routine uses the guide camera.</summary>
     public async Task<GuideDarksDto> StartAsync(GuideDarksBuildRequestDto? request, CancellationToken ct) {
         ThrowIfNotFree();
-        var facts = await FactsQuietlyAsync(ct, fresh: true).ConfigureAwait(false);
+        var facts = await FactsForBuildAsync(ct).ConfigureAwait(false);
         var settings = _rig.Settings();
         var plan = Plan(request, settings, Record(), facts);
         var device = CoverKindQuietly() == "device";
         lock (_gate) {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (RunningLocked) {
-                throw new InvalidOperationException("Guide darks are already being built.");
+                throw AlreadyBuilding();
             }
             ResetLocked(plan);
             if (device) {
@@ -618,12 +621,12 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
             }
         }
         ThrowIfNotFree();
-        var facts = await FactsQuietlyAsync(ct, fresh: true).ConfigureAwait(false);
+        var facts = await FactsForBuildAsync(ct).ConfigureAwait(false);
         var settings = _rig.Settings();
         var range = DefaultRange(settings, facts);
         var min = valid.MinExposureMs ?? Math.Min(range.MinMs, valid.MaxExposureMs ?? range.MinMs);
         var max = valid.MaxExposureMs ?? Math.Max(range.MaxMs, min);
-        var plan = new BuildPlan([facts?.Binning ?? 1], min, max, GuideDarksRules.Exposures(facts?.ExposuresMs, min, max), valid.FrameCount,
+        var plan = new BuildPlan([facts.Binning], min, max, GuideDarksRules.Exposures(facts.ExposuresMs, min, max), valid.FrameCount,
             OneBinning(facts, Record()), Chosen: min > range.MinMs || max < range.MaxMs, KeepOthers: !valid.ClearExisting,
             Notes: valid.Notes, LoadAfter: valid.LoadAfter, Key: idempotencyKey);
         var device = CoverKindQuietly() == "device";
@@ -638,6 +641,11 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
         return accepted;
     }
 
+    /// <summary>What the guider says now. Without it the binning in use is not known, and a build could change it.</summary>
+    private async Task<GuideDarksFacts> FactsForBuildAsync(CancellationToken ct) =>
+        await FactsQuietlyAsync(ct, fresh: true).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The guider did not answer, so no guide darks are built. Check that it is connected, then try again.");
+
     private void ThrowIfNotFree() {
         if (!_rig.GuiderConnected()) {
             throw new InvalidOperationException("Connect the guider first: guide darks are taken with the guide camera.");
@@ -645,21 +653,19 @@ public sealed partial class GuideDarksService : IGuideDarkLibraryBuilder, IDispo
         _rig.ThrowIfOutOfStep();
         lock (_gate) {
             if (RunningLocked) {
-                throw new InvalidOperationException("Guide darks are already being built.");
+                throw AlreadyBuilding();
             }
         }
         if (_puttingBack) {
-            throw new RefusalException(RefusalCatalog.AnotherRoutineRunning, "Ara is putting the darks from before back. Try again in a moment.",
-                new Dictionary<string, object?> { ["routine"] = RigOccupancy.GuideDarksToken });
+            throw InUseBy(RigOccupancy.GuideDarksToken, "Ara is putting the darks from before back. Try again in a moment.");
         }
         // A cap or cover over an off-axis guider covers the main camera too.
         var needs = RigHolding.GuideCamera | (_rig.SharesMainOptics() ? RigHolding.MainCamera : RigHolding.None);
         if (_running?.Invoke(needs) is { } holder) {
-            throw new RefusalException(RefusalCatalog.AnotherRoutineRunning, $"Guide darks can't be built while {holder.Name} is running.",
-                new Dictionary<string, object?> { ["routine"] = holder.Token });
+            throw InUseBy(holder.Token, $"Guide darks can't be built while {holder.Name} is running.");
         }
         if (_rig.GuiderBusy()) {
-            throw new GuiderBusyException("Stop guiding first: guide darks need the guide camera.");
+            throw InUseBy(RigOccupancy.GuidingToken, "Stop guiding first: guide darks need the guide camera.");
         }
     }
 

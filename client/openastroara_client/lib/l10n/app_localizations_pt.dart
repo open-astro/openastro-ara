@@ -10221,6 +10221,7 @@ class AppLocalizationsPt extends AppLocalizations {
       'center': 'Centering is running.',
       'end_night': 'End Night is running.',
       'guiding_step': 'The Guiding step is running.',
+      'guiding': 'Guiding is running.',
       'position_check': 'The check of the mount\'s position is running.',
       'offset_calibration': 'A focus offset calibration is running.',
       'autofocus': 'Autofocus is running.',
@@ -25097,6 +25098,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'center': 'O centramento está em andamento.',
       'end_night': 'O Encerrar noite está em andamento.',
       'guiding_step': 'A etapa de Guiagem está em andamento.',
+      'guiding': 'A guiagem está em andamento.',
       'position_check':
           'A verificação da posição da montagem está em andamento.',
       'offset_calibration':

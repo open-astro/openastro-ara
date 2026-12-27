@@ -10221,6 +10221,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'center': 'Centering is running.',
       'end_night': 'End Night is running.',
       'guiding_step': 'The Guiding step is running.',
+      'guiding': 'Guiding is running.',
       'position_check': 'The check of the mount\'s position is running.',
       'offset_calibration': 'A focus offset calibration is running.',
       'autofocus': 'Autofocus is running.',

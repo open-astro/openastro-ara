@@ -1105,6 +1105,38 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_second_build_is_refused_with_the_declared_reason() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                var goOn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                rig.OnExposure = _ => goOn.Task;
+                await svc.StartAsync(null, CancellationToken.None);
+                svc.Continue();
+                await Assert.ThatAsync(() => svc.StartAsync(null, CancellationToken.None), Refuses("guide_darks"));
+                goOn.SetResult();
+                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+        }
+
+        // The binning in use is not known: a build for another one would change it.
+        [Test]
+        public async Task No_build_is_accepted_while_the_guider_does_not_say_its_binning() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                (rig.Binning, rig.KeepsCopies, rig.Silent) = (2, false, true);
+                await Assert.ThatAsync(() => svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), null, CancellationToken.None),
+                    Throws.InstanceOf<InvalidOperationException>());
+                await Assert.ThatAsync(() => svc.StartAsync(null, CancellationToken.None), Throws.InstanceOf<InvalidOperationException>());
+                rig.Silent = false;
+                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.That((rig.Calls.Count, rig.Binning), Is.EqualTo((0, 2)));
+                await svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), null, CancellationToken.None);
+                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.That((rig.Binning, rig.File!.Binning), Is.EqualTo((2, 2)));
+            }
+        }
+
+        [Test]
         public async Task What_needs_the_guide_camera_is_refused_while_a_build_runs() {
             var (svc, rig, _) = Make();
             using (svc) {

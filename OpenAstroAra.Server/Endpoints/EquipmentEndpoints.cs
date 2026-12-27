@@ -849,7 +849,7 @@ public static partial class EquipmentEndpoints {
                 GuideDarksService darks, CancellationToken ct) => GuiderLiveResultAsync(() => darks.StartAsync(request, ct)))
             .Accepts<GuideDarksBuildRequestDto>(isOptional: true, "application/json")
             .Produces<GuideDarksDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status400BadRequest).ProducesProblem(StatusCodes.Status409Conflict)
-            .WithDescription("Without a body, or for each part left out, the build covers what Ara guides with. A 409 problem carries the `reason` `another-routine-running` (ADR 0022) while a routine uses the guide camera.")
+            .WithDescription("Without a body, or for each part left out, the build covers what Ara guides with. A 409 problem carries the `reason` `another-routine-running` (ADR 0022) while a routine uses the guide camera, the guider guides (`routine` `guiding`) or a build runs (`routine` `guide_darks`).")
             .WithName("BuildGuideDarks").WithSummary("Build guide darks: Ara closes a cover it can close, else waits for the cap (continue).");
         guider.MapPost("/guide-darks/continue", (GuideDarksService darks) => GuiderLiveResultAsync(() => Task.FromResult(darks.Continue())))
             .Produces<GuideDarksDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status409Conflict)
@@ -1343,8 +1343,6 @@ public static partial class EquipmentEndpoints {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, type: BuildInProgressProblemType);
         } catch (GuiderOutOfStepException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, type: GuiderOutOfStepProblemType);
-        } catch (GuiderBusyException ex) {
-            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         } catch (System.InvalidOperationException ex) when (ex is not RefusalException) {
             // Guider not connected — can't accept a build it can't run.
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, type: GuiderNotConnectedProblemType);

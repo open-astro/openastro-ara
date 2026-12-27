@@ -10,6 +10,7 @@
 */
 #endregion "copyright"
 
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using OpenAstroAra.Server.Services;
@@ -64,6 +65,8 @@ namespace OpenAstroAra.Test {
         public bool CopiesWork = true;
         public bool KnowsCancel = true;
         public bool SaysItsDarks = true;
+        /// <summary>The guider is connected and does not say its binning.</summary>
+        public bool Silent;
         public bool DefectMapInUse;
         public IReadOnlyList<int> Exposures = GuideDarksRules.GuiderExposuresMs;
         public string Mark = "new";
@@ -126,6 +129,9 @@ namespace OpenAstroAra.Test {
         public Task<GuideDarksFacts?> FactsAsync(CancellationToken ct) {
             if (!Connected) {
                 return Task.FromResult<GuideDarksFacts?>(null);
+            }
+            if (Silent) {
+                throw new GuiderRpcException("get_camera_binning", PHD2Guider.NoAnswerCode, "no answer");
             }
             GuideDarksLibrary? library = null;
             if (SaysItsDarks) {

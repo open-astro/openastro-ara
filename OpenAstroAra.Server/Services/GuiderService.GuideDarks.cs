@@ -126,8 +126,10 @@ public sealed partial class GuiderService {
     internal static int LoadedExposureMs(double? value, double? longest) =>
         value is not double v ? 0 : (int)Math.Round(longest >= 100 ? v : v * 1000);
 
-    /// <summary>Does the guider know <c>cancel_dark_build</c>? Asked while nothing builds, it answers "none was
-    /// running".</summary>
+    /// <summary>Does the guider know <c>cancel_dark_build</c>? It is asked by sending it, so this may run only while the caller
+    /// holds the calibration-build gate (<see cref="ClaimDarkBuild"/>) and has no call to the guider under way: no other dark
+    /// build and no defect map can run then, and a guider that knows the command answers "none was running". Without the gate
+    /// it would end such a build.</summary>
     internal async Task<bool> CanCancelDarkBuildAsync(CancellationToken ct) =>
         await RequireConnectedGuider().CancelDarkBuildAsync(ct).ConfigureAwait(false) is not null;
 

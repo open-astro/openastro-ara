@@ -232,6 +232,7 @@ namespace OpenAstroAra.Test {
             rig.Setup(r => r.ClaimBuild()).Returns(Mock.Of<IDisposable>());
             rig.Setup(r => r.CoverOpenAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
             rig.Setup(r => r.SetCoverAsync(false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            rig.Setup(r => r.FactsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new GuideDarksFacts(1, [], Library: null, KeepsCopies: false));
             rig.Setup(r => r.SetCoverAsync(true, It.IsAny<CancellationToken>())).Callback(opened).ReturnsAsync(true);
             rig.Setup(r => r.LightSampleAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .Returns(async (int _, int _, CancellationToken ct) => { await Task.Delay(Timeout.Infinite, ct); return new GuideCameraFrames().Pair(); });
@@ -279,7 +280,6 @@ namespace OpenAstroAra.Test {
             var coverOpened = false;
             var rig = DarksRig(cover: "device", () => coverOpened = true);
             rig.Setup(r => r.LightSampleAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(FakeGuideDarksRig.SmallCamera.Pair());
-            rig.Setup(r => r.FactsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new GuideDarksFacts(1, [], Library: null, KeepsCopies: false));
             rig.Setup(r => r.SetBinningAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync((int binning, CancellationToken _) => binning);
             rig.Setup(r => r.BuildAsync(It.IsAny<GuideDarksCall>(), It.IsAny<Action<GuideDarksFrame>>(), It.IsAny<CancellationToken>()))
                 .Callback(() => shooting.TrySetResult()).Returns(library.Task);

@@ -13,13 +13,15 @@
 #endregion "copyright"
 
 using System;
+using System.IO;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using NUnit.Framework;
-using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Endpoints;
@@ -185,17 +187,23 @@ namespace OpenAstroAra.Test {
         }
 
         // #2321 — what stops the build now is not that the guider is missing: the app must not say "connect the guider".
+        // An app that does not know the reason shows the sentence.
         [Test]
-        public async Task Build_while_guiding_is_409_without_the_not_connected_type() {
-            var svc = new Mock<IGuideDarkLibraryBuilder>();
-            svc.Setup(s => s.BuildLibraryAsync(It.IsAny<BuildDarkLibraryRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ThrowsAsync(new GuiderBusyException("Stop guiding first."));
+        public async Task Build_while_guiding_is_a_declared_refusal() {
+            using var svc = new GuideDarksService(new FakeGuideDarksRig { Busy = true }, null);
+            var http = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
+            using var body = new MemoryStream();
+            http.Response.Body = body;
 
-            var result = await EquipmentEndpoints.BuildDarkLibraryAsync(Request, null, svc.Object, CancellationToken.None);
+            await RefusalHandler.Middleware(http, async _ => { await EquipmentEndpoints.BuildDarkLibraryAsync(Request, null, svc, CancellationToken.None); });
 
+            var problem = JsonNode.Parse(body.ToArray())!;
             Assert.Multiple(() => {
-                Assert.That(ProblemStatusOf(result), Is.EqualTo(StatusCodes.Status409Conflict));
-                Assert.That(ProblemTypeOf(result), Is.Not.EqualTo(EquipmentEndpoints.GuiderNotConnectedProblemType));
+                Assert.That(http.Response.StatusCode, Is.EqualTo(StatusCodes.Status409Conflict));
+                Assert.That((string?)problem["reason"], Is.EqualTo("another-routine-running"));
+                Assert.That((string?)problem["routine"], Is.EqualTo("guiding"));
+                Assert.That((string?)problem["detail"], Is.EqualTo("Stop guiding first: guide darks need the guide camera."));
+                Assert.That((string?)problem["type"], Is.Not.EqualTo(EquipmentEndpoints.GuiderNotConnectedProblemType));
             });
         }
 

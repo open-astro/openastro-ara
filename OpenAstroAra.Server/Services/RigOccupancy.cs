@@ -73,6 +73,9 @@ public sealed class RigOccupancy {
     /// <summary>The guide dark build's <see cref="RunningRoutine.Token"/>.</summary>
     public const string GuideDarksToken = "guide_darks";
 
+    /// <summary>Guiding by itself, where it is what a refusal names. It is no routine of this register.</summary>
+    public const string GuidingToken = "guiding";
+
     private sealed record Routine(string Name, RigHolding Holds, Func<bool> IsRunning,
         Func<string, CancellationToken, Task>? Stop, string FailedRung, string BusyReason, string Token);
 

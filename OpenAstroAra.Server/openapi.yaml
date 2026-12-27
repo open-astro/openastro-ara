@@ -2388,7 +2388,7 @@ paths:
       tags:
         - Equipment
       summary: 'Build guide darks: Ara closes a cover it can close, else waits for the cap (continue).'
-      description: 'Without a body, or for each part left out, the build covers what Ara guides with. A 409 problem carries the `reason` `another-routine-running` (ADR 0022) while a routine uses the guide camera.'
+      description: 'Without a body, or for each part left out, the build covers what Ara guides with. A 409 problem carries the `reason` `another-routine-running` (ADR 0022) while a routine uses the guide camera, the guider guides (`routine` `guiding`) or a build runs (`routine` `guide_darks`).'
       operationId: BuildGuideDarks
       requestBody:
         content:
