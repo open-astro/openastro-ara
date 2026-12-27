@@ -154,6 +154,33 @@ class LibrariesTest(unittest.TestCase):
         self.assertEqual(len(check.missing_libraries("")), 1)
 
 
+class UnwindTest(unittest.TestCase):
+    """Where C++ gets the functions that carry a thrown error to its catch."""
+
+    def lines(self, *sources):
+        said = "        12:\tbinding file /lib/libstdc++.so.6 [0] to {} [0]: normal symbol `{}' [GCC_3.0]\n"
+        return "".join(said.format(source, name) for source, name in sources)
+
+    def test_libgcc_for_every_function_passes(self):
+        gcc = "/lib/libgcc_s.so.1"
+        self.assertEqual(check.unwind_faults(self.lines((gcc, "_Unwind_RaiseException"), (gcc, "_Unwind_GetIPInfo"))), [])
+
+    def test_a_function_from_flutters_library_fails(self):
+        gcc, flutter = "/lib/libgcc_s.so.1", "/bundle/lib/libflutter_linux_gtk.so"
+        faults = check.unwind_faults(self.lines((flutter, "_Unwind_RaiseException"), (gcc, "_Unwind_GetIPInfo")))
+        self.assertEqual(len(faults), 1)
+        self.assertIn("_Unwind_RaiseException comes from libflutter_linux_gtk.so", faults[0])
+
+    def test_a_loader_that_said_nothing_fails(self):
+        self.assertEqual(len(check.unwind_faults("")), 1)
+
+    def test_the_check_of_the_libraries_reads_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "ldd.txt").write_text("/bundle/lib/libflutter_linux_gtk.so:\n")
+            (Path(tmp) / "unwind.txt").write_text(self.lines(("/bundle/lib/libflutter_linux_gtk.so", "_Unwind_RaiseException")))
+            self.assertEqual(len(check.faults_of("libraries", Path(tmp))), 1)
+
+
 class StartTest(unittest.TestCase):
     def bundle(self, app):
         folder = tempfile.TemporaryDirectory()
@@ -242,6 +269,12 @@ class ContainerTest(unittest.TestCase):
         self.assertEqual(told[1], f"exec box /smoke/linux-smoke-container.sh install debian {packages}")
         self.assertEqual(told[2], "network disconnect bridge box")
         self.assertEqual(told[3], "exec --user smoke box /smoke/linux-smoke-container.sh run")
+
+    def test_no_package_of_the_smoke_is_a_password_store(self):
+        script = (SCRIPTS / "linux-smoke-container.sh").read_text()
+        named = script + " ".join(runtime.packages(runtime.RUNNING.read_text(), "debian"))
+        for store in ("gnome-keyring", "kwallet"):
+            self.assertNotIn(store, named)
 
     def test_a_failure_in_the_container_fails_and_leaves_no_container(self):
         for part in (" install ", "disconnect", "container.sh run"):

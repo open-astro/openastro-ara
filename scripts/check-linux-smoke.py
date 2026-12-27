@@ -4,7 +4,8 @@
 scripts/linux-smoke-container.sh starts the app in a container and leaves in
 one folder what it saw; this decides.
 
-  check-linux-smoke.py libraries <folder>  nothing the bundle links to is missing
+  check-linux-smoke.py libraries <folder>  nothing the bundle links to is missing, and
+                                           an error thrown in a plugin can be caught
   check-linux-smoke.py drawn <folder>      the picture is there (says nothing: asked until it is)
   check-linux-smoke.py result <folder>     the app's log and picture are right
   check-linux-smoke.py has-start <bundle>  the bundle knows --smoke-planning
@@ -13,6 +14,7 @@ one folder what it saw; this decides.
 Each prints one line for every fault and exits 1 if there is any. The folder holds:
 
   ldd.txt      `ldd` of every program and library in the bundle
+  unwind.txt   the loader's lines on the _Unwind_* functions (LD_DEBUG=bindings)
   app.log      all the app printed, with WAYLAND_DEBUG=client and ARA_OVERLAY_DEBUG=1
   picture.png  the screen, from weston-screenshooter
 
@@ -52,6 +54,17 @@ def missing_libraries(ldd: str) -> list[str]:
     lost = sorted(set(re.findall(r"^\s*(\S+) => not found", ldd, re.M)))
     lost += sorted(set(re.findall(r"version `(\S+)' not found", ldd)))
     return [f"a library is missing with only the runtime packages installed: {name}" for name in lost]
+
+
+def unwind_faults(bindings: str) -> list[str]:
+    """Flutter's library exports some of the _Unwind_* functions. If C++ gets
+    those in place of libgcc_s's, a thrown error ends the app though the plugin
+    catches it: see linux/runner/CMakeLists.txt."""
+    found = re.findall(r"binding file (\S+) \[\d+\] to (\S+) \[\d+\]: normal symbol `(_Unwind_\w+)'", bindings)
+    if not any("libstdc++" in user and name == "_Unwind_RaiseException" for user, _, name in found):
+        return ["unwind.txt does not say where C++ gets _Unwind_RaiseException, so nothing was checked"]
+    wrong = sorted({(name, Path(source).name) for _, source, name in found if not Path(source).name.startswith("libgcc_s.so")})
+    return [f"an error in a plugin ends the app: {name} comes from {source}, not from libgcc_s" for name, source in wrong]
 
 
 def log_faults(log: str) -> list[str]:
@@ -170,7 +183,8 @@ def faults_of(what: str, folder: Path) -> list[str]:
     if what in ("has-start", "no-start"):
         return start_faults(folder, wanted=what == "has-start")
     if what == "libraries":
-        return missing_libraries((folder / "ldd.txt").read_text(errors="replace"))
+        seen = [(folder / name).read_text(errors="replace") for name in ("ldd.txt", "unwind.txt")]
+        return missing_libraries(seen[0]) + unwind_faults(seen[1])
     log = (folder / "app.log").read_text(errors="replace")
     picture = folder / "picture.png"
     png = picture.read_bytes() if picture.exists() else b""
