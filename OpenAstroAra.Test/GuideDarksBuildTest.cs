@@ -256,7 +256,7 @@ namespace OpenAstroAra.Test {
             var (svc, rig, _) = Make();
             using (svc) {
                 var had = rig.Has(1, "old", AraLengths);
-                rig.Sample = new GuideDarksLightSample(300, 2400, 0);
+                rig.Frames = (FakeGuideDarksRig.SmallCamera with { Sky = 2100 }).Pair();
                 await svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), null, CancellationToken.None);
                 await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
                 Assert.That(rig.File, Is.EqualTo(had));

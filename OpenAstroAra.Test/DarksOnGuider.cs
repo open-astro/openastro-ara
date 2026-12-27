@@ -32,8 +32,8 @@ namespace OpenAstroAra.Test {
         }
 
         private sealed class Rig(GuideDarksRig real) : IGuideDarksRig {
-            public Task<GuideDarksLightSample> LightSampleAsync(int shortMs, int longMs, CancellationToken ct) =>
-                Task.FromResult(new GuideDarksLightSample(300, 302, 0));
+            public Task<GuideDarksTestFrames> LightSampleAsync(int shortMs, int longMs, CancellationToken ct) =>
+                Task.FromResult(FakeGuideDarksRig.SmallCamera.Pair());
 
             public Phd2SettingsDto? Settings() => real.Settings();
             public Guid? ProfileId() => real.ProfileId();

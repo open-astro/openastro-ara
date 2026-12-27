@@ -128,10 +128,11 @@ public sealed partial class GuideDarksService {
         lock (_gate) {
             _state = Checking;
         }
-        var light = GuideDarksRules.Light(await _rig.LightSampleAsync(GuideDarksRules.LightCheckShortMs, GuideDarksRules.LightCheckLongMs, ct)
+        var light = GuideDarksLightCheck.Judge(await _rig.LightSampleAsync(GuideDarksRules.LightCheckShortMs, GuideDarksRules.LightCheckLongMs, ct)
             .ConfigureAwait(false));
-        if (light is not null) {
-            throw new BuildEndedException(light, light == "stars"
+        LogLightCheck(light.Seen ?? "nothing", light.Stars, light.SoftStars, light.ShortMedian, light.LongMedian, light.RegionRise);
+        if (light.Seen is { } seen) {
+            throw new BuildEndedException(seen, seen == "stars"
                 ? "The guide camera sees stars. Cover the guide scope fully, then try again."
                 : "The guide camera sees light. Cover the guide scope fully, then try again.");
         }
@@ -430,6 +431,9 @@ public sealed partial class GuideDarksService {
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Guide darks: the camera answered {Got}x{Got} when asked for {Binning}x{Binning}; that binning is skipped")]
     private partial void LogBinningRefused(int binning, int got);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Guide darks: the light check sees {Seen}: {Stars} sharp and {SoftStars} soft star(s), median {ShortMedian} then {LongMedian}, largest rise of a region {RegionRise}")]
+    private partial void LogLightCheck(string seen, int stars, int softStars, int shortMedian, int longMedian, int regionRise);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Guide darks built for {Binnings} binning(s), {MinMs}-{MaxMs} ms")]
     private partial void LogBuilt(int binnings, int minMs, int maxMs);

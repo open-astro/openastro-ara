@@ -55,9 +55,9 @@ public interface IGuideDarksRig {
     string CoverKind();
     /// <summary>Close (false) or open (true) that cover and wait until it is there; false when it did not get there.</summary>
     Task<bool> SetCoverAsync(bool open, CancellationToken ct);
-    /// <summary>Two test frames at the current binning, a short one and a long one: their mean levels (ADU) and
-    /// the stars found in the long one.</summary>
-    Task<GuideDarksLightSample> LightSampleAsync(int shortMs, int longMs, CancellationToken ct);
+    /// <summary>Two test frames at the current binning, a short one and a long one, for the light check
+    /// (<see cref="GuideDarksLightCheck"/>).</summary>
+    Task<GuideDarksTestFrames> LightSampleAsync(int shortMs, int longMs, CancellationToken ct);
     /// <summary>Hold the guider's one calibration build (dark library or defect map) until disposed. Throws
     /// <see cref="CalibrationBuildInProgressException"/> while another holds it.</summary>
     IDisposable ClaimBuild();
@@ -99,9 +99,6 @@ public sealed record GuideDarksFrame(int ExposureIndex, int ExposureMs, int Fram
 /// <summary>What one call built.</summary>
 public sealed record GuideDarksBuilt(string? Path, int GuiderProfileId, IReadOnlyList<int> ExposuresMs);
 
-/// <summary>Two test frames of a dark build's light check.</summary>
-public sealed record GuideDarksLightSample(double ShortMean, double LongMean, int Stars);
-
 /// <summary>Guide darks rules. Pure.</summary>
 public static class GuideDarksRules {
 
@@ -122,14 +119,6 @@ public static class GuideDarksRules {
 
     /// <summary>Test frames of the light check (ms).</summary>
     public const int LightCheckShortMs = 500, LightCheckLongMs = 4000;
-
-    /// <summary>Stars in a capped test frame that say the scope is not covered.</summary>
-    public const int LightCheckMaxStars = 3;
-
-    /// <summary>How much brighter the long test frame may be than the short one before it reads as light: a quarter of
-    /// the short frame's level (its bias), and never less than <see cref="LightCheckMinRise"/> ADU. Dark current over
-    /// 3.5 s is a few ADU; light through a guide scope adds far more.</summary>
-    public const double LightCheckRiseFraction = 0.25, LightCheckMinRise = 50;
 
     /// <summary>The guider's exposure list (ms), as PHD2 offers it: a build captures each one between its bounds.</summary>
     public static readonly IReadOnlyList<int> GuiderExposuresMs =
@@ -250,16 +239,6 @@ public static class GuideDarksRules {
             return "not_kept";
         }
         return null;
-    }
-
-    /// <summary>The light check: null when the test frames look dark, else "stars" or "light".</summary>
-    public static string? Light(GuideDarksLightSample sample) {
-        ArgumentNullException.ThrowIfNull(sample);
-        if (sample.Stars >= LightCheckMaxStars) {
-            return "stars";
-        }
-        var allowed = Math.Max(LightCheckMinRise, LightCheckRiseFraction * Math.Max(0, sample.ShortMean));
-        return sample.LongMean - sample.ShortMean > allowed ? "light" : null;
     }
 }
 

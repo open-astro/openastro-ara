@@ -33,6 +33,9 @@ namespace OpenAstroAra.Test {
             public override string ToString() => $"bin{Binning} " + string.Join(' ', ByMs.OrderBy(d => d.Key).Select(d => $"{d.Key}:{d.Value}"));
         }
 
+        // Hot pixels and all, and small, so that each test stays quick.
+        public static readonly GuideCameraFrames SmallCamera = new() { Width = 320, Height = 240 };
+
         public const string LibraryPath = "/darks/PHD2_dark_lib_1.fit";
 
         public readonly List<string> Calls = [];
@@ -50,7 +53,7 @@ namespace OpenAstroAra.Test {
         public int Exposure = 1000;
         public string Cover = "ask";
         public bool CoverMoves = true;
-        public GuideDarksLightSample Sample = new(300, 302, 0);
+        public GuideDarksTestFrames Frames = SmallCamera.Pair();
         public bool KeepsCopies = true;
         public bool CopiesWork = true;
         public bool KnowsCancel = true;
@@ -135,9 +138,9 @@ namespace OpenAstroAra.Test {
             return CoverMoves;
         }
 
-        public Task<GuideDarksLightSample> LightSampleAsync(int shortMs, int longMs, CancellationToken ct) {
+        public Task<GuideDarksTestFrames> LightSampleAsync(int shortMs, int longMs, CancellationToken ct) {
             Add("light check");
-            return Task.FromResult(Sample);
+            return Task.FromResult(Frames);
         }
 
         public IDisposable ClaimBuild() {

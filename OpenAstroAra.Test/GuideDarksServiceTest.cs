@@ -163,7 +163,7 @@ namespace OpenAstroAra.Test {
         public async Task Stars_in_the_test_frame_stop_the_build() {
             var (svc, rig, store) = Make();
             using (svc) {
-                rig.Sample = new GuideDarksLightSample(300, 302, 12);
+                rig.Frames = (FakeGuideDarksRig.SmallCamera with { Stars = 30 }).Pair();
                 await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
                 svc.Continue();
                 await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
@@ -180,7 +180,7 @@ namespace OpenAstroAra.Test {
         public async Task Light_in_the_test_frame_stops_the_build() {
             var (svc, rig, _) = Make();
             using (svc) {
-                rig.Sample = new GuideDarksLightSample(300, 2400, 0);
+                rig.Frames = (FakeGuideDarksRig.SmallCamera with { Sky = 2100 }).Pair();
                 await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
                 svc.Continue();
                 await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
@@ -212,7 +212,7 @@ namespace OpenAstroAra.Test {
             var (svc, rig, _) = Make();
             using (svc) {
                 rig.Cover = "device";
-                rig.Sample = new GuideDarksLightSample(300, 2400, 0);
+                rig.Frames = (FakeGuideDarksRig.SmallCamera with { Sky = 2100 }).Pair();
                 await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
                 await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
                 Assert.That(rig.Calls, Is.EqualTo(CoverClosedCheckedOpened));
