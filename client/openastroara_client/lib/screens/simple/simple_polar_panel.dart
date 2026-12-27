@@ -55,7 +55,7 @@ bool _single(PolarAlignSettings s) => s.loopMode == PolarAlignLoopModes.single;
 /// the profile's copy is not in from the rig (ADR 0015). Pure — unit-tested.
 String simplePolarSummary(PolarAlignSettings? s, AppLocalizations l10n) {
   if (s == null) return '';
-  return '${formatExposure(_exposure(s))}\n'
+  return '${formatExposure(l10n, _exposure(s))}\n'
       '${_single(s) ? l10n.polarSingle : l10n.polarLoop}';
 }
 
@@ -573,7 +573,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         label: l10n.polarExposure,
         value: _exposure(settings),
         options: exposurePresets(minSec: 0, maxSec: 60),
-        format: formatExposure,
+        format: (d) => formatExposure(l10n, d),
         onSelected: (d) => _save(
           (s) => s.copyWith(exposureSeconds: d.inMilliseconds / 1000),
         ),
@@ -1163,8 +1163,8 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
               child: Text(
                 // #2072 the total with its 1σ: "0.2′ ± 1.1′".
                 live.totalSigmaArcmin == null
-                    ? '${total.toStringAsFixed(1)}′'
-                    : polarErrorWithSigmaText(l10n, '${total.toStringAsFixed(1)}′', live.totalSigmaArcmin),
+                    ? '${l10n.decimal(total, 1)}′'
+                    : polarErrorWithSigmaText(l10n, '${l10n.decimal(total, 1)}′', live.totalSigmaArcmin),
                 key: const Key('simple-polar-total'),
                 style: kSimpleText.copyWith(
                   fontSize: AraFontSize.simpleReadingLarge,
@@ -1325,8 +1325,9 @@ class _TurnTile extends StatelessWidget {
 
   /// How far; its 1σ after it, unless that is more than the [room].
   Widget _far(BuildContext context, double size, double room) {
+    final l10n = context.l10n;
     TextSpan line({required bool whole}) => TextSpan(
-      text: '${value!.abs().toStringAsFixed(1)}′',
+      text: '${l10n.decimal(value!.abs(), 1)}′',
       style: kSimpleText.copyWith(
         fontSize: size,
         fontWeight: FontWeight.w700,
@@ -1335,7 +1336,7 @@ class _TurnTile extends StatelessWidget {
       children: [
         if (whole)
           TextSpan(
-            text: ' ± ${formatSigmaArcmin(sigma!)}',
+            text: ' ± ${formatSigmaArcmin(l10n, sigma!)}',
             style: kSimpleUnit.copyWith(fontWeight: FontWeight.w400),
           ),
       ],
@@ -1417,7 +1418,7 @@ String _turnSaid(
     '${value == null
         ? ''
         : sigma == null
-        ? ' ${value.abs().toStringAsFixed(1)}′'
+        ? ' ${l10n.decimal(value.abs(), 1)}′'
         : ' ${polarUnsignedWithSigma(l10n, value, sigma)}'}';
 
 /// One bolt's turn, to be read from beside the mount: the way as an arrow and
@@ -1451,7 +1452,7 @@ class _TurnCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final far = value == null ? null : '${value!.abs().toStringAsFixed(1)}′';
+    final far = value == null ? null : '${l10n.decimal(value!.abs(), 1)}′';
     final arrow = math.min(104.0, height - AraSpace.s16);
     return Semantics(
       container: true,
@@ -1500,7 +1501,7 @@ class _TurnCard extends StatelessWidget {
                   Text(
                     sigma == null || value == null
                         ? axis
-                        : '± ${formatSigmaArcmin(sigma!)} · $axis',
+                        : '± ${formatSigmaArcmin(l10n, sigma!)} · $axis',
                     style: kSimpleUnit,
                   ),
                   if (note != null) Text(note!, style: kSimpleCaption),

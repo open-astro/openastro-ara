@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/discovered_device.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/screens/wizard/screens/screen_equipment_discovery.dart'
@@ -84,6 +86,43 @@ void main() {
       reason: 'the §68.2 service diagnostic must ride it too',
     );
   });
+
+  for (final locale in const [Locale('en'), Locale('pt', 'BR')]) {
+    testWidgets('the device list fits a 360 px window with text at 2x, $locale (#1751)', (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            savedServerServiceProvider.overrideWithValue(_FakeSavedServerService()),
+            equipmentDiscoveryApiFactoryProvider.overrideWithValue(_FakeDiscoveryApi.new),
+          ],
+          child: MaterialApp(
+            locale: locale,
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showAlpacaChooserDialog(
+                  context,
+                  EquipmentDeviceType.safetyMonitor,
+                  deviceTypeLabel: context.l10n.shellSafetyMonitor,
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('#1298 the manual filter wheel row says there is no driver',
       (tester) async {

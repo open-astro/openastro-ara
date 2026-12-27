@@ -51,12 +51,12 @@ class ExposureControlsPanel extends ConsumerWidget {
         EquipmentConnectionState.connected;
     final frameType = DropdownButtonFormField<FrameKind>(
       initialValue: params.frameKind,
-      decoration: const InputDecoration(labelText: 'Frame type'),
-      items: const [
-        DropdownMenuItem(value: FrameKind.light, child: Text('Light')),
-        DropdownMenuItem(value: FrameKind.dark, child: Text('Dark')),
-        DropdownMenuItem(value: FrameKind.bias, child: Text('Bias')),
-        DropdownMenuItem(value: FrameKind.flat, child: Text('Flat')),
+      decoration: InputDecoration(labelText: context.l10n.wizardReviewRowFrameType),
+      items: [
+        DropdownMenuItem(value: FrameKind.light, child: Text(context.l10n.wizardReviewFrameLight)),
+        DropdownMenuItem(value: FrameKind.dark, child: Text(context.l10n.wizardReviewFrameDark)),
+        DropdownMenuItem(value: FrameKind.bias, child: Text(context.l10n.wizardReviewFrameBias)),
+        DropdownMenuItem(value: FrameKind.flat, child: Text(context.l10n.wizardReviewFrameFlat)),
       ],
       onChanged: (k) {
         if (k != null) ctrl.setFrameKind(k);
@@ -81,14 +81,14 @@ class ExposureControlsPanel extends ConsumerWidget {
         children: [
           pair(
             DurationSecondsField(
-              label: 'Exposure (s)',
+              label: context.l10n.exposureSeconds,
               value: params.exposure,
               minSeconds: exposureCaps?.minExposureSec ?? 0,
               maxSeconds: exposureCaps?.maxExposureSec ?? 0,
               onChanged: ctrl.setExposure,
             ),
             IntField(
-              label: 'Gain',
+              label: context.l10n.deviceGain,
               value: params.gain,
               min: 0,
               max: 1000,
@@ -98,7 +98,7 @@ class ExposureControlsPanel extends ConsumerWidget {
           const SizedBox(height: 6),
           pair(
             IntField(
-              label: 'Offset',
+              label: context.l10n.previewOffset,
               value: params.offset,
               min: 0,
               max: 200,
@@ -131,11 +131,11 @@ class ExposureControlsPanel extends ConsumerWidget {
                 child: FilledButton.icon(
                   onPressed: onTakeOne,
                   icon: const Icon(Icons.camera_alt),
-                  label: const Text('Take One'),
+                  label: Text(context.l10n.captureTakeOne),
                 ),
               ),
               const SizedBox(width: 10),
-              Text('Live', style: Theme.of(context).textTheme.bodySmall),
+              Text(context.l10n.appShellTabLive, style: Theme.of(context).textTheme.bodySmall),
               const SizedBox(width: 2),
               Switch(value: liveViewOn, onChanged: onLiveViewToggle),
             ],
@@ -173,23 +173,24 @@ class DurationSecondsField extends StatefulWidget {
 /// 1e300 cannot overflow Duration.
 const int _kMaxExposureMs = 24 * 3600 * 1000;
 
-/// "5" for whole seconds, "0.5" / "0.001" otherwise (no trailing zeros).
-String _formatSeconds(Duration d) {
+/// "5" for whole seconds, "0.5" / "0.001" otherwise (no trailing zeros), with
+/// the language's decimal sign.
+String _formatSeconds(AppLocalizations l10n, Duration d) {
   final ms = d.inMilliseconds;
   if (ms % 1000 == 0) return (ms ~/ 1000).toString();
-  return (ms / 1000)
-      .toStringAsFixed(3)
-      .replaceFirst(RegExp(r'0+$'), '');
+  return l10n.decimal(ms / 1000, 3).replaceFirst(RegExp(r'0+$'), '');
 }
 
 class _DurationSecondsFieldState extends State<DurationSecondsField> {
-  late final TextEditingController _ctrl;
+  // Made in the first build: initState has no language yet.
+  late final _ctrl = TextEditingController(
+    text: _formatSeconds(context.l10n, widget.value),
+  );
   final FocusNode _focus = FocusNode();
 
   @override
   void initState() {
     super.initState();
-    _ctrl = TextEditingController(text: _formatSeconds(widget.value));
     // Commit on focus loss too — "type 1, click Take One" must shoot 1s, not
     // silently revert to the last submitted value (Enter alone was the only
     // commit path, so an un-submitted edit snapped back on the next rebuild).
@@ -203,7 +204,7 @@ class _DurationSecondsFieldState extends State<DurationSecondsField> {
     if (parsed == null || parsed <= 0) {
       // Zero, negative or unparseable: the controller would ignore it, so
       // show the value that is actually in force.
-      _ctrl.text = _formatSeconds(widget.value);
+      _ctrl.text = _formatSeconds(context.l10n, widget.value);
       return;
     }
     // Clamp in seconds before converting so a huge input never reaches
@@ -219,7 +220,7 @@ class _DurationSecondsFieldState extends State<DurationSecondsField> {
         (parsed.clamp(0, maxMs / 1000) * 1000).round().clamp(minMs, maxMs);
     final d = Duration(milliseconds: ms);
     widget.onChanged(d);
-    _ctrl.text = _formatSeconds(d);
+    _ctrl.text = _formatSeconds(context.l10n, d);
   }
 
   @override
@@ -227,7 +228,7 @@ class _DurationSecondsFieldState extends State<DurationSecondsField> {
     super.didUpdateWidget(old);
     // Never fight the user's in-progress edit.
     if (_focus.hasFocus) return;
-    final expected = _formatSeconds(widget.value);
+    final expected = _formatSeconds(context.l10n, widget.value);
     if (_ctrl.text != expected) _ctrl.text = expected;
   }
 
@@ -373,10 +374,10 @@ class _BinDropdown extends ConsumerWidget {
       // new items list (the exactly-one-item-per-value crash).
       key: ValueKey('bin-$lo-$hi'),
       initialValue: shown,
-      decoration: const InputDecoration(labelText: 'Bin'),
+      decoration: InputDecoration(labelText: context.l10n.captureBin),
       items: [
         for (var b = lo; b <= hi; b++)
-          DropdownMenuItem(value: b, child: Text('${b}x$b')),
+          DropdownMenuItem(value: b, child: Text('${b}x$b')), // l10n-ok
       ],
       onChanged: (v) {
         if (v != null) onChanged(v);

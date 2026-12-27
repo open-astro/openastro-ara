@@ -563,7 +563,7 @@ String guidingStepSummary(AppLocalizations l10n, GuidingTuneApplied a) {
   final items = [
     if (ms != null)
       l10n.stepExposure(
-        (ms / 1000).toStringAsFixed(ms % 1000 == 0 ? 0 : 1),
+        l10n.decimal(ms / 1000, ms % 1000 == 0 ? 0 : 1),
       ),
     if (mode != null)
       switch (mode) {
@@ -577,8 +577,8 @@ String guidingStepSummary(AppLocalizations l10n, GuidingTuneApplied a) {
     if (a.backlashEnabled == false) l10n.stepBacklashOff,
     if (a.ditherRaOnly) l10n.stepDitherRaOnly,
     if (a.guidedRmsArcsec case final rms?)
-      l10n.stepGuidedRms(rms.toStringAsFixed(1)),
-    if (a.settleArcsec case final s?) l10n.stepSettle(s.toStringAsFixed(1)),
+      l10n.stepGuidedRms(l10n.decimal(rms, 1)),
+    if (a.settleArcsec case final s?) l10n.stepSettle(l10n.decimal(s, 1)),
     if (a.raAggressiveness case final r?)
       l10n.stepRaAggressiveness('${(r * 100).round()}'),
     if (a.decAggressiveness case final d?)
@@ -596,9 +596,14 @@ String guidingStepSummary(AppLocalizations l10n, GuidingTuneApplied a) {
 String? guidingStepCheckText(AppLocalizations l10n, GuidingTuneCheck c) {
   String n(double? v) => v == null
       ? '—'
-      : v == v.roundToDouble()
-      ? v.toStringAsFixed(0)
-      : v.toStringAsFixed(v < 1 ? 2 : 1);
+      : l10n.decimal(
+          v,
+          v == v.roundToDouble()
+              ? 0
+              : v < 1
+              ? 2
+              : 1,
+        );
   return switch (c.id) {
     'guide_rate_set' => l10n.stepCheckGuideRateSet(n(c.value)),
     'guide_rate' => l10n.stepCheckGuideRate(n(c.value)),
@@ -843,16 +848,16 @@ class _GuideGraph extends ConsumerWidget {
           runSpacing: AraSpace.s4,
           children: [
             Text(
-              l10n.shellGuidingRms(GuidingStrip.fmt(s.rmsTotal, u)),
+              l10n.shellGuidingRms(l10n.decimalSign(GuidingStrip.fmt(s.rmsTotal, u))),
               key: const Key('guiding-step-rms'),
               style: AraText.caption.copyWith(color: AraColors.textPrimary),
             ),
             Text(
-              '— ${l10n.shellRa} ${GuidingStrip.fmt(s.rmsRa, u)}',
+              '— ${l10n.shellRa} ${l10n.decimalSign(GuidingStrip.fmt(s.rmsRa, u))}',
               style: AraText.caption.copyWith(color: AraColors.accentInfo),
             ),
             Text(
-              '— ${l10n.shellDec} ${GuidingStrip.fmt(s.rmsDec, u)}',
+              '— ${l10n.shellDec} ${l10n.decimalSign(GuidingStrip.fmt(s.rmsDec, u))}',
               style: AraText.caption.copyWith(color: AraColors.errorText),
             ),
           ],

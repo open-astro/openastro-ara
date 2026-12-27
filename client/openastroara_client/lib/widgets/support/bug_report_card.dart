@@ -243,7 +243,7 @@ class _BugReportCardState extends ConsumerState<BugReportCard> {
             : l.bugReviewSystemFull),
         Text(l.bugReviewClientLog),
         const SizedBox(height: 12),
-        Text(l.bugReviewSize(_humanSize(prep.estimatedSizeBytes))),
+        Text(l.bugReviewSize(_humanSize(l, prep.estimatedSizeBytes))),
         const SizedBox(height: 8),
         Text(l.bugReviewTrust),
       ],
@@ -300,7 +300,7 @@ class _BugReportCardState extends ConsumerState<BugReportCard> {
                     style: theme.textTheme.bodySmall,
                   ),
                   if (_packed != null)
-                    Text(l.bugCardPacking(_humanSize(_packed!)),
+                    Text(l.bugCardPacking(_humanSize(l, _packed!)),
                         style: theme.textTheme.bodySmall),
                   if (!logOnly) ...[
                   const SizedBox(height: 4),
@@ -409,14 +409,14 @@ class _BugReportCardState extends ConsumerState<BugReportCard> {
     final files = s.files == 1 ? l.bugReviewOneFile : l.bugReviewFiles('${s.files}');
     final cut = s.truncated ? l.bugReviewCut : '';
     final note = s.note == null ? '' : ' (${s.note})';
-    return '• $label: $files, ${_humanSize(s.bytes)}$cut$note';
+    return '• $label: $files, ${_humanSize(l, s.bytes)}$cut$note';
   }
 
-  static String _humanSize(int bytes) {
+  static String _humanSize(AppLocalizations l, int bytes) {
     if (bytes < 1024) return '$bytes B';
     final kb = bytes / 1024;
     if (kb < 1024) return '${kb.toStringAsFixed(0)} KB';
-    return '${(kb / 1024).toStringAsFixed(1)} MB';
+    return '${l.decimal(kb / 1024, 1)} MB';
   }
 }
 

@@ -124,7 +124,7 @@ class _GuidingNightSectionState extends ConsumerState<GuidingNightSection>
                             stats: [
                               if (usual != null)
                                 PhoneStat(
-                                  '${usual.toStringAsFixed(2)}″', // l10n-ok
+                                  '${l10n.decimal(usual, 2)}″', // l10n-ok
                                   l10n.statsGuidingError,
                                 ),
                               PhoneStat(

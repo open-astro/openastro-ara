@@ -780,15 +780,15 @@ void main() {
       FilterPlanStep(filterName: 'G', exposureSeconds: 5, frameCount: 15),
       FilterPlanStep(filterName: 'B', exposureSeconds: 5, frameCount: 15),
     ];
-    expect(simpleRunSuggestion(lrgb, [120, 180, 180, 180]), 'L 2 min · GB 3 min');
-    expect(simpleRunSuggestion(lrgb, [5, 180, 5, 5]), isNull);
+    expect(simpleRunSuggestion(_en, lrgb, [120, 180, 180, 180]), 'L 2 min · GB 3 min');
+    expect(simpleRunSuggestion(_en, lrgb, [5, 180, 5, 5]), isNull);
     const narrow = [
       FilterPlanStep(filterName: 'Ha', exposureSeconds: 60, frameCount: 30),
       FilterPlanStep(filterName: 'OIII', exposureSeconds: 60, frameCount: 30),
     ];
-    expect(simpleRunSuggestion(narrow, [300, 300]), 'Ha/OIII 5 min');
+    expect(simpleRunSuggestion(_en, narrow, [300, 300]), 'Ha/OIII 5 min');
     const osc = [FilterPlanStep(filterName: '', exposureSeconds: 5, frameCount: 60)];
-    expect(simpleRunSuggestion(osc, [90]), '90 s');
+    expect(simpleRunSuggestion(_en, osc, [90]), '90 s');
   });
 
   test('the chip reads the plan\'s total imaging time: the created plan, else the sheet\'s rows', () {

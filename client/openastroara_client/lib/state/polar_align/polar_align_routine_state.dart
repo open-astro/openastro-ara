@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../models/polar_align.dart';
 import '../../services/polar_align_api.dart';
 import 'polar_align_state.dart';
@@ -27,8 +28,8 @@ const polarCoarseExposureRange = (min: 0.1, max: 60.0);
 const polarFramesPerPointRange = (min: 1, max: 5);
 
 /// A knob's value as its field shows it.
-String polarKnobText(double v) =>
-    v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+String polarKnobText(AppLocalizations l10n, double v) =>
+    l10n.decimal(v, v == v.roundToDouble() ? 0 : 2);
 
 /// The routine camera's latest frame, fetched after each finished frame; null
 /// until there is one. A failed fetch keeps the previous picture. Fetches are

@@ -187,7 +187,7 @@ class _LiveView extends StatelessWidget {
                       children: [
                         const AdaptiveProgressIndicator(),
                         const SizedBox(height: 12),
-                        Text('Starting Live View…',
+                        Text(context.l10n.liveViewStarting,
                             style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                 color: AraColors.textSecondary)),
                       ],
@@ -214,8 +214,8 @@ class _LiveView extends StatelessWidget {
                   color: AraColors.accentConnected,
                   borderRadius: BorderRadius.circular(4),
                 ),
-                child: const Text('LIVE',
-                    style: TextStyle(
+                child: Text(context.l10n.focusBadgeLive,
+                    style: const TextStyle(
                         // Pinned to black for legibility on the green badge,
                         // independent of the theme's default foreground.
                         color: AraColors.imageBackdrop,
@@ -229,7 +229,7 @@ class _LiveView extends StatelessWidget {
               bottom: 8,
               left: 8,
               right: 8,
-              child: Text('Live View: ${failureReason(context.l10n, state.error!)}',
+              child: Text(context.l10n.liveViewError(failureReason(context.l10n, state.error!)),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: AraColors.accentError)),
             ),
@@ -253,14 +253,14 @@ class _Placeholder extends StatelessWidget {
             Icon(Icons.image_outlined, size: 96, color: AraColors.textDisabled),
             const SizedBox(height: 12),
             Text(
-              'No frame yet',
+              context.l10n.viewerNoFrame,
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     color: AraColors.textSecondary,
                   ),
             ),
             const SizedBox(height: 4),
             Text(
-              'Take One to capture, or start a sequence in the Sequencer tab',
+              context.l10n.viewerNoFrameHint,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: AraColors.textDisabled,
                   ),

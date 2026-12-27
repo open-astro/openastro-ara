@@ -1,7 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/switch_device.dart';
 import 'package:openastroara/widgets/equipment/switch_device_body.dart';
+
+import '../../support/screen_words.dart';
 
 SwitchPort _port(
   int id,
@@ -46,8 +50,12 @@ Future<void> _pump(
   WidgetTester tester,
   SwitchDevice device, {
   SwitchPortWriter? onWrite,
+  Locale? locale,
 }) async {
   await tester.pumpWidget(MaterialApp(
+    locale: locale,
+    localizationsDelegates: appLocalizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
     home: Scaffold(
       body: SingleChildScrollView(
         child: SwitchDeviceBody(
@@ -60,6 +68,51 @@ Future<void> _pump(
 }
 
 void main() {
+  testWidgets('the ports of a switch are Brazilian Portuguese, their figures too (#1751)', (tester) async {
+    final written = <double>[];
+    await _pump(
+      tester,
+      SwitchDevice(
+        deviceId: 'PDH',
+        alpacaDeviceNumber: 0,
+        name: 'Power box',
+        connectionState: SwitchConnectionState.connected,
+        ports: [
+          _port(1, 'DC1', value: 1, canWrite: false),
+          _port(2, 'DC2', value: 1),
+          _port(3, 'Relay', value: 1),
+          _port(4, 'DEW6', value: 12.5, max: 100),
+          _port(5, 'DEW6 Mode', value: 1, max: 2),
+          _port(6, 'DEW7', value: 1, canWrite: false),
+          _port(7, 'DEW7 Mode', value: 0, max: 2),
+          _port(8, 'Input Voltage', value: 12.6, max: 30, canWrite: false),
+          _port(9, 'AHT20 Sensor', value: 1, canWrite: false),
+          _port(10, 'Probe', canWrite: false),
+          _port(11, 'Fixed', value: 2.5, min: 5, max: 5),
+        ],
+      ),
+      onWrite: (_, v) async {
+        written.add(v);
+        return true;
+      },
+      locale: const Locale('pt', 'BR'),
+    );
+    const names = {
+      'DC', 'DC1', 'DC2', 'Relay', 'DEW6', 'DEW7', 'Input Voltage', 'AHT20 Sensor', 'Probe', 'Fixed', 'V', //
+    };
+    expect(wordsIn(tester, find.byType(SwitchDeviceBody)).where((w) => !names.contains(w)).toSet(), {
+      'LEITURAS', 'Sempre ligado', 'INTERRUPTORES', 'Saída', 'Modo', 'Auto', 'Manual', 'Liga/desliga', //
+      'Ajustado automaticamente', 'Ligado', 'INDISPONÍVEL', 'SENSORES', 'Conectado', 'Ausente',
+    });
+    for (final figure in ['12,6', '12,5 %', '2,5']) {
+      expect(find.text(figure), findsOneWidget);
+    }
+    // What goes to the rig is a number still.
+    await tester.tap(find.text('Liga/desliga').first);
+    await tester.pump();
+    expect(written, [2.0]);
+  });
+
   testWidgets('telemetry renders as a value tile with its inferred unit',
       (tester) async {
     await _pump(tester, _powerBox());

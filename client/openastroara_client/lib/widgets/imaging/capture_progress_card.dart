@@ -4,6 +4,7 @@ import '../status_indicator.dart' show StatusBlink;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../state/imaging/capture_progress_state.dart';
 import '../../theme/ara_colors.dart';
 import '../adaptive_controls.dart';
@@ -97,7 +98,7 @@ class _CaptureProgressCardState extends ConsumerState<CaptureProgressCard> {
             children: [
               _Row(
                 icon: Icons.download,
-                title: 'Downloading frame…',
+                title: context.l10n.captureDownloading,
                 subtitle: _downloadSubtitle(progress),
               ),
               if (widget.onCancel != null) _cancelButton(),
@@ -109,7 +110,7 @@ class _CaptureProgressCardState extends ConsumerState<CaptureProgressCard> {
           child: _Row(
             icon: Icons.check_circle,
             iconColor: AraColors.accentConnected,
-            title: 'Frame ready',
+            title: context.l10n.captureReady,
           ),
         );
       case CapturePhase.failed:
@@ -121,7 +122,7 @@ class _CaptureProgressCardState extends ConsumerState<CaptureProgressCard> {
               _Row(
                 icon: Icons.error_outline,
                 iconColor: AraColors.accentError,
-                title: 'Capture failed',
+                title: context.l10n.previewCaptureFailed,
                 subtitle: progress.error,
               ),
               if (widget.onRetry != null) ...[
@@ -131,7 +132,7 @@ class _CaptureProgressCardState extends ConsumerState<CaptureProgressCard> {
                   child: OutlinedButton.icon(
                     onPressed: widget.onRetry,
                     icon: const Icon(Icons.refresh, size: 16),
-                    label: const Text('Retry'),
+                    label: Text(context.l10n.launchRetry),
                   ),
                 ),
               ],
@@ -151,35 +152,44 @@ class _CaptureProgressCardState extends ConsumerState<CaptureProgressCard> {
         child: OutlinedButton.icon(
           onPressed: widget.onCancel,
           icon: const Icon(Icons.stop_circle_outlined, size: 16),
-          label: const Text('Cancel'),
+          label: Text(context.l10n.deviceCancel),
         ),
       ),
     );
   }
 
+  String _seconds(Duration d) =>
+      context.l10n.decimal(d.inMilliseconds / 1000.0, 1);
+
   String _exposingTitle(CaptureProgress p) {
     final secs = p.requestedExposure.inMilliseconds / 1000.0;
     final pct = (p.displayProgressPct ?? 0).round();
-    return 'Exposing ${secs.toStringAsFixed(p.requestedExposure.inMilliseconds % 1000 == 0 ? 0 : 1)}s… $pct%';
+    return context.l10n.captureExposing(
+      context.l10n.decimal(
+        secs,
+        p.requestedExposure.inMilliseconds % 1000 == 0 ? 0 : 1,
+      ),
+      '$pct',
+    );
   }
 
   String _exposingSubtitle(CaptureProgress p) {
     final remaining = p.exposureRemaining;
-    if (remaining == null) return 'Starting…';
+    if (remaining == null) return context.l10n.previewStarting;
     final ready = p.timeToDisplay;
-    final left = '~${(remaining.inMilliseconds / 1000.0).toStringAsFixed(1)} s left';
+    final left = context.l10n.captureLeft(_seconds(remaining));
     if (ready == null) return left;
-    return '$left · ready in ~${(ready.inMilliseconds / 1000.0).toStringAsFixed(1)} s';
+    return '$left · ${context.l10n.captureReadyIn(_seconds(ready))}';
   }
 
   String _downloadSubtitle(CaptureProgress p) {
     final ready = p.timeToDisplay;
     final elapsed = p.downloadElapsed;
     final elapsedText = elapsed == null
-        ? 'Writing the FITS and registering…'
-        : '${(elapsed.inMilliseconds / 1000.0).toStringAsFixed(1)} s so far';
+        ? context.l10n.captureWriting
+        : context.l10n.captureSoFar(_seconds(elapsed));
     if (ready == null) return elapsedText;
-    return '$elapsedText · ready in ~${(ready.inMilliseconds / 1000.0).toStringAsFixed(1)} s';
+    return '$elapsedText · ${context.l10n.captureReadyIn(_seconds(ready))}';
   }
 }
 

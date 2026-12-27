@@ -7,13 +7,13 @@ import 'package:openastroara/util/friendly_error.dart';
 import 'package:openastroara/util/gps_site_fill.dart';
 
 void main() {
+  final en = lookupAppLocalizations(const Locale('en'));
   // "Fill from GPS" became reachable on phones and tablets when the Android
   // and iOS platforms shipped (#1063); before that the copy had only desktop
   // arms and a tablet fell through to the Linux wording ("plug a USB GPS
   // dongle into the machine running Ara Server").
   group('GPS site-fill copy per platform', () {
     test('mobile is not called a computer', () {
-      final en = lookupAppLocalizations(const Locale('en'));
       expect(thisDeviceLabel(en, ClientPlatform.android), isNot('this computer'));
       expect(thisDeviceLabel(en, ClientPlatform.iOS), isNot('this computer'));
       expect(thisDeviceLabel(en, ClientPlatform.linux), 'this computer');
@@ -44,20 +44,34 @@ void main() {
 
     test('mobile permission hints point at the phone settings, not Linux', () {
       for (final p in [ClientPlatform.android, ClientPlatform.iOS]) {
-        final hint = permissionHint(p);
+        final hint = permissionHint(en, p);
         expect(hint, isNot(contains('Linux')), reason: '$p');
         expect(hint, isNot(contains('USB GPS dongle')), reason: '$p');
         expect(hint, contains('Location'), reason: '$p');
         expect(hint, contains('tap Fill from GPS again'), reason: '$p');
       }
-      expect(permissionHint(ClientPlatform.linux), contains('Linux'));
+      expect(permissionHint(en, ClientPlatform.linux), contains('Linux'));
     });
 
     test('a missing fix on mobile is not blamed on desktop networking', () {
       for (final p in [ClientPlatform.android, ClientPlatform.iOS]) {
-        expect(noFixHint(p), isNot(contains('Desktop')), reason: '$p');
+        expect(noFixHint(en, p), isNot(contains('Desktop')), reason: '$p');
       }
-      expect(noFixHint(ClientPlatform.macOS), contains('Desktop location'));
+      expect(noFixHint(en, ClientPlatform.macOS), contains('Desktop location'));
+    });
+
+    test('what to do is Brazilian Portuguese on every platform, and names the button as it reads (#1751)', () {
+      final pt = lookupAppLocalizations(const Locale('pt', 'BR'));
+      for (final p in ClientPlatform.values) {
+        for (final (hint, english) in [
+          (permissionHint(pt, p), permissionHint(en, p)),
+          (noFixHint(pt, p), noFixHint(en, p)),
+        ]) {
+          expect(hint, isNot(english), reason: '$p');
+          expect(hint, contains(RegExp('[Ll]ocalização')), reason: '$p');
+          if (english.contains(en.wizardBasicsFillGps)) expect(hint, contains(pt.wizardBasicsFillGps), reason: '$p');
+        }
+      }
     });
   });
 }

@@ -16,9 +16,11 @@ using Newtonsoft.Json;
 using OpenAstroAra.Core.Locale;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Validations;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -67,8 +69,11 @@ namespace OpenAstroAra.Sequencer.SequenceItem.Dome {
             }
         }
 
-        public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
-            return domeMediator.SlewToAzimuth(AzimuthDegrees, token);
+        public override async Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+            if (!await domeMediator.SlewToAzimuth(AzimuthDegrees, token)) {
+                throw EquipmentRefusedException.NotDone(string.Create(CultureInfo.InvariantCulture, $"The dome did not turn to {AzimuthDegrees}°"),
+                    "dome", domeMediator.GetInfo().Connected);
+            }
         }
 
         public bool Validate() {

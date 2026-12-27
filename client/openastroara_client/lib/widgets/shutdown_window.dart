@@ -667,8 +667,13 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
                   ShutdownMount.park => l.shutdownWillPark,
                 },
           if (camera != null && camera.isConnected) ...[
-            if (camera.coolerOn) l.shutdownWillWarm,
-          ] else if (camera != null && !camera.isDisconnected)
+            if (camera.coolerOn)
+              then == ShutdownThen.restart
+                  ? l.shutdownWontWarm
+                  : l.shutdownWillWarm,
+          ] else if (camera != null &&
+              !camera.isDisconnected &&
+              then != ShutdownThen.restart)
             l.shutdownCameraLost,
           switch (then) {
             ShutdownThen.shutDown => l.shutdownWillGoOff,

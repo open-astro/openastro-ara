@@ -10,6 +10,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../state/box_state.dart' show newRigInfoProvider;
+import '../../state/saved_server_state.dart' show activeServerProvider;
 import '../../state/sequencer/draft_sequences_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
 import '../../util/nina_import.dart';
@@ -84,6 +86,19 @@ String ninaFileErrorMessage(AppLocalizations l10n, NinaFileError error) =>
       NinaFileError.tooLarge => l10n.sequenceImportTooLarge,
       NinaFileError.readError => l10n.sequenceImportReadError,
       NinaFileError.notJson => l10n.sequenceImportNotNina,
+    };
+
+/// The sentence for a [NinaImportWarning] (docs/specs/sequence-v2.md, "What the
+/// user is told").
+String ninaWarningText(AppLocalizations l10n, NinaImportWarning warning) =>
+    switch (warning.what) {
+      NinaWarning.step => l10n.sequenceImportStep(warning.name),
+      NinaWarning.loop => l10n.sequenceImportLoop(warning.name, warning.where),
+      NinaWarning.safetyLoop => l10n.sequenceImportSafetyLoop(warning.where),
+      NinaWarning.device => l10n.sequenceImportDevice(
+        warning.name,
+        warning.where,
+      ),
     };
 
 /// §38.4 — let the user pick a NINA sequence `.json` and import it. A cancelled
@@ -171,12 +186,14 @@ Future<String?> importSequenceFromJson(
   }
 
   // The user sees what will not run BEFORE anything is uploaded or saved.
-  if (translated.warnings.isNotEmpty) {
-    final confirmed = await _confirmWarnings(
-      context,
-      name,
-      translated.warnings,
-    );
+  final warnings = [...translated.warnings];
+  if (warnings.any((w) => w.what == NinaWarning.safetyLoop) &&
+      await _rigRunsSafetyLoops(ref)) {
+    warnings.removeWhere((w) => w.what == NinaWarning.safetyLoop);
+  }
+  if (warnings.isNotEmpty) {
+    if (!context.mounted) return null;
+    final confirmed = await _confirmWarnings(context, name, warnings);
     if (!confirmed) return null;
   }
 
@@ -247,12 +264,24 @@ Future<String?> importSequenceFromJson(
   return id;
 }
 
+/// Whether the rig runs a loop on the safety monitor. No rig, and one that
+/// gives no answer, count as an older one, which does not.
+Future<bool> _rigRunsSafetyLoops(WidgetRef ref) async {
+  final server = ref.read(activeServerProvider);
+  if (server == null) return false;
+  try {
+    return (await ref.read(newRigInfoProvider)(server)).safetyLoops;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Lists [warnings] and asks whether to import anyway. Dismissing the dialog is
 /// a cancel.
 Future<bool> _confirmWarnings(
   BuildContext context,
   String name,
-  List<String> warnings,
+  List<NinaImportWarning> warnings,
 ) async {
   final l10n = context.l10n;
   final confirmed = await showDialog<bool>(
@@ -271,7 +300,7 @@ Future<bool> _confirmWarnings(
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
                   child: Text(
-                    w,
+                    ninaWarningText(l10n, w),
                     style: const TextStyle(color: AraColors.textSecondary),
                   ),
                 ),

@@ -39,12 +39,12 @@ class EquipmentDomePanel extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const SettingsSectionHeader('Connection'),
+        SettingsSectionHeader(context.l10n.wizardReviewSecConnection),
         EquipmentConnectionCard<DomeStatus>(
           status: status,
           deviceType: EquipmentDeviceType.dome,
-          deviceTypeLabel: 'dome',
-          emptyLabel: 'No dome connected.',
+          deviceTypeLabel: context.l10n.equipmentTypeWord('dome'),
+          emptyLabel: context.l10n.equipmentNone('dome'),
           onConnect: notifier.connect,
           onDisconnect: notifier.disconnect,
           onReconnect: notifier.reconnect,
@@ -54,7 +54,7 @@ class EquipmentDomePanel extends ConsumerWidget {
         ),
         AutoConnectRow(
           EquipmentDeviceType.dome,
-          hint: 'Off by default — dome connect actuates shutter',
+          hint: context.l10n.domePanelAutoConnectHint,
         ),
         SettingsSectionHeader(context.l10n.domePanelFollowingHeader),
         const _DomeFollowSection(),
@@ -269,16 +269,17 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
       GearMove.changeDome,
       by: this,
     );
+    final l10n = context.l10n;
     final s = widget.status;
     // A move on its way locks the rest, also before the dome reads as moving.
     final busy = s.isBusy || ref.watch(domeCommandProvider).inFlight != null;
-    if (s.isConnecting) return const Text('Reading…');
+    if (s.isConnecting) return Text(context.l10n.domePanelReadingSettings);
     if (s.connectionState == EquipmentConnectionState.error) {
-      return const Row(
+      return Row(
         children: [
-          Icon(Icons.error_outline, color: AraColors.accentError, size: 20),
-          SizedBox(width: 8),
-          Expanded(child: Text('Dome read failed — check the device.')),
+          const Icon(Icons.error_outline, color: AraColors.accentError, size: 20),
+          const SizedBox(width: 8),
+          Expanded(child: Text(context.l10n.deviceDomeReadFailed)),
         ],
       );
     }
@@ -286,13 +287,16 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _row('Shutter', s.shutterOpen ? 'Open' : 'Closed'),
         _row(
-          'Azimuth',
+          l10n.deviceShutter,
+          s.shutterOpen ? l10n.deviceOpen : l10n.deviceClosed,
+        ),
+        _row(
+          l10n.deviceAzimuth,
           s.azimuthDeg == null ? '—' : '${s.azimuthDeg!.toStringAsFixed(0)}°',
         ),
-        _row('At home', s.atHome ? 'Yes' : 'No'),
-        _row('Parked', s.parked ? 'Yes' : 'No'),
+        _row(l10n.deviceAtHome, s.atHome ? l10n.wizardReviewYes : l10n.wizardReviewNo),
+        _row(l10n.deviceParked, s.parked ? l10n.wizardReviewYes : l10n.wizardReviewNo),
         if (s.isBusy)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
@@ -301,11 +305,11 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
             child: StatusBlink(
               on: s.runtimeState == 'slewing',
               child: Text(
-                s.runtimeState == 'slewing'
+                s.runtimeState == 'slewing' // l10n-ok
                     ? (s.following
                           ? context.l10n.deviceFollowingMount
                           : context.l10n.domePanelSlewing)
-                    : 'Shutter moving…',
+                    : l10n.deviceShutterMoving,
                 style: TextStyle(
                   color: s.runtimeState == 'slewing'
                       ? AraColors.accentConnected
@@ -332,11 +336,11 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
             children: [
               OutlinedButton(
                 onPressed: busy ? null : () => _move(DomeTarget.open),
-                child: const Text('Open shutter'),
+                child: Text(l10n.domePanelOpenShutter),
               ),
               OutlinedButton(
                 onPressed: busy ? null : () => _move(DomeTarget.close),
-                child: const Text('Close shutter'),
+                child: Text(l10n.domePanelCloseShutter),
               ),
               const HelpIcon(helpKey: 'eq.dome.shutter'),
             ],
@@ -350,28 +354,28 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
               if (caps?.canPark ?? false)
                 OutlinedButton(
                   onPressed: busy ? null : () => _move(DomeTarget.park),
-                  child: const Text('Park'),
+                  child: Text(l10n.devicePark),
                 ),
               if (caps?.canSetPark ?? false)
                 OutlinedButton(
                   onPressed: busy
                       ? null
                       : () => _run(
-                          'set park position',
+                          l10n.actionSetParkPosition,
                           ref.read(domeProvider.notifier).setPark,
                         ),
-                  child: const Text('Set park here'),
+                  child: Text(l10n.domePanelSetParkHere),
                 ),
               if (caps?.canFindHome ?? false)
                 OutlinedButton(
                   onPressed: busy ? null : () => _move(DomeTarget.home),
-                  child: const Text('Find home'),
+                  child: Text(l10n.domePanelFindHome),
                 ),
               // Deliberately NOT disabled while busy — stopping a moving dome is
               // exactly when you need it (§57 panic-stop shape).
               OutlinedButton(
-                onPressed: () => _run('stop', _stop),
-                child: const Text('Stop'),
+                onPressed: () => _run(l10n.actionStopIt, _stop),
+                child: Text(l10n.deviceStop),
               ),
             ],
           ),
@@ -392,21 +396,21 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
                       decimal: true,
                     ),
                     inputFormatters: NumberInput.unsignedDecimal,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       isDense: true,
-                      labelText: 'Azimuth (°)',
-                      helperText: '0 to <360',
+                      labelText: l10n.domePanelAzimuthField,
+                      helperText: l10n.domePanelAzimuthRange,
                     ),
                   ),
                 ),
                 FilledButton(
                   onPressed: busy ? null : _slew,
-                  child: const Text('Slew'),
+                  child: Text(l10n.domePanelSlew),
                 ),
                 if (caps?.canSyncAzimuth ?? false)
                   OutlinedButton(
                     onPressed: busy ? null : _sync,
-                    child: const Text('Sync'),
+                    child: Text(l10n.deviceSync),
                   ),
               ],
             ),
@@ -432,9 +436,7 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
     final v = context.l10n.readNumber(_az.text);
     if (v == null || v < 0 || v >= 360) {
       messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Enter an azimuth from 0 up to (not including) 360.'),
-        ),
+        SnackBar(content: Text(context.l10n.domePanelEnterAzimuth)),
       );
       return;
     }
@@ -447,13 +449,14 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
     final v = context.l10n.readNumber(_az.text);
     if (v == null || v < 0 || v >= 360) {
       messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Enter an azimuth from 0 up to (not including) 360.'),
-        ),
+        SnackBar(content: Text(context.l10n.domePanelEnterAzimuth)),
       );
       return;
     }
-    await _run('sync', () => ref.read(domeProvider.notifier).syncToAzimuth(v));
+    await _run(
+      context.l10n.actionSyncIt,
+      () => ref.read(domeProvider.notifier).syncToAzimuth(v),
+    );
   }
 
   /// What moves the dome goes through the shared command: it asks first while
@@ -496,13 +499,13 @@ class _DomeBodyState extends ConsumerState<_DomeBody> {
       final performed = await action();
       if (!performed) {
         messenger.showSnackBar(
-          const SnackBar(content: Text('Another action is still in progress.')),
+          SnackBar(content: Text(l10n.filterDropdownBusy)),
         );
       }
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(
-          content: Text("Couldn't $verb: ${failureReason(l10n, e)}"),
+          content: Text('${l10n.errorCouldnt(verb)}: ${failureReason(l10n, e)}'),
           backgroundColor: AraColors.accentError,
         ),
       );

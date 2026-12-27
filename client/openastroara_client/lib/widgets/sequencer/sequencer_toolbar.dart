@@ -1002,10 +1002,12 @@ void _deleteSelectedItem(
   notifier.removeNode(path);
   if (live || !notifier.canUndo) return;
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-    content: Text('Deleted $label'),
+    // It ends by itself, as every other message: one with a button would stay.
+    persist: false,
+    content: Text(context.l10n.sequencerDeleted(label)),
     // The default action colour is near-white on the light snackbar.
     action: SnackBarAction(
-        label: 'Undo',
+        label: context.l10n.stepUndo,
         backgroundColor: AraColors.buttonPrimary,
         textColor: AraColors.selectionFg,
         onPressed: notifier.undo),

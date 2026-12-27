@@ -1,10 +1,42 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/state/imaging/capture_progress_state.dart';
 import 'package:openastroara/widgets/imaging/capture_progress_card.dart';
 
+import '../../support/screen_words.dart';
+
 void main() {
+  testWidgets('the card of a picture on its way is Brazilian Portuguese with a decimal comma (#1751)', (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final n = container.read(captureProgressProvider.notifier);
+    n.beginExposing(const Duration(milliseconds: 9500));
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        locale: const Locale('pt', 'BR'),
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: CaptureProgressCard(onCancel: () {}, onRetry: () {})),
+      ),
+    ));
+    List<String> words() => wordsIn(tester, find.byType(CaptureProgressCard));
+    n.updateExposureProgress(20);
+    await tester.pump();
+    expect(words(), ['Expondo 9,5 s… 20%', 'faltam ~7,6 s · pronto em ~9,6 s', 'Cancelar']);
+    n.updateExposureProgress(100);
+    await tester.pump(kExposingMinVisible);
+    expect(words(), ['Baixando o quadro…', matches(RegExp(r'^\d,\d s até agora · pronto em ~\d,\d s$')), 'Cancelar']);
+    n.fail('x', generation: n.currentGeneration);
+    await tester.pump();
+    expect(words(), ['Falha na captura', 'x', 'Tentar de novo']);
+    n.reset();
+    await tester.pump();
+  });
+
   testWidgets('hidden while idle', (tester) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);

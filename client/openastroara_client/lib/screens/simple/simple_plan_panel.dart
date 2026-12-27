@@ -106,6 +106,7 @@ import '../../widgets/adaptive_controls.dart';
 /// "Ha/OIII 300 s"); null when every row already matches. A row with nothing to
 /// suggest is left out. Pure — unit-tested.
 String? simpleRunSuggestion(
+  AppLocalizations l10n,
   List<FilterPlanStep> steps,
   List<double?> suggested,
 ) {
@@ -117,7 +118,7 @@ String? simpleRunSuggestion(
   }
   if (byLength.isEmpty) return null;
   String len(double s) =>
-      formatExposure(Duration(milliseconds: (s * 1000).round()));
+      formatExposure(l10n, Duration(milliseconds: (s * 1000).round()));
   return byLength.entries
       .map((e) {
         final names = e.value.where((n) => n.isNotEmpty).toList();
@@ -322,8 +323,9 @@ int _current(List<FilterPlanStep> steps, List<int> done) {
   return steps.length - 1;
 }
 
-String _sub(FilterPlanStep s) {
+String _sub(AppLocalizations l10n, FilterPlanStep s) {
   final len = formatExposure(
+    l10n,
     Duration(milliseconds: (s.exposureSeconds * 1000).round()),
   );
   return s.filterName.isEmpty ? len : '${s.filterName} · $len';
@@ -437,7 +439,7 @@ class _SimpleRunTrackerState extends ConsumerState<SimpleRunTracker> {
         name: t.tag ?? t.name,
         label: t.name,
         frames: '$got / $total',
-        sub: t.steps.isEmpty ? null : _sub(t.steps[_current(t.steps, done)]),
+        sub: t.steps.isEmpty ? null : _sub(context.l10n, t.steps[_current(t.steps, done)]),
         last: last,
         paused: inHand && phase == SimpleRunPhase.paused,
         failed: fell,
@@ -1275,7 +1277,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
     ];
     Color noteColor(SubLengthNote note) =>
         note.fit == null ? AraColors.textSecondary : AraColors.accentBusy;
-    final hint = simpleRunSuggestion(steps, suggested);
+    final hint = simpleRunSuggestion(context.l10n, steps, suggested);
     Duration dur(double s) => Duration(milliseconds: (s * 1000).round());
     // Below the horizon it can be queued, not started; while imaging the
     // sheet only adds (the shutter has the run).
@@ -1574,8 +1576,8 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                     if (suggested[i] case final s?) dur(s),
                   }.toList()..sort(),
                   format: (d) => suggested[i] != null && d == dur(suggested[i]!)
-                      ? context.l10n.planExposureSuggested(formatExposure(d))
-                      : formatExposure(d),
+                      ? context.l10n.planExposureSuggested(formatExposure(context.l10n, d))
+                      : formatExposure(context.l10n, d),
                   onSelected: (d) =>
                       plan.setExposure(i, d.inMilliseconds / 1000),
                 );
@@ -1889,7 +1891,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                 label: l10n.planSeconds,
                 options: [
                   for (final s in sideSeconds(lengths.single))
-                    (s, sideSecondsText(s), sideSecondsText(s)),
+                    (s, sideSecondsText(l10n, s), sideSecondsText(l10n, s)),
                 ],
                 selected: lengths.single,
                 onPick: (s) {
@@ -1900,7 +1902,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
               )
             else
               unlike(l10n.planSeconds, [
-                for (final s in steps) sideSecondsText(s.exposureSeconds),
+                for (final s in steps) sideSecondsText(l10n, s.exposureSeconds),
               ]),
             if (counts.length == 1)
               Padding(
@@ -2081,7 +2083,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                                 selHours <= 0
                                     ? l10n.planNotAbove30
                                     : l10n.bestHoursLeft(
-                                        selHours.toStringAsFixed(1),
+                                        l10n.decimal(selHours, 1),
                                       ),
                             ].join(' · '),
                             style: kSimpleUnit.copyWith(
@@ -2815,7 +2817,7 @@ class _TargetCard extends StatelessWidget {
       if (hours != null)
         hours <= 0
             ? l.planNotAbove30
-            : l.planHoursLeft(hours.toStringAsFixed(1)),
+            : l.planHoursLeft(l.decimal(hours, 1)),
     ].join(' · ');
     final pick = TextButton(
       key: const Key('simple-run-pick-in-sky'),
@@ -2898,7 +2900,7 @@ class _QueueList extends ConsumerWidget {
           : t.steps.length == 1
           ? l10n.nightPlanFrames(
               total,
-              '${sideSecondsText(t.steps.single.exposureSeconds)} s',
+              '${sideSecondsText(l10n, t.steps.single.exposureSeconds)} s',
             )
           : l10n.planFrameCount(total),
       if (filters.isNotEmpty) filters,
@@ -3374,7 +3376,7 @@ class _NightDone extends ConsumerWidget {
                 ),
               ),
               Text(
-                '${done(t, r)} × ${formatExposure(Duration(milliseconds: (run.targets[t].steps[r].exposureSeconds * 1000).round()))}',
+                '${done(t, r)} × ${formatExposure(context.l10n, Duration(milliseconds: (run.targets[t].steps[r].exposureSeconds * 1000).round()))}',
                 style: kSimpleText,
               ),
             ],
@@ -3910,7 +3912,7 @@ class _SideRunState extends ConsumerState<_SideRun> {
                         if (step != null && step.filterName.isNotEmpty)
                           step.filterName,
                         if (step != null)
-                          '${sideSecondsText(step.exposureSeconds)} s',
+                          '${sideSecondsText(l10n, step.exposureSeconds)} s',
                       ].join(' · '),
                       key: const Key('simple-run-progress'),
                       style: kSimpleText,
@@ -4149,7 +4151,7 @@ class SimplePlanAbout extends ConsumerWidget {
       return Text(
         rms == null || state.isEmpty
             ? state
-            : l10n.planRunningGuiding(state, '${rms.toStringAsFixed(2)}″'),
+            : l10n.planRunningGuiding(state, '${l10n.decimal(rms, 2)}″'),
       );
     }
     // The full UI asks before Run; here it only warns (a permanent pier or a
@@ -4406,7 +4408,7 @@ class SimpleSuggestion extends StatelessWidget {
     final o = hit.dso;
     final detail = [
       if (o.magnitude != null)
-        context.l10n.planMagnitude(o.magnitude!.toStringAsFixed(1)),
+        context.l10n.planMagnitude(context.l10n.decimal(o.magnitude!, 1)),
     ].join(' · ');
     return InkWell(
       borderRadius: BorderRadius.circular(AraRadius.container),

@@ -147,4 +147,18 @@ void main() {
     expect(note('TimeCondition', {'Hours': 22, 'Minutes': 5, 'Seconds': 9}),
         'until 22:05:09');
   });
+
+  test('the two safety loops say what they wait on', () {
+    for (final (type, words) in [
+      ('SafetyMonitorCondition', 'while safe'),
+      ('LoopWhileUnsafe', 'while unsafe'),
+    ]) {
+      final block = summarizeContainer({
+        'Conditions': [
+          {r'$type': 'OpenAstroAra.Sequencer.Conditions.$type, OpenAstroAra.Sequencer'},
+        ],
+      });
+      expect(block.conditionNotes, [words]);
+    }
+  });
 }

@@ -376,7 +376,7 @@ class _Slot extends StatelessWidget {
     ];
     String frames(int count, double seconds) => context.l10n.nightPlanFrames(
       count,
-      formatExposure(Duration(milliseconds: (seconds * 1000).round())),
+      formatExposure(context.l10n, Duration(milliseconds: (seconds * 1000).round())),
     );
     final alike = {for (final s in steps) s.exposureSeconds}.length == 1;
     final line = alike
