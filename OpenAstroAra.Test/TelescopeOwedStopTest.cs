@@ -1108,6 +1108,73 @@ namespace OpenAstroAra.Test {
             Assert.That(svc.AbortEpoch, Is.EqualTo(counted), "it is one stop");
         }
 
+        // The link fails several times in a row: the stop of an arrow's motor, then the user's Stop of the move that went out
+        // after it. MoveAxis 0 ends that motor and not the move on most mounts, so both stops are sent again, and neither waits
+        // for the mount to take the other. A GoTo that got no answer may run too.
+        [Test]
+        public async Task A_lost_stop_of_a_move_and_the_stop_a_motor_is_owed_are_both_sent_again(
+                [Values("goto", "goto with no answer", "park", "home")] string move) {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            await AskAsync(svc, 0);
+            device.OnMoveAxis = (_, _) => throw new TimeoutException("no answer");
+            if (move == "goto with no answer") {
+                device.OnSlew = (_, _) => throw new TimeoutException("no answer");
+            }
+            await LoseAStopWhileItMovesAsync(svc, device, move.Split(' ')[0], "abort");
+            var motorStops = device.MoveAxisStops;
+
+            clock.Advance(TimeSpan.FromSeconds(2));
+            svc.CheckLeases();
+            Assert.That(device.Aborts, Is.EqualTo(2), "the move is stopped again");
+            Assert.That(device.MoveAxisStops, Is.EqualTo(motorStops + 1), "and so is the motor, though the mount did not take the AbortSlew");
+
+            device.OnMoveAxis = null;
+            clock.Advance(TimeSpan.FromSeconds(2));
+            svc.CheckLeases();
+            Assert.That(svc.Lease.Any, Is.False, "the motor's stop was taken");
+            Assert.That(device.Aborts, Is.EqualTo(3), "the move still runs");
+
+            device.OnAbort = null;
+            clock.Advance(TimeSpan.FromSeconds(2));
+            svc.CheckLeases();
+            clock.Advance(TimeSpan.FromSeconds(60));
+            svc.CheckLeases();
+            Assert.That(device.Aborts, Is.EqualTo(4), "the fourth was taken: nothing is owed any more");
+            Assert.That(device.MoveAxisStops, Is.EqualTo(motorStops + 2));
+        }
+
+        // The user presses an arrow while the repeated AbortSlew hangs: that press is newer than the motor's stop the AbortSlew
+        // failed to be, so no MoveAxis 0 goes out behind it.
+        [Test]
+        public async Task A_press_while_a_lost_stop_goes_out_again_is_not_ended_by_the_motors_older_stop() {
+            using var device = new FakeTelescopeDevice();
+            var (svc, clock) = await ConnectedAsync(device);
+            using var _ = svc;
+            await AskAsync(svc, 0);
+            device.OnMoveAxis = (_, _) => throw new TimeoutException("no answer");
+            await LoseAStopWhileItMovesAsync(svc, device, "goto", "abort");
+            using var answer = new ManualResetEventSlim();
+            device.OnAbort = () => {
+                answer.Wait(Limit);
+                throw new TimeoutException("no answer");
+            };
+            clock.Advance(TimeSpan.FromSeconds(2));
+            var checking = Task.Run(svc.CheckLeases);
+            await WaitForAsync(() => device.Aborts == 2, "not sent again");
+
+            device.OnMoveAxis = null;
+            await LetGoAsync(svc, 0);
+            await AskAsync(svc, 0);
+            var stops = device.MoveAxisStops;
+            answer.Set();
+            await checking.WaitAsync(Limit);
+
+            Assert.That(device.MoveAxisStops, Is.EqualTo(stops));
+            Assert.That(svc.OwedAbortDue, Is.Not.Null, "the GoTo's own stop is still owed");
+        }
+
         // Sent only while it is wanted: an AbortSlew that lands later can end the tracking or the move that came after it.
         [TestCase("the mount stands")]
         [TestCase("a newer GoTo")]

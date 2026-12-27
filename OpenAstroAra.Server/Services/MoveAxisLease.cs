@@ -182,6 +182,16 @@ public sealed class MoveAxisLease {
         }
     }
 
+    /// <summary>The stop to send for <paramref name="command"/>, a stop that waited for an AbortSlew to go out first: itself, or
+    /// a new one when the mount took no stop since. Null when it took one, or a newer start was sent.</summary>
+    public AxisCommand? StopStillDue(AxisCommand command) {
+        lock (_gate) {
+            return LatestLocked(command) is not null ? command
+                : StateLocked(command.Axis) is { StopSent: true, MayRun: true } axis ? NextLocked(command.Axis, axis, moves: false)
+                : null;
+        }
+    }
+
     /// <summary>The mount refused a start: the axis goes on as before it. A stop that was on its
     /// way then, or had yet to go out, is due again: what came of it did not count any more. So is one that an older start
     /// landed behind.</summary>

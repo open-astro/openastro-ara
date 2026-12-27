@@ -277,11 +277,13 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         /// <summary>The device whose start ended last behind a stop, and how long stops go out to it once the user
         /// disconnected it. Under the gate.</summary>
         public (ITelescopeDevice Device, DateTimeOffset Until) LateStart { get; set; }
-        /// <summary>Written under _abortReasonsGate, as the two below.</summary>
+        /// <summary>Written under _abortReasonsGate, as the three below.</summary>
         public OwedAbort? Abort { get => _abort; set => _abort = value; }
         private volatile OwedAbort? _abort;
         /// <summary>The abort-count reading of the newest move the mount took.</summary>
         public long AcceptedMotionFrom { get; set; } = -1;
+        /// <summary>A GoTo, park or Find Home went out to the mount since Ara started: it may run, answered or not.</summary>
+        public bool MoveSent { get; set; }
         /// <summary>Done when the stops on their way are: a second abort, also a lease's stop and the flip watchdog's
         /// (<see cref="TakeDueStops"/>). What a GoTo, a park, a Find Home or a routine's motor start waits for.</summary>
         public Task OnTheirWay { get; set; } = Task.CompletedTask;
@@ -1045,6 +1047,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             }
             return false;
         }
+        lock (_abortReasonsGate) {
+            stops.MoveSent = true;
+        }
         try {
             send();
         } catch (Exception ex) {
@@ -1447,14 +1452,16 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Timer-callback boundary: the expired-lease stop is a blocking ASCOM MoveAxis(0) that can throw arbitrary driver/HTTP exceptions; an exception escaping a timer callback crashes the process. The failure is logged and the next axis is still stopped. CA1031's log-and-recover boundary applies.")]
     private void SendStops(ITelescopeDevice client, IReadOnlyList<AxisCommand> axes, OwedAbort? abort, TaskCompletionSource sent) {
+        var stops = StopsOf(client);
         if (abort is not null) {
             if (abort.What is { } what) {
                 LogAbortedAgain(what, abort.Reason);
             }
             AbortSlewCoreAsync(client, abort.Reason, rethrow: false, counted: true).GetAwaiter().GetResult();
+            // One the mount took stopped these axes too. One it did not take is no stop: each axis still gets its own now.
+            axes = [.. axes.Select(stops.Lease.StopStillDue).OfType<AxisCommand>()];
         }
         var taken = false;
-        var stops = StopsOf(client);
         foreach (var command in axes) {
             if (!stops.Lease.IsLatest(command)) {
                 continue; // while the abort or the other axis's stop went out, this one got a newer command: a stop now would end that
@@ -1740,9 +1747,9 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
             }
             var again = ex is not (ASCOM.ParkedException or ASCOM.NotImplementedException);
             SettleOwedAbort(stops, owed, again);
-            // A motor's own stop is sent again already. Polar Align looks whether the mount stands and sends its stop again itself.
-            if (again && !motorStopOwed && stopEpoch is { } epoch && reason != MountStopReasons.PolarAlign && !IsSuperseded(ex)) {
-                OweLostStop(stops, epoch, reason);
+            // Polar Align looks whether the mount stands and sends its stop again itself.
+            if (again && stopEpoch is { } epoch && reason != MountStopReasons.PolarAlign && !IsSuperseded(ex)) {
+                OweLostStop(stops, epoch, reason, motorStopOwed);
             }
             bool noteStillLatched;
             lock (_gate) {
@@ -1796,10 +1803,11 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
 
     /// <summary>#2067 — the mount did not take a Stop Mount, or another stop that nothing follows up: it may slew, park or look
     /// for Home on by itself, so the stop is sent again until the mount takes one, a newer move, or is read standing still
-    /// (<see cref="ForgetLostStop"/>).</summary>
-    private void OweLostStop(MountStops stops, long epoch, string reason) {
+    /// (<see cref="ForgetLostStop"/>). A motor's own stop (<paramref name="motorStopOwed"/>) stands in for it only while Ara has
+    /// sent the mount no such move: on most mounts a MoveAxis 0 ends that motor and not the move.</summary>
+    private void OweLostStop(MountStops stops, long epoch, string reason, bool motorStopOwed) {
         lock (_abortReasonsGate) {
-            if (stops.Abort is not null || NewerMotion(stops, epoch) == NewerMotionState.Sent) {
+            if (stops.Abort is not null || (motorStopOwed && !stops.MoveSent) || NewerMotion(stops, epoch) == NewerMotionState.Sent) {
                 return;
             }
             stops.Abort = new OwedAbort(epoch, reason, what: null) { UntilStill = true, At = LeaseClock.GetUtcNow() + OwedStopRetry };
