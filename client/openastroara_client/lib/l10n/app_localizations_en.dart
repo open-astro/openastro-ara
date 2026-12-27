@@ -1992,6 +1992,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planFramingClear => 'Clear framing';
 
   @override
+  String get tonightSkyTitle => 'Tonight\'s Sky';
+
+  @override
   String get planRotateCamera => 'Rotate camera';
 
   @override
@@ -12718,6 +12721,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deviceReverse => 'Reverse';
 
   @override
+  String get rotatorReverseDirection => 'Reverse direction';
+
+  @override
   String get padStopGuidingShort => 'Stop guiding to move';
 
   @override
@@ -13618,4 +13624,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String versionTestBuild(String server, String app) {
     return 'Ara on the SBC ($server) and this app ($app) have different versions, and one of them is a test build.';
   }
+
+  @override
+  String get helpGroup => 'Help';
+
+  @override
+  String helpForDevice(String device) {
+    return 'For your $device';
+  }
+
+  @override
+  String get helpRelatedSettings => 'Related settings:';
 }

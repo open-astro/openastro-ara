@@ -85,10 +85,7 @@ class _SafetySitePanelState extends ConsumerState<SafetySitePanel>
       if (result.success) {
         if (!_siteUnchangedSince(before)) {
           if (mounted) {
-            setState(() => _gpsStatus =
-                'A location was found, but you edited the site fields while it '
-                'was being looked up — not overwritten. Press Fill from GPS '
-                'again to apply it.');
+            setState(() => _gpsStatus = context.l10n.wizardBasicsGpsEdited);
           }
           return;
         }
@@ -197,7 +194,7 @@ class _SafetySitePanelState extends ConsumerState<SafetySitePanel>
                         child: AdaptiveProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.gps_fixed, size: 18),
-                label: const Text('Fill from GPS'),
+                label: Text(context.l10n.wizardBasicsFillGps),
               ),
               if (_gpsStatus != null)
                 Padding(

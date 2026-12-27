@@ -82,8 +82,8 @@ import 'package:openastroara/models/sequence/draft_sequence.dart';
 import 'package:openastroara/services/draft_sequence_service.dart';
 import 'package:openastroara/state/sequencer/draft_sequences_state.dart';
 import 'package:openastroara/models/ws_event.dart';
+import 'package:openastroara/models/ws_event_types.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
-import 'package:openastroara/widgets/stop_mount_overlay.dart' show SlewWsEvents;
 import 'package:openastroara/models/library/live_library.dart';
 import 'package:openastroara/state/library/live_library_state.dart';
 
@@ -3275,7 +3275,7 @@ void main() {
           overrides: [wsEventsProvider.overrideWith((ref) => ws.stream)]);
       c.read(selectedSequenceIdProvider.notifier).select('seq-1');
       await imaging(tester, c, seq, _imaging(24));
-      ws.add(WsEvent(type: SlewWsEvents.aborted, ts: DateTime.utc(2026), seq: 1));
+      ws.add(WsEvent(type: WsEventTypes.telescopeSlewAborted, ts: DateTime.utc(2026), seq: 1));
       await tester.pumpAndSettle();
       // The daemon's pause lands after the abort.
       await imaging(tester, c, seq, _imaging(24, state: SequenceRunState.paused));
@@ -3295,7 +3295,7 @@ void main() {
           overrides: [wsEventsProvider.overrideWith((ref) => ws.stream)]);
       c.read(selectedSequenceIdProvider.notifier).select('seq-1');
       await imaging(tester, c, seq, _imaging(0, state: SequenceRunState.starting));
-      ws.add(WsEvent(type: SlewWsEvents.aborted, ts: DateTime.utc(2026), seq: 1, payload: const {'reason': 'sky_flats'}));
+      ws.add(WsEvent(type: WsEventTypes.telescopeSlewAborted, ts: DateTime.utc(2026), seq: 1, payload: const {'halted_ra_hours': null, 'halted_dec_degrees': null, 'reason': 'sky_flats'}));
       await tester.pumpAndSettle();
       await imaging(tester, c, seq, _imaging(24));
       await imaging(tester, c, seq, _imaging(24, state: SequenceRunState.paused));
@@ -3391,7 +3391,7 @@ void main() {
       c.read(selectedSequenceIdProvider.notifier).select('seq-1');
       await imaging(tester, c, seq, _imaging(24));
       expect(find.byKey(const Key('simple-run-verify')), findsNothing);
-      ws.add(WsEvent(type: SlewWsEvents.aborted, ts: DateTime.utc(2026), seq: 1));
+      ws.add(WsEvent(type: WsEventTypes.telescopeSlewAborted, ts: DateTime.utc(2026), seq: 1));
       await tester.pumpAndSettle();
       await imaging(tester, c, seq, _imaging(24, state: SequenceRunState.paused));
       final before = [...seq.calls];
@@ -3416,7 +3416,7 @@ void main() {
           ]);
       c.read(selectedSequenceIdProvider.notifier).select('seq-1');
       await imaging(tester, c, seq, _imaging(24));
-      ws.add(WsEvent(type: SlewWsEvents.aborted, ts: DateTime.utc(2026), seq: 1));
+      ws.add(WsEvent(type: WsEventTypes.telescopeSlewAborted, ts: DateTime.utc(2026), seq: 1));
       await tester.pumpAndSettle();
       await imaging(tester, c, seq, _imaging(24, state: SequenceRunState.paused));
       await tester.tap(find.byKey(const Key('simple-run-verify')));
@@ -3439,7 +3439,7 @@ void main() {
         ]);
         c.read(selectedSequenceIdProvider.notifier).select('seq-1');
         await imaging(tester, c, seq, _imaging(24));
-        ws.add(WsEvent(type: SlewWsEvents.aborted, ts: DateTime.utc(2026), seq: 1));
+        ws.add(WsEvent(type: WsEventTypes.telescopeSlewAborted, ts: DateTime.utc(2026), seq: 1));
         await tester.pumpAndSettle();
         await imaging(tester, c, seq, _imaging(24, state: SequenceRunState.paused));
         await tester.tap(find.byKey(const Key('simple-run-verify')));

@@ -234,6 +234,9 @@ namespace OpenAstroAra.Test {
                 Assert.That(mismatches[0].Payload.GetProperty("port_id").GetInt32(), Is.EqualTo(0));
                 Assert.That(mismatches[0].Payload.GetProperty("commanded").GetDouble(), Is.EqualTo(1.0));
                 Assert.That(mismatches[0].Payload.GetProperty("read_back").GetDouble(), Is.EqualTo(0.0));
+                // ADR 0014 — the bytes from before the payload had a record.
+                Assert.That(mismatches[0].Payload.GetRawText(), Is.EqualTo(
+                    "{\"device_id\":\"switch-under-test\",\"device_name\":\"Bench Power Box\",\"port_id\":0,\"port_name\":\"Heater\",\"commanded\":1,\"read_back\":0,\"tolerance_pct\":5}"));
             }
         }
 

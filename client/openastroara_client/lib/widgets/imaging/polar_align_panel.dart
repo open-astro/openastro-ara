@@ -784,9 +784,9 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
                 child: IntrinsicHeight(
                   child: Row(
                     children: [
-                      Expanded(child: _axisStat('Altitude', live.altErrorArcmin, live.altSigmaArcmin, polarAltHint(context.l10n, live.altErrorArcmin), color)),
+                      Expanded(child: _axisStat(context.l10n.polarAltitude, live.altErrorArcmin, live.altSigmaArcmin, polarAltHint(context.l10n, live.altErrorArcmin), color)),
                       const VerticalDivider(width: 1, color: AraColors.frameDivider),
-                      Expanded(child: _axisStat('Azimuth', live.azErrorArcmin, live.azSigmaArcmin, polarAzHint(context.l10n, live.azErrorArcmin, southern: _southern), color, note: _azimuthNote(live.azErrorArcmin))),
+                      Expanded(child: _axisStat(context.l10n.polarAzimuth, live.azErrorArcmin, live.azSigmaArcmin, polarAzHint(context.l10n, live.azErrorArcmin, southern: _southern), color, note: _azimuthNote(live.azErrorArcmin))),
                     ],
                   ),
                 ),
@@ -855,8 +855,8 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
               ],
             ),
           ),
-          Expanded(child: _axisStat('Altitude', live.altErrorArcmin, live.altSigmaArcmin, polarAltHint(context.l10n, live.altErrorArcmin), color)),
-          Expanded(child: _axisStat('Azimuth', live.azErrorArcmin, live.azSigmaArcmin, polarAzHint(context.l10n, live.azErrorArcmin, southern: _southern), color, note: _azimuthNote(live.azErrorArcmin))),
+          Expanded(child: _axisStat(context.l10n.polarAltitude, live.altErrorArcmin, live.altSigmaArcmin, polarAltHint(context.l10n, live.altErrorArcmin), color)),
+          Expanded(child: _axisStat(context.l10n.polarAzimuth, live.azErrorArcmin, live.azSigmaArcmin, polarAzHint(context.l10n, live.azErrorArcmin, southern: _southern), color, note: _azimuthNote(live.azErrorArcmin))),
         ],
       );
     return _card(
@@ -1169,7 +1169,7 @@ class _PolarAlignPanelState extends ConsumerState<PolarAlignPanel> {
     final body = [
           Row(
             children: [
-              _sectionLabel(mainCamera ? 'Main camera' : 'Guide camera'),
+              _sectionLabel(mainCamera ? context.l10n.polarKnobCameraMain : context.l10n.polarKnobCameraGuide),
               const Spacer(),
               if (jpeg != null)
                 const Text('Tap to enlarge',
