@@ -518,7 +518,7 @@ class _Pill extends ConsumerWidget {
         constraints: BoxConstraints(minHeight: side ? 42 : kSimpleMessageHeight),
         padding: EdgeInsets.only(left: side ? 12 : 14, right: side ? 0 : 4),
         decoration: inCard
-            ? (row && warning
+            ? (warning
                   ? BoxDecoration(
                       color: AraColors.accentWarning.withValues(alpha: 0.12),
                     )

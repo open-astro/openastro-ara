@@ -453,7 +453,7 @@ class _SimpleMountPadState extends ConsumerState<SimpleMountPad> {
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: kSimpleCaption,
+              style: kSimpleCaption.copyWith(color: AraColors.textPrimary),
             ),
           ),
         );
@@ -484,7 +484,7 @@ class _PadCell extends StatelessWidget {
 
   final Size size;
 
-  /// On a sideways phone's card: one letter size, and a grey that shows on it.
+  /// On a sideways phone's card: one letter size.
   final bool plain;
   final String label;
 
@@ -540,9 +540,7 @@ class _PadCell extends StatelessWidget {
     decoration: BoxDecoration(
       color: held
           ? AraColors.selectionBg
-          : plain
-          ? AraColors.bgInput
-          : AraColors.tileFill,
+          : AraColors.bgInput,
       borderRadius: BorderRadius.circular(AraRadius.simplePanel),
     ),
     child:
@@ -558,8 +556,6 @@ class _PadCell extends StatelessWidget {
             fontWeight: FontWeight.w600,
             color: held
                 ? AraColors.selectionFg
-                : small && !plain
-                ? AraColors.textSecondary
                 : AraColors.textPrimary,
           ),
         ),
@@ -902,7 +898,9 @@ class SimpleMountPointingRow extends ConsumerWidget {
                     children: [
                       Text(
                         solved ? l10n.pointingSolved : l10n.pointingLabel,
-                        style: kSimpleCaption,
+                        style: kSimpleCaption.copyWith(
+                          color: AraColors.textPrimary,
+                        ),
                       ),
                       Text(
                         '${formatRaHours(ra)} · ${formatDecDegrees(dec)}',

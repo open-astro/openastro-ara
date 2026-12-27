@@ -4,12 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n_delegates.dart';
+import 'package:openastroara/models/dome_status.dart';
 import 'package:openastroara/models/safety_monitor_status.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/models/weather_status.dart';
 import 'package:openastroara/screens/simple/simple_device_windows.dart';
 import 'package:openastroara/services/equipment_driver_api.dart';
 import 'package:openastroara/services/profile_api.dart';
+import 'package:openastroara/state/equipment/dome_state.dart';
 import 'package:openastroara/state/equipment/safety_monitor_state.dart';
 import 'package:openastroara/state/equipment/weather_state.dart';
 import 'package:openastroara/state/profile_management_state.dart';
@@ -24,6 +26,14 @@ class _Monitor extends SafetyMonitorNotifier {
   @override
   Future<SafetyMonitorStatus?> build() async =>
       SafetyMonitorStatus.fromJson(json);
+}
+
+class _Dome extends DomeNotifier {
+  _Dome(this.json);
+  final Map<String, dynamic> json;
+
+  @override
+  Future<DomeStatus?> build() async => DomeStatus.fromJson(json);
 }
 
 class _Weather extends WeatherNotifier {
@@ -80,6 +90,7 @@ Future<void> _pump(
   SafetyPolicies? policies = const TestSafetyPolicies(),
   Locale? locale,
   Map<String, dynamic>? weather,
+  Map<String, dynamic>? dome,
 }) async {
   await tester.pumpWidget(const SizedBox());
   final c = ProviderContainer(
@@ -89,6 +100,7 @@ Future<void> _pump(
         (ref, type) async => type == 'safetymonitor' ? driver : null,
       ),
       profileApiProvider.overrideWithValue(_Api(policies)),
+      if (dome != null) domeProvider.overrideWith(() => _Dome(dome)),
       if (weather != null)
         weatherProvider.overrideWith(() => _Weather(weather)),
     ],
@@ -150,6 +162,29 @@ void main() {
       expect(_colour(tester, 'Unsafe'), AraColors.accentWarning);
       expect(find.text('Resumes 15 min after Safe'), findsOneWidget);
     });
+  });
+
+  testWidgets('with a dome, Unsafe says that the person opens it and resumes', (
+    tester,
+  ) async {
+    Map<String, dynamic> dome(String state, {bool? shutter}) => {
+      'device_id': 'd',
+      'name': 'Roll-off',
+      'state': state,
+      if (shutter != null) 'capabilities': {'can_set_shutter': shutter},
+    };
+    const open = 'When it is safe again, open the dome and press Resume';
+    const resumes = 'Resumes 10 min after Safe';
+    for (final (d, text) in [
+      (dome('connected', shutter: true), open),
+      (dome('error'), open), // lost: it was closed, or nobody knows
+      (dome('connected', shutter: false), resumes),
+      (dome('disconnected'), resumes),
+    ]) {
+      await _pump(tester, _wire(safe: false), dome: d);
+      await tester.pump();
+      expect(find.text(text), findsOneWidget, reason: '$d');
+    }
   });
 
   testWidgets('Unsafe says the monitor gives no reason, and what Ara does', (

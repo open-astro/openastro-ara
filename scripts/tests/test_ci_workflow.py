@@ -217,6 +217,45 @@ class CiRunTimeTest(unittest.TestCase):
             block,
         )
 
+    def test_the_linux_leg_checks_the_release_bundle_before_the_smoke_build_replaces_it(self):
+        # Both builds write to the same folder (#1202).
+        leg = steps(job(self.text, "client-build"))
+        names = list(leg)
+        smoke = names.index("flutter build (Linux smoke bundle)")
+        for gate in ("Linux bundle needs no libjvm and glibc 2.39 or older", "Linux release bundle has no smoke start"):
+            self.assertLess(names.index(gate), smoke, gate)
+        self.assertIn("--dart-define=ARA_SMOKE=true\n", leg[names[smoke]])
+        self.assertNotIn("ARA_SMOKE", leg["flutter build (release)"])
+        self.assertIn("check-linux-smoke.py no-start ", leg["Linux release bundle has no smoke start"])
+
+    def test_the_linux_leg_smokes_every_distro_and_fails_if_one_does(self):
+        leg = steps(job(self.text, "client-build"))
+        step = leg["Linux app starts and draws the sky in a clean container"]
+        self.assertIn("if: matrix.target == 'linux'\n", step)
+        rows = re.search(r"DISTROS: \|\n((?: {12}\S.*\n)+)", step)[1].split("\n")[:-1]
+        self.assertIn("debian ubuntu:24.04", [r.strip() for r in rows])
+        for row in rows:
+            self.assertRegex(row.strip(), r"^[a-z]+ [a-z]+:[a-z-]*\d[\d.]*$", "an image with a moving tag")
+        script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            smoke = root / "scripts" / "linux-smoke.sh"
+            # Reads its input too, as a container could: the rows after it must still come.
+            smoke.write_text('#!/bin/sh\ncat >/dev/null\necho "smoked $1 $2"\n[ "$1" != bad ]\n')
+            smoke.chmod(0o755)
+            for distros, passes in (("good a:1\ngood b:2\n", True), ("bad a:1\ngood b:2\n", False)):
+                with self.subTest(distros=distros):
+                    run = subprocess.run(
+                        ["bash", "-c", script],
+                        cwd=root,
+                        env={"PATH": "/usr/bin:/bin", "GITHUB_SHA": "abc", "DISTROS": distros},
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(run.returncode == 0, passes, run.stderr)
+                    self.assertEqual(run.stdout.count("smoked "), 2)
+
     def test_the_astap_build_is_skipped_on_a_cache_hit(self):
         server = steps(job(self.text, "server-build"))
         cache = server["Cache astap_cli (linux-arm64)"]

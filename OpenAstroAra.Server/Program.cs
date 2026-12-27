@@ -1230,7 +1230,11 @@ public partial class Program {
                 // #2066, #2142 — the park stops every routine that holds the mount, and the Polar Aligner, first.
                 sp.GetService<RigOccupancy>(),
                 sp.GetService<IPolarAlignerService>(),
-                sp.GetRequiredService<HostGoingDown>()));
+                sp.GetRequiredService<HostGoingDown>(),
+                // #1901 — the dome closes on the parked mount, and never after an Emergency Stop or in a shutdown of the rig.
+                () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IDomeMediator>(),
+                () => sp.GetService<EmergencyStopService>()?.StopCount ?? 0,
+                () => sp.GetService<EndNightService>()?.IsRunning == true || sp.GetService<UnattendedShutdownService>()?.IsShuttingDown == true));
         // Hosted so the poll timer starts with the daemon and a shutdown cancels a
         // pending auto-resume countdown.
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SafetyReactionService>());

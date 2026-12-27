@@ -8,11 +8,13 @@ import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/state/equipment/camera_state.dart';
 import 'package:openastroara/state/equipment/filter_wheel_state.dart';
+import 'package:openastroara/state/sequencer/run_event_ticker.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/models/tracking_calibration.dart';
 import 'package:openastroara/state/tracking/tracking_probe_live_state.dart';
 import 'package:openastroara/widgets/sequencer/run_dashboard_band.dart';
+import 'package:openastroara/widgets/status_indicator.dart';
 
 class _FakeRunNotifier extends SequenceRunStateNotifier {
   _FakeRunNotifier(this._v);
@@ -61,8 +63,15 @@ class _FakeCamera extends CameraStatusNotifier {
   Future<CameraStatus?> build() async => _v;
 }
 
+class _FixedTicker extends RunEventTickerNotifier {
+  _FixedTicker(this._v);
+  final List<RunTickerEvent> _v;
+  @override
+  List<RunTickerEvent> build() => _v;
+}
+
 Future<void> _pump(WidgetTester tester, SequenceRunStateInfo? run,
-    {FilterWheelStatus? wheel, TrackingProbeLive? probe, SimpleRun plan = const SimpleRun(), CameraStatus? camera}) async {
+    {FilterWheelStatus? wheel, TrackingProbeLive? probe, SimpleRun plan = const SimpleRun(), CameraStatus? camera, List<RunTickerEvent>? events}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -71,6 +80,7 @@ Future<void> _pump(WidgetTester tester, SequenceRunStateInfo? run,
         trackingProbeLiveProvider.overrideWith(() => _FixedProbe(probe)),
         simpleRunProvider.overrideWith(() => _FakePlan(plan)),
         cameraStatusProvider.overrideWith(() => _FakeCamera(camera)),
+        if (events != null) runEventTickerProvider.overrideWith(() => _FixedTicker(events)),
       ],
       child: const MaterialApp(home: Scaffold(body: RunDashboardBand())),
     ),
@@ -343,5 +353,15 @@ void main() {
     expect(tester.takeException(), isNull, reason: 'the ticker is subscribed a second time');
     expect(find.byKey(const Key('run-dashboard-band')), findsOneWidget);
     expect(find.textContaining('Cooling camera to -10 °C'), findsWidgets);
+  });
+
+  testWidgets('a run event that needs you has the exclamation mark of a fault, a run that started does not', (tester) async {
+    for (final (kind, marks) in [(RunTickerKind.lifecycle, findsNothing), (RunTickerKind.attention, findsOneWidget)]) {
+      await tester.pumpWidget(const SizedBox());
+      await _pump(tester, const SequenceRunStateInfo(state: SequenceRunState.running),
+          events: [RunTickerEvent(at: DateTime.utc(2026, 10, 4, 21), kind: kind, label: 'The event')]);
+      final line = find.ancestor(of: find.text('The event'), matching: find.byType(Row)).first;
+      expect(find.descendant(of: line, matching: find.byKey(StatusDot.faultMarkKey)), marks, reason: '$kind');
+    }
   });
 }

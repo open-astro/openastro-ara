@@ -9,7 +9,8 @@ import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/dome_status.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
-import 'package:openastroara/screens/simple/phone_sheet.dart' show PhoneSwitch;
+import 'package:openastroara/screens/simple/phone_sheet.dart'
+    show PhoneLook, PhoneSwitch;
 import 'package:openastroara/screens/simple/simple_device_windows.dart';
 import 'package:openastroara/screens/simple/simple_shell.dart'
     show SimpleSegment;
@@ -136,6 +137,7 @@ Future<(ProviderContainer, _Dome)> _pump(
   _Times? times,
   bool reduceMotion = false,
   double textScale = 1,
+  bool sideways = false,
 }) async {
   await tester.pumpWidget(const SizedBox());
   await tester.pump();
@@ -171,7 +173,12 @@ Future<(ProviderContainer, _Dome)> _pump(
             alignment: Alignment.topLeft,
             child: SizedBox(
               width: width,
-              child: SimpleDomeWindow(inSettings: inSettings),
+              child: sideways
+                  ? PhoneLook(
+                      sideways: true,
+                      child: SimpleDomeWindow(inSettings: inSettings),
+                    )
+                  : SimpleDomeWindow(inSettings: inSettings),
             ),
           ),
         ),
@@ -613,6 +620,22 @@ void main() {
         await tester.pump();
         expect(bottom(), still, reason: '$runtime, rotates: $rotates');
       }
+    }
+  });
+
+  testWidgets("a roll-off roof's Stop is red while the roof moves", (
+    tester,
+  ) async {
+    for (final sideways in [false, true]) {
+      await _pump(
+        tester,
+        _wire(rotates: false, runtime: 'shutter_moving'),
+        width: sideways ? 700 : 328,
+        sideways: sideways,
+      );
+      final stop = tester.widget<SimpleWindowButton>(_key('stop'));
+      expect(stop.fill, AraColors.emergencyStop, reason: 'sideways: $sideways');
+      expect(stop.onTap, isNotNull);
     }
   });
 

@@ -462,7 +462,9 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
               key: const Key('shutdown-cancel'),
               // The theme's blue is too dark for words on Standard's panel.
               style: OutlinedButton.styleFrom(
-                foregroundColor: AraColors.linkText,
+                foregroundColor: ref.watch(simpleModeActiveProvider)
+                    ? null
+                    : AraColors.linkText,
                 minimumSize: side ? const Size(44, 50) : null,
               ),
               onPressed: now.sending ? null : _meant(_shutdown.cancel),
@@ -637,6 +639,7 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
       id: 'shutdown-mount',
       value: move,
       style: kSimpleText,
+      blue: ref.watch(simpleModeActiveProvider),
       options: [
         (ShutdownMount.leave, l.shutdownMountLeave),
         (ShutdownMount.home, l.shutdownMountHome),
@@ -702,8 +705,14 @@ class _ShutdownWindowState extends ConsumerState<ShutdownWindow> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: AraSpace.s4,
             children: [
-              Text(l.shutdownWhatHappens, style: kSimpleUnit),
-              _Happens(happens, style: kSimpleUnit),
+              Text(
+                l.shutdownWhatHappens,
+                style: kSimpleUnit.copyWith(color: AraColors.textPrimary),
+              ),
+              _Happens(
+                happens,
+                style: kSimpleUnit.copyWith(color: AraColors.textPrimary),
+              ),
               if (choices && move != ShutdownMount.leave)
                 Text(
                   l.shutdownMountMoves,

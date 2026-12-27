@@ -135,6 +135,7 @@ class _SafetyPoliciesPanelState extends ConsumerState<SafetyPoliciesPanel>
           label: 'Auto-resume when safe',
           helpKey: 'safety.policies.auto_resume',
           value: s.autoResumeWhenSafe,
+          hint: context.l10n.safetyAutoResumeDomeHint,
           onChanged: n.setAutoResumeWhenSafe,
         ),
         EditableNumberRow(

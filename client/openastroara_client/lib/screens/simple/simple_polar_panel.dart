@@ -39,7 +39,6 @@ import 'simple_preview_panel.dart'
 import 'simple_shell.dart'
     show
         SimpleSegments,
-        kSimpleGoStyle,
         kSimpleInset,
         simpleRailScale,
         simpleStackText;
@@ -396,7 +395,6 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         ?failure,
         PolarReadyControl(
           askStartMode: (context) => simpleAskStartMode(context, ref),
-          primaryStyle: kSimpleGoStyle,
           lineStyle: kSimpleCaption,
           // It turns the mount: never under the main camera's frame.
           startBlocked: ref.watch(mainCameraBusyProvider) ? l10n.shellMainCameraBusy : null,
@@ -459,7 +457,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
             // Single waits for a tap before each frame; Loop shoots on its own.
             if (settings != null && _single(settings))
               Expanded(
-                child: FilledButton.tonal(
+                child: OutlinedButton(
                   key: const Key('simple-polar-capture'),
                   onPressed: busy
                       ? null
@@ -471,7 +469,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
               Expanded(
                 child: FilledButton(
                   key: const Key('simple-polar-done'),
-                  style: kSimpleGoStyle,
+                  style: _doneIsQuiet(live) ? PhoneFoot.quietColors : null,
                   onPressed: busy ? null : () => _run(l10n.polarActionComplete, (api) => api.complete()),
                   child: Text(l10n.polarDone),
                 ),
@@ -500,7 +498,6 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
         ?failure,
         FilledButton(
           key: const Key('simple-polar-result-done'),
-          style: kSimpleGoStyle,
           onPressed: () => _leaveResult(inSimplePreflight),
           child: Text(_resultDoneLabel(l10n, inSimplePreflight)),
         ),
@@ -528,6 +525,15 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
     );
   }
 
+  /// Measure again or Resume is the next step then, and the main button: Done
+  /// is a quiet one beside it.
+  bool _doneIsQuiet(PolarAlignLive live) {
+    final run = live.correction;
+    return live.shifted ||
+        (run?.state == PolarAlignerStates.stopped &&
+            run?.cause != PolarAlignerCauses.stopNotConfirmed);
+  }
+
   Widget _shiftNotice(
     AppLocalizations l10n, {
     required bool busy,
@@ -535,7 +541,7 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
   }) =>
       PolarShiftNotice(
         style: sideways ? kSimpleUnit : kSimpleText,
-        buttonStyle: sideways ? RoutineBody.mainStyle : kSimpleGoStyle,
+        buttonStyle: sideways ? RoutineBody.mainStyle : null,
         beside: sideways,
         onMeasureAgain: busy
             ? null
@@ -1008,7 +1014,9 @@ class _SimplePolarPanelState extends ConsumerState<SimplePolarPanel> {
           ? null
           : FilledButton(
               key: const Key('simple-polar-done'),
-              style: RoutineBody.mainStyle,
+              style: _doneIsQuiet(live)
+                  ? RoutineBody.quietStyle
+                  : RoutineBody.mainStyle,
               onPressed: busy
                   ? null
                   : () => _run(
@@ -1259,7 +1267,7 @@ class _TurnTile extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 86),
         padding: const EdgeInsets.all(AraSpace.s8),
         decoration: BoxDecoration(
-          color: AraColors.tileFill,
+          color: AraColors.bgPanel,
           borderRadius: BorderRadius.circular(AraRadius.simplePanel),
         ),
         child: LayoutBuilder(
@@ -1282,11 +1290,7 @@ class _TurnTile extends StatelessWidget {
             final turn = Row(
               spacing: AraSpace.s8,
               children: [
-                Opacity(
-                  // 0.3: the approved mock's dimmed arrow.
-                  opacity: dim ? 0.3 : 1,
-                  child: Icon(icon, size: arrow, color: AraColors.textPrimary),
-                ),
+                _TurnDisc(icon: icon, value: value, size: arrow, dim: dim),
                 Expanded(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -1358,6 +1362,50 @@ class _TurnTile extends StatelessWidget {
   }
 }
 
+/// The way to turn a bolt: an arrow on blue, or a check on green once it is on
+/// target.
+class _TurnDisc extends StatelessWidget {
+  const _TurnDisc({
+    required this.icon,
+    required this.value,
+    required this.size,
+    required this.dim,
+  });
+
+  final IconData icon;
+
+  /// Null: not measured yet.
+  final double? value;
+  final double size;
+  final bool dim;
+
+  @override
+  Widget build(BuildContext context) {
+    final onTarget = icon == Icons.check;
+    return Opacity(
+      // 0.3: the approved mock's dimmed arrow.
+      opacity: dim ? 0.3 : 1,
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: onTarget
+              ? AraColors.accentConnected
+              : value == null
+              ? AraColors.bgInput
+              : AraColors.selectionBg,
+          shape: BoxShape.circle,
+        ),
+        child: Icon(
+          icon,
+          size: size * 0.62,
+          color: onTarget ? AraColors.bgPrimary : AraColors.selectionFg,
+        ),
+      ),
+    );
+  }
+}
+
 /// A turn as a screen reader says it.
 String _turnSaid(
   AppLocalizations l10n,
@@ -1405,7 +1453,6 @@ class _TurnCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final far = value == null ? null : '${l10n.decimal(value!.abs(), 1)}′';
-    final onTarget = icon == Icons.check;
     final arrow = math.min(104.0, height - AraSpace.s16);
     return Semantics(
       container: true,
@@ -1430,27 +1477,7 @@ class _TurnCard extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             spacing: AraSpace.s16,
             children: [
-              Opacity(
-                // 0.3: the approved mock's dimmed arrow.
-                opacity: dim ? 0.3 : 1,
-                child: Container(
-                  width: arrow,
-                  height: arrow,
-                  decoration: BoxDecoration(
-                    color: onTarget
-                        ? AraColors.accentConnected
-                        : value == null
-                        ? AraColors.bgInput
-                        : AraColors.selectionBg,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    icon,
-                    size: arrow * 0.62,
-                    color: onTarget ? AraColors.bgPrimary : AraColors.selectionFg,
-                  ),
-                ),
-              ),
+              _TurnDisc(icon: icon, value: value, size: arrow, dim: dim),
               Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,

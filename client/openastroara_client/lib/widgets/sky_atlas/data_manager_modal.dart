@@ -325,6 +325,10 @@ class _PackageRow extends ConsumerWidget {
             child: const Text('Cancel'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AraColors.emergencyStop,
+              foregroundColor: AraColors.onEmergencyStop,
+            ),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('Remove'),
           ),
