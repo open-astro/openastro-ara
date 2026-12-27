@@ -220,8 +220,8 @@ class _MountPointingCheckState extends ConsumerState<MountPointingCheck> {
       if (off != null)
         Text(
           name == null
-              ? l10n.pointingFromLastGoto(simpleSeparation(off))
-              : l10n.pointingFrom(simpleSeparation(off), name),
+              ? l10n.pointingFromLastGoto(simpleSeparation(l10n, off))
+              : l10n.pointingFrom(simpleSeparation(l10n, off), name),
         ),
       if (off != null && off <= 1) Text(l10n.pointingOnTarget, style: working),
       if (off != null && off > 1 && target != null)
@@ -245,12 +245,12 @@ class _MountPointingCheckState extends ConsumerState<MountPointingCheck> {
         ),
       if (r.solvedToMountArcmin case final m?)
         Text(
-          l10n.pointingMountOff(simpleSeparation(m)),
+          l10n.pointingMountOff(simpleSeparation(l10n, m)),
           style: const TextStyle(color: AraColors.textSecondary),
         ),
       if (r.rotatorSyncedDegrees case final a?)
         Text(
-          l10n.pointingRotatorSynced('${a.toStringAsFixed(1)}°'),
+          l10n.pointingRotatorSynced('${l10n.decimal(a, 1)}°'),
           style: const TextStyle(color: AraColors.textSecondary),
         ),
     ];

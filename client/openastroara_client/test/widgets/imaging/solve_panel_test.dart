@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/plate_solve_result.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/services/plate_solve_api.dart';
@@ -11,7 +13,10 @@ import 'package:openastroara/state/imaging/last_frame_state.dart';
 import 'package:openastroara/state/imaging/solve_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
+import 'package:openastroara/util/coord_format.dart';
 import 'package:openastroara/widgets/imaging/solve_panel.dart';
+
+import '../../support/screen_words.dart';
 
 /// §18.I / #1150 — the Imaging tab's Solve panel: disabled without a frame,
 /// busy while ASTAP runs, then the solution or a readable failure.
@@ -26,6 +31,7 @@ Future<ProviderContainer> _pump(
   WidgetTester tester,
   _ScriptedSolver solver, {
   String? frameId,
+  Locale? locale,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -45,7 +51,12 @@ Future<ProviderContainer> _pump(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: const MaterialApp(home: Scaffold(body: SolvePanel())),
+      child: MaterialApp(
+        locale: locale,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const Scaffold(body: SolvePanel()),
+      ),
     ),
   );
   await tester.pump();
@@ -53,6 +64,36 @@ Future<ProviderContainer> _pump(
 }
 
 void main() {
+  testWidgets('the Solve panel is Brazilian Portuguese with a decimal comma (#1751)', (tester) async {
+    const pt = Locale('pt', 'BR');
+    List<String> words() => wordsIn(tester, find.byType(SolvePanel));
+    await _pump(tester, _ScriptedSolver(), locale: pt);
+    expect(words(), ['Resolver quadro', 'Capture um quadro e depois resolva.']);
+    await tester.pumpWidget(const SizedBox());
+    for (final (result, says) in [
+      (
+        const PlateSolveResult(success: true, ra: 10.5, dec: 41.25, orientation: 12.34, pixelScale: 1.234),
+        'AR 10h 30m 00s Dec ${formatDecDms(41.25)} Rot 12,3° Escala 1,23"/px',
+      ),
+      (
+        const PlateSolveResult(success: false),
+        'Sem solução — poucas estrelas ou campo errado. Tente uma exposição mais longa.',
+      ),
+    ]) {
+      final solver = _ScriptedSolver();
+      await _pump(tester, solver, frameId: 'f', locale: pt);
+      expect(words(), ['Resolver quadro', 'Resolva o quadro capturado para ver as coordenadas dele no céu.']);
+      await tester.tap(find.text('Resolver quadro'));
+      await tester.pump();
+      expect(words(), ['Resolvendo…', 'Resolvendo com o ASTAP…']);
+      solver.completer.complete(result);
+      await tester.pump();
+      await tester.pump();
+      expect(words(), ['Resolver quadro', says]);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets(
     'without a captured frame the button is disabled and the hint says capture first',
     (tester) async {

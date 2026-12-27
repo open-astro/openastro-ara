@@ -20,8 +20,8 @@ import 'polar_align_readout.dart' show formatArcmin, formatSigmaArcmin, polarUnc
 /// Polar Aligner on the rig. Mock: `design/preview/simple-polar-aligner-mock.html`.
 
 /// "2" for a 2.0 tolerance, "1.5" for 1.5.
-String polarToleranceText(double v) =>
-    v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+String polarToleranceText(AppLocalizations l, double v) =>
+    l.decimal(v, v == v.roundToDouble() ? 0 : 1);
 
 /// The motors are working in a running routine: the hand-turn arrows dim and
 /// Done steps aside.
@@ -45,7 +45,7 @@ String polarAlignerDirection(AppLocalizations l, String? axis, double arcmin, {r
 String? polarAlignerWorkLine(AppLocalizations l, PolarAlignerRun run, {required bool southern}) {
   String move(String Function(String, String, String) words) {
     final a = run.arcmin ?? 0;
-    return words(_axisWord(l, run.axis), a.abs().toStringAsFixed(1),
+    return words(_axisWord(l, run.axis), l.decimal(a.abs(), 1),
         polarAlignerDirection(l, run.axis, a, southern: southern));
   }
 
@@ -53,7 +53,7 @@ String? polarAlignerWorkLine(AppLocalizations l, PolarAlignerRun run, {required 
     PolarAlignerStates.probing => move(l.polarAlignerTestMove),
     PolarAlignerStates.moving => move(l.polarAlignerMoving),
     PolarAlignerStates.settling =>
-      l.polarAlignerSettling(polarToleranceText(run.seconds ?? 0)),
+      l.polarAlignerSettling(polarToleranceText(l, run.seconds ?? 0)),
     PolarAlignerStates.measuring => l.polarAlignerMeasuring,
     _ => null,
   };
@@ -134,7 +134,7 @@ class PolarAlignerBlock extends ConsumerWidget {
     final position = Text(
       az == null && alt == null
           ? l10n.polarAlignerNoPosition
-          : l10n.polarAlignerPosition(formatArcmin(az), formatArcmin(alt)),
+          : l10n.polarAlignerPosition(formatArcmin(l10n, az), formatArcmin(l10n, alt)),
       key: const Key('polar-aligner-position'),
       style: AraText.caption,
     );
@@ -255,8 +255,8 @@ class PolarAlignerBlock extends ConsumerWidget {
               ? l10n.polarAlignerConvergedPlain(run!.moves)
               : unconfirmed
               ? l10n.polarAlignerConvergedUnconfirmed(
-                  polarToleranceText(settings.targetToleranceArcmin), formatSigmaArcmin(live.totalSigmaArcmin!))
-              : l10n.polarAlignerConverged(run!.moves, polarToleranceText(settings.targetToleranceArcmin)),
+                  polarToleranceText(l10n, settings.targetToleranceArcmin), formatSigmaArcmin(l10n, live.totalSigmaArcmin!))
+              : l10n.polarAlignerConverged(run!.moves, polarToleranceText(l10n, settings.targetToleranceArcmin)),
           color: AraColors.accentConnected,
           key: const Key('polar-aligner-converged'),
         ),
@@ -273,7 +273,7 @@ class PolarAlignerBlock extends ConsumerWidget {
     } else if (!live.isActive) {
       body = [
         // Motors or by hand, and the tolerance, are the profile's: unsaid until it loads.
-        if (settings != null) line(l10n.polarAlignerIdle(polarToleranceText(settings.targetToleranceArcmin))),
+        if (settings != null) line(l10n.polarAlignerIdle(polarToleranceText(l10n, settings.targetToleranceArcmin))),
         position,
         Row(children: [Expanded(child: home(enabled: true))]),
       ];

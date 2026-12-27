@@ -1,4 +1,6 @@
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/switch_device.dart';
 import 'package:openastroara/widgets/equipment/switch_port_layout.dart';
 
@@ -20,6 +22,8 @@ SwitchPort _port(
       canWrite: canWrite,
       step: step,
     );
+
+final _en = lookupAppLocalizations(const Locale('en'));
 
 void main() {
   group('classifySwitchPort', () {
@@ -112,14 +116,14 @@ void main() {
 
   group('formatSwitchValue', () {
     test('keeps integers integral', () {
-      expect(formatSwitchValue(100), '100');
-      expect(formatSwitchValue(0), '0');
+      expect(formatSwitchValue(_en, 100), '100');
+      expect(formatSwitchValue(_en, 0), '0');
     });
 
     test('trims trailing zeros rather than padding to two decimals', () {
-      expect(formatSwitchValue(12.6), '12.6');
-      expect(formatSwitchValue(0.11), '0.11');
-      expect(formatSwitchValue(23.59), '23.59');
+      expect(formatSwitchValue(_en, 12.6), '12.6');
+      expect(formatSwitchValue(_en, 0.11), '0.11');
+      expect(formatSwitchValue(_en, 23.59), '23.59');
     });
   });
 
@@ -297,11 +301,11 @@ void main() {
 
   group('switchModeLabels', () {
     test('names the 0..2 dew convention', () {
-      expect(switchModeLabels(_port(0, 'DEW6 Mode', max: 2)), kDewModeLabels);
+      expect(switchModeLabels(_en, _port(0, 'DEW6 Mode', max: 2)), dewModeLabels(_en));
     });
 
     test('falls back to raw numbers for an unknown range', () {
-      expect(switchModeLabels(_port(0, 'Speed', max: 3)), ['0', '1', '2', '3']);
+      expect(switchModeLabels(_en, _port(0, 'Speed', max: 3)), ['0', '1', '2', '3']);
     });
   });
 }

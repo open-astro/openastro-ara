@@ -404,7 +404,7 @@ class _MountHomeQuestionState extends ConsumerState<MountHomeQuestion> {
     final apart = sep == null
         ? '?'
         : sep < 1
-        ? '${(sep * 60).toStringAsFixed(1)}′'
+        ? '${l.decimal(sep * 60, 1)}′'
         : '${sep.round()}°';
     return l.homeAskCompare(dec(photo), dec(mount), apart);
   }

@@ -80,13 +80,13 @@ List<(String, double)> simplePadSpeeds(List<SlewRateBand> bands) {
 
 /// An offset as read in the window: arcseconds under 1′, arcminutes to one
 /// place, degrees past a degree ("45″", "2.4′", "1.2°"). Pure — unit-tested.
-String simpleSeparation(double arcmin) {
+String simpleSeparation(AppLocalizations l10n, double arcmin) {
   if (arcmin < 1) {
     final arcsec = (arcmin * 60).round();
     if (arcsec < 60) return '$arcsec″';
   }
-  if (arcmin < 59.95) return '${arcmin.toStringAsFixed(1)}′';
-  return '${(arcmin / 60).toStringAsFixed(1)}°';
+  if (arcmin < 59.95) return '${l10n.decimal(arcmin, 1)}′';
+  return '${l10n.decimal(arcmin / 60, 1)}°';
 }
 
 /// The queued Target the mount was sent to: the one within 1′ of [raDeg] /
@@ -1110,9 +1110,9 @@ class SimpleMountPointingResult extends ConsumerWidget {
           );
     final captions = [
       if (r.solvedToMountArcmin case final m?)
-        l10n.pointingMountOff(simpleSeparation(m)),
+        l10n.pointingMountOff(simpleSeparation(l10n, m)),
       if (r.rotatorSyncedDegrees case final a?)
-        l10n.pointingRotatorSynced('${a.toStringAsFixed(1)}°'),
+        l10n.pointingRotatorSynced('${l10n.decimal(a, 1)}°'),
     ];
     Future<void> sync() async {
       final notify = userNotifier(context, origin: SimpleStatusOrigin.mount);
@@ -1138,8 +1138,8 @@ class SimpleMountPointingResult extends ConsumerWidget {
                 ? const SizedBox.shrink()
                 : Text(
                     name == null
-                        ? l10n.pointingFromLastGoto(simpleSeparation(off))
-                        : l10n.pointingFrom(simpleSeparation(off), name),
+                        ? l10n.pointingFromLastGoto(simpleSeparation(l10n, off))
+                        : l10n.pointingFrom(simpleSeparation(l10n, off), name),
                     key: const Key('simple-mount-pointing-offset'),
                     style: kSimpleText,
                   ),

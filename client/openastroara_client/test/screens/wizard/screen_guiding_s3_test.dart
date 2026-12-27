@@ -373,7 +373,7 @@ void main() {
         'Nenhuma', '(manter o atual do guia)', //
         'Montagem (recebe os pulsos)', 'Montagem auxiliar (opcional)',
         'Rotador (opcional)', 'Atualizar opções', //
-        'Tipo de guiagem', 'Luneta de guiagem', 'Guia fora do eixo (OAG)',
+        'Tipo de guiagem', 'Luneta guia', 'Guia fora do eixo (OAG)',
         'Focal da luneta guia (mm)',
         'Faixa de exposição da guiagem', 'Mais curta', 'Mais longa', //
         '0,05 s', '15,0 s',

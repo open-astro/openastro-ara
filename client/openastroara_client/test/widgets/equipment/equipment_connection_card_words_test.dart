@@ -99,13 +99,12 @@ void main() {
   tearDown(() => _answer = null);
 
   testWidgets('a device card says its state in Brazilian Portuguese (#1751)', (tester) async {
-    // "Connect…" is not in this list on purpose: see the note in the test below.
     Future<List<String>> card(AsyncValue<_Status?> status, {bool serverUp = true}) async {
       await _show(tester, status, serverUp: serverUp);
-      return wordsIn(tester, find.byType(Card)).where((w) => w != 'Connect…').toList();
+      return wordsIn(tester, find.byType(Card));
     }
 
-    expect(await card(const AsyncData(null)), ['Desconectado', 'Reconectar']);
+    expect(await card(const AsyncData(null)), ['Desconectado', 'Reconectar', 'Conectar…']);
     expect(await card(const AsyncData(null), serverUp: false), [
       'Servidor desconectado — o estado do dispositivo fica indisponível até a conexão voltar.',
     ]);
@@ -119,14 +118,18 @@ void main() {
       (EquipmentConnectionState.error, 'Erro', ['Conectar', 'Remover este dispositivo']),
       (EquipmentConnectionState.unknown, 'Desconhecido', ['Conectar', 'Remover este dispositivo']),
     ]) {
-      expect(await card(AsyncData(_Status(state))), ['Falcon', chip]);
+      expect(await card(AsyncData(_Status(state))), [
+        'Falcon',
+        chip,
+        if (state != EquipmentConnectionState.connecting) 'Conectar…',
+      ]);
       for (final tip in tips) {
         expect(find.byTooltip(tip), findsOneWidget);
       }
     }
     expect(
       await card(AsyncData(_Status(EquipmentConnectionState.disconnected))),
-      ['Falcon', 'Desconectado', 'Não conectado.'],
+      ['Falcon', 'Desconectado', 'Não conectado.', 'Conectar…'],
     );
   });
 
@@ -175,7 +178,6 @@ void main() {
       confirm: true,
     );
 
-    // The button that opens the chooser is the last English word of the card.
     for (final (answer, says) in [
       (false as Object, busy),
       (_slow, 'Conectar falhou · Falcon: $slow'),

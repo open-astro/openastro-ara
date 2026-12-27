@@ -225,12 +225,12 @@ void main() {
         },
       ),
     );
-    await tester.tap(find.text('Connect…'));
+    final l = lookupAppLocalizations(locale);
+    await tester.tap(find.text(l.equipmentConnect));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Mini'));
     await tester.pumpAndSettle();
     expect(calls.log, ['connect:Mini']);
-    final l = lookupAppLocalizations(locale);
     expect(
       find.text('${l.shellGearActionFailed(l.shellConnect, 'Mini')}: ${l.refusalGuideCameraInUse}'),
       findsOneWidget,

@@ -46,7 +46,9 @@ class FanSwitchRow extends ConsumerWidget {
         children: [
           Expanded(
             child: Text(
-              cooling ? 'Cooling fan (needed while cooling)' : 'Cooling fan',
+              cooling
+                  ? context.l10n.coolingFanNeeded
+                  : context.l10n.coolingFan,
             ),
           ),
           Switch(
@@ -77,9 +79,7 @@ class FanSwitchRow extends ConsumerWidget {
           );
       if (!ok && context.mounted) {
         messenger.showSnackBar(
-          const SnackBar(
-            content: Text('Another switch action is in progress.'),
-          ),
+          SnackBar(content: Text(context.l10n.coolingFanBusy)),
         );
       }
     } catch (e) {
@@ -89,7 +89,10 @@ class FanSwitchRow extends ConsumerWidget {
       if (!context.mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text("Couldn't set the fan: ${failureReason(context.l10n, e)}"),
+          content: Text(
+            '${context.l10n.errorCouldnt(context.l10n.actionSetFan)}: '
+            '${failureReason(context.l10n, e)}',
+          ),
           backgroundColor: AraColors.accentError,
         ),
       );

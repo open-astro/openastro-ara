@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/screens/imaging_actions.dart';
 import 'package:openastroara/services/live_view_api.dart';
@@ -46,7 +48,7 @@ class _NoLiveView implements LiveViewClient {
   void close() {}
 }
 
-Future<ProviderContainer> _pump(WidgetTester tester, {required bool simple, AraServer? server}) async {
+Future<ProviderContainer> _pump(WidgetTester tester, {required bool simple, AraServer? server, Locale? locale}) async {
   final c = ProviderContainer(overrides: [
     simpleModePrefsProvider.overrideWithValue(_Prefs(simple)),
     // Simple Mode shows only with the Experimental switch on too.
@@ -59,6 +61,9 @@ Future<ProviderContainer> _pump(WidgetTester tester, {required bool simple, AraS
   await tester.pumpWidget(UncontrolledProviderScope(
     container: c,
     child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
         body: Consumer(
           builder: (context, ref, _) => Column(
@@ -81,6 +86,20 @@ Future<ProviderContainer> _pump(WidgetTester tester, {required bool simple, AraS
 }
 
 void main() {
+  for (final (simple, look) in [(true, 'Simple'), (false, 'Standard')]) {
+    testWidgets('Take One with no rig answers in Brazilian Portuguese, $look (#1751)', (tester) async {
+      final c = await _pump(tester, simple: simple, locale: const Locale('pt', 'BR'));
+      await tester.tap(find.text('Take One'));
+      await tester.pump(const Duration(milliseconds: 10));
+      const says = 'Sem conexão com um servidor.';
+      if (simple) {
+        expect(c.read(simpleMessagesProvider).single.title, says);
+      } else {
+        expect(find.text(says), findsOneWidget);
+      }
+    });
+  }
+
   testWidgets("Live View the rig refuses says the rig's own reason, not a status code", (tester) async {
     final c = await _pump(tester, simple: true, server: const AraServer(hostname: 'h', port: 5555));
     await tester.tap(find.text('Loop'));

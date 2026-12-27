@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/l10n.dart';
+import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart';
@@ -16,6 +18,8 @@ import 'package:openastroara/widgets/imaging/exposure_controls_panel.dart';
 import 'package:openastroara/theme/ara_colors.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
+
+import '../../support/screen_words.dart';
 
 class _FakeWheelNotifier extends FilterWheelNotifier {
   final List<int> changeCalls = [];
@@ -112,7 +116,8 @@ Future<ProviderContainer> _pump(WidgetTester tester,
     {List<String>? labels,
     CameraStatus? cameraStatus,
     int initialBin = 1,
-    bool awaitCamera = true}) async {
+    bool awaitCamera = true,
+    Locale? locale}) async {
   final container = ProviderContainer(overrides: [
     if (labels != null) ...[
       filterWheelLabelsProvider.overrideWith(_FixedLabels.new),
@@ -132,7 +137,12 @@ Future<ProviderContainer> _pump(WidgetTester tester,
   addTearDown(container.dispose);
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
-    child: const MaterialApp(home: Scaffold(body: ExposureControlsPanel())),
+    child: MaterialApp(
+      locale: locale,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: const Scaffold(body: ExposureControlsPanel()),
+    ),
   ));
   return container;
 }
@@ -199,6 +209,23 @@ CameraStatus _cameraWithMaxBin(int max) => CameraStatus.fromJson({
     });
 
 void main() {
+  testWidgets('no line of the capture controls stays English in Brazilian Portuguese (#1751)', (tester) async {
+    Future<Set<String>> lines(Locale locale) async {
+      await _pump(tester, labels: const ['Ha'], locale: locale);
+      await tester.pumpAndSettle();
+      return linesIn(find.byType(ExposureControlsPanel));
+    }
+
+    expect(
+      leftEnglish(
+        await lines(const Locale('en')),
+        await lines(const Locale('pt', 'BR')),
+        shared: {'Offset', 'Bin', '1x1', 'Light', 'Ha', 'L'},
+      ),
+      isEmpty,
+    );
+  });
+
   testWidgets('PR #71: the filter picker exists and drives filterSlot',
       (tester) async {
     final container =
@@ -1076,6 +1103,43 @@ void main() {
       expect(container.read(exposureControllerProvider).exposure,
           const Duration(milliseconds: 2500));
       expect(shown(tester), '2.5');
+    });
+
+    testWidgets('the exposure keeps its decimal comma in Brazilian Portuguese (#1751)',
+        (tester) async {
+      const pt = Locale('pt', 'BR');
+      final container = await _pump(tester, locale: pt);
+      final field = find.widgetWithText(TextField, 'Exposição (s)');
+      String text() => tester.widget<TextField>(field).controller!.text;
+      await tester.enterText(field, '0,5');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(container.read(exposureControllerProvider).exposure,
+          const Duration(milliseconds: 500));
+      expect(text(), '0,5');
+
+      await tester.enterText(field, 'abc');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(text(), '0,5', reason: 'put back');
+
+      container.read(exposureControllerProvider.notifier)
+          .setExposure(const Duration(milliseconds: 2125));
+      await tester.pumpAndSettle();
+      expect(text(), '2,125', reason: 'changed elsewhere');
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          locale: pt,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: ExposureControlsPanel()),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(text(), '2,125', reason: 'opened again');
     });
 
     testWidgets('a comma before three digits marks thousands in English',

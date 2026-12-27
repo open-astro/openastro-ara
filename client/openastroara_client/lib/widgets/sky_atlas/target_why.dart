@@ -33,25 +33,25 @@ class TargetWhy extends ConsumerWidget {
       spacing: 2,
       children: [
         for (final r in object.scoreReasons ?? const <String>[])
-          Text('• $r', style: quiet),
+          Text('• ${l10n.decimalSign(r)}', style: quiet),
         if (object.adviceReason case final advice?)
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: Text(advice, style: quiet),
+            child: Text(l10n.decimalSign(advice), style: quiet),
           ),
         // How many hours this target needs from this sky, in honest tiers.
         if (object.integrationBudget case final budget?)
           Text(
-            l10n.whyHoursNeeded(budget),
+            l10n.whyHoursNeeded(l10n.decimalSign(budget)),
             style: style?.copyWith(color: AraColors.accentInfo),
           ),
         if (captured != null)
           Text(
-            l10n.whyCaptured(captured.toStringAsFixed(1)),
+            l10n.whyCaptured(l10n.decimal(captured, 1)),
             style: style?.copyWith(color: AraColors.accentConnected),
           ),
         if (object.optimalSubS case final sub?) ...[
-          Text(l10n.whySubLength(_formatSub(sub)), style: style),
+          Text(l10n.whySubLength(_formatSub(l10n, sub)), style: style),
           // The credit is a condition of the permission to use the criterion.
           Text(l10n.whySubCredit, style: quiet?.copyWith(fontSize: 10)),
         ],
@@ -61,7 +61,7 @@ class TargetWhy extends ConsumerWidget {
 
   /// The way imagers say it: whole seconds below 2 minutes ("90 s"), minutes
   /// above ("10 min"); narrowband under a dark sky routinely runs to many.
-  static String _formatSub(double seconds) => seconds < 120
+  static String _formatSub(AppLocalizations l10n, double seconds) => seconds < 120
       ? '${seconds.round()} s'
-      : '${(seconds / 60).toStringAsFixed(seconds >= 600 ? 0 : 1)} min';
+      : '${l10n.decimal(seconds / 60, seconds >= 600 ? 0 : 1)} min';
 }

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/state/guider/guide_graph_settings.dart';
@@ -18,6 +19,8 @@ List<Offset?> _trace(List<double?> errors, {double perFrame = 1}) =>
       x: (t) => t.difference(_t0).inSeconds * perFrame,
       y: (v) => -v,
     );
+
+final _en = lookupAppLocalizations(const Locale('en'));
 
 void main() {
   test('a line has each frame, and a gap where the star was lost', () {
@@ -112,7 +115,7 @@ void main() {
             .map((p) => p.painter)
             .whereType<GuideTimelinePainter>()
             .single;
-        for (final (_, mark) in GuideTimelinePainter.marks(half, '″')) {
+        for (final (_, mark) in GuideTimelinePainter.marks(_en, half, '″')) {
           final painter = TextPainter(
             text: TextSpan(text: mark, style: graph.style),
             textDirection: TextDirection.ltr,
@@ -127,13 +130,13 @@ void main() {
         }
       }
     }
-    expect(GuideTimelinePainter.marks(0.5, '″').map((m) => m.$2), [
+    expect(GuideTimelinePainter.marks(_en, 0.5, '″').map((m) => m.$2), [
       '+0.5″',
       '+0.25″',
       '0″',
       '−0.25″',
       '−0.5″',
     ]);
-    expect(GuideTimelinePainter.marks(2, '').first.$2, '+2');
+    expect(GuideTimelinePainter.marks(_en, 2, '').first.$2, '+2');
   });
 }

@@ -140,7 +140,11 @@ class _GuideStatsTimelineState extends State<GuideStatsTimeline> {
     final style = DefaultTextStyle.of(context).style.merge(kSimpleCaption);
     // "+0.25″" needs more room than "+1″".
     var left = line * 3;
-    for (final (_, mark) in GuideTimelinePainter.marks(widget.half, _unit)) {
+    for (final (_, mark) in GuideTimelinePainter.marks(
+      context.l10n,
+      widget.half,
+      _unit,
+    )) {
       final painter = GuideTimelinePainter.words(mark, style, scaler);
       left = math.max(left, painter.width + 8);
       painter.dispose();
@@ -203,6 +207,7 @@ class _GuideStatsTimelineState extends State<GuideStatsTimeline> {
                     RepaintBoundary(
                       child: CustomPaint(
                         painter: GuideTimelinePainter(
+l10n: context.l10n,
                           session: widget.session,
                           end: widget.end,
                           half: widget.half,
@@ -255,8 +260,10 @@ class GuideTimelinePainter extends CustomPainter {
     required this.style,
     required this.scaler,
     required this.locale,
+    required this.l10n,
   });
 
+  final AppLocalizations l10n;
   final Phd2LogSession session;
   final DateTime end;
   final double half;
@@ -269,17 +276,21 @@ class GuideTimelinePainter extends CustomPainter {
   final String locale;
 
   /// The scale's marks from the top down: where each stands, and its words.
-  static List<(double, String)> marks(double half, String unit) => [
+  static List<(double, String)> marks(
+    AppLocalizations l10n,
+    double half,
+    String unit,
+  ) => [
     for (final f in const [1.0, 0.5, 0.0, -0.5, -1.0])
-      (f * half, _mark(f * half, unit)),
+      (f * half, _mark(l10n, f * half, unit)),
   ];
 
-  static String _mark(double at, String unit) {
+  static String _mark(AppLocalizations l10n, double at, String unit) {
     final v = at.abs();
     final digits = v == v.roundToDouble()
         ? 0
         : (v * 10 == (v * 10).roundToDouble() ? 1 : 2);
-    return '${at > 0 ? '+' : at < 0 ? '−' : ''}${v.toStringAsFixed(digits)}$unit';
+    return '${at > 0 ? '+' : at < 0 ? '−' : ''}${l10n.decimal(v, digits)}$unit';
   }
 
   static TextPainter words(String text, TextStyle style, TextScaler scaler) =>
@@ -301,7 +312,7 @@ class GuideTimelinePainter extends CustomPainter {
 
     _marks(canvas, x);
     final grid = Paint()..color = AraColors.border;
-    for (final (value, mark) in marks(half, unit)) {
+    for (final (value, mark) in marks(l10n, half, unit)) {
       final at = y(value);
       canvas.drawLine(Offset(plot.left, at), Offset(plot.right, at), grid);
       _text(

@@ -35,12 +35,12 @@ class EquipmentFocuserPanel extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const SettingsSectionHeader('Connection'),
+        SettingsSectionHeader(context.l10n.wizardReviewSecConnection),
         EquipmentConnectionCard<FocuserStatus>(
           status: status,
           deviceType: EquipmentDeviceType.focuser,
-          deviceTypeLabel: 'focuser',
-          emptyLabel: 'No focuser connected.',
+          deviceTypeLabel: context.l10n.equipmentTypeWord('focuser'),
+          emptyLabel: context.l10n.equipmentNone('focuser'),
           onConnect: notifier.connect,
           onDisconnect: notifier.disconnect,
           onReconnect: notifier.reconnect,
@@ -49,7 +49,7 @@ class EquipmentFocuserPanel extends ConsumerWidget {
           connectedBody: (context, s) => _FocuserBody(status: s),
         ),
         AutoConnectRow(EquipmentDeviceType.focuser),
-        const SettingsSectionHeader('Autofocus'),
+        SettingsSectionHeader(context.l10n.deviceAutofocus),
         // §59 — trigger one V-curve sweep with the profile's autofocus settings.
         // Runs as a daemon background job; the row polls it to a terminal state.
         // Enabled only while a focuser is connected (the sweep also needs the
@@ -82,7 +82,7 @@ class EquipmentFocuserPanel extends ConsumerWidget {
                 .read(selectedSettingsPanelProvider.notifier)
                 .select('img.autofocus'),
             icon: const Icon(Icons.tune, size: 16),
-            label: const Text('Autofocus settings (Imaging → Autofocus)'),
+            label: Text(context.l10n.focuserPanelAutofocusLink),
           ),
         ),
       ],
@@ -123,13 +123,13 @@ class _FocuserBodyState extends ConsumerState<_FocuserBody> {
   @override
   Widget build(BuildContext context) {
     final s = widget.status;
-    if (s.isConnecting) return const Text('Reading…');
+    if (s.isConnecting) return Text(context.l10n.domePanelReadingSettings);
     if (s.connectionState == EquipmentConnectionState.error) {
-      return const Row(
+      return Row(
         children: [
-          Icon(Icons.error_outline, color: AraColors.accentError, size: 20),
-          SizedBox(width: 8),
-          Expanded(child: Text('Focuser read failed — check the device.')),
+          const Icon(Icons.error_outline, color: AraColors.accentError, size: 20),
+          const SizedBox(width: 8),
+          Expanded(child: Text(context.l10n.equipmentReadFailed('focuser'))),
         ],
       );
     }
@@ -138,21 +138,25 @@ class _FocuserBodyState extends ConsumerState<_FocuserBody> {
     // take a signed step delta (negative = inward), so allow a leading '-' and
     // don't clamp to the absolute range.
     final absolute = caps?.absoluteFocuser ?? true;
+    final l10n = context.l10n;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _row('Position', s.position?.toString() ?? '—'),
+        _row(l10n.focuserPosition, s.position?.toString() ?? '—'),
         if (s.temperature != null)
-          _row('Temperature', '${s.temperature!.toStringAsFixed(1)} °C'),
-        _row('Temp. compensation', s.tempCompEnabled ? 'On' : 'Off'),
+          _row(l10n.deviceTemperature, '${l10n.decimal(s.temperature!, 1)} °C'),
+        _row(
+          l10n.focuserPanelTempComp,
+          s.tempCompEnabled ? l10n.deviceOn : l10n.deviceOff,
+        ),
         if (s.isMoving)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 4),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
             child: StatusBlink(
               on: true,
               child: Text(
-                'Moving…',
-                style: TextStyle(color: AraColors.accentConnected),
+                l10n.deviceMoving,
+                style: const TextStyle(color: AraColors.accentConnected),
               ),
             ),
           ),
@@ -169,19 +173,24 @@ class _FocuserBodyState extends ConsumerState<_FocuserBody> {
                     : NumberInput.signedInt,
                 decoration: InputDecoration(
                   isDense: true,
-                  labelText: absolute ? 'Target' : 'Steps (±)',
+                  labelText: absolute
+                      ? l10n.deviceTargetShort
+                      : l10n.focuserPanelSteps,
                   helperText: absolute
                       ? (caps != null && caps.maxPosition > caps.minPosition
-                            ? 'Range ${caps.minPosition}–${caps.maxPosition}'
+                            ? l10n.focuserPanelRange(
+                                caps.minPosition,
+                                caps.maxPosition,
+                              )
                             : null)
-                      : 'Relative move (− inward)',
+                      : l10n.focuserPanelRelative,
                 ),
               ),
             ),
             const SizedBox(width: 12),
             FilledButton(
               onPressed: s.isMoving ? null : () => _move(caps, absolute),
-              child: const Text('Move'),
+              child: Text(l10n.equipmentMove),
             ),
             HelpIcon(helpKey: 'eq.focuser.move', device: s.name),
           ],
@@ -195,8 +204,8 @@ class _FocuserBodyState extends ConsumerState<_FocuserBody> {
                   value: _useTempComp,
                   onChanged: (v) => setState(() => _useTempComp = v ?? false),
                 ),
-                const Flexible(
-                  child: Text('Use temperature compensation for this move'),
+                Flexible(
+                  child: Text(l10n.focuserPanelUseTempComp),
                 ),
               ],
             ),
@@ -329,7 +338,7 @@ class _FocuserBodyState extends ConsumerState<_FocuserBody> {
     final raw = context.l10n.readWhole(_target.text);
     if (raw == null) {
       messenger.showSnackBar(
-        const SnackBar(content: Text('Enter a target position.')),
+        SnackBar(content: Text(context.l10n.focuserPanelEnterTarget)),
       );
       return;
     }
@@ -350,13 +359,15 @@ class _FocuserBodyState extends ConsumerState<_FocuserBody> {
           .move(target, useTempComp: _useTempComp);
       if (!performed) {
         messenger.showSnackBar(
-          const SnackBar(content: Text('Another action is still in progress.')),
+          SnackBar(content: Text(l10n.filterDropdownBusy)),
         );
       }
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(
-          content: Text("Couldn't move: ${failureReason(l10n, e)}"),
+          content: Text(
+            '${l10n.errorCouldnt(l10n.actionMoveIt)}: ${failureReason(l10n, e)}',
+          ),
           backgroundColor: AraColors.accentError,
         ),
       );
