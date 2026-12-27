@@ -3567,7 +3567,7 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 ## 2026-12-27 — Guide darks: a build that the guider still runs, a camera that did not come back, and a guide exposure that the guider does not have (#2321)
 
-**Endpoint(s) or area:** `GET` and `POST /api/v1/equipment/guider/guide-darks*`, `GET /api/v1/equipment/guider/darklibrary*` and the other answers with `CalibrationFilesStatusDto`, `GET /api/v1/equipment/guider/advanced`, `POST /api/v1/equipment/guider/profile/push` the connect of the guider, and the 409 of each start that a guide dark build refuses, `POST /api/v1/sequences/{id}/start` among them. No new route, field or event.
+**Endpoint(s) or area:** `GET` and `POST /api/v1/equipment/guider/guide-darks*`, `GET /api/v1/equipment/guider/darklibrary*` and the other answers with `CalibrationFilesStatusDto`, `GET /api/v1/equipment/guider/advanced`, `POST /api/v1/equipment/guider/profile/push`, the connect of the guider, and the 409 of each start that a guide dark build refuses, `POST /api/v1/sequences/{id}/start` among them. No new route, field or event.
 
 **Decision:**
 - `message_reason` of the guide darks has a new value, `earlier_build`: the guider still takes the darks of a build that Ara no longer knows (Ara started again, or the link dropped). Ara ends such a build itself when the guider has `cancel_dark_build`, and the new one goes on. Only an older guider gives this answer.
@@ -3578,9 +3578,9 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 **Reasoning:** the guider kept its old exposure, and only a log line said so. While the guide camera is away, Ara tries to put its binning back once a minute: a start that fell into such a try was told to stop a build that did not run.
 
-**Compatibility:** an app that does not know `earlier_build` shows `message`. An app that knows `profile.updated` reads the new exposure by itself. An app that does not know `guider.exposure_replaced` shows the English `title` and `message`. An app that does not know `guide_darks_put_back` takes it as `other`, with its general sentence.
+**Compatibility:** an app that does not know `earlier_build` shows `message`. An app that knows `profile.updated` reads the new exposure by itself. An app that does not know `guider.exposure_replaced` shows the English `title` and `message`. An app that does not know `guide_darks_put_back` takes it as `other`, with its general sentence. The Calibration section of Standard in an older app reads no `reason`: there a refused defect map build, or a refused delete of the calibration files, shows only that the last guider request failed.
 
-**Spec ref:** `Services/GuideDarksService.Build.cs` (`EndEarlierBuildAsync`, `PutBackAsync`), `Services/GuiderService.GuideDarks.cs` (`LoadedExposureSeconds`), `Services/GuiderService.ProfilePush.cs` (`OnGuideExposureReplaced`), `OpenAstroAra.Equipment/Equipment/MyGuider/PHD2/PHD2Guider.GuiderEngineConfig.cs` (`SetNearestExposureAsync`); `Contracts/NotificationConditions.cs`; client `lib/state/guider/guide_darks_state.dart`, `lib/widgets/guider/guide_darks_view.dart`, `lib/util/notice_words.dart`. Tests `GuideDarksBuildTest`, `GuideDarksOnGuiderTest`, `GuideExposureOfferedTest`, `notice_words_test`.
+**Spec ref:** `Services/GuideDarksService.Build.cs` (`EndEarlierBuildAsync`, `PutBackAsync`), `Services/GuiderService.GuideDarks.cs` (`LoadedExposureSeconds`), `Services/GuiderService.ProfilePush.cs` (`OnGuideExposureReplaced`), `OpenAstroAra.Equipment/Equipment/MyGuider/PHD2/PHD2Guider.GuiderEngineConfig.cs` (`SetNearestExposureAsync`); `Contracts/NotificationConditions.cs`; client `lib/state/guider/guide_darks_state.dart`, `lib/widgets/guider/guide_darks_view.dart`, `lib/widgets/equipment/guider_calibration_dialog.dart`, `lib/util/notice_words.dart`. Tests `GuideDarksBuildTest`, `GuideDarksOnGuiderTest`, `GuideExposureOfferedTest`, `notice_words_test`.
 
 **Related:** #2321, the 2026-12-26 entry on the one guide dark build, ADR 0016
 ## 2026-12-27 — The collimation verdict says which picture it was read from: `focuser_position` (#1134)
