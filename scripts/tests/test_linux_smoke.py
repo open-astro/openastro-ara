@@ -514,7 +514,7 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual((code, len(told)), (1, 5))
         self.assertIn("weston is up", said)
         self.assertNotIn(ended, said)
-        code, said, told = self.session('[ "$*" != "closes window" ] || { kill -SEGV "$screen"; sleep 0.5; false; }')
+        code, said, told = self.session('[ "$*" != "closes window" ] || { kill -KILL "$screen"; sleep 0.5; false; }')
         self.assertEqual((code, len(told), said.count(ended)), (1, 5, 1))
 
 
