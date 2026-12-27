@@ -16,6 +16,7 @@ using Microsoft.Extensions.Logging;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace OpenAstroAra.Server.Services;
@@ -27,6 +28,9 @@ public sealed partial class SequencerService {
 
     private static RefusalException CameraTurnNotAsked() => new(RefusalCatalog.CameraTurnNotAsked,
         "The plan does not wait for the camera to be turned, so there is no angle to keep.");
+
+    /// <summary>A run waits for the camera, also while bad weather holds that run on top of its question.</summary>
+    internal bool WaitsForTheCamera => _runs.Values.Any(r => IsAbortableRun(r.State) && r.Gate.CameraTurns.Pending is not null);
 
     private static bool IsPaused(SequenceRunState state) => state is SequenceRunState.Paused or SequenceRunState.PausedAwaitingUser;
 
@@ -42,6 +46,20 @@ public sealed partial class SequencerService {
             LogRotationReadoutNotStopped(ex, id);
         }
     }
+
+    /// <summary>The app opens the readout for this question: it must not say "on target" from an earlier target or night.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "An old reading on the screen must not fail the pause: logged. Log-and-recover boundary.")]
+    private void ForgetTheLastRotationReadout(Guid id) {
+        try {
+            _rotationAssistResolver?.Invoke()?.Forget();
+        } catch (Exception ex) {
+            LogRotationReadoutNotForgotten(ex, id);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Sequence {SequenceId} asks for the camera to be turned; the last rotation readout is still shown")]
+    private partial void LogRotationReadoutNotForgotten(Exception ex, Guid sequenceId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Resume of sequence {SequenceId}: the rotation readout did not stop; going on")]
     private partial void LogRotationReadoutNotStopped(Exception ex, Guid sequenceId);

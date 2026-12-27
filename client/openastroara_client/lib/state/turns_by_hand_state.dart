@@ -1,14 +1,33 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/server.dart';
+import 'box_state.dart' show newRigInfoProvider;
 import 'equipment/rotator_state.dart';
 import 'saved_server_state.dart';
+import 'ws/ws_providers.dart' show serverLinkUpProvider;
 
-/// Whether a plan's framing angles are set by hand (#2344): no rotator is
-/// connected, by the rig's own word. False while that is not known, and with no
-/// rig to ask.
-final turnsByHandProvider = Provider<bool>((ref) {
+/// Whether the plans of a rig wait for the camera to be turned. One that gives
+/// no answer counts as an older one, which images at any angle. Asked again
+/// when the link comes back: the rig may have been updated.
+final _rigWaitsForTurnsProvider = FutureProvider.autoDispose
+    .family<bool, AraServer>((ref, rig) async {
+      ref.listen(serverLinkUpProvider, (was, up) {
+        if (was == false && up) ref.invalidateSelf();
+      });
+      try {
+        return (await ref.watch(newRigInfoProvider)(rig)).cameraTurns;
+      } catch (_) {
+        return false;
+      }
+    });
+
+/// Whether a plan waits for a person to turn the camera to its framing angles
+/// (#2344): no rotator is connected, and the rig is new enough to ask, both by
+/// its own word. False while that is not known, and with no rig to ask.
+final turnsByHandProvider = Provider.autoDispose<bool>((ref) {
+  final rig = ref.watch(activeServerProvider);
+  if (rig == null) return false;
+  final waits = ref.watch(_rigWaitsForTurnsProvider(rig)).value ?? false;
   final rotator = ref.watch(rotatorProvider);
-  return ref.watch(activeServerProvider) != null &&
-      rotator.hasValue &&
-      !(rotator.value?.isConnected ?? false);
+  return waits && rotator.hasValue && !(rotator.value?.isConnected ?? false);
 });

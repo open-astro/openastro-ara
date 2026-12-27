@@ -42,6 +42,9 @@ public interface IRotationAssistService {
     Task StartAsync(RotationAssistStartRequestDto request, CancellationToken ct);
     /// <summary>Stop the readout (idempotent; waits for the in-flight solve to drain).</summary>
     Task StopAsync();
+    /// <summary>#2344 — drop what an earlier readout measured: a plan asks for a turn now, and the camera may have moved
+    /// since. A readout that runs keeps its own.</summary>
+    void Forget();
     /// <summary>Done: stop the loop and take ONE 1×1 frame at the full plate-solve exposure; the readout ends
     /// <c>confirmed</c> (within tolerance) or <c>not_confirmed</c>.</summary>
     Task ConfirmAsync(CancellationToken ct);
@@ -298,6 +301,24 @@ public sealed partial class RotationAssistService : IRotationAssistService, IDis
             }
         } finally {
             _opLock.Release();
+        }
+    }
+
+    public void Forget() {
+        lock (_gate) {
+            if (_state is "running" or "confirming") {
+                return;
+            }
+            _state = "idle";
+            _target = null;
+            _latest = null;
+            _confirmation = null;
+            _recent.Clear();
+            _frame = null;
+            _frameSeq = 0;
+            _error = null;
+            _cameraLost = false;
+            _consecutiveFailures = 0;
         }
     }
 

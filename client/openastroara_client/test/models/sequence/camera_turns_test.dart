@@ -4,13 +4,14 @@ import 'package:openastroara/models/sequence/imaging_run_body.dart';
 import 'package:openastroara/models/sequence/instruction_catalog.dart';
 import 'package:openastroara/models/sequence/nina_dom.dart';
 
-Map<String, dynamic> _plan(String name, double? angle) => buildImagingRunBody(
+Map<String, dynamic> _plan(String name, double? angle, {bool chosen = true}) => buildImagingRunBody(
   raDeg: 10,
   decDeg: 41,
   targetName: name,
   exposureSeconds: 120,
   frameCount: 10,
   positionAngleDeg: angle,
+  angleChosen: chosen,
 );
 
 /// One list of the night with every target of [plans].
@@ -42,6 +43,11 @@ void main() {
       (name: 'M 31', angleDeg: 0.0),
       (name: 'M 45', angleDeg: 120.0),
     ]);
+  });
+
+  test('a frame whose angle nobody touched needs no turn', () {
+    expect(cameraTurnsIn(_plan('M 31', 0, chosen: false)), isEmpty);
+    expect(cameraTurnsIn(_plan('M 31', 35, chosen: false)), hasLength(1), reason: 'turned in the step editor later');
   });
 
   test('an imported 0° that nobody chose is no angle, and an imported target has its own name', () {

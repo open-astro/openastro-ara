@@ -396,7 +396,11 @@ Map<String, Object?> rigAnswers() {
     '/api/v1/client-settings': {'settings': <String, Object?>{}},
     '/api/v1/notifications': {'items': <Object?>[], 'has_more': false},
     '/api/v1/faults': {'items': <Object?>[], 'has_more': false},
-    '/api/v1/server/info': {'server_uuid': 'rig', 'version': '1.0.0'},
+    '/api/v1/server/info': {
+      'server_uuid': 'rig',
+      'version': '1.0.0',
+      'camera_turns': true,
+    },
     '/api/v1/server/state': {'pending_restart': null},
     '/api/v1/end-night/status': {
       'state': 'idle',

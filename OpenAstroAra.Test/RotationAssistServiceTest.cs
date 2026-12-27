@@ -457,6 +457,22 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task Forget_drops_what_was_measured_but_not_under_a_running_readout() {
+            using var svc = new RotationAssistService(new ScriptedSolver(10), () => 1.0);
+            await svc.StartAsync(new RotationAssistStartRequestDto(10), CancellationToken.None);
+            await WaitForSeq(svc, 1);
+            svc.Forget();
+            Assert.That((svc.IsActive, svc.GetStatus().Latest is not null), Is.EqualTo((true, true)), "it runs: its own numbers stay");
+
+            await svc.StopAsync();
+            Assert.That(svc.GetStatus().WithinTolerance, Is.True);
+            svc.Forget();
+            var after = svc.GetStatus();
+            Assert.That((after.State, after.Latest, after.Recent.Count, after.WithinTolerance), Is.EqualTo(("idle", (RotationAssistSampleDto?)null, 0, false)));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => svc.ConfirmAsync(CancellationToken.None), "there is nothing left to approve");
+        }
+
+        [Test]
         public async Task An_unreadable_tolerance_falls_back_to_one_degree() {
             using var svc = new RotationAssistService(new ScriptedSolver(10), () => throw new InvalidOperationException("no profile"));
             Assert.That(svc.GetStatus().ToleranceDeg, Is.EqualTo(1.0));

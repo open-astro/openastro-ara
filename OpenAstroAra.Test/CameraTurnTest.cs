@@ -23,7 +23,9 @@ using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
+using OpenAstroAra.Sequencer.Serialization;
 using OpenAstroAra.Sequencer.Utility;
+using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -278,6 +280,30 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Frames[0].Ran, Is.EqualTo(1));
         }
 
+        /// <summary>Simple Mode sends the framing centre with the dial's 0° when nobody turned the frame. The mark has to come
+        /// through the plan's file, and the copy that runs.</summary>
+        [TestCase(0, false)]
+        [TestCase(35, true)] // turned in the step editor later
+        public async Task A_frame_whose_angle_nobody_touched_is_not_checked(double angle, bool asks) {
+            var night = new Night();
+            night.Camera.Angle = 62;
+            var converter = new SequenceJsonConverter(HeadlessSequencerFactory.WithDefaults());
+            var plan = new SequentialContainer { Name = "plan" };
+            plan.Add(new CenterAndRotate { Coordinates = At(0.71, 41.3), PositionAngle = angle, AngleChosen = false });
+            var read = (CenterAndRotate)((CenterAndRotate)converter.Deserialize(converter.Serialize(plan)).Items[0]).Clone();
+            night.Target("M 31", read.PositionAngle).AngleChosen = read.AngleChosen;
+
+            night.Start();
+            if (asks) {
+                await night.UntilAsked();
+                night.Gate.CameraTurns.KeepAngle();
+                night.Gate.Resume();
+            }
+            await night.UntilEnd();
+
+            Assert.That((night.Frames[0].Ran, night.Camera.CenteredOn.Count), Is.EqualTo((1, asks ? 2 : 1)));
+        }
+
         [TestCase(0, false, "Ara's own plan framed at 0°")]
         [TestCase(35, true, "imported, and framed in NINA")]
         public async Task An_angle_somebody_set_is_checked(double angle, bool inherited, string why) {
@@ -344,6 +370,32 @@ namespace OpenAstroAra.Test {
             await night.UntilEnd();
 
             Assert.That(string.Join(' ', calls), Is.EqualTo("stop start"));
+        }
+
+        /// <summary>An off-axis guider turns with the camera. The guider is told from where to where, also when a rotator that
+        /// came back made the turn, and also when the run was stopped meanwhile (its next look is the next run's).</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task The_guider_is_told_how_the_camera_stood_and_how_it_stands(bool rotatorComesBack) {
+            var night = new Night();
+            night.Camera.Angle = 2;
+            var told = new List<string>();
+            night.Guider.Setup(g => g.CameraTurnAsked(It.IsAny<double>())).Callback<double>(deg => told.Add($"asked at {deg}"));
+            night.Guider.Setup(g => g.CameraAngleSeen(It.IsAny<double>())).Callback<double>(deg => told.Add($"seen at {deg}"));
+            night.Target("M 31", 35);
+
+            night.Start();
+            await night.UntilAsked();
+            Assert.That(string.Join(", ", told), Is.EqualTo("seen at 2, asked at 2"));
+            if (rotatorComesBack) {
+                night.Rotator.Setup(r => r.GetInfo()).Returns(new RotatorInfo { Connected = true });
+            } else {
+                night.Camera.Angle = 35;
+            }
+            night.Gate.Resume();
+            await night.UntilEnd();
+
+            Assert.That(string.Join(", ", told), Is.EqualTo("seen at 2, asked at 2, seen at 35"));
         }
 
         [Test]

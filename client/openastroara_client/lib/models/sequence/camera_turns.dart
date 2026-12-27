@@ -30,16 +30,21 @@ Set<int> cameraTurnsAt(List<double?> anglesDeg) {
   return turns;
 }
 
-/// The same, read from a sequence's body: each Center and Rotate step with an
-/// angle somebody chose. NINA writes 0° on every step that takes the angle of
-/// its target, so that one only centers, on the rig as well.
+/// Whether somebody chose the angle of [goTo], a Center and Rotate step: the
+/// rule the rig has too. NINA writes 0° on every step that takes the angle of
+/// its target, and Simple Mode marks a frame whose angle nobody touched.
+bool hasFramingAngle(Map<String, dynamic> goTo) =>
+    ((goTo['PositionAngle'] as num?) ?? 0) != 0 ||
+    goTo['Inherited'] != true && goTo['AngleChosen'] != false;
+
+/// The same as [cameraTurnsAt], read from a sequence's body.
 List<CameraTurnTo> cameraTurnsIn(Map<String, dynamic> root) {
   final found = <CameraTurnTo>[];
   void walk(Map<String, dynamic> node, String name) {
     for (final c in childrenOf(node)) {
       if (c[r'$type'] == centerAndRotateType) {
-        final angle = (c['PositionAngle'] as num?)?.toDouble() ?? 0;
-        if (c['Inherited'] != true || angle != 0) {
+        if (hasFramingAngle(c)) {
+          final angle = (c['PositionAngle'] as num?)?.toDouble() ?? 0;
           found.add((name: name, angleDeg: angle));
         }
         continue;

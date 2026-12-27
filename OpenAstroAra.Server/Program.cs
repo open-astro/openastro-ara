@@ -591,6 +591,7 @@ public partial class Program {
             guider.RotatorMechanicalDeg = () => sp.GetService<OpenAstroAra.Equipment.Interfaces.Mediator.IRotatorMediator>()?.GetInfo() is { Connected: true } r
                 ? r.MechanicalPosition
                 : null;
+            guider.RunWaitsForTheCamera = () => sp.GetService<SequencerService>()?.WaitsForTheCamera == true;
             // "Ara tunes guiding" changes nothing during an exposure or a meridian flip.
             guider.CameraExposing = () => sp.GetService<CameraService>() is { } cam && !cam.IsFreeToCapture(guider);
             guider.FlipInProgress = () => sp.GetService<OpenAstroAra.Sequencer.Trigger.MeridianFlip.IMeridianFlipExecutor>()
@@ -1629,7 +1630,8 @@ public partial class Program {
             Api: "v1",
             MdnsService: "_openastroara._tcp.local",
             Tier: "scaffold", // upgraded to "ready" once Phase 6-9 endpoints land
-            SafetyLoops: true
+            SafetyLoops: true,
+            CameraTurns: true
         )));
 
         // §28 catalog init — applies PRAGMAs + creates schema before any

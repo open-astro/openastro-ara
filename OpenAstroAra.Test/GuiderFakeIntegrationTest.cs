@@ -3122,6 +3122,100 @@ namespace OpenAstroAra.Test {
             Assert.That(string.Join(",", recalibrate), Is.EqualTo("True,False,True"), "half a degree is the same framing; 30° calibrates again");
         }
 
+        [TestCase("oag", 35.0, "True,True,False", "turned by hand: the guide camera turned with it")]
+        [TestCase("oag", 2.6, "True,False,False", "nobody turned it")]
+        [TestCase("oag", 182.3, "True,False,False", "the mount flipped, the camera did not turn")]
+        [TestCase("oag", null, "True,True,False", "asked for, and nobody looked: it may have been turned")]
+        [TestCase("guide_scope", 35.0, "True,False,False", "a guide scope stays where it is")]
+        public async Task A_camera_turned_by_hand_calibrates_an_off_axis_guider_again(string setup, double? seen, string expected, string why) {
+            Assert.That(await CalibrationsAroundATurnAsync(setup, seen, calibratesEachNight: true).ConfigureAwait(false),
+                Is.EqualTo(expected), $"the plan's Start Guiding: {why}");
+            Assert.That(await CalibrationsAroundATurnAsync(setup, seen, calibratesEachNight: false).ConfigureAwait(false),
+                Is.EqualTo(expected), $"the restart after the turn: {why}");
+        }
+
+        /// <summary>Whether the guider calibrated, for one start before a run asks for the camera to be turned from 2° and two after.</summary>
+        private static async Task<string> CalibrationsAroundATurnAsync(string setup, double? seen, bool calibratesEachNight) {
+            var (fake, recalibrate, stop) = RecordingGuider();
+            await using var _fake = fake;
+            var store = new InMemoryProfileStore();
+            store.PutPhd2Settings(store.GetPhd2Settings() with { GuiderCamera = "ZWO ASI220MM Mini", GuiderSetupType = setup });
+            using var svc = StoreBackedService(store);
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            var now = new DateTimeOffset(2026, 12, 18, 4, 0, 0, TimeSpan.Zero);
+            svc.CalibrationNightClock = () => now;
+            svc.MountPierSide = () => "West";
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingCalibratedTonight(noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+            stop();
+            svc.CameraAngleSeen(2);
+            svc.CameraTurnAsked(2);
+            if (seen is { } angle) {
+                svc.CameraAngleSeen(angle);
+            }
+            for (var start = 0; start < 2; start++) {
+                Assert.That(await SettlingAsync(fake, calibratesEachNight
+                    ? svc.StartGuidingCalibratedTonight(noProgress, CancellationToken.None)
+                    : svc.StartGuidingOnThisPierSide(false, noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+                stop();
+            }
+            return string.Join(",", recalibrate);
+        }
+
+        [TestCase(92.0, "True,True", "turned after that calibration")]
+        [TestCase(2.6, "True,False", "nobody turned it")]
+        public async Task A_calibration_while_a_run_waits_for_the_camera_does_not_answer_its_question(double seen, string expected, string why) {
+            var (fake, recalibrate, stop) = RecordingGuider();
+            await using var _fake = fake;
+            var store = new InMemoryProfileStore();
+            store.PutPhd2Settings(store.GetPhd2Settings() with { GuiderCamera = "ZWO ASI220MM Mini", GuiderSetupType = "oag" });
+            using var svc = StoreBackedService(store);
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            svc.MountPierSide = () => "West";
+            var waits = true;
+            svc.RunWaitsForTheCamera = () => waits;
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+
+            svc.CameraTurnAsked(2);
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingOnThisPierSide(false, noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True, "Guide on the panel");
+            stop();
+            waits = false; // Resume
+            svc.CameraAngleSeen(seen);
+            Assert.That(await SettlingAsync(fake, svc.StartGuidingOnThisPierSide(false, noProgress, CancellationToken.None)).ConfigureAwait(false), Is.True);
+
+            Assert.That(string.Join(",", recalibrate), Is.EqualTo(expected), why);
+        }
+
+        [Test]
+        public async Task After_a_turn_by_hand_no_earlier_calibration_of_an_off_axis_guider_is_used() {
+            // Not one of another night, and not after the new calibration failed.
+            await using var fake = FakeGuider.Start();
+            _ = new ProfileDaemon(fake);
+            fake.OnRpc("get_app_state", JsonValue.Create("Stopped"));
+            fake.OnRpc("get_calibrated", JsonValue.Create(true));
+            fake.OnRpc("get_calibration_data", new JsonObject { ["calibrated"] = true, ["pierSide"] = "West" });
+            fake.OnRpc("get_lock_position", new JsonArray(100.0, 100.0));
+            fake.OnRpc("restore_calibration", JsonValue.Create(true));
+            fake.OnRawRpc("guide", id => RpcError(id, 1, "calibration failed"));
+            var store = new InMemoryProfileStore();
+            store.PutPhd2Settings(store.GetPhd2Settings() with { GuiderCamera = "ZWO ASI220MM Mini", GuiderSetupType = "oag" });
+            using var svc = StoreBackedService(store);
+            await ConnectToAsync(svc, fake).ConfigureAwait(false);
+            svc.MountPierSide = () => "West";
+            var noProgress = new Progress<OpenAstroAra.Core.Model.ApplicationStatus>();
+            svc.CameraTurnAsked(2);
+            svc.CameraAngleSeen(35);
+
+            Assert.That(svc.CalibrationTonight(), Is.Null);
+            Assert.That(svc.CalibrationTonightStale(), Is.EqualTo("camera"));
+            Assert.That(await svc.StartGuidingCalibratedTonight(noProgress, CancellationToken.None).ConfigureAwait(false), Is.False);
+            Assert.That(await svc.StartGuidingOnThisPierSide(false, noProgress, CancellationToken.None).ConfigureAwait(false), Is.False);
+
+            Assert.That(fake.ReceivedMethods, Does.Not.Contain("restore_calibration"), "it is wrong by the angle of the turn");
+            Assert.That(svc.CalibrationTonightStale(), Is.EqualTo("camera"), "still, for the next start");
+        }
+
         [Test]
         public async Task A_failed_calibration_on_the_other_pier_side_does_not_fall_back_to_the_old_one() {
             // #1589 field report — the earlier calibration is the one that ran away; guiding on it is worse than
