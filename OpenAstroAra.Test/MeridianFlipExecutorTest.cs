@@ -715,6 +715,26 @@ namespace OpenAstroAra.Test {
             Assert.That(okRelaxed, Is.True, "safety OFF → misreporting drivers keep working");
         }
 
+        // #1134 — what the mount answers at the looks after the slew; the last answer stays. The mount was on the east side.
+        [TestCase(false, PierSide.pierEast, PierSide.pierUnknown, PierSide.pierEast)]
+        [TestCase(false, PierSide.pierEast, PierSide.pierUnknown)]
+        [TestCase(false, PierSide.pierUnknown, PierSide.pierEast)]
+        [TestCase(true, PierSide.pierEast, PierSide.pierUnknown, PierSide.pierWest)]
+        public async Task A_lost_pier_side_read_after_the_slew_clears_no_doubt(bool flipped, params PierSide[] answers) {
+            SetupProfile(recenter: false);
+            SetupSafety(Safety());
+            var slewed = false;
+            var look = 0;
+            telescope.Setup(t => t.GetInfo()).Returns(() => new TelescopeInfo {
+                Connected = true, TrackingEnabled = true, RightAscension = 5, Declination = 20,
+                SideOfPier = slewed ? answers[Math.Min(look++, answers.Length - 1)] : PierSide.pierEast,
+            });
+            telescope.Setup(t => t.MeridianFlip(It.IsAny<Coordinates>(), It.IsAny<CancellationToken>()))
+                .Callback(() => slewed = true).ReturnsAsync(true);
+
+            Assert.That(await CreateSafetySUT().MeridianFlip(SafeTarget, TimeSpan.Zero, Progress, CancellationToken.None), Is.EqualTo(flipped));
+        }
+
         // ─── §58.9 Layer 3 — post-flip verification gate ───
 
         /// <summary>#1589 — the safety recenter's one centre call, with what it returns.</summary>
