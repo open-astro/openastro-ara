@@ -213,7 +213,16 @@ public sealed class GuideDarksRig : IGuideDarksRig {
             if (!File.Exists(sourcePath)) {
                 return false;
             }
-            File.Copy(sourcePath, targetPath, overwrite: true);
+            // Ara or the computer can end in the middle of this. A copy gets its name only once it is whole; the guider's own file
+            // is written in place.
+            var written = target == GuideDarksRules.GuiderFile ? targetPath : UnfinishedCopy(libraryPath);
+            File.Copy(sourcePath, written, overwrite: true);
+            using (var file = File.OpenHandle(written, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) {
+                RandomAccess.FlushToDisk(file);
+            }
+            if (written != targetPath) {
+                File.Move(written, targetPath, overwrite: true);
+            }
             return true;
         } catch (Exception) {
             if (target != GuideDarksRules.GuiderFile) {
@@ -222,6 +231,10 @@ public sealed class GuideDarksRig : IGuideDarksRig {
             return false;
         }
     }
+
+    /// <summary>One name for every copy that is being made, so that no more than one is ever left behind. <see cref="Copies"/>
+    /// does not list it.</summary>
+    internal static string UnfinishedCopy(string libraryPath) => CopyPath(libraryPath, "copy") + ".tmp";
 
     public bool HasCopy(string libraryPath, string name) => File.Exists(CopyPath(libraryPath, name));
 
@@ -241,6 +254,7 @@ public sealed class GuideDarksRig : IGuideDarksRig {
     public Task RemoveCopyAsync(string libraryPath, string name) {
         try {
             if (name != GuideDarksRules.GuiderFile) {
+                File.Delete(UnfinishedCopy(libraryPath));
                 File.Delete(CopyPath(libraryPath, name));
             }
         } catch (Exception) {
