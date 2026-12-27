@@ -148,7 +148,8 @@ namespace OpenAstroAra.Server.Services {
             await EnsureTrackingOnAsync(gen, ct).ConfigureAwait(false);
             var capture = CaptureWith(guiderClient, mainCamera, workDir, blindFailover: true, gen);
             var hint = IsFromHere(settings) ? await HintHereAsync(site, ct).ConfigureAwait(false) : PoleHint(site.LatitudeDeg > 0);
-            var from = await SolveSeedFrameAsync(capture, "seed-c-again", hint, settings with { FramesPerPoint = 1 }, gen, ct).ConfigureAwait(false);
+            // "seed-a": the app shows the point it goes back to, and reads it from this name.
+            var from = await SolveSeedFrameAsync(capture, "seed-a-from", hint, settings with { FramesPerPoint = 1 }, gen, ct).ConfigureAwait(false);
             _turnToJudge = await TurnBackAsync(capture, "seed-a", from,
                 -SignedTurnDeg(settings, site), settings, site, needsBoth: true, gen, ct).ConfigureAwait(false);
         }

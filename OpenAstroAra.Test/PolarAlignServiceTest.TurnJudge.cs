@@ -242,6 +242,24 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task Measure_again_counts_its_points_from_the_first_and_never_back() {
+            var mount = GemHere(-1.0, 20.0, ClockFromNow());
+            var ws = new WsRecorder();
+            using var svc = NewJudgedService(mount, ws, new GemCamera(mount));
+            Assert.That(await RunToAdjustingOrFailedAsync(svc, PolarAlignStartModes.Here).ConfigureAwait(false), Is.EqualTo("adjusting"), ErrorMessage(ws));
+            var tapped = ws.Events.Count;
+
+            await MeasureAgainToAdjustingAsync(svc, ws, mount).ConfigureAwait(false);
+
+            // The app reads "point 1 of 3" from the letter of the photo's name.
+            var photos = ws.Events.Skip(tapped).Where(e => e.Type == WsEventCatalog.PolarAlignFrameStarted)
+                .Select(e => e.Payload.GetProperty("frame_id").GetString()!).Where(id => id.StartsWith("seed-", StringComparison.Ordinal)).ToArray();
+            Assert.That(photos.Select(id => id[5]), Is.Ordered, string.Join(", ", photos));
+            Assert.That(photos.Select(id => id[5]).Distinct(), Is.EqualTo("abc"), string.Join(", ", photos));
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        [Test]
         public async Task Measure_again_under_a_cloud_ends_the_run_before_anything_turns() {
             var mount = GemHere(-1.0, 20.0, ClockFromNow());
             var ws = new WsRecorder();
