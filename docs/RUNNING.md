@@ -229,7 +229,7 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   CI reads this table (#1202). On each client pull request it installs the
   Debian/Ubuntu packages, without the optional row and without what `apt` only
   recommends, in a clean `ubuntu:24.04` container and starts the app there, with
-  no Secret Service. It also checks that an error in a plugin can't end the app:
+  no Secret Service. It also checks that an error a plugin catches can't end the app:
   `linux/runner/CMakeLists.txt` says why `libgcc_s` is linked first. A
   name that `apt` does not know is a red check, and so is a missing package that
   the app can't start without. The file picker and PipeWire packages are
