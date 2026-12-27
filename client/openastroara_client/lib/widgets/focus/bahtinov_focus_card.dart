@@ -164,10 +164,13 @@ class _BahtinovFocusCardState extends ConsumerState<BahtinovFocusCard> {
         segments: [
           for (final e in _exposures) ButtonSegment(value: e, label: Text(_seconds(l10n, e))),
         ],
-        selected: {?_exposureSec},
+        // What runs, also when this page did not start it.
+        selected: {
+          ?(active ? _exposures.where((e) => e == status.exposureSec).firstOrNull : _exposureSec),
+        },
         emptySelectionAllowed: true,
         showSelectedIcon: false,
-        style: const ButtonStyle(visualDensity: VisualDensity.compact),
+        style: kLockedPickStyle,
         // Tapping the picked segment again goes back to the autofocus exposure.
         onSelectionChanged: active ? null : (s) => setState(() => _exposureSec = s.isEmpty ? null : s.first),
       ),
@@ -358,14 +361,7 @@ class MainFocusMethodSelector extends ConsumerWidget {
         selected: {method},
         // The check mark would take the room of the picked label.
         showSelectedIcon: false,
-        style: ButtonStyle(
-          visualDensity: VisualDensity.compact,
-          // Material gives a locked pick no fill, and then nothing says which method runs.
-          backgroundColor: WidgetStateProperty.resolveWith((states) =>
-              states.containsAll(const {WidgetState.selected, WidgetState.disabled})
-                  ? AraColors.textSecondary.withValues(alpha: 0.24)
-                  : null),
-        ),
+        style: kLockedPickStyle,
         onSelectionChanged: locked
             ? null
             : (s) async {

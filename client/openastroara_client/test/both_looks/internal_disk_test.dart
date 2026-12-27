@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart';
-import 'package:openastroara/state/simple_messages_state.dart';
+import 'package:openastroara/services/storage_devices_api.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
@@ -43,6 +43,8 @@ final _usbStore = _partition(
   format: 'exfat',
   mount: '/media/openastroara',
 );
+
+final _usbSpare = _partition('/dev/sdb1', 'USB2-0002', label: 'SPARE', format: 'exfat');
 
 final _root = _partition(
   '/dev/mmcblk0p7',
@@ -180,16 +182,10 @@ void main() {
       expect(await follow(tester, look, _storage(look)), isNull);
       await _press(tester, find.text('Eject'));
       expect(rig.sent['/api/v1/storage/eject'], {'uuid': 'DATA-0005'});
-      const says = 'Ejected. Choose a disk before you save more frames.';
-      if (look == Look.full) {
-        expect(find.text(says), findsOneWidget);
-      } else {
-        // An upright phone shows no result over an open page.
-        expect(
-          container.read(simpleMessagesProvider).map((m) => m.title),
-          contains(says),
-        );
-      }
+      expect(
+        find.textContaining('Ejected. Choose a disk before you save more frames.').hitTestable(),
+        findsOneWidget,
+      );
       await closeLook(tester, container);
     });
 
@@ -220,6 +216,57 @@ void main() {
         await closeLook(tester, container);
       },
     );
+
+    testWidgets(
+      '${look.title}: the Storage page of a rig whose disk list cannot be read does not warn of wear',
+      (tester) async {
+        final rig = _rig([_usbStore, _root]);
+        rig.answers.remove(_devices);
+        final container = await showLook(tester, look, rig);
+        expect(await follow(tester, look, _storage(look)), isNull);
+        expect(find.text('Internal storage'), findsNothing);
+        expect(_wears, findsNothing);
+        await closeLook(tester, container);
+      },
+    );
+
+    testWidgets(
+      '${look.title}: the Storage page of a rig whose disk is not plugged in says only that',
+      (tester) async {
+        final rig = _rig([_root]);
+        rig.answers['/api/v1/storage/space'] = {
+          'save_directory': '/media/openastroara',
+          'is_fallback': false,
+        };
+        final container = await showLook(tester, look, rig);
+        expect(await follow(tester, look, _storage(look)), isNull);
+        expect(find.textContaining('plugged in'), findsOneWidget);
+        expect(find.text('Internal storage'), findsNothing);
+        expect(_wears, findsNothing);
+        await closeLook(tester, container);
+      },
+    );
+  }
+
+  for (final look in Look.values) {
+    testWidgets(
+      '${look.title}: a frames folder on a disk that gives no size is not called internal storage',
+      (tester) async {
+        final rig = _rig([_root]);
+        rig.answers['/api/v1/storage/space'] = {
+          'save_directory': '/media/openastroara',
+          'is_fallback': false,
+          'free_bytes': 0,
+          'total_bytes': 0,
+        };
+        final container = await showLook(tester, look, rig);
+        expect(await follow(tester, look, _storage(look)), isNull);
+        expect(find.text('Unknown disk'), findsOneWidget);
+        expect(find.text('Internal storage'), findsNothing);
+        expect(_wears, findsNothing);
+        await closeLook(tester, container);
+      },
+    );
   }
 
   testWidgets(
@@ -246,4 +293,33 @@ void main() {
       await closeLook(tester, container);
     },
   );
+
+  // The list is read again when the copy ends: a slow rig has not answered yet.
+  for (final (disk, name, unplug) in [
+    (_data('emmc'), 'userdata', false),
+    (_usbSpare, 'SPARE', true),
+  ]) {
+    testWidgets(
+      'the end of a copy to $name knows that disk while the list cannot be read',
+      (tester) async {
+        final rig = _rig([_usbStore, _root, disk]);
+        rig.answers[_copy] = {'state': 'idle'};
+        final container = await showLook(tester, Look.full, rig);
+        expect(await follow(tester, Look.full, _storage(Look.full)), isNull);
+        await _press(tester, find.text('Copy to another disk…'));
+        await _press(tester, find.text(name));
+        final job = {'target_uuid': disk['uuid'], 'files_copied': 3, 'bytes_copied': 2600000000};
+        rig.answers[_copy] = {...job, 'state': 'copying', 'files_to_copy': 3, 'bytes_to_copy': 2600000000};
+        await _press(tester, find.widgetWithText(FilledButton, 'Copy'));
+        rig.answers.remove(_devices);
+        container.invalidate(storageDevicesProvider);
+        rig.answers[_copy] = {...job, 'state': 'done', 'target_released': true};
+        await tester.pump(const Duration(seconds: 1));
+        await settle(tester);
+        expect(find.text('Copied 3 files (2.6 GB).'), findsOneWidget);
+        expect(find.text('Safe to unplug the drive.'), unplug ? findsOneWidget : findsNothing);
+        await closeLook(tester, container);
+      },
+    );
+  }
 }

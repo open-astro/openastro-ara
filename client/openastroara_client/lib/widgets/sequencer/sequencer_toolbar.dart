@@ -1005,7 +1005,10 @@ void _deleteSelectedItem(
     content: Text('Deleted $label'),
     // The default action colour is near-white on the light snackbar.
     action: SnackBarAction(
-        label: 'Undo', textColor: AraColors.accentInfo, onPressed: notifier.undo),
+        label: 'Undo',
+        backgroundColor: AraColors.buttonPrimary,
+        textColor: AraColors.selectionFg,
+        onPressed: notifier.undo),
   ));
 }
 

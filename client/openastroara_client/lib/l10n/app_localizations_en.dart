@@ -1865,6 +1865,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planTapShutter => 'Tap the shutter to start the plan';
 
   @override
+  String planWaitsForRise(String time) {
+    return 'The target rises at $time. You can start the plan then.';
+  }
+
+  @override
   String get planStartImaging => 'Start imaging';
 
   @override
@@ -5950,6 +5955,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get actionResumeSequence => 'resume the sequence';
+
+  @override
+  String get actionChangeRunningPlan => 'change the running plan';
 
   @override
   String get actionSave => 'save that';
