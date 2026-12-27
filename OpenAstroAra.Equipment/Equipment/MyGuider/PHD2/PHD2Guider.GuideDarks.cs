@@ -15,6 +15,8 @@
 using Newtonsoft.Json;
 using OpenAstroAra.Core.Utility;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -37,10 +39,73 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         public Phd2CoolerStatus? result { get; set; }
     }
 
+    /// <summary><c>cancel_dark_build</c> (no params) → <c>{cancelling}</c>: true when a dark build was running (its own call
+    /// then fails with <see cref="PHD2Guider.DarkBuildCancelledText"/>), false when none was. Guiders up to 3.1.0 do not
+    /// have it.</summary>
+    public class Phd2CancelDarkBuild : Phd2Method {
+        public override string Method => "cancel_dark_build";
+    }
+
+    public class Phd2CancelDarkBuildResult {
+
+        [JsonProperty(PropertyName = "cancelling")]
+        public bool Cancelling { get; set; }
+    }
+
+    public class Phd2CancelDarkBuildResponse : PhdMethodResponse {
+        public Phd2CancelDarkBuildResult? result { get; set; }
+    }
+
     // Guide darks (the Checklist's Guiding step): the guider keeps one dark library per profile, at the frame size
     // of the binning it was built at. Ara builds one per binning it may guide with, so it needs to set the binning
     // for a build and to know whether the camera is cooled.
     public sealed partial class PHD2Guider {
+
+        /// <summary>The error text of a dark build that <c>cancel_dark_build</c> ended.</summary>
+        public const string DarkBuildCancelledText = "dark build cancelled";
+
+        /// <summary>Ask the guider to end the dark build in progress. True: one was running and ends now; false: none was
+        /// running; null: the guider did not say, as every guider up to 3.1.0, which does not know the command.</summary>
+        public async Task<bool?> CancelDarkBuildAsync(CancellationToken ct) {
+            ct.ThrowIfCancellationRequested();
+            if (!Connected) {
+                return null;
+            }
+            var response = await SendMessage<Phd2CancelDarkBuildResponse>(new Phd2CancelDarkBuild(), LiveRpcTimeoutMs, notifyOnError: false)
+                .ConfigureAwait(false);
+            return response.error != null ? null : response.result?.Cancelling;
+        }
+
+        /// <summary>The exposures (ms) the guider offers, rising: a dark build captures each one between its bounds. Empty when
+        /// the guider does not say.</summary>
+        public async Task<IReadOnlyList<int>> GetExposureDurationsAsync(CancellationToken ct) {
+            ct.ThrowIfCancellationRequested();
+            if (!Connected) {
+                return [];
+            }
+            var response = await SendMessage<Phd2IntListResponse>(new Phd2GetExposureDurations(), LiveRpcTimeoutMs, notifyOnError: false)
+                .ConfigureAwait(false);
+            return response.error != null || response.result is null ? [] : response.result.Where(ms => ms > 0).Distinct().Order().ToList();
+        }
+
+        /// <summary>The guide exposure the guider uses now (ms), or null when it does not say.</summary>
+        public async Task<int?> GetExposureMsAsync(CancellationToken ct) {
+            ct.ThrowIfCancellationRequested();
+            if (!Connected) {
+                return null;
+            }
+            var response = await SendMessage<GetExposureResponse>(new Phd2GetExposure(), LiveRpcTimeoutMs, notifyOnError: false).ConfigureAwait(false);
+            return response.error != null ? null : response.result;
+        }
+
+        /// <summary>Set the guide exposure (ms); a value below zero is the guider's automatic exposure.</summary>
+        public async Task SetExposureMsAsync(int exposureMs, CancellationToken ct) {
+            ct.ThrowIfCancellationRequested();
+            var response = await SendMessage(new Phd2SetExposure { Parameters = new int[] { exposureMs } }).ConfigureAwait(false);
+            if (response.error != null) {
+                throw new GuiderRpcException("set_exposure", -1, response.error.ToString());
+            }
+        }
 
         /// <summary>The guide camera's cooler setpoint when its cooler is on, or null (no cooler, cooler off, or a
         /// guider that cannot say). Never throws for a camera without a cooler.</summary>

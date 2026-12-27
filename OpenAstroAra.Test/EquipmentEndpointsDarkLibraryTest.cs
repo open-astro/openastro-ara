@@ -19,7 +19,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Moq;
 using NUnit.Framework;
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Endpoints;
 using OpenAstroAra.Server.Services;
 
@@ -38,8 +40,8 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Build_returns_202_accepted_on_success() {
             var accepted = new OperationAcceptedDto(Guid.NewGuid(), "guider.dark_library.build", DateTimeOffset.UtcNow, "idem-1");
-            var svc = new Mock<IGuiderService>();
-            svc.Setup(s => s.BuildDarkLibraryAsync(Request, "idem-1", It.IsAny<CancellationToken>()))
+            var svc = new Mock<IGuideDarkLibraryBuilder>();
+            svc.Setup(s => s.BuildLibraryAsync(Request, "idem-1", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(accepted);
 
             var result = await EquipmentEndpoints.BuildDarkLibraryAsync(Request, "idem-1", svc.Object, CancellationToken.None);
@@ -51,8 +53,8 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task Build_maps_validation_ArgumentException_to_400() {
-            var svc = new Mock<IGuiderService>();
-            svc.Setup(s => s.BuildDarkLibraryAsync(It.IsAny<BuildDarkLibraryRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            var svc = new Mock<IGuideDarkLibraryBuilder>();
+            svc.Setup(s => s.BuildLibraryAsync(It.IsAny<BuildDarkLibraryRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new ArgumentOutOfRangeException("frameCount"));
 
             var result = await EquipmentEndpoints.BuildDarkLibraryAsync(Request, null, svc.Object, CancellationToken.None);
@@ -62,8 +64,8 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task Build_maps_not_connected_InvalidOperation_to_409() {
-            var svc = new Mock<IGuiderService>();
-            svc.Setup(s => s.BuildDarkLibraryAsync(It.IsAny<BuildDarkLibraryRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            var svc = new Mock<IGuideDarkLibraryBuilder>();
+            svc.Setup(s => s.BuildLibraryAsync(It.IsAny<BuildDarkLibraryRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new InvalidOperationException("guider is not connected"));
 
             var result = await EquipmentEndpoints.BuildDarkLibraryAsync(Request, null, svc.Object, CancellationToken.None);
@@ -170,8 +172,8 @@ namespace OpenAstroAra.Test {
 
         [Test]
         public async Task Build_busy_gate_409_carries_the_build_in_progress_problem_type() {
-            var svc = new Mock<IGuiderService>();
-            svc.Setup(s => s.BuildDarkLibraryAsync(It.IsAny<BuildDarkLibraryRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            var svc = new Mock<IGuideDarkLibraryBuilder>();
+            svc.Setup(s => s.BuildLibraryAsync(It.IsAny<BuildDarkLibraryRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new CalibrationBuildInProgressException());
 
             var result = await EquipmentEndpoints.BuildDarkLibraryAsync(Request, null, svc.Object, CancellationToken.None);
@@ -182,10 +184,35 @@ namespace OpenAstroAra.Test {
             });
         }
 
+        // #2321 — what stops the build now is not that the guider is missing: the app must not say "connect the guider".
+        [Test]
+        public async Task Build_while_guiding_is_409_without_the_not_connected_type() {
+            var svc = new Mock<IGuideDarkLibraryBuilder>();
+            svc.Setup(s => s.BuildLibraryAsync(It.IsAny<BuildDarkLibraryRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new GuiderBusyException("Stop guiding first."));
+
+            var result = await EquipmentEndpoints.BuildDarkLibraryAsync(Request, null, svc.Object, CancellationToken.None);
+
+            Assert.Multiple(() => {
+                Assert.That(ProblemStatusOf(result), Is.EqualTo(StatusCodes.Status409Conflict));
+                Assert.That(ProblemTypeOf(result), Is.Not.EqualTo(EquipmentEndpoints.GuiderNotConnectedProblemType));
+            });
+        }
+
+        [Test]
+        public async Task Build_while_a_routine_uses_the_guide_camera_keeps_its_declared_reason() {
+            var svc = new Mock<IGuideDarkLibraryBuilder>();
+            svc.Setup(s => s.BuildLibraryAsync(It.IsAny<BuildDarkLibraryRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new RefusalException(RefusalCatalog.AnotherRoutineRunning, "a plan is running"));
+
+            await Assert.ThatAsync(() => EquipmentEndpoints.BuildDarkLibraryAsync(Request, null, svc.Object, CancellationToken.None),
+                Throws.InstanceOf<RefusalException>(), "the refusal handler answers it, with its reason");
+        }
+
         [Test]
         public async Task Build_not_connected_409_carries_the_guider_not_connected_problem_type() {
-            var svc = new Mock<IGuiderService>();
-            svc.Setup(s => s.BuildDarkLibraryAsync(It.IsAny<BuildDarkLibraryRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            var svc = new Mock<IGuideDarkLibraryBuilder>();
+            svc.Setup(s => s.BuildLibraryAsync(It.IsAny<BuildDarkLibraryRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new InvalidOperationException("guider is not connected"));
 
             var result = await EquipmentEndpoints.BuildDarkLibraryAsync(Request, null, svc.Object, CancellationToken.None);

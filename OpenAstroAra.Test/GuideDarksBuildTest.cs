@@ -1,0 +1,573 @@
+#region "copyright"
+/*
+    Copyright (c) 2026 Open Astro and the OpenAstro Ara contributors
+
+    This file is part of OpenAstro Ara (forked from N.I.N.A.).
+
+    This Source Code Form is subject to the terms of the Mozilla Public
+    License, v. 2.0. If a copy of the MPL was not distributed with this
+    file, You can obtain one at http://mozilla.org/MPL/2.0/.
+*/
+#endregion "copyright"
+
+using NUnit.Framework;
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
+using OpenAstroAra.Server.Contracts;
+using OpenAstroAra.Server.Contracts.Refusals;
+using OpenAstroAra.Server.Services;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace OpenAstroAra.Test {
+
+    /// <summary>#2321 — the one guide dark build: what it covers, what it leaves behind when it stops or fails, and what the
+    /// record says afterwards. The guider is a model of the real one's dark file (<see cref="FakeGuideDarksRig"/>).</summary>
+    [TestFixture]
+    public class GuideDarksBuildTest {
+
+        private static readonly DateTimeOffset Now = new(2026, 12, 26, 20, 0, 0, TimeSpan.Zero);
+        private static readonly int[] OnlyTwo = [2];
+        private static readonly int[] Both = [1, 2];
+        private static readonly int[] OnlyOne = [1];
+        private static readonly int[] AraLengths = [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000];
+
+        private static (GuideDarksService Svc, FakeGuideDarksRig Rig, InMemoryProfileStore Store) Make(int focal = 400, Func<RigHolding, RunningRoutine?>? running = null) {
+            var rig = new FakeGuideDarksRig { Profile = FakeGuideDarksRig.ProfileSettings(focal) };
+            var store = new InMemoryProfileStore();
+            return (new GuideDarksService(rig, store, () => Now, running: running) { FactsAge = TimeSpan.Zero }, rig, store);
+        }
+
+        private static async Task BuildAsync(GuideDarksService svc, GuideDarksBuildRequestDto? request = null) {
+            await svc.StartAsync(request, CancellationToken.None).ConfigureAwait(false);
+            svc.Continue();
+            await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+        }
+
+        private static string[] List(params string[] calls) => calls;
+
+        private static Task<GuideDarksDto> StateAsync(GuideDarksService svc) => svc.GetAsync(CancellationToken.None);
+
+        /// <summary>Stops the build in its <paramref name="after"/>th exposure.</summary>
+        private static async Task StopInAsync(GuideDarksService svc, FakeGuideDarksRig rig, int after, GuideDarksBuildRequestDto? request = null) {
+            var taken = 0;
+            Task? stop = null;
+            rig.OnExposure = _ => {
+                if (++taken == after) {
+                    stop = svc.StopAsync();
+                }
+                return Task.CompletedTask;
+            };
+            await BuildAsync(svc, request).ConfigureAwait(false);
+            Assert.That(stop, Is.Not.Null, "the build never got to the exposure it is stopped in");
+            await stop!.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+        }
+
+        // ── stopping and failing ──
+
+        [TestCase(true, true)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(false, false)]
+        public async Task A_stopped_build_leaves_every_dark_the_guider_had(bool knowsCancel, bool keepsCopies) {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                (rig.KnowsCancel, rig.KeepsCopies) = (knowsCancel, keepsCopies);
+                rig.Has(1, "old", [.. AraLengths, 6000]);
+                await StopInAsync(svc, rig, after: 3).ConfigureAwait(false);
+
+                Assert.That((await StateAsync(svc)).State, Is.EqualTo(GuideDarksService.Stopped));
+                Assert.That(rig.File!.ByMs.Keys, Is.SupersetOf(AraLengths.Append(6000)));
+                Assert.That(rig.InUse, Is.EqualTo(rig.File), "and they are in use again");
+                Assert.That(store.GetCalibrationState().GuideDarks, Is.Null, "a stopped build writes no record");
+                Assert.That(rig.Files.Keys, Is.EquivalentTo(List(GuideDarksRules.GuiderFile)), "no copy stays behind");
+                Assert.That(rig.Events.Select(e => e.Type), Is.EqualTo(List("guider.dark_library.started")
+                    .Concat(rig.Events.Where(e => e.Type.EndsWith("progress", StringComparison.Ordinal)).Select(e => e.Type))
+                    .Append("guider.dark_library.failed")));
+                Assert.That(rig.Claimed, Is.False);
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_build_stopped_at_the_other_binning_puts_binning_and_darks_back(bool knowsCancel) {
+            var (svc, rig, _) = Make(focal: 2000);
+            using (svc) {
+                rig.KnowsCancel = knowsCancel;
+                var had = rig.Has(1, "old", AraLengths);
+                await StopInAsync(svc, rig, after: 2).ConfigureAwait(false);
+
+                Assert.That(rig.Binning, Is.EqualTo(1));
+                Assert.That(rig.File, Is.EqualTo(had));
+                Assert.That(rig.InUse, Is.EqualTo(had));
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task A_build_that_fails_half_way_puts_back_what_was_there(bool knowsCancel) {
+            var (svc, rig, store) = Make(focal: 2000);
+            using (svc) {
+                rig.KnowsCancel = knowsCancel;
+                var had = rig.Has(1, "old", AraLengths);
+                var record = new GuideDarksRecordDto("uid:cam-1|", 50, null, [new GuideDarkSetDto(1, 500, 4000, Now, true)]);
+                store.PutCalibrationState(store.GetCalibrationState() with { GuideDarks = record });
+                var taken = 0;
+                rig.OnExposure = _ => ++taken == 11 ? throw new InvalidOperationException("the camera is gone") : Task.CompletedTask;
+                await BuildAsync(svc).ConfigureAwait(false);
+
+                var dto = await StateAsync(svc);
+                Assert.That((dto.State, dto.Message), Is.EqualTo((GuideDarksService.Failed, "The guide darks could not be built: the camera is gone")));
+                Assert.That((rig.Binning, rig.File, rig.InUse), Is.EqualTo((1, had, had)));
+                Assert.That(store.GetCalibrationState().GuideDarks, Is.EqualTo(record), "a failed build does not touch the record");
+            }
+        }
+
+        [Test]
+        public async Task A_first_build_that_is_stopped_leaves_no_half_library() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                (rig.KnowsCancel, rig.KeepsCopies) = (false, false);
+                await StopInAsync(svc, rig, after: 3).ConfigureAwait(false);
+                Assert.That((rig.File, rig.InUse), Is.EqualTo(((FakeGuideDarksRig.Darks?)null, (FakeGuideDarksRig.Darks?)null)));
+            }
+        }
+
+        // The guider's replacing call drops the darks in use at its start. Where Ara cannot put the file back, darks of another
+        // gain may not be mixed with new ones either: the whole binning is one call then.
+        [Test]
+        public async Task An_old_guider_without_copies_gets_one_call_when_its_darks_are_of_another_gain() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                (rig.KnowsCancel, rig.KeepsCopies) = (false, false);
+                rig.Has(1, "old", AraLengths);
+                store.PutCalibrationState(store.GetCalibrationState() with {
+                    GuideDarks = new GuideDarksRecordDto("uid:cam-1|", 30, null, [new GuideDarkSetDto(1, 500, 4000, Now)]),
+                });
+                await BuildAsync(svc).ConfigureAwait(false);
+                Assert.That(rig.Built(), Is.EqualTo(List("build 1 500-4000")));
+            }
+        }
+
+        [Test]
+        public async Task An_old_guider_is_stopped_between_two_exposures_and_the_page_says_so() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.KnowsCancel = false;
+                var shooting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var goOn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                rig.OnExposure = _ => { shooting.TrySetResult(); return goOn.Task; };
+                await svc.StartAsync(null, CancellationToken.None);
+                svc.Continue();
+                await shooting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                var stop = svc.StopAsync();
+                var dto = await StateAsync(svc);
+                Assert.That((dto.State, dto.Stopping), Is.EqualTo((GuideDarksService.Building, "after_frame_set")));
+                goOn.SetResult();
+                await stop.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.That(rig.Built(), Has.Count.EqualTo(1), "no exposure after the one in progress");
+                Assert.That((await StateAsync(svc)).Stopping, Is.Null);
+            }
+        }
+
+        [Test]
+        public async Task A_stop_in_the_last_exposure_of_an_old_guider_says_that_the_darks_are_built() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                rig.KnowsCancel = false;
+                await StopInAsync(svc, rig, after: AraLengths.Length).ConfigureAwait(false);
+                var dto = await StateAsync(svc);
+                Assert.That((dto.State, dto.MessageReason), Is.EqualTo((GuideDarksService.Done, "finished_anyway")));
+                Assert.That(store.GetCalibrationState().GuideDarks, Is.Not.Null);
+            }
+        }
+
+        [Test]
+        public async Task A_cover_that_was_closing_when_the_build_stopped_is_opened_again() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.Cover = "device";
+                rig.OnCover = async open => { if (!open) { _ = svc.StopAsync(); await Task.Yield(); } };
+                await svc.StartAsync(null, CancellationToken.None);
+                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.That(rig.Calls, Is.EqualTo(List("close cover", "open cover")));
+            }
+        }
+
+        [Test]
+        public async Task The_guide_exposure_is_put_back() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.OnExposure = ms => { rig.Exposure = ms; return Task.CompletedTask; };
+                await BuildAsync(svc).ConfigureAwait(false);
+                Assert.That(rig.Exposure, Is.EqualTo(1000));
+            }
+        }
+
+        [Test]
+        public async Task Without_room_for_a_copy_of_the_darks_nothing_is_built() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.CopiesWork = false;
+                rig.Has(1, "old", AraLengths);
+                await BuildAsync(svc).ConfigureAwait(false);
+                Assert.That((await StateAsync(svc)).MessageReason, Is.EqualTo("no_copy"));
+                Assert.That(rig.Built(), Is.Empty);
+            }
+        }
+
+        // ── the darklibrary route ──
+
+        [Test]
+        public async Task The_dark_library_route_writes_the_record_the_Checklist_reads() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Assert.That((await StateAsync(svc)).MissingReason, Is.EqualTo("none"));
+                var accepted = await svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(FrameCount: 7), "key", CancellationToken.None);
+                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+                Assert.That((accepted.OperationType, accepted.IdempotencyKey), Is.EqualTo(("guider.dark_library.build", "key")));
+                Assert.That(rig.Calls[0], Is.EqualTo("light check"));
+                Assert.That((await StateAsync(svc)).Missing, Is.False);
+                var state = store.GetCalibrationState();
+                Assert.That(state.GuideDarks!.Sets.Single(), Is.EqualTo(new GuideDarkSetDto(1, 500, 4000, Now, Kept: true)));
+                Assert.That(state.DarkLibrary, Is.EqualTo(new GuiderCalibrationEntryDto(true, Now)));
+                var complete = rig.Events.Single(e => e.Type == "guider.dark_library.complete").Payload;
+                Assert.That((complete["frame_count"]!.GetValue<int>(), complete["exposure_count"]!.GetValue<int>()), Is.EqualTo((7, 8)));
+            }
+        }
+
+        [Test]
+        public async Task The_dark_library_route_keeps_the_exposures_it_was_not_asked_to_replace() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.Has(1, "old", 1000, 6000);
+                rig.InUse = null; // there, and not in use: the guider adds to what it uses
+                await svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(MinExposureMs: 1000, MaxExposureMs: 1500), null, CancellationToken.None);
+                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.That(rig.File!.ToString(), Is.EqualTo("bin1 1000:new 1500:new 6000:old"));
+            }
+        }
+
+        [Test]
+        public async Task The_dark_library_route_stops_at_light_and_keeps_the_darks() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                var had = rig.Has(1, "old", AraLengths);
+                rig.Sample = new GuideDarksLightSample(300, 2400, 0);
+                await svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), null, CancellationToken.None);
+                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.That(rig.File, Is.EqualTo(had));
+                Assert.That(rig.Events[^1].Type, Is.EqualTo("guider.dark_library.failed"));
+                Assert.That(rig.Events[^1].Payload["error"]!.GetValue<string>(), Does.Contain("sees light"));
+            }
+        }
+
+        [Test]
+        public async Task A_retry_of_the_dark_library_request_that_runs_is_accepted_and_another_is_not() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                var goOn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                rig.OnExposure = _ => goOn.Task;
+                await svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), "a", CancellationToken.None);
+                Assert.That((await svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), "a", CancellationToken.None)).IdempotencyKey, Is.EqualTo("a"));
+                await Assert.ThatAsync(() => svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), "b", CancellationToken.None),
+                    Throws.InstanceOf<CalibrationBuildInProgressException>());
+                goOn.SetResult();
+                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.That(rig.Built(), Has.Count.EqualTo(1));
+            }
+        }
+
+        [Test]
+        public async Task A_bad_dark_library_request_is_refused_before_the_guider_is_asked_for() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.Connected = false;
+                await Assert.ThatAsync(() => svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(FrameCount: 0), null, CancellationToken.None),
+                    Throws.InstanceOf<ArgumentException>());
+                await Assert.ThatAsync(() => svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(MinExposureMs: 5000, MaxExposureMs: 1000), null, CancellationToken.None),
+                    Throws.InstanceOf<ArgumentException>());
+                await Assert.ThatAsync(() => svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), null, CancellationToken.None),
+                    Throws.InstanceOf<InvalidOperationException>());
+            }
+        }
+
+        // ── the choice ──
+
+        [Test]
+        public async Task The_choices_start_at_what_Ara_guides_with() {
+            var (svc, rig, _) = Make(focal: 2000);
+            using (svc) {
+                rig.Exposures = [100, 500, 1000, 4000, 6000];
+                var dto = await StateAsync(svc);
+                Assert.That((dto.ExposureMinMs, dto.ExposureMaxMs), Is.EqualTo((500, 4000)));
+                Assert.That(dto.Binnings, Is.EqualTo(Both));
+                Assert.That(dto.Choices!.ExposuresMs, Is.EqualTo(rig.Exposures), "the guider's own list");
+                Assert.That(dto.Choices.Binnings, Is.EqualTo(Both));
+                // (0.5 + 1 + 4) s × 5 + 20 s, twice, and 5 s of test frames.
+                Assert.That(dto.EstimateSec, Is.EqualTo(100));
+            }
+        }
+
+        [Test]
+        public async Task A_guide_exposure_between_two_the_guider_offers_gets_the_longer_ones_dark() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.Profile = rig.Profile! with { GuideExposureMs = 5500 };
+                Assert.That((await StateAsync(svc)).ExposureMaxMs, Is.EqualTo(6000));
+            }
+        }
+
+        [Test]
+        public async Task A_chosen_range_and_binning_are_what_is_built() {
+            var (svc, rig, store) = Make(focal: 2000);
+            using (svc) {
+                var had = rig.Has(1, "old", AraLengths);
+                await BuildAsync(svc, new GuideDarksBuildRequestDto(1000, 2000, OnlyTwo)).ConfigureAwait(false);
+
+                Assert.That(rig.Built(), Is.EqualTo(List("build 2 1000-2000")));
+                Assert.That((rig.Binning, rig.File, rig.InUse), Is.EqualTo((1, had, had)), "the binning in use keeps its darks");
+                Assert.That(rig.Files["bin2"].Binning, Is.EqualTo(2), "the new ones wait beside them");
+                var record = store.GetCalibrationState().GuideDarks!;
+                Assert.That(record.Sets.Single(), Is.EqualTo(new GuideDarkSetDto(2, 1000, 2000, Now, Kept: true, Chosen: true)));
+                Assert.That(record.LiveBinning, Is.EqualTo(1));
+            }
+        }
+
+        // The person chose less than Ara may pick from. Ara then stays within it, and does not ask again every night.
+        [Test]
+        public async Task Darks_the_person_chose_are_not_missing_and_Ara_stays_within_them() {
+            var (svc, rig, store) = Make(focal: 2000);
+            using (svc) {
+                rig.Profile = rig.Profile! with { GuideExposureMs = 1500 };
+                await BuildAsync(svc, new GuideDarksBuildRequestDto(1000, 2000, OnlyOne)).ConfigureAwait(false);
+                Assert.That((await StateAsync(svc)).MissingReason, Is.Null);
+
+                var longer = await svc.BeforeSwitchAsync(1, 4000, CancellationToken.None);
+                var binned = await svc.BeforeSwitchAsync(2, 1500, CancellationToken.None);
+                Assert.That((longer.Allowed, longer.BuildScheduled, binned.Allowed, binned.BuildScheduled), Is.EqualTo((false, false, false, false)));
+                Assert.That((await StateAsync(svc)).MissingReason, Is.Null);
+
+                rig.Profile = rig.Profile! with { GuideExposureMs = 3000 };
+                Assert.That((await StateAsync(svc)).MissingReason, Is.EqualTo("exposure"), "the exposure in use has no dark");
+                Assert.That(store.GetCalibrationState().GuideDarks!.PendingBinnings, Is.Empty);
+            }
+        }
+
+        [TestCase(3000, 1000, null)]
+        [TestCase(0, 1000, null)]
+        [TestCase(1000, 700_000, null)]
+        [TestCase(1100, 1200, null)]
+        [TestCase(null, null, 3)]
+        public async Task A_choice_the_guider_cannot_build_is_refused(int? min, int? max, int? binning) {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                var request = new GuideDarksBuildRequestDto(min, max, binning is int b ? [b] : null);
+                await Assert.ThatAsync(() => svc.StartAsync(request, CancellationToken.None), Throws.InstanceOf<ArgumentOutOfRangeException>());
+                Assert.That((await StateAsync(svc)).State, Is.EqualTo(GuideDarksService.Idle));
+            }
+        }
+
+        [Test]
+        public async Task A_choice_can_be_changed_while_the_build_waits_for_the_cap() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                await svc.StartAsync(null, CancellationToken.None);
+                var dto = await svc.StartAsync(new GuideDarksBuildRequestDto(1000, 2000), CancellationToken.None);
+                Assert.That((dto.State, dto.ExposureMinMs, dto.ExposureMaxMs), Is.EqualTo((GuideDarksService.WaitingCap, 1000, 2000)));
+                svc.Continue();
+                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.That(rig.Built(), Is.EqualTo(List("build 1 1000-2000")));
+            }
+        }
+
+        [Test]
+        public async Task A_camera_that_refuses_the_only_binning_chosen_gets_darks_for_the_one_in_use() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                rig.MaxBinning = 1;
+                await BuildAsync(svc, new GuideDarksBuildRequestDto(Binnings: OnlyTwo)).ConfigureAwait(false);
+                var dto = await StateAsync(svc);
+                Assert.That((dto.State, dto.MessageReason), Is.EqualTo((GuideDarksService.Done, "no_bin_two")));
+                Assert.That(store.GetCalibrationState().GuideDarks!.Sets.Single().Binning, Is.EqualTo(1));
+                Assert.That(dto.Choices!.Binnings, Is.EqualTo(OnlyOne), "2×2 is not offered again");
+            }
+        }
+
+        // ── darks for one binning at a time (the packaged guider: another user's folder) ──
+
+        [Test]
+        public async Task Without_copies_only_the_binning_in_use_is_built() {
+            var (svc, rig, _) = Make(focal: 2000);
+            using (svc) {
+                rig.KeepsCopies = false;
+                var dto = await StateAsync(svc);
+                Assert.That(dto.Binnings, Is.EqualTo(OnlyOne));
+                Assert.That(dto.Choices!.OneBinning, Is.True);
+                Assert.That(dto.Choices.Binnings, Is.EqualTo(Both));
+                await Assert.ThatAsync(() => svc.StartAsync(new GuideDarksBuildRequestDto(Binnings: Both), CancellationToken.None),
+                    Throws.InstanceOf<ArgumentOutOfRangeException>());
+                await BuildAsync(svc).ConfigureAwait(false);
+                Assert.That(rig.Built(), Is.EqualTo(List("build 1 500-4000")));
+                Assert.That((await StateAsync(svc)).MissingReason, Is.Null, "2×2 darks cannot be there too, so they are not missing");
+            }
+        }
+
+        // Ara wanted 2×2 and had no darks for it. The darks that are built next are those, and Ara guides at 2×2 with them.
+        [Test]
+        public async Task Without_copies_the_binning_Ara_waits_for_is_built_and_stays_in_use() {
+            var (svc, rig, store) = Make(focal: 2000);
+            using (svc) {
+                rig.KeepsCopies = false;
+                await BuildAsync(svc).ConfigureAwait(false);
+                Assert.That((await svc.BeforeSwitchAsync(2, 1000, CancellationToken.None)).BuildScheduled, Is.True);
+                var dto = await StateAsync(svc);
+                Assert.That((dto.MissingReason, dto.Binnings.Single()), Is.EqualTo(("pending", 2)));
+
+                await BuildAsync(svc).ConfigureAwait(false);
+                Assert.That((rig.Binning, rig.InUse?.Binning), Is.EqualTo((2, 2)));
+                Assert.That(store.GetCalibrationState().GuideDarks!.LiveBinning, Is.EqualTo(2));
+                Assert.That((await StateAsync(svc)).MissingReason, Is.Null);
+                Assert.That((await svc.BeforeSwitchAsync(2, 1000, CancellationToken.None)).Allowed, Is.True);
+            }
+        }
+
+        // ── what the guider has ──
+
+        [Test]
+        public async Task Darks_Ara_did_not_build_are_shown_and_not_counted() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                rig.Has(1, "someone's", AraLengths);
+                var dto = await StateAsync(svc);
+                Assert.That((dto.Missing, dto.MissingReason), Is.EqualTo((true, "unrecorded")));
+                Assert.That(dto.Loaded, Is.EqualTo(new GuideDarksLoadedDto(8, 500, 4000)));
+            }
+        }
+
+        [Test]
+        public async Task A_record_does_not_count_when_the_guiders_file_is_gone_or_another() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                await BuildAsync(svc).ConfigureAwait(false);
+                Assert.That((await StateAsync(svc)).MissingReason, Is.Null);
+                rig.Has(1, "someone's", 1000, 2000);
+                Assert.That((await StateAsync(svc)).MissingReason, Is.EqualTo("unrecorded"));
+                await rig.DeleteLibraryAsync(CancellationToken.None);
+                Assert.That((await StateAsync(svc)).MissingReason, Is.EqualTo("none"));
+            }
+        }
+
+        [Test]
+        public async Task Deleting_the_guiders_darks_drops_the_record_and_the_copies() {
+            var (svc, rig, store) = Make(focal: 2000);
+            using (svc) {
+                await BuildAsync(svc).ConfigureAwait(false);
+                Assert.That(rig.Files.Keys, Does.Contain("bin2"));
+                await svc.ForgetAsync();
+                Assert.That(store.GetCalibrationState().GuideDarks, Is.Null);
+                Assert.That(rig.Files.Keys, Is.EquivalentTo(List(GuideDarksRules.GuiderFile)));
+            }
+        }
+
+        [Test]
+        public async Task A_build_of_one_binning_keeps_the_others_darks_only_for_the_same_gain() {
+            var (svc, rig, store) = Make(focal: 2000);
+            using (svc) {
+                await BuildAsync(svc).ConfigureAwait(false);
+                await BuildAsync(svc, new GuideDarksBuildRequestDto(Binnings: OnlyOne)).ConfigureAwait(false);
+                Assert.That(store.GetCalibrationState().GuideDarks!.Sets.Select(s => s.Binning), Is.EqualTo(Both));
+                rig.Profile = FakeGuideDarksRig.ProfileSettings(gain: 30);
+                await BuildAsync(svc, new GuideDarksBuildRequestDto(Binnings: OnlyOne)).ConfigureAwait(false);
+                Assert.That(store.GetCalibrationState().GuideDarks!.Sets.Select(s => s.Binning), Is.EqualTo(OnlyOne));
+            }
+        }
+
+        [Test]
+        public async Task Darks_built_while_another_profile_was_opened_are_not_on_its_record() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                rig.OnExposure = _ => { rig.Active = Guid.Empty; return Task.CompletedTask; };
+                await BuildAsync(svc).ConfigureAwait(false);
+                Assert.That((await StateAsync(svc)).MessageReason, Is.EqualTo("profile_changed"));
+                Assert.That(store.GetCalibrationState().GuideDarks, Is.Null);
+                Assert.That(store.GetCalibrationState().DarkLibrary.Valid, Is.False);
+            }
+        }
+
+        // ── progress ──
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task Progress_counts_over_the_whole_build_and_it_starts_and_ends_once(bool knowsCancel) {
+            var (svc, rig, _) = Make(focal: 2000);
+            using (svc) {
+                rig.KnowsCancel = knowsCancel;
+                GuideDarksProgressDto? eleventh = null;
+                var taken = 0;
+                rig.OnExposure = async _ => {
+                    if (++taken == 11) {
+                        eleventh = (await StateAsync(svc).ConfigureAwait(false)).Progress;
+                    }
+                };
+                await BuildAsync(svc).ConfigureAwait(false);
+
+                Assert.That(eleventh, Is.EqualTo(new GuideDarksProgressDto(Binning: 1, ExposureMs: 1500, ExposureIndex: 11, ExposureCount: 16, Frame: 1, FrameCount: 5)));
+                var progress = rig.Events.Where(e => e.Type == "guider.dark_library.progress").Select(e => e.Payload["exposure_index"]!.GetValue<int>());
+                Assert.That(progress, Is.EqualTo(Enumerable.Range(1, 16)));
+                Assert.That((rig.Events[0].Type, rig.Events[^1].Type), Is.EqualTo(("guider.dark_library.started", "guider.dark_library.complete")));
+                Assert.That(rig.Events, Has.Count.EqualTo(18));
+            }
+        }
+
+        // ── one user of the guide camera ──
+
+        [Test]
+        public async Task A_build_is_refused_while_a_routine_uses_the_guide_camera_also_after_the_cap() {
+            RunningRoutine? holder = new("a sequence", "plan");
+            var asked = RigHolding.None;
+            var (svc, rig, _) = Make(running: holding => { asked = holding; return holder; });
+            using (svc) {
+                await Assert.ThatAsync(() => svc.StartAsync(null, CancellationToken.None), Refuses("plan"));
+                await Assert.ThatAsync(() => svc.BuildLibraryAsync(new BuildDarkLibraryRequestDto(), null, CancellationToken.None), Refuses("plan"));
+                Assert.That(asked, Is.EqualTo(RigHolding.GuideCamera));
+                rig.OffAxis = true;
+                await Assert.ThatAsync(() => svc.StartAsync(null, CancellationToken.None), Refuses("plan"));
+                Assert.That(asked, Is.EqualTo(RigHolding.GuideCamera | RigHolding.MainCamera), "the cap of an off-axis guider covers the main camera too");
+
+                holder = null;
+                await svc.StartAsync(null, CancellationToken.None);
+                holder = new("polar alignment", "polar_align");
+                Assert.That(() => svc.Continue(), Refuses("polar_align"));
+                Assert.That(rig.Calls, Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task What_needs_the_guide_camera_is_refused_while_a_build_runs() {
+            var (svc, rig, _) = Make();
+            using (svc) {
+                Assert.That(() => svc.ThrowIfBuilding("A plan can't start"), Throws.Nothing);
+                await svc.StartAsync(null, CancellationToken.None);
+                Assert.That(() => svc.ThrowIfBuilding("A plan can't start"), Throws.Nothing, "a build that waits for a cap uses nothing");
+                var goOn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                rig.OnExposure = _ => goOn.Task;
+                svc.Continue();
+                Assert.That(() => svc.ThrowIfBuilding("A plan can't start"), Refuses("guide_darks"));
+                Assert.That(svc.CoversMainOptics, Is.False);
+                rig.OffAxis = true;
+                Assert.That(svc.CoversMainOptics, Is.True);
+                goOn.SetResult();
+                await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+        }
+
+        internal static NUnit.Framework.Constraints.IResolveConstraint Refuses(string routine) =>
+            Throws.InstanceOf<RefusalException>()
+                .With.Property(nameof(RefusalException.Cause)).EqualTo(RefusalCatalog.AnotherRoutineRunning)
+                .And.Matches<RefusalException>(ex => ex is not null && (string?)ex.Parameters["routine"] == routine);
+    }
+}

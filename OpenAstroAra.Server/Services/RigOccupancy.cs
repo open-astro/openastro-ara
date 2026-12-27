@@ -70,6 +70,9 @@ public sealed class RigOccupancy {
     /// <summary>The Guiding step's <see cref="RunningRoutine.Token"/>.</summary>
     public const string GuidingStepToken = "guiding_step";
 
+    /// <summary>The guide dark build's <see cref="RunningRoutine.Token"/>.</summary>
+    public const string GuideDarksToken = "guide_darks";
+
     private sealed record Routine(string Name, RigHolding Holds, Func<bool> IsRunning,
         Func<string, CancellationToken, Task>? Stop, string FailedRung, string BusyReason, string Token);
 
@@ -130,12 +133,12 @@ public sealed class RigOccupancy {
             failedRung: "stop_guiding_step", busyReason: RigBusyReasons.Guiding, token: GuidingStepToken);
 
     /// <summary>Guide darks: a build runs, from its cover closing to its cover open again. A build that only waits for the
-    /// person's cap uses nothing and does not count. It registers no stop (record 0025 rule 7): the guider has no cancel for
-    /// the library it shoots, and the cover opens after that, so a stop could confirm its end only minutes later. No ladder
-    /// waits for it; the build goes on and opens a cover Ara closed.</summary>
+    /// person's cap uses nothing and does not count. It registers no stop (record 0025 rule 7): guiders up to 3.1.0
+    /// have no cancel for the library they shoot, and the cover opens after that, so a stop could confirm its end only minutes
+    /// later. No ladder waits for it; the build goes on and opens a cover Ara closed.</summary>
     public RigOccupancy RegisterGuideDarks(Func<GuideDarksService?> darks) =>
         Register("the guide dark build", RigHolding.GuideCamera,
-            () => darks()?.IsRunning == true, busyReason: RigBusyReasons.Calibration, token: "guide_darks");
+            () => darks()?.IsRunning == true, busyReason: RigBusyReasons.Calibration, token: GuideDarksToken);
 
     /// <summary>#2173 — the plate-solve check of an unverified mount position: one or two frames on the main camera, or on the
     /// Guide Camera when there is no main camera. It sends the mount no motion and does not hold it: a person's Home, the

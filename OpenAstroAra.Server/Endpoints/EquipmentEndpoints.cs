@@ -498,10 +498,11 @@ public static partial class EquipmentEndpoints {
                 IProfileStore profiles,
                 AutofocusRunTracker tracker,
                 IBahtinovFocusService bahtinov,
-                FilterOffsetCalibrationService offsets) => RunAutofocus(autofocus, jobs, profiles, tracker, bahtinov, offsets))
+                FilterOffsetCalibrationService offsets,
+                GuideDarksService darks) => RunAutofocus(autofocus, jobs, profiles, tracker, bahtinov, offsets, darks))
             .Produces<BatchJobDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status409Conflict)
-            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `offset-calibration-active` while a focus offset calibration runs, or `bahtinov-focus-active` while the Bahtinov readout runs.")
+            .WithDescription("A 409 problem carries a stable `reason` (ADR 0022): `offset-calibration-active` while a focus offset calibration runs, `bahtinov-focus-active` while the Bahtinov readout runs, or `another-routine-running` (with `routine` `guide_darks`) while guide darks are built through an off-axis guider.")
             .WithName("RunAutofocus");
 
         // ─── FilterWheel ───
@@ -705,7 +706,7 @@ public static partial class EquipmentEndpoints {
             .Produces(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict)
-            .WithDescription("While a focus offset calibration runs, the 409 problem carries the `reason` `offset-calibration-active` (ADR 0022).")
+            .WithDescription("While a focus offset calibration runs, the 409 problem carries the `reason` `offset-calibration-active`, while guide darks are built `another-routine-running` (ADR 0022).")
             .WithName("StartGuideFocus");
         guider.MapPost("/focus/stop", async (IGuideFocusService focus) => {
             await focus.StopAsync();
@@ -824,6 +825,7 @@ public static partial class EquipmentEndpoints {
             .WithName("UndoGuidingTune").WithSummary("Put back the guider settings the Guiding step's last auto-apply replaced, and send them to the guider.");
         // Guide darks: what exists and whether a build is needed, a build (with the cover closed by Ara or the cap
         // the person puts on: continue), stop, and the match question every guide binning/exposure switch asks.
+        // #2321 — every dark library build is this one; darklibrary/build below starts it for an older app.
         guider.MapGet("/guide-darks", async (GuideDarksService darks, CancellationToken ct) => Results.Ok(await darks.GetAsync(ct)))
             .Produces<GuideDarksDto>(StatusCodes.Status200OK)
             .WithName("GetGuideDarks")
@@ -833,15 +835,18 @@ public static partial class EquipmentEndpoints {
             .Produces<GuideDarksMatchDto>(StatusCodes.Status200OK)
             .WithName("MatchGuideDarks")
             .WithSummary("Are there guide darks for this binning and exposure on the guide camera, gain and cooler setpoint now?");
-        guider.MapPost("/guide-darks/build", (GuideDarksService darks) => GuiderLiveResultAsync(() => Task.FromResult(darks.Start())))
-            .Produces<GuideDarksDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status409Conflict)
+        guider.MapPost("/guide-darks/build", ([FromBody] GuideDarksBuildRequestDto? request,
+                GuideDarksService darks, CancellationToken ct) => GuiderLiveResultAsync(() => darks.StartAsync(request, ct)))
+            .Accepts<GuideDarksBuildRequestDto>(isOptional: true, "application/json")
+            .Produces<GuideDarksDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status400BadRequest).ProducesProblem(StatusCodes.Status409Conflict)
+            .WithDescription("Without a body, or for each part left out, the build covers what Ara guides with. A 409 problem carries the `reason` `another-routine-running` (ADR 0022) while a routine uses the guide camera.")
             .WithName("BuildGuideDarks").WithSummary("Build guide darks: Ara closes a cover it can close, else waits for the cap (continue).");
         guider.MapPost("/guide-darks/continue", (GuideDarksService darks) => GuiderLiveResultAsync(() => Task.FromResult(darks.Continue())))
             .Produces<GuideDarksDto>(StatusCodes.Status200OK).ProducesProblem(StatusCodes.Status409Conflict)
             .WithName("ContinueGuideDarks").WithSummary("The cap is on the guide scope: the guide dark build goes on.");
         guider.MapPost("/guide-darks/stop", (GuideDarksService darks) => GuiderLiveActionAsync(darks.StopAsync))
             .Produces(StatusCodes.Status204NoContent)
-            .WithName("StopGuideDarks").WithSummary("Stop the guide dark build; a cover Ara closed is opened again.");
+            .WithName("StopGuideDarks").WithSummary("Stop the guide dark build: the guider has the darks it had before, and a cover Ara closed is opened again.");
         guider.MapPost("/live/deselect", (IGuiderLiveService live, CancellationToken ct) => GuiderLiveActionAsync(() => live.DeselectStarAsync(ct)))
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .WithName("GuiderLiveDeselectStar").WithSummary("Drop the guider's selected star.");
@@ -849,8 +854,9 @@ public static partial class EquipmentEndpoints {
         // §63.6 dark library: build (202, long-running ~minutes; WS reports guider.dark_library.started, then
         // §63.8 guider.dark_library.progress ticks during the build, then complete/failed) and a status read for
         // the wizard's "Build dark library" affordance.
+        // #2321 — it is the guide darks' build, so its darks are on their record too.
         guider.MapPost("/darklibrary/build", async ([FromBody] BuildDarkLibraryRequestDto request,
-                [FromHeader(Name = "Idempotency-Key")] string? key, IGuiderService svc, CancellationToken ct) =>
+                [FromHeader(Name = "Idempotency-Key")] string? key, IGuideDarkLibraryBuilder svc, CancellationToken ct) =>
             await BuildDarkLibraryAsync(request, key, svc, ct));
         // Always 200 with a {connected, status} envelope so a client polling to drive the build affordance can
         // tell "guider not connected" (connected:false) apart from a missing route (404).
@@ -922,8 +928,8 @@ public static partial class EquipmentEndpoints {
         // the enable toggles). Query flags default to the daemon's "delete everything"; ?darks=false keeps the
         // dark library, ?defectmap=false keeps the defect map. Both false → 400; disconnected → 409; daemon
         // rejected → 422.
-        guider.MapDelete("/darklibrary", async (bool? darks, bool? defectmap, IGuiderService svc, CancellationToken ct) =>
-            await DeleteCalibrationFilesAsync(darks ?? true, defectmap ?? true, svc, ct));
+        guider.MapDelete("/darklibrary", async (bool? darks, bool? defectmap, IGuiderService svc, GuideDarksService guideDarks, CancellationToken ct) =>
+            await DeleteCalibrationFilesAsync(darks ?? true, defectmap ?? true, svc, ct, guideDarks));
         guider.MapPost("/darklibrary/enabled", async ([FromBody] SetCalibrationEnabledRequestDto request, IGuiderService svc, CancellationToken ct) =>
             await SetDarkLibraryEnabledAsync(request, svc, ct));
         guider.MapPost("/defectmap/enabled", async ([FromBody] SetCalibrationEnabledRequestDto request, IGuiderService svc, CancellationToken ct) =>
@@ -1031,7 +1037,7 @@ public static partial class EquipmentEndpoints {
             return Results.Accepted();
         } catch (System.ArgumentException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
-        } catch (System.InvalidOperationException ex) when (ex is not System.ObjectDisposedException) {
+        } catch (System.InvalidOperationException ex) when (ex is not (System.ObjectDisposedException or RefusalException)) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
         } catch (OpenAstroAra.Equipment.Equipment.MyGuider.PHD2.GuiderRpcException ex) {
             // The daemon refused the lease (it is guiding/calibrating, or its camera is not connected).
@@ -1150,19 +1156,24 @@ public static partial class EquipmentEndpoints {
     }
 
     /// <summary>The body of <c>POST /equipment/focuser/autofocus</c>: refused (ADR 0022) as <c>offset-calibration-active</c> while a focus offset
-    /// calibration runs and as <c>bahtinov-focus-active</c> while the Bahtinov readout runs, else the sweep enqueued as a background job (202).</summary>
+    /// calibration runs, as <c>bahtinov-focus-active</c> while the Bahtinov readout runs and as <c>another-routine-running</c>
+    /// while a guide dark build covers the main optics, else the sweep enqueued as a background job (202).</summary>
     internal static IResult RunAutofocus(
             OpenAstroAra.Sequencer.SequenceItem.Autofocus.IAutofocusExecutor autofocus,
             IBatchJobService jobs,
             IProfileStore profiles,
             AutofocusRunTracker tracker,
             IBahtinovFocusService bahtinov,
-            FilterOffsetCalibrationService? offsets = null) {
+            FilterOffsetCalibrationService? offsets = null,
+            GuideDarksService? darks = null) {
         // #1675 — one focus routine at a time.
         ThrowIfCalibratingOffsets(offsets, "running autofocus");
         // #1299 — the Bahtinov readout has the camera, and the mask is probably still on: a sweep through
         // it would fit diffraction spikes. The user finishes (and takes the mask off) first.
         BahtinovFocusEndpoints.ThrowIfMaskOn(bahtinov, "running autofocus");
+        if (darks?.CoversMainOptics == true) {
+            throw GuideDarksService.Refused("Autofocus can't run");
+        }
         // Real progress: the job's total is the sweep's probe count (from the
         // profile's §37.11 settings), and the sweep reports structured
         // Progress/MaxProgress per probe — a polling client sees 3/9, not 0→1.
@@ -1312,9 +1323,9 @@ public static partial class EquipmentEndpoints {
     // a disconnected guider throws plain InvalidOperationException → 409 (typed). The typed catch must come
     // first — the busy exception DERIVES from InvalidOperationException.
     public static async Task<IResult> BuildDarkLibraryAsync(
-            BuildDarkLibraryRequestDto request, string? idempotencyKey, IGuiderService svc, CancellationToken ct) {
+            BuildDarkLibraryRequestDto request, string? idempotencyKey, IGuideDarkLibraryBuilder svc, CancellationToken ct) {
         try {
-            return Results.Accepted(value: await svc.BuildDarkLibraryAsync(request, idempotencyKey, ct));
+            return Results.Accepted(value: await svc.BuildLibraryAsync(request, idempotencyKey, ct));
         } catch (System.ArgumentException ex) {
             // Covers ArgumentOutOfRangeException (frame count / exposure bounds) and the min > max ArgumentException.
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
@@ -1322,7 +1333,9 @@ public static partial class EquipmentEndpoints {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, type: BuildInProgressProblemType);
         } catch (GuiderOutOfStepException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, type: GuiderOutOfStepProblemType);
-        } catch (System.InvalidOperationException ex) {
+        } catch (GuiderBusyException ex) {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
+        } catch (System.InvalidOperationException ex) when (ex is not RefusalException) {
             // Guider not connected — can't accept a build it can't run.
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, type: GuiderNotConnectedProblemType);
         }
@@ -1661,9 +1674,14 @@ public static partial class EquipmentEndpoints {
     // §63.17 calibration-files delete (extracted for the error-mapping tests). 200 with the updated status;
     // both flags false → 400; disconnected → 409 (typed); daemon rejected → 422.
     public static async Task<IResult> DeleteCalibrationFilesAsync(
-            bool darks, bool defectmap, IGuiderService svc, CancellationToken ct) {
+            bool darks, bool defectmap, IGuiderService svc, CancellationToken ct, GuideDarksService? guideDarks = null) {
+        guideDarks?.ThrowIfBuilding("The calibration files can't be deleted");
         try {
-            return Results.Ok(await svc.DeleteCalibrationFilesAsync(darks, defectmap, ct));
+            var status = await svc.DeleteCalibrationFilesAsync(darks, defectmap, ct);
+            if (darks && guideDarks is not null) {
+                await guideDarks.ForgetAsync();
+            }
+            return Results.Ok(status);
         } catch (System.ArgumentException ex) {
             return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
         } catch (System.InvalidOperationException ex) {

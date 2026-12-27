@@ -41,8 +41,8 @@ public static class RigBusyReasons {
 /// mount that only tracks, because nothing would stop it before it meets the pier while the daemon is away. Every reading
 /// is one the daemon already keeps in memory, so a device that stopped answering cannot hold the answer up.
 /// </summary>
-/// <param name="calibrationBuild">Whether the guider builds a dark library or a defect map, whoever asked for it: a build
-/// from the calibration screens is in no routine, and the guider reads "Stopped" meanwhile.</param>
+/// <param name="calibrationBuild">Whether the guider builds a dark library or a defect map: a defect map build is in no
+/// routine, and the guider reads "Stopped" meanwhile.</param>
 public sealed class RigBusy(RigOccupancy occupancy, ICameraService camera, IGuideCameraPort guider, Func<bool> calibrationBuild,
         ITelescopeService telescope, IServerUpdateService update, IStorageDeviceService storage) {
 

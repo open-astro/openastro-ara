@@ -11,6 +11,7 @@
 #endregion "copyright"
 
 using NUnit.Framework;
+using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
@@ -27,9 +28,10 @@ namespace OpenAstroAra.Test {
     public class GuideDarksServiceTest {
 
         private static readonly int[] PendingTwo = { 2 };
-        private static readonly string[] PutTwo = { "put 2" };
+        private static readonly string[] PutTwo = { "copy bin2 to file" };
         private static readonly string[] BuildBothEndOnOne = {
-                    "light check", "bin 2", "build 2 500-4000", "keep 2", "bin 1", "build 1 500-4000", "keep 1",
+                    "light check", "bin 2", "build 2 500-4000", "copy file to bin2_new", "bin 1", "build 1 500-4000", "copy file to bin1_new",
+                    "copy bin2_new to bin2", "copy bin1_new to bin1",
                 };
         private static readonly int[] OneAndTwo = { 1, 2 };
         private static readonly int[] OneOnly = { 1 };
@@ -38,72 +40,8 @@ namespace OpenAstroAra.Test {
 
         private static readonly DateTimeOffset Now = new(2026, 12, 18, 4, 0, 0, TimeSpan.Zero);
 
-        // 3.76 µm at 2000 mm: 0.39″/px, so Ara may bin 2×2.
-        private static Phd2SettingsDto ProfileSettings(int focal = 2000, int gain = 50) =>
-            new("localhost", 4400, "", false, 0, 0, 0, 0, 0,
-                GuideFocalLength: focal, GuidePixelSize: 3.76, GuiderCamera: "Alpaca Camera", GuiderCameraAlpacaUniqueId: "cam-1",
-                GuideCameraGain: gain);
-
-        private sealed class FakeRig : IGuideDarksRig {
-            public readonly List<string> Calls = new();
-            public Phd2SettingsDto? Profile = ProfileSettings();
-            public bool Connected = true;
-            public bool Busy;
-            public double? Setpoint;
-            public int Binning = 1;
-            public int MaxBinning = 2;
-            public string Cover = "ask";
-            public bool CoverMoves = true;
-            public GuideDarksLightSample Sample = new(300, 302, 0);
-            public bool Keep = true;
-            public bool PutBack = true;
-
-            public Phd2SettingsDto? Settings() => Profile;
-            public bool GuiderConnected() => Connected;
-            public bool GuiderBusy() => Busy;
-            public Task<double?> CoolerSetpointAsync(CancellationToken ct) => Task.FromResult(Setpoint);
-            public Task<int> BinningAsync(CancellationToken ct) => Task.FromResult(Binning);
-
-            public Task<int> SetBinningAsync(int binning, CancellationToken ct) {
-                Add($"bin {binning}");
-                Binning = Math.Min(binning, MaxBinning);
-                return Task.FromResult(Binning);
-            }
-
-            public string CoverKind() => Cover;
-
-            public Task<bool> SetCoverAsync(bool open, CancellationToken ct) {
-                Add(open ? "open cover" : "close cover");
-                return Task.FromResult(CoverMoves);
-            }
-
-            public Task<GuideDarksLightSample> LightSampleAsync(int shortMs, int longMs, CancellationToken ct) {
-                Add("light check");
-                return Task.FromResult(Sample);
-            }
-
-            public Task<string?> BuildAsync(int minMs, int maxMs, int frames, CancellationToken ct) {
-                Add($"build {Binning} {minMs}-{maxMs}");
-                return Task.FromResult<string?>("/darks/PHD2_dark_lib_1.fit");
-            }
-
-            public Task<bool> KeepCopyAsync(string libraryPath, int binning) {
-                Add($"keep {binning}");
-                return Task.FromResult(Keep);
-            }
-
-            public Task<bool> PutCopyInPlaceAsync(string libraryPath, int binning) {
-                Add($"put {binning}");
-                return Task.FromResult(PutBack);
-            }
-
-            private void Add(string call) {
-                lock (Calls) { Calls.Add(call); }
-            }
-        }
-
-        private static (GuideDarksService Svc, FakeRig Rig, InMemoryProfileStore Store) Make() {
-            var rig = new FakeRig();
+        private static (GuideDarksService Svc, FakeGuideDarksRig Rig, InMemoryProfileStore Store) Make() {
+            var rig = new FakeGuideDarksRig();
             var store = new InMemoryProfileStore();
             return (new GuideDarksService(rig, store, () => Now), rig, store);
         }
@@ -158,7 +96,7 @@ namespace OpenAstroAra.Test {
         public async Task A_switch_whose_darks_cannot_be_put_back_is_refused() {
             var (svc, rig, store) = Make();
             using (svc) {
-                rig.PutBack = false;
+                rig.CopiesWork = false;
                 store.PutCalibrationState(store.GetCalibrationState() with { GuideDarks = Built() });
                 var answer = await svc.BeforeSwitchAsync(2, 2000, CancellationToken.None).ConfigureAwait(false);
                 Assert.That(answer.Allowed, Is.False);
@@ -189,7 +127,7 @@ namespace OpenAstroAra.Test {
         public async Task A_build_covers_both_binnings_and_ends_on_the_one_in_use() {
             var (svc, rig, store) = Make();
             using (svc) {
-                svc.Start();
+                await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
                 svc.Continue();
                 await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
 
@@ -208,7 +146,7 @@ namespace OpenAstroAra.Test {
             var (svc, rig, store) = Make();
             using (svc) {
                 rig.MaxBinning = 1;
-                svc.Start();
+                await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
                 svc.Continue();
                 await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
 
@@ -226,7 +164,7 @@ namespace OpenAstroAra.Test {
             var (svc, rig, store) = Make();
             using (svc) {
                 rig.Sample = new GuideDarksLightSample(300, 302, 12);
-                svc.Start();
+                await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
                 svc.Continue();
                 await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
 
@@ -243,7 +181,7 @@ namespace OpenAstroAra.Test {
             var (svc, rig, _) = Make();
             using (svc) {
                 rig.Sample = new GuideDarksLightSample(300, 2400, 0);
-                svc.Start();
+                await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
                 svc.Continue();
                 await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
 
@@ -259,7 +197,7 @@ namespace OpenAstroAra.Test {
             var (svc, rig, _) = Make();
             using (svc) {
                 rig.Cover = "device";
-                var started = svc.Start();
+                var started = await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
                 Assert.That(started.State, Is.Not.EqualTo(GuideDarksService.WaitingCap), "no cap to ask for");
                 await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
 
@@ -275,7 +213,7 @@ namespace OpenAstroAra.Test {
             using (svc) {
                 rig.Cover = "device";
                 rig.Sample = new GuideDarksLightSample(300, 2400, 0);
-                svc.Start();
+                await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
                 await svc.RunTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
                 Assert.That(rig.Calls, Is.EqualTo(CoverClosedCheckedOpened));
             }
@@ -285,7 +223,7 @@ namespace OpenAstroAra.Test {
         public async Task Without_a_cover_device_the_build_waits_for_the_cap() {
             var (svc, rig, _) = Make();
             using (svc) {
-                var dto = svc.Start();
+                var dto = await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
                 Assert.That(dto.State, Is.EqualTo(GuideDarksService.WaitingCap));
                 Assert.That(dto.Cover, Is.EqualTo("ask"));
                 await Task.Delay(50).ConfigureAwait(false);
@@ -296,18 +234,18 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
-        public void A_build_is_refused_while_guiding() {
+        public async Task A_build_is_refused_while_guiding() {
             var (svc, rig, _) = Make();
             using (svc) {
                 rig.Busy = true;
-                Assert.Throws<InvalidOperationException>(() => svc.Start());
+                await Assert.ThatAsync(() => svc.StartAsync(null, CancellationToken.None), Throws.InstanceOf<GuiderBusyException>()).ConfigureAwait(false);
             }
         }
 
         [Test]
         public void Two_by_two_is_planned_only_below_half_an_arcsecond_per_pixel() {
-            Assert.That(GuideDarksRules.Binnings(ProfileSettings(focal: 2000), null), Is.EqualTo(OneAndTwo));
-            Assert.That(GuideDarksRules.Binnings(ProfileSettings(focal: 400), null), Is.EqualTo(OneOnly));
+            Assert.That(GuideDarksRules.Binnings(FakeGuideDarksRig.ProfileSettings(focal: 2000), null), Is.EqualTo(OneAndTwo));
+            Assert.That(GuideDarksRules.Binnings(FakeGuideDarksRig.ProfileSettings(focal: 400), null), Is.EqualTo(OneOnly));
         }
 
         [Test]

@@ -35,6 +35,8 @@ public interface IGuideCameraPort {
     /// <summary>Whether the guider reports a lease; null when it does not say.</summary>
     Task<bool?> LeaseActiveAsync(CancellationToken ct);
     Task SetLeaseAsync(bool active, int? timeoutS, CancellationToken ct);
+    /// <summary>#2321 — a dark library build has the camera. The guider says "Stopped" all the while, so this must.</summary>
+    bool DarkBuildRunning => false;
 }
 
 /// <summary>
@@ -107,6 +109,7 @@ public sealed partial class GuideCameraCustody {
         if (use == CameraUse.Guiding) {
             throw new ArgumentOutOfRangeException(nameof(use), use, "guiding takes the camera through TakeForGuidingAsync");
         }
+        ThrowIfDarkBuild(use, port);
         var state = port.AppState;
         if (IsBusy(state)) {
             throw new InvalidOperationException($"the guider is {state!.ToLowerInvariant()} — stop guiding before {Purpose(use)}");
@@ -142,6 +145,7 @@ public sealed partial class GuideCameraCustody {
         if (use is CameraUse.Guiding or CameraUse.LiveView) {
             throw new ArgumentOutOfRangeException(nameof(use), use, "only a leased setup activity takes the camera only when it is free");
         }
+        ThrowIfDarkBuild(use, port);
         var claim = new Claim(this, use, port, stop);
         lock (_gate) {
             var state = port.AppState;
@@ -220,6 +224,14 @@ public sealed partial class GuideCameraCustody {
         // releases it itself, once, after it has looked at what the guider reports.
         if (by != CameraUse.Guiding && holder.Use != CameraUse.LiveView) {
             await holder.ReleaseLeaseAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>A dark build is not interrupted by a setup activity: that is refused (ADR 0022). The build's own light check
+    /// is let through.</summary>
+    private static void ThrowIfDarkBuild(CameraUse use, IGuideCameraPort port) {
+        if (use != CameraUse.GuideDarks && port.DarkBuildRunning) {
+            throw GuideDarksService.Refused($"The guide camera can't be used for {Purpose(use)}");
         }
     }
 
