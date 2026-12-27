@@ -312,11 +312,12 @@ namespace OpenAstroAra.Test.Contract {
         [CancelAfter(240_000)]
         public async Task The_guide_exposure_can_be_changed_while_it_guides() {
             await GuideAsync();
+            Assert.That(gear!.Exposures(FakeGuidedGear.GuideCamera)[^1].Seconds, Is.EqualTo(0.5).Within(0.01));
             var profile = ara!.Services.GetRequiredService<IProfileStore>();
             try {
                 profile.PutPhd2Settings(profile.GetPhd2Settings() with { GuideExposureMs = 1000 });
                 await PostAsync($"{GuiderApi}/profile/push?scope=tuning");
-                await UntilAsync(() => Task.FromResult(gear!.Exposures(FakeGuidedGear.GuideCamera)[^1].Seconds is > 0.99 and < 1.01), 20, "guide exposures of 1 s");
+                await UntilAsync(() => Task.FromResult(gear.Exposures(FakeGuidedGear.GuideCamera)[^1].Seconds is > 0.99 and < 1.01), 20, "guide exposures of 1 s");
                 await Task.Delay(TimeSpan.FromSeconds(5));
                 Assert.That(await GuidingAsync(), Is.EqualTo("guiding"), "guiding goes on through the change");
             } finally {
