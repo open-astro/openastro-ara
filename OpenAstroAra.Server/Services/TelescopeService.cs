@@ -931,8 +931,8 @@ public sealed partial class TelescopeService : ITelescopeService, IRetainedDevic
         public long Order { get; set; }
     }
 
-    /// <summary>#2067 — an AbortSlew that a stop still owes the mount: the second one behind a move that the stop overtook, or the
-    /// flip watchdog's. <see cref="CheckLeases"/> sends it, again and again until the mount takes an AbortSlew, or a move at least
+    /// <summary>#2067 — an AbortSlew that a stop still owes the mount: the second one behind a move that the stop overtook, the
+    /// flip watchdog's, or one the mount did not take (<see cref="OweLostStop"/>). <see cref="CheckLeases"/> sends it, again and again until the mount takes an AbortSlew, or a move at least
     /// as new as the stop (<paramref name="epoch"/>, its count).</summary>
     private sealed class OwedAbort(long epoch, string reason, string? what) {
         public long Epoch => epoch;
