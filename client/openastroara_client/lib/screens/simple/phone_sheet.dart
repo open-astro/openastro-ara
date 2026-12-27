@@ -534,7 +534,7 @@ class PhoneRow extends StatelessWidget {
     this.dim = false,
     this.picked,
     this.onTap,
-  });
+  }) : assert(picked != true || onTap == null, 'the list takes the tap');
 
   final String label;
   final String? sub;
