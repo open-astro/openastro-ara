@@ -586,8 +586,8 @@ void main() {
     expect(find.byType(DropdownButton<String>), findsOneWidget);
   });
 
-  for (final simple in [true, false]) {
-    testWidgets('the sizes in a report have a decimal comma in Brazilian Portuguese, ${simple ? 'Simple' : 'Standard'} (#1751)',
+  for (final (simple, look) in const [(true, 'Simple'), (false, 'Standard')]) {
+    testWidgets('the sizes in a report have a decimal comma in Brazilian Portuguese, $look (#1751)',
         (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1;
