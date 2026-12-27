@@ -57,12 +57,14 @@ public sealed partial class SequencerService {
     }
 
     /// <summary>Refuses a Resume of a run that waits behind a dome that is not open. True = the run may leave the weather's
-    /// park; false = the usual Resume: the weather did not pause this run, or conditions still read unsafe.</summary>
-    private bool AskTheDome(RunState run) {
+    /// park; false = the usual Resume: the weather did not pause this run, or conditions still read unsafe.
+    /// <paramref name="settle"/>: see <see cref="SafetyReactionService.ThePersonResumes"/>.</summary>
+    private bool AskTheDome(RunState run, out Action<bool>? settle) {
+        settle = null;
         if (!run.PausedBehindDome || !IsAbortableRun(run.State) || _safetyReactionResolver?.Invoke() is not { } safety) {
             return false;
         }
-        var (line, isUnsafe) = safety.ThePersonResumes();
+        var (line, isUnsafe) = safety.ThePersonResumes(out settle);
         return line is null ? !isUnsafe : throw new RefusalException(RefusalCatalog.DomeNotOpen, line, new Dictionary<string, object?> {
             ["dome"] = line switch {
                 SafetyReactionService.DomeClosedLine => "closed",

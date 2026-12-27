@@ -414,8 +414,19 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
 
     public async Task<OperationAcceptedDto> ResumeAsync(Guid id, SequenceResumeRequestDto? request, string? idempotencyKey, CancellationToken ct) {
         _unattendedShutdown?.NotifyUserActivity("sequencer.resume");
+        if (!_runs.TryGetValue(id, out var asked)) {
+            return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
+        }
+        var leavesTheWeatherPark = AskTheDome(asked, out var settleTheClosing); // #1901 — refuses before anything changes
+        try {
+            return await ResumeRunAsync(id, leavesTheWeatherPark, request, idempotencyKey).ConfigureAwait(false);
+        } finally {
+            settleTheClosing?.Invoke(asked.State == SequenceRunState.Running || asked.ResumeRefinementInFlight);
+        }
+    }
+
+    private async Task<OperationAcceptedDto> ResumeRunAsync(Guid id, bool leavesTheWeatherPark, SequenceResumeRequestDto? request, string? idempotencyKey) {
         if (_runs.TryGetValue(id, out var run)) {
-            var leavesTheWeatherPark = AskTheDome(run); // #1901 — refuses before anything changes
             Interlocked.Exchange(ref _lastUserResumeTicks, DateTimeOffset.UtcNow.UtcTicks);
             // The user settles whatever pause stood: daemon custody (and adoptability) ends here.
             run.DaemonPaused = false;

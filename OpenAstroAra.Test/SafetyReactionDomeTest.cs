@@ -663,7 +663,7 @@ namespace OpenAstroAra.Test {
             Assert.That(told.Message, Does.Contain("Ara does not know the weather").And.Contain("Press Resume").And.Not.Contain("isconnected"));
             Assert.That(told.Message.Contains("The dome is open.", StringComparison.Ordinal), Is.EqualTo(withDome));
             Assert.That(rig.Safety.IsHoldingRig, Is.False);
-            Assert.That(rig.Safety.ThePersonResumes(), Is.EqualTo(((string?)null, false)));
+            Assert.That(rig.Safety.ThePersonResumes(out _), Is.EqualTo(((string?)null, false)));
         }
 
         [Test]
@@ -805,13 +805,13 @@ namespace OpenAstroAra.Test {
                 return Fault("not told: " + expected);
             }
             if (dome == "closed") {
-                if (rig.Safety.ThePersonResumes().Line != SafetyReactionService.DomeClosedLine) {
+                if (rig.Safety.ThePersonResumes(out _).Line != SafetyReactionService.DomeClosedLine) {
                     return Fault("Resume does not ask for the dome");
                 }
                 rig.Shutter = ShutterState.ShutterOpen;
             }
-            if (rig.Safety.ThePersonResumes() != (null, false)) {
-                return Fault("Resume does not work: " + rig.Safety.ThePersonResumes());
+            if (rig.Safety.ThePersonResumes(out _) != (null, false)) {
+                return Fault("Resume does not work: " + rig.Safety.ThePersonResumes(out _));
             }
             if (!await SoonAsync(() => !rig.Safety.IsHoldingRig)) {
                 return Fault("the hold never ends");

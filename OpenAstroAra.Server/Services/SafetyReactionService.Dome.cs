@@ -45,6 +45,7 @@ public sealed partial class SafetyReactionService {
     private CancellationTokenSource? _closingWaits; // the closing in hand still waits for the park: it can be ended
     private bool _shutterCloses;                    // Ara's own command is under way: it is not ended by a turn to safe
     private Task _closing = Task.CompletedTask;     // the last closing; the next one starts after it
+    private Action? _closeAgain;                    // starts that closing once more
 
     /// <summary>How long the closing waits for a mount that reads parked, and for a dome that answers.</summary>
     internal TimeSpan ParkedLimit { get; set; } = TimeSpan.FromMinutes(5);
@@ -111,6 +112,7 @@ public sealed partial class SafetyReactionService {
             // The bad weather cancelled it, so it waits for no closing itself.
             var before = Task.WhenAll(_closing, _resumeWorker ?? Task.CompletedTask);
             _closingWaits = wait;
+            _closeAgain = () => BeginClosingTheDome(park, why, emergencyStops);
             _closing = Task.Run(() => CloseTheDomeAsync(before, wait, park, why, emergencyStops), CancellationToken.None);
         }
     }
@@ -328,24 +330,39 @@ public sealed partial class SafetyReactionService {
     /// waits for the park ends: the plan may move the mount from here on. <c>Unsafe</c>: conditions read unsafe now, so the
     /// mount is not brought out of its park. A source that is lost, or misses a poll, leaves them unsafe; one the person
     /// disconnected does not (<see cref="TheirWordCountsLocked"/>).</summary>
-    internal (string? Line, bool Unsafe) ThePersonResumes() {
+    /// <param name="settle">Not null = a closing ended here. The caller says with it whether the plan goes on: when it stays
+    /// on hold (a failed flip in the rain), the closing starts again.</param>
+    internal (string? Line, bool Unsafe) ThePersonResumes(out Action<bool>? settle) {
+        settle = null;
         var line = DomeInTheWay();
-        bool ended, unsafeNow;
+        bool unsafeNow;
         lock (_lock) {
             unsafeNow = _lastSafe == false || (_unsafeReactionLatched && _lastSafe is null);
             line ??= _shutterCloses ? DomeNotFullyOpenLine : null;
             if (line is not null) {
                 return (unsafeNow ? StillUnsafeLine : line, unsafeNow); // nobody opens a dome in the rain because Ara said so
             }
-            ended = _closingWaits is not null;
+            if (_closingWaits is not null) {
+                var again = _closeAgain;
+                settle = goesOn => SettleTheEndedClosing(goesOn, again);
+            }
             EndTheWaitingClosingLocked();
         }
-        if (ended) {
+        return (null, unsafeNow);
+    }
+
+    private void SettleTheEndedClosing(bool goesOn, Action? again) {
+        if (goesOn) {
             _ = NotifyQuietlyAsync(NotificationSeverity.Warning, DomeStillOpenTitle,
                 "You resumed the plan before the dome closed, so Ara does not close it. Close it yourself if you stop the plan.",
                 NotificationConditions.Unsafe);
+            return;
         }
-        return (null, unsafeNow);
+        lock (_lock) {
+            if (_lastSafe != true && _closingWaits is null) {
+                again?.Invoke();
+            }
+        }
     }
 
     /// <summary>The person's Resume brought the mount out of its park: "open the dome" is over.</summary>

@@ -19,9 +19,11 @@ using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.PlateSolving;
 using OpenAstroAra.PlateSolving.Interfaces;
 using OpenAstroAra.Sequencer.Container;
+using OpenAstroAra.Sequencer.Interfaces;
 using OpenAstroAra.Sequencer.SequenceItem;
 using OpenAstroAra.Sequencer.SequenceItem.Utility;
 using OpenAstroAra.Sequencer.Serialization;
+using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Contracts.Refusals;
 using OpenAstroAra.Server.Services;
@@ -49,9 +51,13 @@ namespace OpenAstroAra.Test {
         /// <summary>A step no pause can stop: the pause lands when it ends.</summary>
         private sealed class FrameInHand : SequenceItem {
             internal static TaskCompletionSource Ends = new();
+            internal static FrameInHand? Running;
             public FrameInHand() { }
             private FrameInHand(FrameInHand cloneMe) : base(cloneMe) { }
-            public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) => Ends.Task;
+            public override Task Execute(IProgress<ApplicationStatus> progress, CancellationToken token) {
+                Running = this;
+                return Ends.Task;
+            }
             public override object Clone() => new FrameInHand(this);
         }
 
@@ -427,6 +433,32 @@ namespace OpenAstroAra.Test {
             Assert.That(gear.Shutter.Commands, Is.Empty);
             Assert.That(rig.Notices.Single(n => n.Title == SafetyReactionService.DomeStillOpenTitle).Message, Does.Contain("You resumed the plan"));
             Assert.That(gear.Driver.Moves, Is.EqualTo((0, 0)));
+        }
+
+        // The rain's park made the flip fail, so the plan stays on hold after the tap: the dome closes all the same.
+        [Test]
+        public async Task A_Resume_in_the_rain_that_leaves_the_plan_on_hold_does_not_leave_the_dome_open() {
+            await StartAsync(withFrame: true);
+            gear.Mount.Fake.AtParkScript = () => false;
+            await rig.WeatherAsync(safe: false);
+            var flip = new Mock<IMeridianFlipTrigger>();
+            flip.Setup(f => f.FlipOwed).Returns(true);
+            flip.Setup(f => f.Forecast(It.IsAny<DateTimeOffset>())).Returns(new MeridianFlipForecast(MeridianFlipStates.NoneTonight, null));
+            var target = (DeepSkyObjectContainer)FrameInHand.Running!.Parent!;
+            target.Target.InputCoordinates = new InputCoordinates(new Coordinates(Angle.ByDegree(10.7), Angle.ByDegree(41.3), Epoch.J2000));
+            flip.Setup(f => f.Parent).Returns(target);
+            target.Triggers.Add(flip.Object);
+            ItemUtility.GetPauseGate(target)!.RequestPause(PauseKind.AwaitingUser);
+            FrameInHand.Ends.SetResult();
+            await UntilAsync(s => s?.State == SequenceRunState.PausedAwaitingUser, "the hold after the failed flip");
+
+            await ResumeAsync();
+            Assert.That(await StateAsync(), Is.EqualTo(SequenceRunState.PausedAwaitingUser), "it stays on hold");
+            gear.Mount.Fake.AtParkScript = () => gear.Driver.Parked;
+            await rig.ToldAsync(SafetyReactionService.DomeClosedTitle);
+
+            Assert.That(gear.Shutter.Commands, Is.EqualTo(ClosedOnTheParkedMount));
+            Assert.That(rig.Titles, Has.None.EqualTo(SafetyReactionService.DomeStillOpenTitle));
         }
 
         // Safe again, and an automatic resume still counts down: the tap goes first, and brings the mount back.

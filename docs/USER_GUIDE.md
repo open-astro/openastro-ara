@@ -617,9 +617,10 @@ Ara assumes you're asleep while it works:
   sequence re-centers its target. A run that is paused *awaiting you* (e.g. after a failed flip)
   is never auto-resumed.
 - **The dome in bad weather**: with "Pause + park + close dome", Ara closes the dome only when the
-  mount reports that it is parked. If the mount does not park, or the shutter does not close at the
-  second try, the dome stays as it is and a critical alert tells you to go to the rig. Ara never
-  opens the dome. When it is safe again Ara tells you: open the dome, then press **Resume**. Ara then
+  mount reports that it is parked. If the mount does not park, or the shutter does not close, the
+  dome stays as it is and a critical alert tells you to go to the rig. A close that fails within a
+  minute is tried once more first. Ara never opens the dome. When it is safe again Ara tells you:
+  open the dome, then press **Resume**. Ara then
   unparks the mount, turns tracking on, centers the target again and goes on. Resume is refused
   while the dome does not read fully open. If the dome does read fully open, auto-resume goes on by
   itself. After an Emergency Stop, and while the rig shuts down, Ara does not close the dome.
