@@ -8801,7 +8801,7 @@ When any of Layers 1-3 trigger a failure, the mount goes to a known-safe state i
 - Guider stopped (PHD2 corrections on a mis-aimed scope can drift further)
 - Sequence marked paused; in-flight target's frames preserved
 - Urgent notification fires — bundled looping alarm audio plays on any connected WILMA device, per §35.5
-- Exception (#2067): when somebody stops the mount during the flip's slew or its re-center (Stop Mount, Emergency Stop, a park), Ara sends the mount nothing more, with flip safety on or off: no park, no tracking change, no guiding. The run pauses with the urgent notification. The watchdog's own stop (Layer 2) is not such a stop: the safe rest follows it
+- Exception (#2067): when the mount is stopped at any moment of the flip, from its notice and the wait for the meridian to the last settle (Stop Mount, Emergency Stop, the park of a reaction), the flip ends and Ara sends the mount nothing more, with flip safety on or off: no slew, no park, no tracking change, no autofocus, no guiding (a start of guiding that is under way is stopped). The run pauses with the urgent notification. After a person's stop no §58.12 countdown starts, because its end parks the mount; after a stop that Ara's own reaction sent, it does. The watchdog's own stop (Layer 2) is not such a stop: the safe rest follows it
 
 **Clearance limit (#1589)**
 
