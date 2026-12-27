@@ -1147,6 +1147,33 @@ namespace OpenAstroAra.Test {
             mount.AssertEndedStopped(tracking: false);
         }
 
+        // A driver that reads its mount once a second (AlpacaBridge's iOptron) may show only one new position in the 2 s between
+        // two stops. A fourth stop would start the count again, and so on until the window ends, with the motor running.
+        [TestCase(0.9)]
+        [TestCase(1.0)]
+        [TestCase(1.2)]
+        [TestCase(1.5)]
+        public async Task A_mount_that_turns_on_is_given_up_after_three_stops_also_when_its_driver_reads_it_slowly(double polls) {
+            var mount = PolledGemAt(-4.0);
+            mount.DriverCache = TimeSpan.FromSeconds(polls);
+            mount.StampsReadings = true;
+            mount.SlewingFalseAfter = TimeSpan.Zero;
+            mount.MoveAxisStopIgnored = int.MaxValue;
+            var ws = new WsRecorder();
+            var (svc, _) = NewTurnStopService(mount, ws);
+            using var __ = svc;
+            svc.StopVerifyStillFor = TimeSpan.FromSeconds(1.5);
+
+            await svc.StartAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await WaitForEventAsync(ws, WsEventCatalog.PolarAlignError).ConfigureAwait(false);
+
+            // The exit's own check proves nothing here: it runs in real time, in which this mount's clock and its stamps stand.
+            var turn = RaTurns(mount).Single();
+            var abort = mount.Stops.First(s => s.Kind == StopKind.Abort);
+            Assert.That(RaStops(mount).Count(s => s.Index < abort.Index), Is.EqualTo(PolarAlignService.StopSends), mount.Describe());
+            Assert.That(Math.Abs(turn.TrueDeltaHaDeg), Is.LessThan(10.0 + (3.0 * 9.0)), "given up within 9 s");
+        }
+
         // ── every way that turns the mount ───────────────────────────────────────────────────
 
         /// <summary>A run from here on a mount that ignores stops as <paramref name="ignored"/> says, through

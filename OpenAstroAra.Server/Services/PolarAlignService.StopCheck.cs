@@ -60,7 +60,9 @@ namespace OpenAstroAra.Server.Services {
         /// one helps. One late or failed reading, or an old sample served again, says nothing either way.</para>
         /// <para><b>The end</b>: <paramref name="reachWithin"/> to get the first round to the mount, then
         /// <paramref name="window"/>, whatever the readings say. Sooner only when the mount is seen moving on after
-        /// <see cref="StopSends"/> rounds. A reading asked for inside the window counts, also when it comes in after it.</para>
+        /// <see cref="StopSends"/> rounds, by two new samples in a row; the round after them waits up to
+        /// <see cref="StopResendAfter"/> longer for the second one. A reading asked for inside the window counts, also when it
+        /// comes in after it.</para>
         /// </summary>
         /// <param name="send">Sends one round; true, from the second one on, asks for an AbortSlew whatever the run
         /// knows of its own motions and the driver says of Slewing.</param>
@@ -112,9 +114,18 @@ namespace OpenAstroAra.Server.Services {
                 var blind = failed >= 2 || now - lastNew >= StopUnseenFor;
                 var sendWanted = stop is null && now < deadline && (sends == 0 || moving || (!stood && (blind || !taken.All)));
                 if (sendWanted && now >= nextSend) {
-                    if (moving && sends >= StopSends && movedOn >= 2 && (!atExit || LateCommandNames().Length == 0)) {
-                        return await EndAsync(StopSeen.Moving).ConfigureAwait(false);
+                    if (moving && sends >= StopSends && (!atExit || LateCommandNames().Length == 0)) {
+                        if (movedOn >= 2) {
+                            return await EndAsync(StopSeen.Moving).ConfigureAwait(false);
+                        }
+                        if (movedOn == 1 && now < lastSentAt + (2 * StopResendAfter)) {
+                            // One new sample more tells. A driver may take one a second, and a round now would start the count again.
+                            sendWanted = false;
+                            nextSend = now + StopVerifyPoll;
+                        }
                     }
+                }
+                if (sendWanted && now >= nextSend) {
                     moving = false;
                     stop = send(taken, sends > 0);
                     sendWanted = false;
