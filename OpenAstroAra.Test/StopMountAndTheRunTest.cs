@@ -38,6 +38,13 @@ namespace OpenAstroAra.Test {
 
         private static Task<OperationAcceptedDto> ResumeAsync(FlipNightRig night) => night.Sequencer.ResumeAsync(night.SequenceId, null, null, CancellationToken.None);
 
+        private static Task<OperationAcceptedDto> RecenterAndRefocusAsync(FlipNightRig night, bool refocus = true) =>
+            night.Sequencer.ResumeAsync(night.SequenceId, new SequenceResumeRequestDto(Recenter: true, Refocus: refocus), null, CancellationToken.None);
+
+        private static int Recenters(FlipNightRig night) => night.Timeline.Count(e => e == "resume recentre");
+
+        private static int Focuses(FlipNightRig night) => night.Timeline.Count(e => e == "autofocus");
+
         private static Task UntilAsync(Func<bool> reached, string what) =>
             Poll.UntilAsync(() => Task.FromResult(reached()), TimeSpan.FromSeconds(15), what, TimeSpan.FromMilliseconds(5));
 
@@ -81,7 +88,7 @@ namespace OpenAstroAra.Test {
             (night.Mount.SlewsGoOn, night.During) = (false, null);
             await ResumeAsync(night);
             await night.WaitForStateAsync(SequenceRunState.Completed);
-            Assert.That(night.Timeline.Count(e => e == "resume recentre"), Is.EqualTo(2), "it re-centers again before the next frame");
+            Assert.That(Recenters(night), Is.EqualTo(2), "it re-centers again before the next frame");
         }
 
         [Test]
@@ -107,6 +114,52 @@ namespace OpenAstroAra.Test {
             await night.WaitForStateAsync(SequenceRunState.Completed);
             Assert.That(recenters, Is.EqualTo(2));
             Assert.That(framesAtTheSecond, Is.EqualTo(frames), "no frame before the mount is on the target again");
+        }
+
+        // An autofocus takes minutes and does not need the mount: only the stop can end it.
+        [Test]
+        public async Task Stop_Mount_while_Resume_refocuses_ends_the_refocus_and_the_next_Resume_centers_again([Values(300, 1000)] int abortTakesMs) {
+            await using var night = await FlipNightRig.ConnectAsync(Night(abortTakesMs));
+            await night.StartAsync();
+            await night.WaitForStateAsync(SequenceRunState.Paused);
+            var frames = night.Frames.Count;
+            night.During = step => step == "autofocus" ? Task.Delay(Timeout.Infinite, night.FocusToken) : Task.CompletedTask;
+
+            await RecenterAndRefocusAsync(night);
+            await UntilAsync(() => Focuses(night) == 1, "Resume's autofocus");
+            await night.PressStopMountAsync();
+            await night.WaitForStateAsync(SequenceRunState.Paused);
+            await NothingFollowsTheStopAsync(night, SequenceRunState.Paused);
+            Assert.That(night.Frames, Has.Count.EqualTo(frames));
+            Assert.That(night.Notifications.Where(n => n.Title.Contains("resumed", StringComparison.OrdinalIgnoreCase)), Is.Empty);
+
+            night.During = null;
+            await ResumeAsync(night);
+            await night.WaitForStateAsync(SequenceRunState.Completed);
+            Assert.That(Recenters(night), Is.EqualTo(2), "it re-centers again before the next frame");
+        }
+
+        // An autofocus that is cut short first moves the focuser back. A Resume in those seconds counts as one that comes after them.
+        [Test]
+        public async Task A_Resume_right_after_Stop_Mount_centers_again_while_the_refocus_of_the_first_Resume_still_ends([Values] bool refocusAgain) {
+            await using var night = await FlipNightRig.ConnectAsync(Night(0));
+            await night.StartAsync();
+            await night.WaitForStateAsync(SequenceRunState.Paused);
+            var frames = night.Frames.Count;
+            var framesAtTheSecond = 0;
+            night.During = async step => {
+                if (step == "autofocus" && Focuses(night) == 1) {
+                    await night.PressStopMountAsync();
+                    await RecenterAndRefocusAsync(night, refocusAgain);
+                } else if (step == "resume recentre" && Recenters(night) == 2) {
+                    framesAtTheSecond = night.Frames.Count;
+                }
+            };
+            await RecenterAndRefocusAsync(night);
+            await night.WaitForStateAsync(SequenceRunState.Completed);
+            Assert.That(Recenters(night), Is.EqualTo(2));
+            Assert.That(framesAtTheSecond, Is.EqualTo(frames), "no frame before the mount is on the target again");
+            Assert.That(Focuses(night), Is.EqualTo(refocusAgain ? 2 : 1), "the newest Resume says whether to focus");
         }
 
         // The run reads Running a moment before its gate opens. A stop in that moment must not be lost: the plan goes on otherwise.
@@ -188,6 +241,29 @@ namespace OpenAstroAra.Test {
             await night.StopMountByReactionAsync();
             await night.WaitForStateAsync(SequenceRunState.PausedAwaitingUser);
             await UntilAsync(() => night.Shutdown!.IsCountingDown, "the countdown");
+            Assert.That(night.Frames, Has.Count.EqualTo(frames));
+        }
+
+        // The same in Resume's autofocus. When the reaction paused the run first (the weather does), the pause stays the reaction's.
+        [Test]
+        public async Task A_reaction_that_stops_the_mount_ends_Resumes_refocus([Values] bool pausesTheRun) {
+            await using var night = await FlipNightRig.ConnectAsync(Night(0));
+            await night.StartAsync();
+            await night.WaitForStateAsync(SequenceRunState.Paused);
+            night.During = step => step == "autofocus" ? Task.Delay(Timeout.Infinite, night.FocusToken) : Task.CompletedTask;
+            await RecenterAndRefocusAsync(night);
+            await UntilAsync(() => Focuses(night) == 1, "Resume's autofocus");
+            var frames = night.Frames.Count;
+
+            var paused = pausesTheRun ? await night.Sequencer.PauseActiveRunsAsync(CancellationToken.None) : [];
+            await night.StopMountByReactionAsync();
+
+            await night.WaitForStateAsync(pausesTheRun ? SequenceRunState.Paused : SequenceRunState.PausedAwaitingUser);
+            if (pausesTheRun) {
+                Assert.That(await night.Sequencer.DaemonPausedRunsAsync(paused, CancellationToken.None), Has.Count.EqualTo(1), "it may take the run on again");
+            } else {
+                await UntilAsync(() => night.Shutdown!.IsCountingDown, "the countdown");
+            }
             Assert.That(night.Frames, Has.Count.EqualTo(frames));
         }
 

@@ -290,6 +290,9 @@ namespace OpenAstroAra.Test {
         /// <c>autofocus</c>, <c>guider start</c>.</summary>
         public Func<string, Task>? During { get; set; }
 
+        /// <summary>What ends the autofocus that runs now.</summary>
+        public CancellationToken FocusToken { get; private set; }
+
         /// <summary>Called as the run tells each of its events, before it goes on.</summary>
         public Action<string>? OnEvent { get; set; }
 
@@ -427,7 +430,12 @@ namespace OpenAstroAra.Test {
 
             var autofocus = new Mock<IAutofocusExecutor>();
             autofocus.Setup(a => a.RunAutofocusAsync(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
-                .Returns(async () => { Note("autofocus"); await DuringAsync("autofocus"); return true; });
+                .Returns(async (IProgress<ApplicationStatus> _, CancellationToken token) => {
+                    Note("autofocus");
+                    FocusToken = token;
+                    await DuringAsync("autofocus");
+                    return true;
+                });
 
             var executor = new MeridianFlipExecutor(_profile, _telescope, guiderMediator, centering, dome.Object,
                 new Mock<IDomeFollower>().Object, Store, notifications.Object, new Mock<IEquipmentReconnector>().Object,
@@ -592,7 +600,7 @@ namespace OpenAstroAra.Test {
             Shutdown = plan.UnattendedShutdown ? new UnattendedShutdownService(Store, () => Sequencer) : null;
             Sequencer = new SequencerService(new SequenceBodyDeserializer(factory), ws: _told, unattendedShutdown: Shutdown,
                 sequencesResolver: () => sequences.Object, checkpoint: null, profileStore: Store, notifications: notifications.Object,
-                centeringResolver: () => resumeCentering,
+                centeringResolver: () => resumeCentering, autofocusResolver: () => autofocus.Object,
                 // As the daemon wires it: Resume after a failed flip reads this mount and brings it back.
                 telescopeResolver: () => _telescope) {
                 UtcNow = () => Clock.Now, // the pause around the meridian is judged on the night's clock

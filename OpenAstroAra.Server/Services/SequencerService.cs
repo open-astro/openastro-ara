@@ -446,6 +446,9 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             // The user settles whatever pause stood: daemon custody (and adoptability) ends here.
             run.DaemonPaused = false;
             run.AdoptablePause = false;
+            // A run that asked for the camera goes to its target and centers by itself (#2344): once is enough.
+            var refinement = asksForTheCamera ? (request ?? new SequenceResumeRequestDto(null, null)) with { Recenter = false } : request;
+            run.LastResume = refinement;
             run.MountStopsAtResume = mountStops;
             run.HeldByMountStop = false;
             // A focus found on an earlier Resume no longer stands in for the plan's own: the user may have touched the rig since.
@@ -512,8 +515,6 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
                 // optionally refocus — BEFORE the gate releases, while the engine
                 // is still suspended and the rig idle. The background task owns
                 // the gate release; every path ends in Gate.Resume().
-                // A run that asked for the camera goes to its target and centers by itself (#2344): once is enough.
-                var refinement = asksForTheCamera ? (request ?? new SequenceResumeRequestDto(null, null)) with { Recenter = false } : request;
                 if (TryBeginResumeRefinement(id, run, refinement) || TryHoldResumeForGuider(id, run)) {
                     return PlaceholderEquipmentHelpers.Accepted("sequencer.resume", idempotencyKey);
                 }
@@ -2161,6 +2162,13 @@ public sealed partial class SequencerService : ISequencerService, IHostedService
             set { lock (_gate) { _mountStopsAtResume = value; } }
         }
         private long? _mountStopsAtResume;
+
+        /// <summary>#2067 — what the person's last Resume asks for; null = the usual. Written before <see cref="MountStopsAtResume"/>.</summary>
+        public SequenceResumeRequestDto? LastResume {
+            get { lock (_gate) { return _lastResume; } }
+            set { lock (_gate) { _lastResume = value; } }
+        }
+        private SequenceResumeRequestDto? _lastResume;
 
         /// <summary>#1901 — the weather paused this run, and only the person's Resume or a dome that is open takes it on: on a rig
         /// with a dome, or when nothing watches the weather any more. Nobody has released it since.</summary>
