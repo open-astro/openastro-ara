@@ -50,9 +50,11 @@ class SimplePreviewScreen extends SimpleScreen {
           ? null
           : l10n.shellTapShutter;
     }
+    final guider = ref.watch(guiderStatusProvider).value;
+    if (guider != null && guider.liveViewWaits) return l10n.guideCameraLostLiveViewWaits;
     final loops =
         ref.watch(guideFocusProvider.select((g) => g.status.active)) ||
-        simpleGuideLooping(ref.watch(guiderStatusProvider).value);
+        simpleGuideLooping(guider);
     return loops ? l10n.guideFocusStarting : l10n.previewGuideEmpty;
   }
 

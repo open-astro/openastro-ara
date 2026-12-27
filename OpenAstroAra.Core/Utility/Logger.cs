@@ -70,7 +70,8 @@ namespace OpenAstroAra.Core.Utility {
                     shared: false,
                     buffered: false,
                     hooks: new HeaderWriter(GenerateHeader),
-                    flushToDiskInterval: TimeSpan.FromSeconds(1),
+                    // No flushToDiskInterval: it holds the sink while the disk works, and every thread that logs
+                    // meanwhile stands still, for 15 s and more on a busy machine (#1871). The system writes the file.
                     retainedFileCountLimit: null)
                 .CreateLogger();
         }

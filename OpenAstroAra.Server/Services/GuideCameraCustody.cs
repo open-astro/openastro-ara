@@ -264,7 +264,7 @@ public sealed partial class GuideCameraCustody {
 
         internal Task StopAsync(CameraUse by) => _stop(by);
 
-        private bool IsCurrent {
+        internal bool IsCurrent {
             get {
                 lock (_owner._gate) {
                     return ReferenceEquals(_owner._holder, this);

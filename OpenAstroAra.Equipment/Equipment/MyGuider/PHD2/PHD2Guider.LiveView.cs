@@ -157,13 +157,14 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         /// can be chosen. The guider's camera and mount are connected first when they are not: a guider
         /// whose equipment is disconnected answers <c>loop</c> with "could not start looping" (seen
         /// 2026-10-16 after a session's equipment had been dropped), which tells the user nothing.</summary>
-        public async Task LoopAsync(CancellationToken ct) {
+        /// <param name="notifyOnError">false when the caller asks again by itself: a refusal is then no message.</param>
+        public async Task LoopAsync(CancellationToken ct, bool notifyOnError = true) {
             ct.ThrowIfCancellationRequested();
             RequireConnectedForLive();
-            if (!await EnsurePHD2EquipmentConnected().ConfigureAwait(false)) {
+            if (!await EnsurePHD2EquipmentConnected(notifyOnError).ConfigureAwait(false)) {
                 throw new GuiderRpcException("loop", 1, "the guider could not connect its camera and mount — check Settings → Guider");
             }
-            var response = await SendMessage<GenericPhdMethodResponse>(new Phd2Loop(), LiveRpcTimeoutMs).ConfigureAwait(false);
+            var response = await SendMessage<GenericPhdMethodResponse>(new Phd2Loop(), LiveRpcTimeoutMs, notifyOnError).ConfigureAwait(false);
             ThrowOnError("loop", response);
         }
 
