@@ -276,12 +276,14 @@ namespace OpenAstroAra.Test.Contract {
         [Test]
         [CancelAfter(240_000)]
         public async Task It_loops_finds_a_star_calibrates_and_guides() {
+            await PostAsync($"{GuiderApi}/live/calibration/clear"); // an earlier test may have calibrated
             await PostAsync($"{GuiderApi}/live/loop");
             // "star_selected" when an earlier test left its star chosen.
             await UntilAsync(async () => await GuidingAsync() is "looping" or "star_selected", 30, "the guider to loop");
             var star = await PostAsync($"{GuiderApi}/live/find_star");
             Assert.That(star.GetProperty("x").GetDouble(), Is.InRange(1, 639));
             Assert.That((await GetAsync($"{GuiderApi}/live")).GetProperty("has_frame").GetBoolean(), Is.True);
+            Assert.That(Text(await GetAsync($"{GuiderApi}/live/calibration"), "data", "calibrated"), Is.Not.EqualTo("True"), "no calibration yet");
 
             await GuideAsync();
 
