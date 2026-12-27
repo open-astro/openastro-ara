@@ -285,6 +285,18 @@ namespace OpenAstroAra.Test {
                 Throws.InstanceOf<GuiderRpcException>().With.Property(nameof(GuiderRpcException.Code)).EqualTo(PHD2Guider.NoAnswerCode));
         }
 
+        // The guider takes the binning only with its equipment off.
+        [Test]
+        public async Task A_guider_that_keeps_its_equipment_on_did_not_refuse_the_binning() {
+            await using var b = await Bench.StartAsync(knowsCancel: true);
+            b.Fake.OnRpc("get_connected", true);
+            b.Fake.OnRawRpc("set_connected", Error(1, "cannot disconnect now"));
+            b.Fake.OnRawRpc("set_profile_setup", Error(1, "cannot change setup profile settings while equipment is connected"));
+            await Assert.ThatAsync(() => b.Guider.SetGuideCameraBinningAsync(2, CancellationToken.None),
+                Throws.InstanceOf<GuiderRpcException>().With.Property(nameof(GuiderRpcException.RpcMethod)).EqualTo("set_connected")
+                    .And.Message.Contains("cannot disconnect now"));
+        }
+
         // Each question goes over its own connection, so one answer can be lost while the link stays up.
         [TestCase("disconnect")]
         [TestCase("set_profile_setup")]
