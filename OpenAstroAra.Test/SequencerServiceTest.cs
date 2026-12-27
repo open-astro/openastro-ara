@@ -746,6 +746,21 @@ namespace OpenAstroAra.Test {
         }
 
         [Test]
+        public async Task A_run_that_is_over_reports_every_frame_it_filed() {
+            // The last frame is filed after the live status was last read: a run of three frames reported two.
+            var id = Guid.NewGuid();
+            var sid = Guid.NewGuid();
+            var frames = new Mock<IFrameRepository>();
+            frames.Setup(f => f.CreateRunSessionAsync(It.IsAny<CancellationToken>())).ReturnsAsync(sid);
+            frames.Setup(f => f.CountSessionFramesAsync(sid, It.IsAny<CancellationToken>())).ReturnsAsync(3);
+
+            var svc = BuildService(id, BuildBody(c => c.Items.Add(new Annotation { Name = "note" })), frames: frames.Object);
+            await svc.StartAsync(id, StartReq, null, CancellationToken.None);
+
+            Assert.That((await WaitForTerminalAsync(svc, id))!.FramesCaptured, Is.EqualTo(3));
+        }
+
+        [Test]
         public async Task Catalog_failure_never_blocks_the_run() {
             var id = Guid.NewGuid();
             var frames = new Mock<IFrameRepository>();
