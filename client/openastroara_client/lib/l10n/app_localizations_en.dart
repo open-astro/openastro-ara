@@ -2758,6 +2758,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Something failed, so not all of the plan ran.';
 
   @override
+  String get planNeverBegan =>
+      'The rig was not free in time, so the plan did not start.';
+
+  @override
   String planStoppedAt(String step) {
     return 'Stopped at: $step';
   }
@@ -7541,6 +7545,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get calibrationStartQueueNow => 'Start queue';
 
   @override
+  String get calibrationQueueWaits =>
+      'The calibration frames are in the queue after your targets. Start the queue when the plan that runs now is over.';
+
+  @override
   String imagingMosaicHelp(int min, int max) {
     return 'Ranks Tonight\'s Sky framing for a mosaic of this many tiles ($min–$max each way). 1×1 is a single frame.';
   }
@@ -10268,6 +10276,27 @@ class AppLocalizationsEn extends AppLocalizations {
       'End Night is already running. Wait for it to finish, or cancel it, before starting it again.';
 
   @override
+  String refusalAnotherPlanRunning(String which, String name) {
+    String _temp0 = intl.Intl.selectLogic(which, {
+      'named':
+          'Not started: the plan \"$name\" is not over yet. Stop it first.',
+      'other': 'Not started: another plan is not over yet. Stop it first.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String refusalAnotherPlanStopping(String which, String name) {
+    String _temp0 = intl.Intl.selectLogic(which, {
+      'named':
+          'Not started: the plan \"$name\" is still stopping. Try again in a moment.',
+      'other':
+          'Not started: another plan is still stopping. Try again in a moment.',
+    });
+    return '$_temp0';
+  }
+
+  @override
   String get refusalMountPositionUnverified =>
       'The mount\'s position is unverified: it may have lost power, and it reports Home wherever it points. Press Home (stop a running or paused plan first), then, after Home, confirm by eye that the mount is really at Home: its own position may be wrong, so a Home alone does not trust it. If the mount has no Home in Ara, run its zero search from its hand controller or app, then confirm Home.';
 
@@ -11228,7 +11257,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noticeSkyFlatsOtherPlan =>
-      'Twilight flats canceled: another plan is running';
+      'Flats canceled: another plan is running';
 
   @override
   String get noticeSkyFlatsOtherPlanDetail =>

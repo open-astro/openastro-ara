@@ -20,10 +20,10 @@ using System.Threading.Tasks;
 namespace OpenAstroAra.Server.Services;
 
 /// <summary>
-/// #1185 — the moves that the twilight flats Ara starts by itself leave behind. A canceled step lets go of its device, but
+/// #1185 — the moves that the flats Ara starts by itself after a night (twilight or panel) leave behind. A canceled step lets go of its device, but
 /// the device goes on: a mount turns to the end of its GoTo, a filter wheel to its filter. The command module
 /// (<see cref="DeviceCommand"/>) notes such a move here, with what ends it, and a plan that starts waits for all of them
-/// before its first step (<c>SequencerService.EndOwnSkyFlatsAsync</c>). One for the sequencer, not one for each run: a move goes on when a person
+/// before its first step (<c>SequencerService.WaitForTheRigAsync</c>). One for the sequencer, not one for each run: a move goes on when a person
 /// starts the same flats again.
 /// <para>AsyncLocal, as <see cref="CaptureSessionScope"/>: the value flows through the flats' own steps alone.</para>
 /// </summary>

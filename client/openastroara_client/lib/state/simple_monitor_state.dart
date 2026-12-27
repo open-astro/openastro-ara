@@ -85,6 +85,8 @@ enum MonitorVerdictKind {
   // The run ended with a failed step or on an error: its reason, until the
   // next run (the end-of-run pill fades; an app opened later had none).
   runHadErrors,
+  // It gave up before its first step: the rig was not free (#1185).
+  runNeverBegan,
   noPlan,
   allGood,
 }
@@ -744,7 +746,7 @@ class MonitorState extends Notifier<MonitorSnapshot> {
     final waitLeft = active ? info?.meridianWaitLeft : null;
     // The daemon says `flipping` for the whole flip trigger, the pass-meridian wait included; while that wait runs the mount stands still.
     final flipping = active && info?.meridianFlip?.state == 'flipping' && waitLeft == null;
-    final startAt = run.started && !active && run.startAt != null && run.startAt!.isAfter(now) ? run.startAt : null;
+    final startAt = run.started && !active ? simpleStartAhead(run.sequenceId, run.startAt, info, now) : null;
     final ours = run.sequenceId != null && info?.sequenceId == run.sequenceId;
     final targets = ours || (!run.started && !active) ? run.targets : const <SimpleTarget>[];
     final captured = info?.framesCaptured ?? 0;
@@ -881,7 +883,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         // 2026-12-03 — the run ended with a failed step or on an error: its
         // reason stays on the top line until the next run, not "no plan".
         : startAt == null && simpleRunEndedWithErrors(info)
-        ? MonitorVerdict(MonitorVerdictKind.runHadErrors, MonitorStatus.fault, text: info!.reasonText)
+        ? MonitorVerdict(simpleRunNeverBegan(info) ? MonitorVerdictKind.runNeverBegan : MonitorVerdictKind.runHadErrors,
+            MonitorStatus.fault, text: info!.reasonText)
         // #1901 — it can last all night (a device that stays off), so it hides
         // neither what went wrong nor a plan that runs.
         : waitingDevice != null && !active

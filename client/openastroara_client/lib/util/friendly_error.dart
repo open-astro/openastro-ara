@@ -146,6 +146,12 @@ String? _refusalWords(AppLocalizations l, Refusal r) {
       _wholeDegrees(r.parameters['limit_deg']),
     ),
     RefusalCause.endNightInProgress => l.refusalEndNightInProgress,
+    RefusalCause.anotherPlanRunning => (r.runningPlanStops
+        ? l.refusalAnotherPlanStopping
+        : l.refusalAnotherPlanRunning)(
+      r.runningPlanName == null ? 'other' : 'named',
+      r.runningPlanName ?? '',
+    ),
     RefusalCause.mountPositionUnverified =>
       switch (r.parameters['position_unverified_reason']) {
         'not_read_yet' => l.refusalMountPositionNotReadYet,
