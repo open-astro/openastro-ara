@@ -150,7 +150,7 @@ class InstalledTest(unittest.TestCase):
 
     def start(self, app):
         script = (SCRIPTS / "linux-smoke-container.sh").read_text()
-        function = script[script.index("installed() {") : script.index("# Under dbus-run-session")]
+        function = script[script.index("installed() {") : script.index("# A step of the session")]
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "openastroara").write_text(f"#!/bin/sh\n{app}\n")
             (Path(tmp) / "openastroara").chmod(0o755)
@@ -413,7 +413,7 @@ class AlarmTest(unittest.TestCase):
 
     def ask(self, function, app="", lacks="nothing"):
         script = (SCRIPTS / "linux-smoke-container.sh").read_text()
-        functions = script[script.index("# The parts of GStreamer") : script.index("# Under dbus-run-session")]
+        functions = script[script.index("# The parts of GStreamer") : script.index("# A step of the session")]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "app").write_text(f'#!/bin/sh\necho "$@" "$GST_PLUGIN_SYSTEM_PATH_1_0" >"$TOLD"\n{app}\n')
@@ -457,6 +457,65 @@ class AlarmTest(unittest.TestCase):
         client = REPO_ROOT / "client/openastroara_client"
         self.assertIn("\"alarm_sound: GStreamer can't make %s,", (client / "linux/runner/alarm_sound.cc").read_text())
         self.assertIn("args.contains('--smoke-alarm')", (client / "lib/main.dart").read_text())
+
+
+class ScreenTest(unittest.TestCase):
+    """The session of linux-smoke-container.sh with a weston and an app that do as told."""
+
+    # Weston's socket stays behind when it is killed, as with the real one.
+    WESTON = """
+        import os, socket, sys, time
+        door = socket.socket(socket.AF_UNIX)
+        door.bind(os.environ["XDG_RUNTIME_DIR"] + "/wayland-smoke")
+        door.listen()
+        print("weston is up", flush=True)
+        time.sleep(30)
+    """
+
+    def session(self, step="true"):
+        """How it ended, what it printed, and the step, screen and socket of each start of the app."""
+        script = (SCRIPTS / "linux-smoke-container.sh").read_text()
+        functions = script[script.index("# A step of the session") : script.index('case "$1" in\n  install) shift')]
+        steps = """
+            grep() { return 1; }
+            start() {
+              alive=; for one in $screens; do ! kill -0 "$one" 2>/dev/null || alive="$alive+"; done
+              screens="$screens $screen"
+              python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).connect(sys.argv[1])' \\
+                "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && echo "$* ${alive:-alone}" >>"$TOLD"
+              eval "$STEP"
+            }
+            screens=
+            for name in installed planning silent_alarm closes; do eval "$name() { start $name \\"\\$@\\"; }"; done
+        """
+        # A short path: a socket's name has room for about 100 characters.
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+            root = Path(tmp)
+            (root / "weston").write_text(f"#!{sys.executable}\n{textwrap.dedent(self.WESTON)}")
+            (root / "weston").chmod(0o755)
+            run = subprocess.run(
+                ["bash", "-c", f"set -euo pipefail\n{functions}\n{textwrap.dedent(steps)}\nsession"],
+                env={"PATH": f"{root}:{os.environ['PATH']}", "XDG_RUNTIME_DIR": tmp, "seen": tmp}
+                | {"TOLD": str(root / "told"), "STEP": step},
+                capture_output=True,
+                text=True,
+            )
+            told = (root / "told").read_text().splitlines() if (root / "told").exists() else run.stderr
+            return run.returncode, run.stdout, told
+
+    def test_each_start_of_the_app_has_a_new_screen_to_itself(self):
+        code, said, told = self.session()
+        starts = ["installed", "planning", "silent_alarm", "closes window", "closes SIGTERM"]
+        self.assertEqual((code, said, told), (0, "", [f"{start} alone" for start in starts]))
+
+    def test_a_step_that_fails_says_if_the_screen_ended(self):
+        ended = "::error::the screen (weston) ended by itself"
+        code, said, told = self.session('[ "$*" != "closes window" ]')
+        self.assertEqual((code, len(told)), (1, 5))
+        self.assertIn("weston is up", said)
+        self.assertNotIn(ended, said)
+        code, said, told = self.session('[ "$*" != "closes window" ] || { kill -SEGV "$screen"; sleep 0.5; false; }')
+        self.assertEqual((code, len(told), said.count(ended)), (1, 5, 1))
 
 
 class CloseTest(unittest.TestCase):
@@ -559,7 +618,7 @@ class CloseTest(unittest.TestCase):
         script = (SCRIPTS / "linux-smoke-container.sh").read_text()
         session = script[script.index("session() {") :]
         for way in ("window", "SIGTERM"):
-            self.assertIn(f"\n  closes {way} || ok=\n", session)
+            self.assertIn(f" closes {way} || ok=\n", session)
 
     def test_the_lines_looked_for_are_the_ones_written(self):
         overlay = (REPO_ROOT / "client/openastroara_client/linux/runner/planetarium_overlay.cc").read_text()

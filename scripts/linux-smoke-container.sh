@@ -200,13 +200,16 @@ closes() {
   return 1
 }
 
-# Under dbus-run-session: a screen and the app. There is no Secret Service, as on
-# a small desktop (sway, Hyprland): the app must start without one.
-session() {
-  if grep -rl org.freedesktop.secrets /usr/share/dbus-1/services; then
-    echo "::error::a package brought a Secret Service along, so this start does not show that the app needs none"
-    return 1
+# A step of the session on a screen of its own: [$@] starts the app once. The weston of Ubuntu
+# 24.04 (13.0.0) crashes now and then once the app has come and gone on it a few times, and a
+# step that fails has to say if it was the screen that ended.
+on_new_screen() {
+  if [ -n "${screen:-}" ]; then
+    kill -KILL "$screen" 2>/dev/null || true
+    wait "$screen" || true
   fi
+  # A weston that ended badly leaves its socket behind, and that is no screen.
+  rm -f "$XDG_RUNTIME_DIR"/wayland-smoke*
   weston --backend=headless --renderer=pixman --width=1600 --height=1000 --shell=kiosk \
     --socket=wayland-smoke --idle-time=0 --debug >"$seen/weston.log" 2>&1 &
   screen=$!
@@ -214,12 +217,19 @@ session() {
     [ -S "$XDG_RUNTIME_DIR/wayland-smoke" ] && break
     sleep 0.1
   done
-  export WAYLAND_DISPLAY=wayland-smoke
-  installed || { kill "$screen"; return 1; }
+  WAYLAND_DISPLAY=wayland-smoke "$@" && return
+  echo "--- weston's log"
+  tail -20 "$seen/weston.log"
+  kill -0 "$screen" 2>/dev/null || echo "::error::the screen (weston) ended by itself, so look there first and not at the app"
+  return 1
+}
+
+# The sky over Planning, with a picture of the screen, and the sound parts beside it.
+planning() {
   WAYLAND_DEBUG=client ARA_OVERLAY_DEBUG=1 /bundle/openastroara --smoke-planning >"$seen/app.log" 2>&1 &
   app=$!
   started=$SECONDS
-  ok=1
+  local ok=1
 
   # 20 s at the least, and up to 90 s for a slow computer to draw its first sky.
   sleep 20
@@ -240,14 +250,28 @@ session() {
   if [ -z "$ok" ]; then
     echo "--- the app's log, without the Wayland messages"
     grep -v '^\[[ 0-9:.]*\]' "$seen/app.log" | tail -60 || true
-    echo "--- weston's log"
-    tail -20 "$seen/weston.log"
   fi
   kill "$app" 2>/dev/null || true
   wait "$app" || true
-  silent_alarm || ok=
-  closes window || ok=
-  closes SIGTERM || ok=
+  [ -n "$ok" ]
+}
+
+# Under dbus-run-session: a screen and the app. There is no Secret Service, as on
+# a small desktop (sway, Hyprland): the app must start without one.
+session() {
+  if grep -rl org.freedesktop.secrets /usr/share/dbus-1/services; then
+    echo "::error::a package brought a Secret Service along, so this start does not show that the app needs none"
+    return 1
+  fi
+  ok=1
+  if on_new_screen installed; then
+    on_new_screen planning || ok=
+    on_new_screen silent_alarm || ok=
+    on_new_screen closes window || ok=
+    on_new_screen closes SIGTERM || ok=
+  else
+    ok=
+  fi
   kill "$screen" 2>/dev/null || true
   [ -n "$ok" ]
 }
