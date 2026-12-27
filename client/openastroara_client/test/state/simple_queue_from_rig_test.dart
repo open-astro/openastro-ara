@@ -93,6 +93,7 @@ class _Rig implements SequenceClient {
   final runs = <String, SequenceRunState>{};
   final began = <String, DateTime>{};
   final places = <String, (String, int)>{};
+  final reasons = <String, (String, String)>{};
   final planFrames = <String, Map<String, List<int>>>{};
   DateTime now = DateTime.utc(2026, 12, 16, 20);
 
@@ -156,6 +157,8 @@ class _Rig implements SequenceClient {
       : SequenceRunStateInfo(
           sequenceId: id,
           state: runs[id],
+          reasonCode: reasons[id]?.$1,
+          reasonText: reasons[id]?.$2,
           givesWay: ownFlats == id,
           startedUtc: began[id],
           currentBlockName: places[id]?.$1,
@@ -199,6 +202,7 @@ class _Rig implements SequenceClient {
       }
     }
     runs[id] = SequenceRunState.running;
+    reasons.remove(id);
     return 'op';
   }
 
@@ -1243,6 +1247,74 @@ void main() {
       await over();
       await _queue(phone, _m31, _lrgb);
       await startsOnly(['Andromeda Galaxy']);
+    });
+  });
+
+  group('a list that never began, as the rig was not free in time,', () {
+    const why = 'The plan did not start: the last step of the stopped plan did not end in time. Wait a moment, then start the plan again.';
+
+    /// This device's list, started, and given up by the rig before its first step.
+    Future<SimpleRunNotifier> gaveUp() async {
+      final list = phone.read(simpleRunProvider.notifier);
+      await _queue(phone, _m31, _oiii);
+      expect(await list.start(), isTrue);
+      rig.runs['seq-1'] = SequenceRunState.failed;
+      rig.reasons['seq-1'] = ('rig_not_free', why);
+      return list;
+    }
+
+    Future<void> heard() => phone.read(sequenceRunStateProvider.notifier).refresh();
+    SimpleRunPhase phase() => simpleRunPhase(
+      phone.read(simpleRunProvider),
+      phone.read(sequenceRunStateProvider).value,
+    );
+
+    test('says why, stays ready, and Start runs it', () async {
+      final list = await gaveUp();
+      await heard();
+      final said = phone.read(simpleMessagesProvider).single;
+      expect((said.title, said.detail), ('The rig was not free in time, so the plan did not start.', why));
+      final own = phone.read(simpleRunProvider);
+      expect((own.sequenceId, own.targets.single.name, own.started), ('seq-1', 'Andromeda Galaxy', false));
+      expect(phase(), SimpleRunPhase.ready);
+      expect(
+        simpleRunPhase(own.copyWith(started: true), phone.read(sequenceRunStateProvider).value),
+        SimpleRunPhase.ready,
+        reason: 'also while the next Start is on its way',
+      );
+
+      expect(await list.start(), isTrue);
+      await pumpEventQueue();
+      expect(rig.starts, ['seq-1', 'seq-1']);
+      expect((phone.read(simpleRunProvider).started, phase()), (true, SimpleRunPhase.imaging));
+    });
+
+    test('takes one more target', () async {
+      await gaveUp();
+      await _queue(phone, _m42, _lrgb);
+      expect(phone.read(simpleRunProvider).sequenceId, 'seq-1');
+      expect(rig.blocks('seq-1'), ['Andromeda Galaxy', 'M42']);
+    });
+
+    test('takes calibration frames after its targets', () async {
+      final list = await gaveUp();
+      final block = {
+        ...instructionForType(sequentialContainerType)!.build(),
+        'Name': kCalibrationBlockName,
+      };
+      expect(await list.runCalibration(block), isNull);
+      expect(phone.read(simpleRunProvider).sequenceId, 'seq-1');
+      expect(rig.blocks('seq-1'), ['Andromeda Galaxy', kCalibrationBlockName]);
+      expect(rig.starts, ['seq-1'], reason: 'it asks first');
+    });
+
+    test('is there after a restart of the app too', () async {
+      await gaveUp();
+      final again = await _open(_device(rig));
+      expect((again.sequenceId, again.targets.single.name, again.started), ('seq-1', 'Andromeda Galaxy', false));
+
+      // This device did not hear of the end: the read says it.
+      expect((await _open(phone)).started, isFalse);
     });
   });
 

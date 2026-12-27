@@ -82,7 +82,7 @@ import 'simple_guide_panel.dart'
         simpleGuiderColour,
         simpleGuiderExposureText,
         simpleGuiderPendingProvider;
-import 'simple_plan_panel.dart' show simpleRunEndedWithErrors, simpleRunProvider;
+import 'simple_plan_panel.dart' show simpleRunEndedWithErrors, simpleRunErrorWords, simpleRunProvider;
 import 'simple_device_windows.dart'
     show
         SimpleGainSlider,
@@ -2065,7 +2065,7 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
         // A failed step or a failed run: the short line in the app's words;
         // the red end-of-run pill and Night done carry the rig's reason.
         : simpleRunEndedWithErrors(run)
-        ? l10n.planSomeStepsFailed
+        ? simpleRunErrorWords(l10n, run)
         // #1747: the meridian wait in the person's words, counting down.
         : run?.meridianWaitLeft != null
         ? l10n.previewWaitingForFlip(simpleCountdown(run!.meridianWaitLeft!))

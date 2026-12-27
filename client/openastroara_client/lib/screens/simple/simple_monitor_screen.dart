@@ -1139,6 +1139,7 @@ List<Widget> _messageActions(
         l10n.monitorWaitingForDarkReason,
       ),
     MonitorVerdictKind.runHadErrors => (l10n.planSomeStepsFailed, v.text),
+    MonitorVerdictKind.runNeverBegan => (l10n.planNeverBegan, v.text),
     MonitorVerdictKind.noPlan => (l10n.monitorNoPlan, l10n.monitorNoPlanReason),
     MonitorVerdictKind.allGood => (
         l10n.monitorAllGood(v.target ?? ''),

@@ -4110,6 +4110,12 @@ abstract class AppLocalizations {
   /// **'Something failed, so not all of the plan ran.'**
   String get planSomeStepsFailed;
 
+  /// The Plan error pill and Monitor's top line: the plan gave up before its first step, because the run before it did not let go of the gear in time. The daemon's reason follows on its own line; the list stays and can be started again.
+  ///
+  /// In en, this message translates to:
+  /// **'The rig was not free in time, so the plan did not start.'**
+  String get planNeverBegan;
+
   /// Night done: the step where the run stopped
   ///
   /// In en, this message translates to:

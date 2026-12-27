@@ -2868,6 +2868,10 @@
   "@planSomeStepsFailed": {
     "description": "Night done and the Plan error pill: a step of the run failed (a go-to refused, say), so part of the plan did not run. The daemon's reason follows on its own line."
   },
+  "planNeverBegan": "The rig was not free in time, so the plan did not start.",
+  "@planNeverBegan": {
+    "description": "The Plan error pill and Monitor's top line: the plan gave up before its first step, because the run before it did not let go of the gear in time. The daemon's reason follows on its own line; the list stays and can be started again."
+  },
   "planStoppedAt": "Stopped at: {step}",
   "@planStoppedAt": {
     "description": "Night done: the step where the run stopped",

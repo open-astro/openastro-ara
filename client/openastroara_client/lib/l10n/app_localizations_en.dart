@@ -2401,6 +2401,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Something failed, so not all of the plan ran.';
 
   @override
+  String get planNeverBegan =>
+      'The rig was not free in time, so the plan did not start.';
+
+  @override
   String planStoppedAt(String step) {
     return 'Stopped at: $step';
   }

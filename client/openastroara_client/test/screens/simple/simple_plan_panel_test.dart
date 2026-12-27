@@ -2737,6 +2737,33 @@ void main() {
     expect((errors.single.title, errors.single.detail), ('Something failed, so not all of the plan ran.', why));
   });
 
+  testWidgets('a list that never began is no night done: the shutter starts it again', (tester) async {
+    final (c, seq) = await run(tester);
+    await create(tester);
+    await c.read(simpleRunProvider.notifier).start();
+    await imaging(tester, c, seq, const SequenceRunStateInfo(sequenceId: 'seq-1', runId: 'r1', state: SequenceRunState.starting));
+    await imaging(
+        tester,
+        c,
+        seq,
+        const SequenceRunStateInfo(
+          sequenceId: 'seq-1',
+          runId: 'r1',
+          state: SequenceRunState.failed,
+          reasonCode: 'rig_not_free',
+          reasonText: 'The plan did not start: the last step of the stopped plan did not end in time.',
+        ));
+    expect(find.text('Night done'), findsNothing);
+    expect(find.byKey(const Key('simple-run-new-plan')), findsNothing);
+    final tracker = find.byKey(const Key('simple-run-tracker'));
+    expect(find.descendant(of: tracker, matching: find.text(_en.planSquareFailed)), findsNothing);
+
+    seq.calls.clear();
+    await tester.tap(find.byType(SimpleRunShutter));
+    await tester.pumpAndSettle();
+    expect(seq.calls, contains('start seq-1'));
+  });
+
   testWidgets('a plan square whose target failed says Failed in red, not Done', (tester) async {
     // The rig's run: the go-to failed, the target took none of its frames, and
     // its square read a green "Done" beside the red pill.

@@ -2401,6 +2401,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'Something failed, so not all of the plan ran.';
 
   @override
+  String get planNeverBegan =>
+      'The rig was not free in time, so the plan did not start.';
+
+  @override
   String planStoppedAt(String step) {
     return 'Stopped at: $step';
   }
@@ -16043,6 +16047,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get planSomeStepsFailed =>
       'Algo falhou, então nem todo o plano rodou.';
+
+  @override
+  String get planNeverBegan =>
+      'O setup não ficou livre a tempo, então o plano não começou.';
 
   @override
   String planStoppedAt(String step) {

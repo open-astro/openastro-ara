@@ -676,6 +676,7 @@
   "planStopped": "parada",
   "planFailed": "falhou",
   "planSomeStepsFailed": "Algo falhou, então nem todo o plano rodou.",
+  "planNeverBegan": "O setup não ficou livre a tempo, então o plano não começou.",
   "planStoppedAt": "Parou em: {step}",
   "planNewPlan": "Novo plano",
   "planImagingTarget": "FOTOGRAFANDO {name}",
