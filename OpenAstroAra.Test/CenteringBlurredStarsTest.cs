@@ -153,7 +153,7 @@ namespace OpenAstroAra.Test {
 
             var result = await rig.Service.CenterAgainAsync(Target, rotate ? 0 : null, NoProgress, CancellationToken.None);
 
-            Assert.That((result, rig.Seen.Count), Is.EqualTo((CenteringResult.Ok, rotate ? 2 : 1)), "the rotation solve comes first");
+            Assert.That((result.Success, rig.Seen.Count), Is.EqualTo((true, rotate ? 2 : 1)), "the rotation solve comes first");
             Assert.That(rig.Seen, Has.All.Matches<CaptureSolverParameter>(p => p!.StarCheck == StarCheck.StopWhenBlurred));
             rig.Mount.Verify(m => m.SlewToCoordinatesAsync(It.IsAny<Coordinates>(), It.IsAny<MoveAsker>(), It.IsAny<CancellationToken>()), Times.Never);
         }

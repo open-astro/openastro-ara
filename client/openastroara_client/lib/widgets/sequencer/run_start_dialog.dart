@@ -2,11 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
+import '../../models/sequence/camera_turns.dart';
 import '../../models/sequence/imaging_run_body.dart';
 import '../../models/sequence/run_start_body.dart';
 import '../../state/profile_management_state.dart' show profileApiProvider;
 import '../../state/settings/site_settings_state.dart';
 import '../../state/sky_atlas/tonight_sky_state.dart' show clockProvider;
+import '../../state/turns_by_hand_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../util/sky_tonight.dart';
 
@@ -179,6 +181,11 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
     final stopAtDawn = dawn != null && _stopAtDawn;
     final parkInPlan = parksInABlock(widget.body);
 
+    // #2344 — where the run will ask for the camera to be turned by hand.
+    final turns = ref.watch(turnsByHandProvider)
+        ? cameraTurnsIn(widget.body)
+        : const <CameraTurnTo>[];
+
     final small = Theme.of(context).textTheme.bodySmall;
     Text note(String text) => Text(text, style: small);
 
@@ -268,6 +275,17 @@ class _RunStartDialogState extends ConsumerState<RunStartDialog> {
               title: Text(l.runStartPark),
               subtitle: parkInPlan ? note(l.runStartParkInPlan) : null,
             ),
+            if (turns.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              note(
+                l.runStartTurns(
+                  [
+                    for (final t in turns)
+                      '${t.name.isEmpty ? l.rotateTargetFallback : t.name} (${t.angleDeg.round()}°)',
+                  ].join(', '),
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
             note(l.runStartSaved),
           ],

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n_delegates.dart';
+import 'package:openastroara/models/sequence/sequence_summary.dart' show CameraTurnInfo;
 import 'package:openastroara/state/app_shell_state.dart';
 import 'package:openastroara/state/rig_prompts_state.dart';
 import 'package:openastroara/state/settings/equipment_connection_state.dart'
@@ -67,6 +68,16 @@ const _swap = RigPrompt(
   slot: 1,
   target: 'Ha',
   current: 'L',
+);
+const _turn = RigPrompt(
+  RigPromptKind.turnCamera,
+  sequenceId: 's',
+  turn: CameraTurnInfo(
+    targetName: 'M 31',
+    positionAngleDeg: 35,
+    cameraAngleDeg: 2.6,
+    turnDeg: 32.4,
+  ),
 );
 const _guide = RigPrompt(RigPromptKind.guideStartFailed, rigWords: 'star lost');
 
@@ -183,6 +194,42 @@ void main() {
     expect(dialog, findsNothing);
     expect(c.read(selectedTabIndexProvider), kOptionsTabIndex);
     expect(c.read(selectedSettingsPanelProvider), 'eq.mount');
+  });
+
+  testWidgets('the camera to turn comes first, with how far, and Resume goes to the run', (tester) async {
+    await pump(tester);
+    await rigSays(tester, [_dew, _turn]);
+    final ask = find.textContaining('Turn the camera 32.4° for M 31');
+    expect(ask, findsOneWidget);
+    expect(find.textContaining('The plan has 35.0°, the camera is at 2.6°.'), findsOneWidget);
+    expect(
+      tester.getTopLeft(ask).dy,
+      lessThan(tester.getTopLeft(find.textContaining('Dew may be forming')).dy),
+    );
+    prompts.refusal = StateError('Finish the filter swap first.');
+    await tester.tap(find.text('Resume'));
+    await tester.pumpAndSettle();
+    expect(prompts.calls, ['resume s false false'], reason: 'no question about centering: it centers anyway');
+    expect(find.textContaining('Finish the filter swap first.'), findsOneWidget);
+    expect(ask, findsOneWidget);
+  });
+
+  testWidgets('a rotator that is not connected is named in place of the angles', (tester) async {
+    await pump(tester);
+    await rigSays(tester, [
+      const RigPrompt(
+        RigPromptKind.turnCamera,
+        sequenceId: 's',
+        turn: CameraTurnInfo(
+          positionAngleDeg: 35,
+          cameraAngleDeg: 40,
+          turnDeg: -5,
+          rotatorNotConnected: true,
+        ),
+      ),
+    ]);
+    expect(find.textContaining('Turn the camera 5.0°\n'), findsOneWidget, reason: 'a target without a name');
+    expect(find.textContaining('The rotator is not connected.'), findsOneWidget);
   });
 
   testWidgets('a filter to swap by hand comes first and is answered with its three buttons', (tester) async {

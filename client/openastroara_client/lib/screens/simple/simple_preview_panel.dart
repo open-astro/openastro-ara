@@ -2081,6 +2081,9 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
         // #1911: a light frame by its number, target and time left.
         : planFrame != null
         ? planFrameWords(l10n, planFrame)
+        // #2344: the question itself is the rig's Prompt.
+        : run?.cameraTurn != null
+        ? l10n.cameraTurnWaits
         : run?.reasonText ?? run?.currentInstructionDescription;
     final flipWait = run?.meridianWaitLeft != null;
     // A pause asked here, until the run reports Paused (user, 2026-11-11).

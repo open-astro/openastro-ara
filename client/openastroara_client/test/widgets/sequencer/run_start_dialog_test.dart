@@ -16,6 +16,7 @@ import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/state/setup/setup_readiness.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart';
 import 'package:openastroara/state/time_sync_state.dart';
+import 'package:openastroara/state/turns_by_hand_state.dart';
 import 'package:openastroara/util/sky_tonight.dart';
 import 'package:openastroara/widgets/sequencer/sequencer_toolbar.dart';
 
@@ -106,6 +107,7 @@ void main() {
       {required DateTime now,
       Map<String, dynamic>? plan,
       SiteSettings site = _site,
+      bool byHand = false,
       int times = 1}) async {
     await wideSurface(tester);
     rig = _Rig(plan ?? _plan());
@@ -116,6 +118,7 @@ void main() {
       setupPolarAlignStateProvider.overrideWithValue(SetupStepState.done),
       clockProvider.overrideWithValue(() => now.toLocal()),
       siteSettingsProvider.overrideWith(() => _Site(site)),
+      turnsByHandProvider.overrideWithValue(byHand),
     ]);
     addTearDown(c.dispose);
     await tester.pumpWidget(UncontrolledProviderScope(
@@ -158,6 +161,26 @@ void main() {
     expect(dawnStopsIn(editor.body), {'Astronomical Dawn'}, reason: 'the tree shows what runs');
     expect(editor.isDirty, isFalse);
     expect(editor.baseModified, 'v2');
+  });
+
+  testWidgets('without a rotator Run names the targets the camera must be turned for', (tester) async {
+    final framed = buildImagingRunBody(
+        raDeg: 10, decDeg: 41, targetName: 'M31', exposureSeconds: 120, frameCount: 10, positionAngleDeg: 35);
+    final line = find.textContaining('No rotator is connected');
+    await pressRun(tester, now: _night, plan: framed, byHand: true);
+    expect(line, findsOneWidget);
+    expect(tester.widget<Text>(line).data, contains('M31 (35°)'));
+    await answer(tester, 'Start run');
+    expect(rig.calls, ['save', 'start']);
+
+    await pressRun(tester, now: _night, plan: framed);
+    expect(line, findsNothing, reason: 'a rotator does it');
+  });
+
+  testWidgets('a plan without a framing angle says nothing about the camera', (tester) async {
+    await pressRun(tester, now: _night, byHand: true);
+    expect(find.text('Start run'), findsOneWidget);
+    expect(find.textContaining('No rotator is connected'), findsNothing);
   });
 
   testWidgets('Stop at dawn turned off takes an earlier dawn stop out', (tester) async {

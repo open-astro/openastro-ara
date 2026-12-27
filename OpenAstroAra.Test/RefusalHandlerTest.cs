@@ -68,6 +68,7 @@ namespace OpenAstroAra.Test {
             new object[] { "storage-full", 409, new[] { "free_gb" } },
             new object[] { "bahtinov-focus-active", 409, Array.Empty<string>() },
             new object[] { "no-target-in-hand", 409, Array.Empty<string>() },
+            new object[] { "camera-turn-not-asked", 409, Array.Empty<string>() },
             new object[] { "frame-catalog-unavailable", 409, Array.Empty<string>() },
             new object[] { "offset-calibration-active", 409, Array.Empty<string>() },
             new object[] { "another-routine-running", 409, new[] { "routine" } },

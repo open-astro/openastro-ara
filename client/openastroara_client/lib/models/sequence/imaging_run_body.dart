@@ -101,7 +101,8 @@ class UnguidedOptions {
 /// steps execute for real now.
 ///
 /// A dialed framing position angle ([positionAngleDeg]) upgrades the slew to
-/// a `CenterAndRotate` carrying it (§36/§38 — the rotate half executes now).
+/// a `CenterAndRotate` carrying it (§36/§38 — a rotator turns the camera, and
+/// without one the run asks for it, #2344).
 /// With no PA the step stays a plain slew; the daemon centres it (solve,
 /// sync, re-slew) when Settings → Plate Solving → "Center target after slew"
 /// is on (#1446), and slews blind when it is off.
@@ -603,10 +604,10 @@ Map<String, dynamic> buildTargetBlock({
       _item(runAutofocusType)..['ErrorBehavior'] = skipInstructionSetOnError;
 
   final children = <Map<String, dynamic>>[
-    // A framing angle on a rig WITHOUT a rotator is the user's job before the
-    // run: the Plan screen's "Rotate camera" panel plate-solves the camera
-    // against the framing so it can be turned by hand. Center and Rotate then
-    // centres (and, without a rotator, leaves the angle as the user set it).
+    // A framing angle on a rig WITHOUT a rotator is set by hand, before the run
+    // with the Plan screen's "Rotate camera" panel, or when the run asks: Center
+    // and Rotate centres, compares the camera's angle with the plan's and pauses
+    // while it is off by more than the rotation tolerance (#2344).
     // Imaged without guiding: a go-to starts guiding again when it found it on
     // (the target before this one), so it is stopped before the go-to.
     if (stopGuidingFirst && !guide) _item(stopGuidingType),

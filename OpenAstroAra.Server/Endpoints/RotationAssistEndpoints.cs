@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System.Threading;
@@ -24,13 +25,22 @@ namespace OpenAstroAra.Server.Endpoints;
 
 /// <summary>
 /// The by-hand rotation readout. The Plan screen's rotation panel starts it against the framing dial's angle
-/// and polls it here; these endpoints start, stop, confirm and read it. Nothing in a run depends on it.
+/// and polls it here; these endpoints start, stop, confirm and read it. It also runs while a plan waits for the camera to be
+/// turned (#2344); the plan's Resume ends it and then looks at the angle itself.
 /// start: 202; 400 non-finite angle / bad exposure, mode or binning; 409 already running or confirming.
 /// confirm: 202; 409 nothing to confirm or already confirming. stop: 204 once the in-flight solve has drained.
 /// </summary>
 public static class RotationAssistEndpoints {
     public static IEndpointRouteBuilder MapRotationAssistEndpoints(this IEndpointRouteBuilder app) {
         var assist = app.MapGroup("/api/v1/rotation-assist").WithTags("Rotation assist");
+        // §58.12 — somebody turns the camera at the rig: the unattended shutdown of a plan that waits for that must not
+        // take the camera away. Not the GETs, which the app sends by itself.
+        assist.AddEndpointFilter(async (ctx, next) => {
+            if (!HttpMethods.IsGet(ctx.HttpContext.Request.Method)) {
+                ctx.HttpContext.RequestServices.GetService<UnattendedShutdownService>()?.NotifyUserActivity("rotation_assist");
+            }
+            return await next(ctx);
+        });
 
         assist.MapPost("/start", async ([FromBody] RotationAssistStartRequestDto request, IRotationAssistService svc, CancellationToken ct) => {
             try {

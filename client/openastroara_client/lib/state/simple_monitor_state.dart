@@ -111,6 +111,7 @@ class MonitorVerdict {
     this.at,
     this.target,
     this.text,
+    this.turn,
   });
 
   final MonitorVerdictKind kind;
@@ -133,6 +134,9 @@ class MonitorVerdict {
 
   /// The daemon's own words (a pause's reason, the flip's current step).
   final String? text;
+
+  /// [MonitorVerdictKind.waitingForYou]: the camera has to be turned (#2344).
+  final CameraTurnInfo? turn;
 }
 
 /// The Now tile: what the rig is doing and the frame in hand.
@@ -882,7 +886,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
         : paused
         ? MonitorVerdict(MonitorVerdictKind.paused, MonitorStatus.changing, text: info?.reasonText)
         : awaitingUser
-        ? MonitorVerdict(MonitorVerdictKind.waitingForYou, MonitorStatus.warning, text: info?.reasonText)
+        ? MonitorVerdict(MonitorVerdictKind.waitingForYou, MonitorStatus.warning,
+            text: info?.reasonText, turn: info?.cameraTurn)
         : notice != null
         ? monitorMessageVerdict(notice)
         // 2026-12-03 — the run ended with a failed step or on an error: its
@@ -932,7 +937,8 @@ class MonitorState extends Notifier<MonitorSnapshot> {
       frameEndsAt: frameEndsAt,
       frameSeconds: frameEndsAt == null ? null : sub,
       countdownTo: waitLeft != null ? now.add(Duration(seconds: waitLeft)) : startAt,
-      instruction: info?.currentInstructionDescription,
+      // The top line has the camera's turn in the app's own words.
+      instruction: info?.cameraTurn == null ? info?.currentInstructionDescription : null,
       frame: target == null ? null : active ? inHand?.frame : done.fold<int>(0, (a, b) => a + b),
       frames: target == null ? null : simplePlanTotal(target.steps),
       targetSecondsLeft: cur < 0 ? null : leftOn(cur),

@@ -188,6 +188,8 @@ namespace OpenAstroAra.Test {
         private double _heldHourAngle;  // kept while not tracking
         private double _decDeg;
         private PierSide _side; // the mechanical side
+        private PierSide _oldSide;
+        private Stopwatch? _sinceArrival;
         private (double Ra, double Dec, PierSide Side, bool GoTo)? _arrival;
         private (double Ra, double Dec)? _target;
 
@@ -201,9 +203,7 @@ namespace OpenAstroAra.Test {
         /// lands (a mount with no pointing model). Zero = on the target.</param>
         /// <param name="starts">What the mount is doing when the night starts, at the position given.</param>
         /// <param name="listsTrackingRates">True = the mount answers TrackingRates with a list (sidereal
-        /// only), which a plan's Set Tracking needs. Off unless asked for: the Alpaca client walks that
-        /// list through a position it keeps once for the whole process, so two mount services that read
-        /// a list at the same moment (fixtures run side by side) can each lose theirs.</param>
+        /// only), which a plan's Set Tracking needs.</param>
         public FakeFlippingGemMount(FakeGemBehaviour behaviour, Func<DateTimeOffset> clock, double siteLongitudeDeg,
                 double raHours, double decDeg, PierSide startsOn = PierSide.pierWest, TimeSpan? ownFlipLimit = null,
                 bool? canSetPierSide = null, TimeSpan? pointingError = null, FakeGemStart starts = FakeGemStart.Tracking,
@@ -258,6 +258,10 @@ namespace OpenAstroAra.Test {
                 }
             }
         }
+
+        /// <summary>For how long after a slew, in real time, the mount still answers the pier side from before it (a driver
+        /// that serves its last poll).</summary>
+        public TimeSpan OldSideAfterSlew { get; set; }
 
         /// <summary>The pier side the mount answers right now.</summary>
         public PierSide SideOfPier {
@@ -334,6 +338,9 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        /// <summary>What the mount's Alpaca server does now, for a failure message.</summary>
+        public string Doing => _box.Doing;
+
         public ValueTask DisposeAsync() => _box.DisposeAsync();
 
         private double LstHours() => SiteAstrometry.LocalSiderealTimeDeg(_clock(), _longitudeDeg) / 15.0;
@@ -391,7 +398,8 @@ namespace OpenAstroAra.Test {
                     case "atpark": return Bool(_atPark);
                     case "athome": return Bool(_atHome);
                     case "ispulseguiding": return "false";
-                    case "sideofpier": return PointingState(ReportedSide());
+                    case "sideofpier":
+                        return PointingState(_sinceArrival?.Elapsed < OldSideAfterSlew ? _oldSide : ReportedSide());
                     case "cansetpierside": return Bool(_canSetPierSide);
                     case "equatorialsystem": return "1"; // topocentric (JNOW): no precession natives needed
                     case "alignmentmode": return "2"; // German polar
@@ -410,6 +418,7 @@ namespace OpenAstroAra.Test {
         }
 
         private void Arrive() {
+            _sinceArrival = Stopwatch.StartNew();
             _slewing = false;
             if (_arrival is { } arrival) {
                 // A GoTo is only taken with tracking on, so the right ascension is what is kept.
@@ -515,6 +524,7 @@ namespace OpenAstroAra.Test {
 
         private void StartSlew((double Ra, double Dec, PierSide Side, bool GoTo) arrival) {
             _arrival = arrival;
+            (_oldSide, _sinceArrival) = (ReportedSide(), null);
             _slewing = true;
             _slewReadsLeft = SlewReads;
         }

@@ -56,6 +56,9 @@ public static class RefusalCatalog {
     // Resume of a run the bad weather paused, while the dome does not read fully open (#1901). Ara never opens it.
     // `dome` is what the rig reads: closed, not_fully_open or not_seen; or still_unsafe while the conditions read unsafe.
     public static readonly RefusalCause DomeNotOpen = new("dome-not-open", 409, "The dome is not open", "dome");
+    // "Use the angle the camera has now" for a run that does not ask about the camera's angle (#2344): it went on, or another
+    // device answered first.
+    public static readonly RefusalCause CameraTurnNotAsked = new("camera-turn-not-asked", 409, "The plan does not wait for the camera to be turned");
     // Take One on a daemon that runs without its frame catalog: a frame could not be filed, so none is taken.
     public static readonly RefusalCause FrameCatalogUnavailable = new("frame-catalog-unavailable", 409, "The rig cannot file frames");
 
@@ -157,7 +160,7 @@ public static class RefusalCatalog {
         AboveClearanceLimit,
         PoseCheckNotNeeded, PoseSyncNotOffered, MountNotConnected, HostActionUnavailable, HostBusy,
         RotatorOutOfRange, RotatorAngleUnreadable,
-        StorageFull, BahtinovFocusActive, NoTargetInHand, FrameCatalogUnavailable,
+        StorageFull, BahtinovFocusActive, NoTargetInHand, CameraTurnNotAsked, FrameCatalogUnavailable,
         OffsetCalibrationActive, AnotherRoutineRunning, FocuserNotConnected, FilterWheelNotConnected,
         OffsetCalibrationManualWheel, OffsetCalibrationRelativeFocuser, OffsetCalibrationNoFilter,
         OffsetCalibrationNotRunning, OffsetCalibrationNoResults, AutofocusNotRunning,

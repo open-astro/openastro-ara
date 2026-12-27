@@ -3524,6 +3524,27 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 ---
 
+## 2026-12-27 — A plan waits for the camera to be turned by hand: `camera_turn` on the run state (#2344)
+
+**Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` and the events `sequence.*` that carry the run state gain `camera_turn`; `POST /api/v1/sequences/{id}/resume` gains `keep_camera_angle`; new refusal `camera-turn-not-asked`; new notification condition `sequence.camera_turn`. No new routes. The by-hand rotation readout now also runs while a plan waits.
+
+**Decision:**
+- Without a connected rotator, Center and Rotate compares the camera's angle from its centering solve with the target's angle. When the two differ by more than the profile's rotation tolerance (a half turn counts as no turn), the run pauses as `paused_awaiting_user`, before the first light frame.
+- While it waits, `camera_turn` has `target_name`, `position_angle_deg`, `camera_angle_deg`, `turn_deg` (the plan's angle minus the camera's, from -90 to +90, the readout's `delta_deg`), `tolerance_deg` and `rotator_not_connected` (the rig has a rotator that is not connected, so it can be connected instead). It is null at all other times.
+- Resume stops a readout that runs, centers again and looks again. It asks again while the angle is still off.
+- Resume with `keep_camera_angle: true` images this target at the angle the camera has, and the run does not ask for it again, also not after a flip. Without a `camera_turn` it answers 409 `camera-turn-not-asked` and changes nothing.
+- The panels of a mosaic ask once. Center Only does not ask. A Center and Rotate that takes its angle from its target, where the angle is 0° (NINA's value when nobody set one), does not ask either.
+
+**Reasoning:** before, the run centered and imaged at whatever angle the camera had, and said nothing.
+
+**Compatibility:** additive. An older client sees a normal pause with its reason in words, and its Resume works. A newer client with an older daemon reads no `camera_turn` and shows nothing. A plan that ran through before with the camera at another angle now pauses.
+
+**Spec ref:** `OpenAstroAra.Sequencer/Utility/CameraTurns.cs`, `SequenceItem/Platesolving/CenterAndRotate.cs`, `Services/SequencerService.CameraTurn.cs`, `Contracts/SequenceDtos.cs`; client `lib/state/rig_prompts_state.dart`, `lib/widgets/camera_turn_page.dart`. Tests `CameraTurnTest`, `SequencerCameraTurnTest`, `camera_turn_test`.
+
+**Related:** #2344, ADR 0021, ADR 0022
+
+---
+
 ## 2026-12-26 — `/server/info` says if plans run the loops on the safety monitor (#1185)
 
 **Endpoint(s) or area:** `GET /api/v1/server/info` (`ServerInfoDto`) gains `safety_loops` (bool, always true).

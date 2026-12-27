@@ -32,6 +32,9 @@ public interface IEquipmentConnections {
     /// <summary>The service's own state for the role.</summary>
     bool IsConnected(EquipmentRole role);
 
+    /// <summary>Whether the rig has a device for the role: remembered, or retained by its service. Connected or not.</summary>
+    bool IsKnown(EquipmentRole role) => false;
+
     /// <summary>True when the user (or a Disconnect Equipment item) disconnected the role's device, so recovery leaves it alone.
     /// Always false for the guider, which records no desired state.</summary>
     bool IsDisconnectedByUser(EquipmentRole role);

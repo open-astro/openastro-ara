@@ -60,6 +60,10 @@ enum RigPromptKind {
   /// #1563 — a run is paused until somebody presses Resume.
   runWaits,
 
+  /// #2344 — a run waits before the first frame of a target: the camera is not
+  /// at the angle in the plan, and no rotator can turn it.
+  turnCamera,
+
   /// Another device took the target being edited here off the list of the
   /// night, so the edit closed.
   planTargetGone,
@@ -85,6 +89,7 @@ class RigPrompt {
     this.slot,
     this.current,
     this.switchUp = false,
+    this.turn,
   });
 
   final RigPromptKind kind;
@@ -92,7 +97,8 @@ class RigPrompt {
   /// [RigPromptKind.deviceFailed]: which one.
   final EquipmentDeviceType? device;
 
-  /// [RigPromptKind.runWaits]: which run, and what the rig says it waits for
+  /// [RigPromptKind.runWaits] and [RigPromptKind.turnCamera]: which run.
+  /// [rigWords] of the first: what the rig says it waits for
   /// (the plan's own text, or why the rig paused); null when it says nothing.
   /// [RigPromptKind.guideStartFailed]: the guider's own reason, or null.
   final String? sequenceId;
@@ -112,6 +118,9 @@ class RigPrompt {
   /// heaters.
   final bool switchUp;
 
+  /// [RigPromptKind.turnCamera]: for which target, and how far.
+  final CameraTurnInfo? turn;
+
   @override
   bool operator ==(Object other) =>
       other is RigPrompt &&
@@ -122,7 +131,8 @@ class RigPrompt {
       other.target == target &&
       other.slot == slot &&
       other.current == current &&
-      other.switchUp == switchUp;
+      other.switchUp == switchUp &&
+      other.turn == turn;
 
   @override
   int get hashCode => Object.hash(
@@ -134,6 +144,7 @@ class RigPrompt {
     slot,
     current,
     switchUp,
+    turn,
   );
 }
 
@@ -440,6 +451,12 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
     final words = run?.reasonText ?? run?.currentInstructionDescription;
     final waiting = run == null
         ? null
+        : run.cameraTurn != null
+        ? RigPrompt(
+            RigPromptKind.turnCamera,
+            sequenceId: run.sequenceId,
+            turn: run.cameraTurn,
+          )
         : RigPrompt(
             RigPromptKind.runWaits,
             sequenceId: run.sequenceId,
@@ -447,8 +464,24 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
           );
     if (waiting == _waiting) return;
     _waiting = waiting;
-    _withdrawKind(RigPromptKind.runWaits);
-    if (waiting != null) _raise(waiting);
+    // Also when nothing of it was open any more: [cameraTurnProvider] tells more
+    // than what is open.
+    state = [
+      for (final p in state)
+        if (p.kind != RigPromptKind.runWaits &&
+            p.kind != RigPromptKind.turnCamera)
+          p,
+      ?waiting,
+    ];
+  }
+
+  /// The run that waits for the person now, also when they closed its Prompt.
+  RigPrompt? get waiting => _waiting;
+
+  /// The person came back from the page a [RigPromptKind.turnCamera] opened,
+  /// and the run still waits: a tap on a button closed the pill.
+  void askAgain(RigPrompt prompt) {
+    if (prompt == _waiting) _raise(prompt);
   }
 
   Future<void> _readUnpicked(String id) async {
@@ -548,8 +581,30 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
       refocus: refocus,
     );
   }
+
+  /// "Use this angle" of a [RigPromptKind.turnCamera]: the target is imaged at
+  /// the angle the camera has. Throws the rig's refusal.
+  Future<void> keepCameraAngle(RigPrompt prompt) async {
+    final api = ref.read(sequenceApiProvider);
+    final id = prompt.sequenceId;
+    if (api == null || id == null) return;
+    await resumeWithEdits(
+      ref.read(sequenceEditorProvider.notifier),
+      api,
+      id,
+      atCameraAngle: true,
+    );
+  }
 }
 
 final rigPromptsProvider = NotifierProvider<RigPromptsNotifier, List<RigPrompt>>(
   RigPromptsNotifier.new,
 );
+
+/// The run that waits for the camera to be turned by hand (#2344), with its
+/// Prompt open or closed; null for none.
+final cameraTurnProvider = Provider<RigPrompt?>((ref) {
+  ref.watch(rigPromptsProvider);
+  final waiting = ref.read(rigPromptsProvider.notifier).waiting;
+  return waiting?.kind == RigPromptKind.turnCamera ? waiting : null;
+});
