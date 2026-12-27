@@ -76,6 +76,12 @@ public sealed partial class EmergencyStopService {
     // Internal knob so tests can compress it.
     internal TimeSpan RungTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>Test seam: a limit for each rung by its name, so that a test about one hung rung ends that one alone. Never
+    /// set in the daemon: every rung has <see cref="RungTimeout"/>.</summary>
+    internal Func<string, TimeSpan>? RungTimeoutFor { get; set; }
+
+    private TimeSpan TimeoutOf(string rung) => RungTimeoutFor?.Invoke(rung) ?? RungTimeout;
+
     public EmergencyStopService(
             ICameraService? camera = null,
             Func<ISequencerService?>? sequencerResolver = null,
@@ -272,7 +278,7 @@ public sealed partial class EmergencyStopService {
             return [];
         }
         try {
-            return await _occupancy.StopAsync(RigHolding.Any, MountStopReasons.EmergencyStop, RungTimeout).ConfigureAwait(false);
+            return await _occupancy.StopAsync(RigHolding.Any, MountStopReasons.EmergencyStop, TimeoutOf("stop routines")).ConfigureAwait(false);
         } catch (Exception ex) {
             LogRungFailed("stop routines", ex);
             return [];
@@ -293,9 +299,10 @@ public sealed partial class EmergencyStopService {
             var work = RunOnOwnThread(() => sequencer.AbortActiveRunsAsync(CancellationToken.None));
             // WaitAsync, not WhenAny + Task.Delay: no 10 s timer left running (CA2027); a fault surfaces at `await work`.
             // The (Task) cast is required: SuppressThrowing throws ArgumentOutOfRangeException on a Task<T>.
-            await ((Task)work).WaitAsync(RungTimeout).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            var timeout = TimeoutOf("abort runs");
+            await ((Task)work).WaitAsync(timeout).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             if (!work.IsCompleted) {
-                LogRungTimedOut("abort runs", RungTimeout.TotalSeconds);
+                LogRungTimedOut("abort runs", timeout.TotalSeconds);
                 ObserveQuietly("abort runs", work);
                 return (0, RungOutcome.Failed);
             }
@@ -331,9 +338,10 @@ public sealed partial class EmergencyStopService {
                 await action(CancellationToken.None).ConfigureAwait(false);
                 return RungOutcome.Done;
             });
-            await ((Task)work).WaitAsync(RungTimeout).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            var timeout = TimeoutOf(rung);
+            await ((Task)work).WaitAsync(timeout).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             if (!work.IsCompleted) {
-                LogRungTimedOut(rung, RungTimeout.TotalSeconds);
+                LogRungTimedOut(rung, timeout.TotalSeconds);
                 ObserveQuietly(rung, work);
                 return RungOutcome.Failed;
             }

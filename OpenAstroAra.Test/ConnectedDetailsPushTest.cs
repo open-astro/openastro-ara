@@ -19,7 +19,6 @@ using OpenAstroAra.Server.Services;
 using OpenAstroAra.TestHarness.Alpaca;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -42,6 +41,9 @@ namespace OpenAstroAra.Test {
 
         private sealed class Recorder : IWsBroadcaster {
             private readonly List<Published> _events = new();
+            private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            /// <summary>Completes when the details of the device are announced.</summary>
+            public Task Ready => _ready.Task;
             public long CurrentSequence => _events.Count;
             public Published[] Snapshot() { lock (_events) { return _events.ToArray(); } }
             public Task PublishAsync(OpenAstroAra.Server.Contracts.WsEvents.WsEvent eventType, JsonElement payload, CancellationToken ct) {
@@ -49,6 +51,9 @@ namespace OpenAstroAra.Test {
                 var id = payload.TryGetProperty("device_id", out var d) ? d.GetString() : null;
                 var ready = payload.TryGetProperty("details_ready", out var r) && r.GetBoolean();
                 lock (_events) { _events.Add(new Published(eventType, state, id, ready)); }
+                if (ready) {
+                    _ready.TrySetResult();
+                }
                 return Task.CompletedTask;
             }
         }
@@ -93,10 +98,9 @@ namespace OpenAstroAra.Test {
                 AlpacaDeviceNumber: 0, UseHttps: false);
 
             await connect(svc, new ConnectRequestDto(device));
-            var sw = Stopwatch.StartNew();
-            while (!recorder.Snapshot().Any(e => e.DetailsReady) && sw.Elapsed < TimeSpan.FromSeconds(5)) {
-                await Task.Delay(20);
-            }
+            // The end of the seed read itself: the camera's is many calls, which takes seconds on a busy machine. The
+            // limit only ends a test whose push never comes; the asserts below then say what is missing.
+            await recorder.Ready.WaitAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
             var events = recorder.Snapshot();
             var connected = events.Where(e => e.Type == WsEventCatalog.EquipmentStateChanged && e.State == "connected").ToArray();

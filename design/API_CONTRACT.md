@@ -3283,6 +3283,30 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 **Related:** #1185, #1846
 
+## 2026-12-25 — One plan at a time: a start while another plan is not over is the `another-plan-running` refusal (#1185)
+
+**Endpoint(s) or area:** the 409 of `POST /api/v1/sequences/{id}/start`; one cause more in the `RefusalReason` schema. `GET /api/v1/sequences/{id}/state` and WS `sequence.failed`: `reason_code` gains `rig_not_free`. No new routes.
+
+**Decision:**
+- While the run of another plan is not over, a start answers 409 with the `reason` `another-plan-running` (ADR 0022), and nothing starts. Starting, running, paused, waiting for the person and aborting all count: a run holds the rig until it is over (ADR 0025 rule 3).
+- The parameters are `running_sequence_id`, `running_sequence_name` (null when it cannot be read) and `running_state` (as in the run state: `aborting` means that the plan was stopped already, so the answer is to wait).
+- The look at the other runs and the reservation of this one are one step. Of two plans started at the same moment, one starts and the other gets the refusal.
+- A start of the plan that runs is still answered 202 and starts nothing. A plan whose run is over starts again, also right after a restart of the daemon.
+- Flats that the daemon starts by itself after a night, twilight or panel, do not count: their run has `gives_way` true (`GET /sequences/{id}/state`), and a plan that a person starts ends them first, waiting, paused or running. They themselves start beside no other run. See "Sky flats that the daemon starts by itself" for the notice and for what the plan waits for; both are the same for panel flats. A start of such flats while they are not over is the start of a plan that runs: 202, it starts nothing, and `gives_way` stays true. The same flats started by a person after that run is over are a plan like any other.
+- This refusal comes before `mount-position-unverified`: "press Home" would move the mount under the plan that runs. Flats with `gives_way` do not hide that refusal: with an unverified mount nothing starts, and the flats go on. The gear is read again before both checks, so a plan that ends during that read does not let the next one start on an unverified mount.
+- A run that was aborted or stopped and whose last step does not end is over after 5 minutes (`sequence.aborted` or `sequence.stopped` is sent, and a notification says to check the mount and the camera). It then holds nothing in Rig Occupancy, so a Home, a park and `GET /server/busy` no longer meet it. Before, that had no limit.
+- `POST /api/v1/sequences/{id}/stop` still answers with a run that is `stopped` at once, while its last step may go on. A start in that time, also of the same plan, is accepted, but its first step waits until that last step has ended. Meanwhile the new run is `starting` with `current_instruction_description` "Waiting for the last step of the stopped plan to end". When the 5 minutes above are over first, the new run begins. After 30 s it gives up: the run ends `failed` with `reason_code` `rig_not_free`, no step of it has run, and `reason_text` says why. This code means that the plan did not begin: a client keeps it ready to start and does not show it as a night that is over.
+
+**Reasoning:** both plans used the same mount, camera, filter wheel and guider. Nothing asks "stop the other one and start this one?": the person stops it first.
+
+**Compatibility:** a client that started a second plan beside the first now gets the 409. An older app shows its `detail`, which names the plan that runs. `gives_way` is additive. An older app shows a run with `rig_not_free` as a failed one.
+
+**Spec ref:** `Services/SequencerService.OneRun.cs`, `Services/SequencerService.AutoFlats.cs`, `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/SequenceEndpoints.cs` (`StartSequenceAsync`); client `lib/services/refusal.dart` (`anotherPlanOf`), `lib/state/sequencer/sequence_list_state.dart` (`openPlanInTheWay`). Tests `OnePlanAtATimeTest`, `SequenceStartMountGuardTest`.
+
+**Related:** #1185, ADR 0022, ADR 0025
+
+---
+
 ## 2026-12-26 — Switch ports carry their place among the writable ones: `writable_index` on `SwitchPortDto` (#1545)
 
 **Endpoint(s) or area:** `GET /api/v1/equipment/switch` (and every response that carries `SwitchDto.ports`): each port gains `writable_index` (integer or null, additive).
@@ -3350,25 +3374,3 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 **Related:** #1589, #1847, ADR 0022, ADR 0025
 
 ---
-
-## 2026-12-25 — One plan at a time: a start while another plan is not over is the `another-plan-running` refusal (#1185)
-
-**Endpoint(s) or area:** the 409 of `POST /api/v1/sequences/{id}/start`; one cause more in the `RefusalReason` schema. `GET /api/v1/sequences/{id}/state` and WS `sequence.failed`: `reason_code` gains `rig_not_free`. No new routes.
-
-**Decision:**
-- While the run of another plan is not over, a start answers 409 with the `reason` `another-plan-running` (ADR 0022), and nothing starts. Starting, running, paused, waiting for the person and aborting all count: a run holds the rig until it is over (ADR 0025 rule 3).
-- The parameters are `running_sequence_id`, `running_sequence_name` (null when it cannot be read) and `running_state` (as in the run state: `aborting` means that the plan was stopped already, so the answer is to wait).
-- The look at the other runs and the reservation of this one are one step. Of two plans started at the same moment, one starts and the other gets the refusal.
-- A start of the plan that runs is still answered 202 and starts nothing. A plan whose run is over starts again, also right after a restart of the daemon.
-- Flats that the daemon starts by itself after a night, twilight or panel, do not count: their run has `gives_way` true (`GET /sequences/{id}/state`), and a plan that a person starts ends them first, waiting, paused or running. They themselves start beside no other run. See "Sky flats that the daemon starts by itself" for the notice and for what the plan waits for; both are the same for panel flats. A start of such flats while they are not over is the start of a plan that runs: 202, it starts nothing, and `gives_way` stays true. The same flats started by a person after that run is over are a plan like any other.
-- This refusal comes before `mount-position-unverified`: "press Home" would move the mount under the plan that runs. Flats with `gives_way` do not hide that refusal: with an unverified mount nothing starts, and the flats go on. The gear is read again before both checks, so a plan that ends during that read does not let the next one start on an unverified mount.
-- A run that was aborted or stopped and whose last step does not end is over after 5 minutes (`sequence.aborted` or `sequence.stopped` is sent, and a notification says to check the mount and the camera). It then holds nothing in Rig Occupancy, so a Home, a park and `GET /server/busy` no longer meet it. Before, that had no limit.
-- `POST /api/v1/sequences/{id}/stop` still answers with a run that is `stopped` at once, while its last step may go on. A start in that time, also of the same plan, is accepted, but its first step waits until that last step has ended. Meanwhile the new run is `starting` with `current_instruction_description` "Waiting for the last step of the stopped plan to end". When the 5 minutes above are over first, the new run begins. After 30 s it gives up: the run ends `failed` with `reason_code` `rig_not_free`, no step of it has run, and `reason_text` says why. This code means that the plan did not begin: a client keeps it ready to start and does not show it as a night that is over.
-
-**Reasoning:** both plans used the same mount, camera, filter wheel and guider. Nothing asks "stop the other one and start this one?": the person stops it first.
-
-**Compatibility:** a client that started a second plan beside the first now gets the 409. An older app shows its `detail`, which names the plan that runs. `gives_way` is additive. An older app shows a run with `rig_not_free` as a failed one.
-
-**Spec ref:** `Services/SequencerService.OneRun.cs`, `Services/SequencerService.AutoFlats.cs`, `Contracts/Refusals/RefusalCatalog.cs`, `Endpoints/SequenceEndpoints.cs` (`StartSequenceAsync`); client `lib/services/refusal.dart` (`anotherPlanOf`), `lib/state/sequencer/sequence_list_state.dart` (`openPlanInTheWay`). Tests `OnePlanAtATimeTest`, `SequenceStartMountGuardTest`.
-
-**Related:** #1185, ADR 0022, ADR 0025

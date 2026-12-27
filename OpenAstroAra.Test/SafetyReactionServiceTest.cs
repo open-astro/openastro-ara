@@ -64,14 +64,15 @@ namespace OpenAstroAra.Test {
             telescope = new Mock<ITelescopeService>();
             notifications = new Mock<INotificationService>();
             ws = new Mock<IWsBroadcaster>();
-            publishedEvents = new List<string>();
-            postedNotifications = new List<NotificationDto>();
+            // The fakes keep the lists of their own test: a late call of the test before lands in that one's lists.
+            var events = publishedEvents = new List<string>();
+            var posted = postedNotifications = new List<NotificationDto>();
 
             ws.Setup(w => w.PublishAsync(It.IsAny<OpenAstroAra.Server.Contracts.WsEvents.WsEvent>(), It.IsAny<System.Text.Json.JsonElement>(), It.IsAny<CancellationToken>()))
-                .Callback<OpenAstroAra.Server.Contracts.WsEvents.WsEvent, System.Text.Json.JsonElement, CancellationToken>((t, _, _) => { lock (publishedEvents) { publishedEvents.Add(t); } })
+                .Callback<OpenAstroAra.Server.Contracts.WsEvents.WsEvent, System.Text.Json.JsonElement, CancellationToken>((t, _, _) => { lock (events) { events.Add(t); } })
                 .Returns(Task.CompletedTask);
             notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>()))
-                .Callback<NotificationDto, CancellationToken>((n, _) => { lock (postedNotifications) { postedNotifications.Add(n); } })
+                .Callback<NotificationDto, CancellationToken>((n, _) => { lock (posted) { posted.Add(n); } })
                 .Returns(Task.CompletedTask);
             guider.Setup(g => g.StopGuidingAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Accepted);
             telescope.Setup(t => t.ParkAsync(It.IsAny<ParkRequestDto>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Accepted);
@@ -101,7 +102,11 @@ namespace OpenAstroAra.Test {
         }
 
         [TearDown]
-        public void TearDown() => service.Dispose();
+        public async Task TearDown() {
+            service.Dispose();
+            // A resume goes on after the step its test waits for: it ends with its test, not in the next one.
+            await service.ResumeWorker.WaitAsync(TimeSpan.FromMinutes(1));
+        }
 
         private void SetPolicy(string onUnsafe, bool autoResume, int delayMin,
                 bool weatherTriggers = false, int maxWindKmh = 36, int maxHumidityPct = 85, double minDewDeltaC = 2.0) =>

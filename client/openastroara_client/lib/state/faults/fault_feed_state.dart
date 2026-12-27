@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/fault_row.dart';
+import '../../models/ws_event_types.dart';
 import '../ws/ws_providers.dart';
 import 'faults_state.dart';
 
@@ -38,8 +39,8 @@ class FaultFeedNotifier extends AsyncNotifier<List<FaultRow>?> {
     ref.listen(wsEventsProvider, (prev, next) {
       final event = next.asData?.value;
       if (event == null ||
-          (event.type != FaultWsEvents.fault &&
-              event.type != FaultWsEvents.actionTaken)) {
+          (event.type != WsEventTypes.equipmentFault &&
+              event.type != WsEventTypes.equipmentFaultActionTaken)) {
         return;
       }
       _wsDebounce?.cancel();

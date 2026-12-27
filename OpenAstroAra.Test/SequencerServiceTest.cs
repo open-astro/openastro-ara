@@ -1275,8 +1275,11 @@ namespace OpenAstroAra.Test {
                 .Callback(() => generated.TrySetResult())
                 .ReturnsAsync(new GeneratedFlatSequenceDto(sessionId, null, "Flats — tonight", planHasSteps ? 30 : 0,
                     planHasSteps ? OneFilterToShoot : Array.Empty<GeneratedFlatStepDto>()));
+            var noticed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var notifications = new Mock<INotificationService>();
             notifications.Setup(n => n.CreateAsync(It.IsAny<NotificationDto>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+            notifications.Setup(n => n.CreateAsync(It.Is<NotificationDto>(d => d.Title == "Tonight's flats are already covered"), It.IsAny<CancellationToken>()))
+                .Callback(() => noticed.TrySetResult()).Returns(Task.CompletedTask);
             var svc = BuildService(id, BuildBody(c => c.Items.Add(new Annotation { Name = "one" })), new RecordingWsBroadcaster(),
                 frames: frames.Object, profileStore: ProfileWithCaptureDefault("panel_at_end").Object,
                 calibration: calibration.Object, notifications: notifications.Object);
@@ -1284,7 +1287,8 @@ namespace OpenAstroAra.Test {
             await svc.StartAsync(id, StartReq, null, CancellationToken.None);
             await WaitForTerminalAsync(svc, id);
             Assert.That(await Task.WhenAny(generated.Task, Task.Delay(TimeSpan.FromSeconds(10))), Is.SameAs(generated.Task));
-            await Task.Delay(200); // the notice rides the same background task
+            // The notice rides the same background task, after the plan.
+            await Task.WhenAny(noticed.Task, Task.Delay(expectNotice ? TimeSpan.FromSeconds(10) : TimeSpan.FromMilliseconds(200)));
 
             notifications.Verify(n => n.CreateAsync(It.Is<NotificationDto>(d => d.Title == "Tonight's flats are already covered"), It.IsAny<CancellationToken>()),
                 expectNotice ? Times.Once() : Times.Never());

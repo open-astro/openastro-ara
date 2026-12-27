@@ -88,6 +88,9 @@ public sealed partial class SequencerService {
     /// to save, and a mount 2 s or more to come to rest.</summary>
     internal TimeSpan RigWaitLimit { get; set; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>For tests: ends that wait as the limit does, at the moment the test chooses. Never set by the daemon.</summary>
+    internal CancellationToken RigWaitTimeUp { get; set; }
+
     // What the canceled steps of Ara's own flats left moving.
     private readonly LeftMoves _ownFlatsMoves = new();
 
@@ -102,7 +105,7 @@ public sealed partial class SequencerService {
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Whatever keeps the run before from being confirmed over, the plan must not begin beside it, and its run must say so.")]
     private async Task<string?> WaitForTheRigAsync(Guid startedId, RunState started) {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(started.Cts.Token);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(started.Cts.Token, RigWaitTimeUp);
         limit.CancelAfter(RigWaitLimit);
         foreach (var (id, flats) in _runs) {
             if (id == startedId || !flats.OwnFlats) {
