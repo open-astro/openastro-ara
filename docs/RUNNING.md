@@ -204,42 +204,74 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
 - `libwebkit2gtk-4.1-dev` is the **WebKitGTK engine the §36 planetarium renders in**
   (the client uses each platform's native webview — there is no bundled Chromium/CEF).
 - `libsecret-1-dev` + `libjsoncpp-dev` are required by the `flutter_secure_storage_linux`
-  plugin — without them the build fails at CMake configure.
+  plugin — without them the build fails at CMake configure. The plugin is in the app
+  for the other platforms: on Linux Ara never asks the password store (Secret Service).
 - `libgstreamer1.0-dev` + `libgstreamer-plugins-base1.0-dev` are required by the
   `audioplayers_linux` plugin (the safety alarm), at CMake configure too.
 - **Runtime packages** for running a built bundle on another machine, per
-  supported family (Ubuntu/Kubuntu 24.04, Fedora KDE, Arch; #1203):
+  supported family (Ubuntu/Kubuntu 24.04, Fedora KDE, Arch). Ara's own Linux
+  packages (next point) ask for exactly these: the rows marked "(optional)" as
+  recommended, the others as needed.
 
   | Need | Debian/Ubuntu | Fedora | Arch |
   |---|---|---|---|
   | WebKitGTK 4.1 (planetarium) | `libwebkit2gtk-4.1-0` | `webkit2gtk4.1` | `webkit2gtk-4.1` |
   | GTK3 | `libgtk-3-0t64` | `gtk3` | `gtk3` |
   | Safety-alarm audio | `gstreamer1.0-plugins-{base,good}`, `gstreamer1.0-pipewire` | `gstreamer1-plugins-{base,good}`, `pipewire-gstreamer` | `gst-plugins-{base,good}`, `gst-plugin-pipewire` |
-  | Secure storage | `libsecret-1-0` + a Secret Service (`gnome-keyring` or KWallet) | `libsecret` | `libsecret` |
-  | File picker | `xdg-desktop-portal` + `-gnome`/`-kde`/`-gtk` | same | same |
+  | Secret library (linked to; no Secret Service needed) | `libsecret-1-0` | `libsecret` | `libsecret` |
+  | File picker (optional) | `xdg-desktop-portal` + `-gnome`/`-kde`/`-gtk` | same | same |
   | GPS via GeoClue (optional) | `geoclue-2.0` | `geoclue2` | `geoclue` |
 
   Serial GPS needs the user in `dialout` (Debian, Fedora) or `uucp` (Arch).
-  Minimal wlroots desktops (sway, Hyprland) lack a Secret Service and a
-  FileChooser portal unless installed.
+  Minimal wlroots desktops (sway, Hyprland) lack a FileChooser portal unless
+  installed. They also lack a Secret Service (`gnome-keyring`, KWallet). Ara needs
+  none: it keeps no password and no server address, and looks for the server on
+  the network at each start.
 
-  CI reads this table (#1202). On each client pull request it installs the
-  Debian/Ubuntu packages, without the optional row and without what `apt` only
-  recommends, in a clean `ubuntu:24.04` container and starts the app there. A
-  name that `apt` does not know is a red check, and so is a missing package that
-  the app can't start without. The file picker and PipeWire packages are
-  installed but not tried, so CI does not notice when one of them is missing,
-  nor when another package in the table brings the missing one along (GTK3).
+  CI reads this table (#1202, #1203). On each client pull request it makes the
+  packages, installs each one in a clean container of its family and starts the app
+  there: `ubuntu:24.04`, a Fedora release and a dated Arch image with the Arch
+  packages of that date. The images are named in `.github/workflows/ci.yml`, with how
+  to raise them. Each container gets the needed packages of its column only, without
+  the optional rows and without what a package only recommends, and no Secret Service.
+  CI also checks that an error a plugin catches can't end the app:
+  `linux/runner/CMakeLists.txt` says why `libgcc_s` is linked first. A name that the
+  package manager does not know is a red check, and so is a missing package that the
+  app can't start without. The PipeWire package is installed but not tried, and the
+  optional ones are only looked up, so CI does not notice when one of them is missing
+  from the table, nor when another package in the table brings the missing one along
+  (GTK3).
   How a cell is read is at the top of `scripts/linux-runtime-packages.py`. To
   run the same on an x86-64 computer with Docker:
 
   ```bash
+  bundle=client/openastroara_client/build/linux/x64/release/bundle
+  (cd client/openastroara_client && flutter build linux --release)
+  packaging/client/build.sh "$bundle" dist
   (cd client/openastroara_client && flutter build linux --release --dart-define=ARA_SMOKE=true)
-  scripts/linux-smoke.sh debian ubuntu:24.04 client/openastroara_client/build/linux/x64/release/bundle
+  scripts/linux-smoke.sh debian ubuntu:24.04 "$bundle" dist
   ```
 
-  That build knows one more argument, `--smoke-planning`, which opens Planning
+  For the other two, write `fedora` or `arch` and the image from `ci.yml`.
+
+  CI never draws with a graphics card: GitHub's ordinary runners have none, and
+  the ones it rents out have an NVIDIA card, which takes the separate path
+  described below. Check a change to that path on a real desktop (#1204).
+
+  The second build knows one more argument, `--smoke-planning`, which opens Planning
   over a made-up site with no rig. An ordinary build does not contain it.
+- **Packages** (#1203): `packaging/client/build.sh <release bundle> <folder>` packs
+  your release build as a tarball, a `.deb`, a `.rpm` and an Arch package. Ara
+  publishes none of them yet. To install the one you made, with what it needs:
+
+  ```bash
+  sudo apt install ./dist/openastroara-client_*.deb          # Ubuntu, Kubuntu
+  sudo dnf install ./dist/openastroara-client-*.rpm          # Fedora
+  sudo pacman -U dist/openastroara-client-*.pkg.tar.zst      # Arch
+  ```
+
+  The app goes to `/opt/openastroara-client`, with an entry in the menu and the
+  command `openastroara`. Pacman does not install the optional packages by itself.
 - **Wayland only** (#1201, #1204): the runner restricts GDK to the Wayland
   backend and exits with "OpenAstro Ara needs a Wayland session" when
   `WAYLAND_DISPLAY` is unset. Run the bundle as is; do not set
@@ -247,8 +279,8 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   are on X11. The runner prints one `planetarium_overlay:` line per
   decision it makes **on stderr** (GLib messages never go to stdout; under
   systemd they land in the journal), so a blank Planning tab is diagnosable
-  from the terminal. CI looks for the first two
-  (`scripts/check-linux-smoke.py`):
+  from the terminal. CI looks for the first two, and for two of the
+  reasons (`scripts/check-linux-smoke.py`):
   - `planetarium_overlay: Wayland display, using a subsurface` — the
     expected line on Wayland. It appears at launch: the sky page loads under
     the launch screens.
@@ -260,7 +292,9 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
     GBM buffer` (VMware/virtio without 3D), `libgbm.so.1 is not loadable`
     (minimal install), or `the GBM probe did not complete` (the driver crashed
     or hung while probing, or the probe could not be forked). Setting
-    `WEBKIT_DISABLE_DMABUF_RENDERER` yourself skips the probe either way.
+    `WEBKIT_DISABLE_DMABUF_RENDERER` yourself skips the probe either way. CI
+    tries an empty `/dev/dri`, a card that refuses the buffer, and that card with
+    the variable set by hand.
   - `planetarium_overlay: the proprietary NVIDIA driver is in use, setting
     __NV_DISABLE_EXPLICIT_SYNC=1 (DMABUF renderer kept, compositing forced)` —
     NVIDIA's EGL arms Wayland explicit sync on GTK's surface, GTK3 commits

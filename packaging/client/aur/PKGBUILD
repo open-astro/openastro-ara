@@ -1,0 +1,40 @@
+# Maintainer: OpenAstro <noreply@openastro.net>
+#
+# The Arch User Repository recipe for the ready-made Linux app (#1203). It is not
+# published, and there is no release with this tarball yet: docs/RELEASES.md says what to
+# fill in before somebody publishes it. Its lists of packages are the Arch column of
+# docs/RUNNING.md (scripts/tests/test_linux_packages.py compares them).
+pkgname=openastroara-client-bin
+_version=0.0.1
+pkgver=${_version/-beta./beta}
+pkgrel=1
+pkgdesc='Plan and run a night of astrophotography on your rig'
+arch=('x86_64')
+url='https://github.com/open-astro/openastro-ara'
+license=('AGPL-3.0-or-later')
+depends=(
+  'webkit2gtk-4.1'
+  'gtk3'
+  'gst-plugins-base'
+  'gst-plugins-good'
+  'gst-plugin-pipewire'
+  'libsecret'
+)
+optdepends=(
+  'xdg-desktop-portal: choose files and folders (with the portal of your desktop)'
+  'geoclue: take your position from the computer'
+)
+provides=('openastroara-client')
+conflicts=('openastroara-client')
+# Flutter's libraries are ready-made too, and stripping can break them.
+options=('!strip' '!debug')
+_folder="openastroara-client-$_version-linux-x86_64"
+source=("$url/releases/download/v$_version/$_folder.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  install -d "$pkgdir/opt" "$pkgdir/usr/bin"
+  cp -R "$_folder" "$pkgdir/opt/openastroara-client"
+  mv "$pkgdir/opt/openastroara-client/share" "$pkgdir/usr/share"
+  ln -s /opt/openastroara-client/openastroara "$pkgdir/usr/bin/openastroara"
+}

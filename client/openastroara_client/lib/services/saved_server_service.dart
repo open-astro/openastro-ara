@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../models/server.dart';
@@ -10,7 +11,10 @@ import '../models/server.dart';
 ///
 /// Older versions persisted the list (with addresses) under [legacyStorageKey];
 /// the first [loadAll] of a session deletes that entry, so no address stays on
-/// the device after an update.
+/// the device after an update. Not on Linux: the password store can be missing,
+/// locked or slow there, the plugin asks it on the thread that draws the app, and
+/// a launch that stands still is worse than an old address in the user's own
+/// keyring.
 class SavedServerService {
   static const legacyStorageKey = 'ara.saved_servers.v1';
   final FlutterSecureStorage _storage;
@@ -21,7 +25,7 @@ class SavedServerService {
       : _storage = storage ?? const FlutterSecureStorage();
 
   Future<List<AraServer>> loadAll() async {
-    if (!_legacyCleared) {
+    if (!_legacyCleared && defaultTargetPlatform != TargetPlatform.linux) {
       _legacyCleared = true;
       try {
         await _storage.delete(key: legacyStorageKey);

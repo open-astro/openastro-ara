@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""What the Linux smoke saw (#1202): is the app that started a working one?
+"""What the Linux smoke saw (#1202, #1203): is the app that started a working one?
 
 scripts/linux-smoke-container.sh starts the app in a container and leaves in
 one folder what it saw; this decides.
 
-  check-linux-smoke.py libraries <folder>  nothing the bundle links to is missing
+  check-linux-smoke.py libraries <folder>  nothing the bundle links to is missing, and
+                                           an error thrown in a plugin can be caught
+  check-linux-smoke.py probes <folder>     the app gives the right reason for how WebKit draws
+  check-linux-smoke.py installed <folder>  the log of the app from the package is right
   check-linux-smoke.py drawn <folder>      the picture is there (says nothing: asked until it is)
   check-linux-smoke.py result <folder>     the app's log and picture are right
   check-linux-smoke.py has-start <bundle>  the bundle knows --smoke-planning
@@ -12,8 +15,13 @@ one folder what it saw; this decides.
 
 Each prints one line for every fault and exits 1 if there is any. The folder holds:
 
-  ldd.txt      `ldd` of every program and library in the bundle
-  app.log      all the app printed, with WAYLAND_DEBUG=client and ARA_OVERLAY_DEBUG=1
+  ldd.txt      `ldd` of every program and library in the package
+  unwind.txt   the loader's lines on the _Unwind_* functions (LD_DEBUG=bindings)
+  probe-*.txt  what the app said on a computer with an empty folder for graphics cards,
+               with a card that refuses a buffer, and with that card and the user's
+               own WEBKIT_DISABLE_DMABUF_RENDERER
+  installed.log  all the app from the package printed, with WAYLAND_DEBUG=client
+  app.log      the same of the smoke build, with ARA_OVERLAY_DEBUG=1 too
   picture.png  the screen, from weston-screenshooter
 
 The app's lines that are looked for are written by
@@ -35,10 +43,20 @@ SAID = (
     # The containers have no GPU, so WebKit must have been told so.
     "planetarium_overlay: no DRM render node is present, setting WEBKIT_DISABLE_DMABUF_RENDERER=1",
 )
-# A headless Weston before version 14 has no keyboard and no pointer to offer,
+# A headless Weston before version 14 (Ubuntu 24.04) has no keyboard and no pointer to offer,
 # and GDK complains of that each time a widget asks for them.
 NO_SEAT = "gdk_seat_get_keyboard: assertion 'GDK_IS_SEAT (seat)' failed"
 START = b"smoke-planning"
+
+# In each probe the app has no screen, says so and ends: past its choice for WebKit.
+ENDED = "cannot open display"
+REFUSED = "smoke: gbm_bo_create refused"  # from linux-smoke-gbm.c
+CHOICE = re.compile(r"planetarium_overlay: .*setting \w+=.*")
+PROBES = {
+    "empty": [SAID[1]],
+    "refused": ["planetarium_overlay: no DRM render node can back a GBM buffer, setting WEBKIT_DISABLE_DMABUF_RENDERER=1"],
+    "preset": [],
+}
 
 # The sky's page has a row of buttons and a clock at its top, which are there
 # with no sky under them too: that part does not count.
@@ -54,6 +72,17 @@ def missing_libraries(ldd: str) -> list[str]:
     return [f"a library is missing with only the runtime packages installed: {name}" for name in lost]
 
 
+def unwind_faults(bindings: str) -> list[str]:
+    """Flutter's library exports some of the _Unwind_* functions. If C++ gets
+    those in place of libgcc_s's, a thrown error ends the app though the plugin
+    catches it: see linux/runner/CMakeLists.txt."""
+    found = re.findall(r"binding file (\S+) \[\d+\] to (\S+) \[\d+\]: normal symbol `(_Unwind_\w+)'", bindings)
+    if not any("libstdc++" in user and name == "_Unwind_RaiseException" for user, _, name in found):
+        return ["unwind.txt does not say where C++ gets _Unwind_RaiseException, so nothing was checked"]
+    wrong = sorted({(name, Path(source).name) for _, source, name in found if not Path(source).name.startswith("libgcc_s.so")})
+    return [f"an error in a plugin ends the app: {name} comes from {source}, not from libgcc_s" for name, source in wrong]
+
+
 def log_faults(log: str) -> list[str]:
     faults = []
     if APP_ID not in log:
@@ -65,6 +94,17 @@ def log_faults(log: str) -> list[str]:
         if overlay or gdk:
             faults.append(f"the app logged a fault: {line.strip()}")
     return faults
+
+
+def probe_faults(name: str, said: str) -> list[str]:
+    if ENDED not in said:
+        return [f"probe {name}: the app did not get past its choice for WebKit, so nothing was checked"]
+    if name == "refused" and REFUSED not in said:
+        return [f"probe {name}: the app never asked the card for a buffer, so nothing was checked"]
+    chose = CHOICE.findall(said)
+    if chose != PROBES[name]:
+        return [f"probe {name}: the app logged {chose or 'no choice'}, not {PROBES[name] or 'no choice'}"]
+    return []
 
 
 def read_png(data: bytes) -> tuple[int, int, int, bytes]:
@@ -170,7 +210,12 @@ def faults_of(what: str, folder: Path) -> list[str]:
     if what in ("has-start", "no-start"):
         return start_faults(folder, wanted=what == "has-start")
     if what == "libraries":
-        return missing_libraries((folder / "ldd.txt").read_text(errors="replace"))
+        seen = [(folder / name).read_text(errors="replace") for name in ("ldd.txt", "unwind.txt")]
+        return missing_libraries(seen[0]) + unwind_faults(seen[1])
+    if what == "probes":
+        return [f for name in PROBES for f in probe_faults(name, (folder / f"probe-{name}.txt").read_text(errors="replace"))]
+    if what == "installed":
+        return log_faults((folder / "installed.log").read_text(errors="replace"))
     log = (folder / "app.log").read_text(errors="replace")
     picture = folder / "picture.png"
     png = picture.read_bytes() if picture.exists() else b""
@@ -178,7 +223,7 @@ def faults_of(what: str, folder: Path) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2 or argv[0] not in ("libraries", "drawn", "result", "has-start", "no-start"):
+    if len(argv) != 2 or argv[0] not in ("libraries", "probes", "installed", "drawn", "result", "has-start", "no-start"):
         print(__doc__, file=sys.stderr)
         return 2
     faults = faults_of(argv[0], Path(argv[1]))
