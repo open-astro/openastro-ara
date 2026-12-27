@@ -537,22 +537,25 @@ class SideChoice<T> extends StatelessWidget {
         color: AraColors.tileFill,
         borderRadius: BorderRadius.circular(AraRadius.pill),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      // Not a Row: very large text needs a second line on a small phone.
+      child: Wrap(
         children: [
           for (final (value, text, name) in options)
-            ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 44),
-              child: SimpleSegment(
-                key: Key('$id-$name'),
-                label: text,
-                group: label,
-                selected: value == selected,
-                radius: AraRadius.pill,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                onTap: onPick == null || value == selected
-                    ? null
-                    : () => onPick!(value),
+            // As wide as its text: a segment fills the width it may have.
+            IntrinsicWidth(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 44),
+                child: SimpleSegment(
+                  key: Key('$id-$name'),
+                  label: text,
+                  group: label,
+                  selected: value == selected,
+                  radius: AraRadius.pill,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  onTap: onPick == null || value == selected
+                      ? null
+                      : () => onPick!(value),
+                ),
               ),
             ),
         ],

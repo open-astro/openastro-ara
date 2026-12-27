@@ -12,6 +12,7 @@ import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/sky_atlas/plan_framing_state.dart';
 import 'package:openastroara/state/sky_atlas/planetarium_selection_state.dart';
 import 'package:openastroara/screens/simple/simple_plan_panel.dart' show SimpleRunSheet, SimpleRunTracker;
+import 'package:openastroara/screens/simple/simple_plan_sideways.dart' show SideChoice;
 import 'package:openastroara/screens/simple/simple_preview_panel.dart' show simpleInfoShownProvider;
 import 'package:openastroara/screens/simple/simple_status_card.dart';
 import 'package:openastroara/state/guider/guide_step_state.dart';
@@ -641,6 +642,40 @@ void main() {
       await closeLook(tester, shell);
     });
   }
+
+  // "Dark" is only offered at some hours, so the test above does not always see all three.
+  testWidgets('a choice with more than one line of values at twice the text size wraps and stays in its row', (tester) async {
+    const room = Size(264, 400);
+    const names = ['now', 'dark', 'time'];
+    await tester.pumpWidget(MaterialApp(
+      home: MediaQuery(
+        data: const MediaQueryData(size: room, textScaler: TextScaler.linear(2)),
+        child: Material(
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: room.width,
+              child: SideChoice<int>(
+                id: 'start',
+                label: 'Início',
+                options: const [(0, 'Agora', 'now'), (1, 'Escuro', 'dark'), (2, '04:30', 'time')],
+                selected: 0,
+                onPick: (_) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+    expect(tester.takeException(), isNull);
+    final spots = [for (final n in names) tester.getRect(find.byKey(Key('start-$n')))];
+    for (final spot in spots) {
+      expect(spot.right, lessThanOrEqualTo(room.width));
+      expect(spot.height, greaterThanOrEqualTo(44));
+    }
+    expect(spots[1].top, spots[0].top, reason: 'two of them do fit on one line');
+    expect(spots[2].top, greaterThan(spots[0].top), reason: 'the third does not');
+  });
 
   testWidgets("on a phone sideways the sky's pick stands between the rails", (tester) async {
     const size = Size(667, 375);
