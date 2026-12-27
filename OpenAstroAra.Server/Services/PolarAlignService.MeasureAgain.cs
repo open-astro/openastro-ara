@@ -130,8 +130,9 @@ namespace OpenAstroAra.Server.Services {
         }
 
         /// <summary>The run after the tap, once the mount is stopped and confirmed: back to where the run began, by Find Home or
-        /// by the last measurement's own two turns the other way (<see cref="TurnBackAsync"/>); the next measurement's first
-        /// photo judges the second.</summary>
+        /// by the last measurement's own two turns the other way (<see cref="TurnBackAsync"/>), from a photo of its own: the
+        /// bolts may have been turned since the adjust loop's last one. The next measurement's first photo judges the second
+        /// turn.</summary>
         private async Task ReturnToRunStartAsync(
                 IGuideCaptureLink guiderClient, IPolarAlignMainCameraSolver? mainCamera, string workDir, SiteSettingsDto site, PolarAlignSettingsDto settings,
                 Func<Task> renewLeaseIfDue, RunEnd end, int gen, CancellationToken ct) {
@@ -145,7 +146,10 @@ namespace OpenAstroAra.Server.Services {
             }
             await renewLeaseIfDue().ConfigureAwait(false);
             await EnsureTrackingOnAsync(gen, ct).ConfigureAwait(false);
-            _turnToJudge = await TurnBackAsync(CaptureWith(guiderClient, mainCamera, workDir, blindFailover: true, gen), "seed-a",
+            var capture = CaptureWith(guiderClient, mainCamera, workDir, blindFailover: true, gen);
+            var hint = IsFromHere(settings) ? await HintHereAsync(site, ct).ConfigureAwait(false) : PoleHint(site.LatitudeDeg > 0);
+            var from = await SolveSeedFrameAsync(capture, "seed-c-again", hint, settings with { FramesPerPoint = 1 }, gen, ct).ConfigureAwait(false);
+            _turnToJudge = await TurnBackAsync(capture, "seed-a", from,
                 -SignedTurnDeg(settings, site), settings, site, needsBoth: true, gen, ct).ConfigureAwait(false);
         }
 

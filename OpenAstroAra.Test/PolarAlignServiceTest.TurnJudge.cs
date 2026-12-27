@@ -19,6 +19,7 @@ using OpenAstroAra.Server.Services;
 using OpenAstroAra.Test.PolarAlign;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -205,6 +206,56 @@ namespace OpenAstroAra.Test {
 
             Assert.That(ErrorReason(ws), Is.EqualTo(PolarAlignService.TurnOffAxis), ErrorMessage(ws));
             Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(MeasuredAndHalfBack).Within(TrueTurnToleranceDeg), mount.Describe());
+        }
+
+        // The way the photos come, and how far the bolts turn after the last photo that solved (arcminutes).
+        [TestCase(PolarAlignLoopModes.SingleFrame, 300.0, 0.0)]
+        [TestCase(PolarAlignLoopModes.SingleFrame, 0.0, -420.0)]
+        [TestCase(PolarAlignLoopModes.Loop, 300.0, 0.0)]
+        public async Task Bolts_turned_after_the_last_photo_do_not_count_as_a_part_of_the_first_turn_back(string loopMode, double altArcmin, double azArcmin) {
+            var mount = GemHere(-1.0, 20.0, ClockFromNow());
+            var ws = new WsRecorder();
+            var store = TenDegreeStore();
+            store.PutPolarAlignSettings(store.GetPolarAlignSettings() with { LoopMode = loopMode });
+            var camera = new GemCamera(mount);
+            using var svc = NewJudgedService(mount, ws, camera, store);
+            Assert.That(await RunToAdjustingOrFailedAsync(svc, PolarAlignStartModes.Here).ConfigureAwait(false), Is.EqualTo("adjusting"), ErrorMessage(ws));
+
+            // A cloud hides the live photos, as many as there are.
+            var hidden = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            camera.OnPhoto = file => {
+                if (Path.GetFileName(file).StartsWith("seed", StringComparison.Ordinal)) {
+                    return true;
+                }
+                hidden.TrySetResult();
+                return false;
+            };
+            if (loopMode == PolarAlignLoopModes.Loop) {
+                await hidden.Task.WaitAsync(SignalTimeout).ConfigureAwait(false);
+            }
+            camera.AxisOffArcmin = (altArcmin, azArcmin);
+            await MeasureAgainToAdjustingAsync(svc, ws, mount).ConfigureAwait(false);
+
+            Assert.That(RaTurns(mount).Select(t => t.TrueDeltaHaDeg), Is.EqualTo(MeasuredBackAndMeasured).Within(TrueTurnToleranceDeg), mount.Describe());
+            Assert.That((await svc.GetStatusAsync(CancellationToken.None).ConfigureAwait(false)).CurrentErrorArcmin, Is.GreaterThan(200.0), "the bolts as they stand now");
+            await svc.StopAsync(null, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        [Test]
+        public async Task Measure_again_under_a_cloud_ends_the_run_before_anything_turns() {
+            var mount = GemHere(-1.0, 20.0, ClockFromNow());
+            var ws = new WsRecorder();
+            var camera = new GemCamera(mount);
+            using var svc = NewJudgedService(mount, ws, camera);
+            Assert.That(await RunToAdjustingOrFailedAsync(svc, PolarAlignStartModes.Here).ConfigureAwait(false), Is.EqualTo("adjusting"), ErrorMessage(ws));
+
+            camera.OnPhoto = _ => false;
+            await svc.MeasureAgainAsync(null, CancellationToken.None).ConfigureAwait(false);
+            await WaitForEventAsync(ws, WsEventCatalog.PolarAlignError).ConfigureAwait(false);
+
+            Assert.That(ErrorReason(ws), Is.EqualTo("seed_solve_failed"), ErrorMessage(ws));
+            Assert.That(RaTurns(mount), Has.Length.EqualTo(2), "the measurement's own. " + mount.Describe());
+            mount.AssertEndedStopped(tracking: false);
         }
 
         [Test]

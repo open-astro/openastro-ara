@@ -150,9 +150,9 @@ namespace OpenAstroAra.Server.Services {
             if (findsHome) {
                 await SetChainStateAsync(gen, "homing").ConfigureAwait(false);
                 await GoHomeAsync(renewLeaseIfDue, end, gen, ct).ConfigureAwait(false);
-            } else if (way < 0) {
+            } else if (way < 0 && _lastCheckPoint is { } from) {
                 // An odd count left the mount one measurement's spread away from where the run started: turn it back.
-                await TurnBackAsync(CaptureWith(guiderClient, mainCamera, workDir, blindFailover: true, gen), "check-1", -turn,
+                await TurnBackAsync(CaptureWith(guiderClient, mainCamera, workDir, blindFailover: true, gen), "check-1", from, -turn,
                     settings, site, needsBoth: false, gen, ct).ConfigureAwait(false);
             }
             PolarAlignPrecisionDto result;

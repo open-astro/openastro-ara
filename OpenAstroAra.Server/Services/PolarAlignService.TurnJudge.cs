@@ -52,18 +52,15 @@ namespace OpenAstroAra.Server.Services {
         // The same for the run's mount, read once at the run's start: a run never changes its mind on the way.
         private int? _runMotorSense;
 
-        // The last photo of the standing mount, for a turn that no photo of its own comes before. The run task's own.
-        private StandingPhoto? _standing;
+        // The last photo of the run's last check, which a repeat test turns back from. The run task's own.
+        private (PolarAlignSolveOutcome S, DateTimeOffset At)? _lastCheckPoint;
 
         // The turn whose photo is the first of the next measurement. The run task's own.
         private TurnMade? _turnToJudge;
 
-        /// <summary>A photo of the mount standing still. <paramref name="Followed"/>: the mount followed the sky from then on.</summary>
-        private sealed record StandingPhoto(int Gen, PolarAlignSolveOutcome Photo, DateTimeOffset At, bool Followed);
-
-        /// <summary>A turn made: the photo before it, what the motor was told (east positive, whatever the driver's own
-        /// sign), and since when the mount has followed the sky.</summary>
-        private sealed record TurnMade(int Gen, PolarAlignSolveOutcome Before, DateTimeOffset BeforeAt, double ToldDeg, DateTimeOffset FollowedSince);
+        /// <summary>A turn made: the photo before it, from which the mount followed the sky, and what the motor was told (east
+        /// positive, whatever the driver's own sign).</summary>
+        private sealed record TurnMade(int Gen, PolarAlignSolveOutcome Before, DateTimeOffset BeforeAt, double ToldDeg);
 
         /// <summary>The mount the daemon talks to: its driver's name and the device's own id.</summary>
         private string MountKey() {
@@ -73,7 +70,7 @@ namespace OpenAstroAra.Server.Services {
 
         /// <summary>The start of a run, before anything turns.</summary>
         private void BeginTurnJudging() {
-            _standing = null;
+            _lastCheckPoint = null;
             _turnToJudge = null;
             _runMotorSense = _motorSense.TryGetValue(MountKey(), out var sense) ? sense : null;
         }
@@ -91,11 +88,11 @@ namespace OpenAstroAra.Server.Services {
                 await TurnRaAsync(lookDeg, gen, ct).ConfigureAwait(false);
                 var look = await SolveSeedFrameAsync(capture, pointId + "-look", (from.S.RaDegJnow, from.S.DecDegJnow),
                     settings with { FramesPerPoint = 1 }, gen, ct).ConfigureAwait(false);
-                JudgeTurnOrFail(new TurnMade(gen, from.S, from.At, lookDeg, from.At), look, settings, site);
+                JudgeTurnOrFail(new TurnMade(gen, from.S, from.At, lookDeg), look, settings, site);
                 (from, turnDeg) = (look, turnDeg - lookDeg);
             }
             await TurnMotorAsync(turnDeg, settings, gen, ct).ConfigureAwait(false);
-            return new TurnMade(gen, from.S, from.At, turnDeg, from.At);
+            return new TurnMade(gen, from.S, from.At, turnDeg);
         }
 
         /// <summary>The turn, the way this mount's motor makes it. From Home the motor is told as the profile says: either way
@@ -114,7 +111,7 @@ namespace OpenAstroAra.Server.Services {
         /// <summary>The photo after <paramref name="turn"/> is in: the run ends here unless the mount did what it was told.</summary>
         private void JudgeTurnOrFail(TurnMade turn, (PolarAlignSolveOutcome S, DateTimeOffset At) after, PolarAlignSettingsDto settings, SiteSettingsDto site) {
             var judged = PolarAlignTurnJudge.Judge(turn.Before, turn.BeforeAt, after.S, after.At, turn.ToldDeg,
-                (after.At - turn.FollowedSince).TotalSeconds, site);
+                (after.At - turn.BeforeAt).TotalSeconds, site);
             LogTurnJudged(turn.ToldDeg, judged.MotorDeg, judged.AxisOffPoleDeg, judged.Verdict);
             var fromHere = IsFromHere(settings);
             switch (judged.Verdict) {
@@ -144,39 +141,30 @@ namespace OpenAstroAra.Server.Services {
 
         // ── the way back ─────────────────────────────────────────────────────────────────────
 
-        /// <summary>A photo of the mount standing still, the last there is before a turn back.</summary>
-        private void NoteStanding(int gen, PolarAlignSolveOutcome photo, DateTimeOffset at, bool followed) =>
-            _standing = new StandingPhoto(gen, photo, at, followed);
-
-        private StandingPhoto? StandingOf(int gen) => _standing?.Gen == gen ? _standing : null;
-
         /// <summary>
         /// A measurement's two turns, turned back: with a photo between them, judged like any other, so the mount never turns
         /// on after a turn nobody has seen. One turn of double length would save that photo (one frame, a few seconds), and
         /// let a mount that runs off go up to 90° before the next look, twice the longest turn of a measurement.
         /// </summary>
+        /// <param name="from">The photo the first turn starts from. Nothing but the sky may have moved the mount since: a bolt
+        /// turned after it would count as a part of the turn.</param>
         /// <param name="needsBoth">False when nothing is measured afterwards: a middle photo that does not solve then leaves
         /// the mount standing there, and the run ends as it would have.</param>
         /// <returns>The second turn, for the next photo to judge; null when it was left out.</returns>
-        private async Task<TurnMade?> TurnBackAsync(LiveCapture capture, string pointId, double turnDeg, PolarAlignSettingsDto settings,
-                SiteSettingsDto site, bool needsBoth, int gen, CancellationToken ct) {
-            var before = StandingOf(gen);
-            // Followed the sky since its photo, or stood still on the ground until just now.
-            var followedSince = before is { Followed: true } ? before.At : DateTimeOffset.UtcNow;
+        private async Task<TurnMade?> TurnBackAsync(LiveCapture capture, string pointId, (PolarAlignSolveOutcome S, DateTimeOffset At) from,
+                double turnDeg, PolarAlignSettingsDto settings, SiteSettingsDto site, bool needsBoth, int gen, CancellationToken ct) {
             await TurnMotorAsync(turnDeg, settings, gen, ct).ConfigureAwait(false);
             (PolarAlignSolveOutcome S, DateTimeOffset At) middle;
             try {
-                middle = await SolveSeedFrameAsync(capture, pointId + "-back", before is null ? null : (before.Photo.RaDegJnow, before.Photo.DecDegJnow),
+                middle = await SolveSeedFrameAsync(capture, pointId + "-back", (from.S.RaDegJnow, from.S.DecDegJnow),
                     settings with { FramesPerPoint = 1 }, gen, ct).ConfigureAwait(false);
             } catch (RoutineFailedException ex) when (!needsBoth && ex.Reason is "seed_solve_failed" or "capture_rejected") {
                 LogTurnBackLeftOut(ex.Message);
                 return null;
             }
-            if (before is not null) {
-                JudgeTurnOrFail(new TurnMade(gen, before.Photo, before.At, turnDeg, followedSince), middle, settings, site);
-            }
+            JudgeTurnOrFail(new TurnMade(gen, from.S, from.At, turnDeg), middle, settings, site);
             await TurnMotorAsync(turnDeg, settings, gen, ct).ConfigureAwait(false);
-            return new TurnMade(gen, middle.S, middle.At, turnDeg, middle.At);
+            return new TurnMade(gen, middle.S, middle.At, turnDeg);
         }
 
         /// <summary>The first photo of a measurement judges the turn that brought the mount to it, if one did.</summary>

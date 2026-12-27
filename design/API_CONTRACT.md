@@ -3392,7 +3392,7 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 - `axis_fit_failed` stays for what only the fit can tell. A turn that used to reach the fit and fail there now ends the run one turn earlier, with its own reason.
 - From Home a turn the other way is still measured: ASCOM leaves the direction of a positive rate to the driver, and from Home both ways are safe.
 - The daemon remembers until it ends which way the mount turned, and turns it accordingly on the next start from here. While it does not know and a full first step the wrong way would not be safe, that start turns 5° first and takes one photo.
-- Between the two turns back of Measure again, and of a repeat test with an odd count, one photo is taken and judged.
+- Between the two turns back of Measure again, and of a repeat test with an odd count, one photo is taken and judged. Measure again also takes one photo before the first of them: the bolts may have been turned since the last live photo, and that is no part of the turn.
 
 **Reasoning:** the plan of a start from here checks one side only, and two turns ran before anything looked at the first. A Find Home that stood still was waited for for minutes.
 

@@ -211,17 +211,13 @@ namespace OpenAstroAra.Server.Services {
                 c.RaDegJnow, c.DecDegJnow, site.LatitudeDeg, site.LongitudeDeg, stoppedAt);
             NoteReadoutReference(gen, seedPointing, PolarAlignGeometry.AxisAltAz(seedAltErr, seedAzErr, site.LatitudeDeg).AzDeg);
             var shift = WatchForShift(c, stoppedAt, seedAltErr, seedAzErr, site);
-            NoteStanding(gen, c, stoppedAt, followed: false);
             ResetLiveSmoothing(gen);
             SetErrors(gen, seedAltErr, seedAzErr, "adjusting", frameId: null); // keeps the seed-c attempt's id
             await PublishProgressAsync(gen, 0, seedAltErr, seedAzErr, solved: true).ConfigureAwait(false);
             ResetAlignerBaseline();
             await SolveLoopAsync(
                 liveCapture,
-                toError: (s, at) => {
-                    NoteStanding(gen, s, at, followed: false);
-                    return LiveReadout(seedAltErr, seedAzErr, seedPointing, s.RaDegJnow, s.DecDegJnow, at, site);
-                },
+                toError: (s, at) => LiveReadout(seedAltErr, seedAzErr, seedPointing, s.RaDegJnow, s.DecDegJnow, at, site),
                 shifted: (frameId, s, at, readout) => ReadoutShifted(gen, shift, seedAltErr, seedAzErr, frameId, s, at, readout, site),
                 initialHint: (c.RaDegJnow, c.DecDegJnow), renewLeaseIfDue, gen, ct).ConfigureAwait(false);
         }
@@ -292,7 +288,7 @@ namespace OpenAstroAra.Server.Services {
                 await NoteCheckSolveAsync(gen, solved.Count).ConfigureAwait(false);
             }
 
-            NoteStanding(gen, solved[^1].S, solved[^1].At, followed: true);
+            _lastCheckPoint = solved[^1];
 
             // The last point's mean time: the fit and the axis error are referred to it.
             var at = solved[^1].At;
