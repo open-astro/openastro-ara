@@ -181,7 +181,7 @@ namespace OpenAstroAra.Test {
                 };
             });
             await FakeMountRig.WaitForAsync(() => it.Rig.Fake.IsSlewing, "the park");
-            it.Service.SkyFlatsStopLimit = TimeSpan.FromSeconds(4);
+            it.Service.RigWaitLimit = TimeSpan.FromSeconds(4);
 
             await it.StartThePlan();
             var plan = await it.ThePlanEnds();
@@ -336,7 +336,7 @@ namespace OpenAstroAra.Test {
             using var it = await FlatsThatMove.BeginAsync(GoTo, mount => mount.OnAbort = null);
             await FakeMountRig.WaitForAsync(() => it.Rig.Fake.IsSlewing, "the flats' GoTo");
             using var timeUp = new CancellationTokenSource();
-            it.Service.SkyFlatsTimeUp = timeUp.Token;
+            it.Service.RigWaitTimeUp = timeUp.Token;
 
             await it.StartThePlan();
             await FakeMountRig.WaitForAsync(() => it.Rig.Fake.Aborts == 3, "the third stop");
@@ -346,14 +346,14 @@ namespace OpenAstroAra.Test {
             var stops = it.Rig.Fake.Aborts;
 
             Assert.Multiple(() => {
-                Assert.That((plan.State, plan.ReasonCode), Is.EqualTo((SequenceRunState.Failed, "run_failed")));
-                Assert.That(plan.ReasonText, Is.EqualTo("The plan did not start: the telescope still turned for the twilight flats and did not come to rest. Check the telescope, then start the plan again."));
+                Assert.That((plan.State, plan.ReasonCode), Is.EqualTo((SequenceRunState.Failed, "rig_not_free")));
+                Assert.That(plan.ReasonText, Is.EqualTo("The plan did not start: the telescope still turned for the flats and did not come to rest. Check the telescope, then start the plan again."));
                 Assert.That(it.Found, Is.Null, "no step of the plan has run");
                 Assert.That(stops, Is.EqualTo(3));
             });
 
             // The next try looks again: the mount is not taken for one at rest.
-            it.Service.SkyFlatsTimeUp = CancellationToken.None;
+            it.Service.RigWaitTimeUp = CancellationToken.None;
             it.Rig.Fake.OnAbort = () => it.Rig.Fake.IsSlewing = false;
             await it.StartThePlan();
             await FakeMountRig.WaitForAsync(() => it.Found is not null, "the plan's first step");
@@ -365,7 +365,7 @@ namespace OpenAstroAra.Test {
             using var it = await FlatsThatMove.BeginAsync(GoTo);
             await FakeMountRig.WaitForAsync(() => it.Rig.Fake.IsSlewing, "the flats' GoTo");
             it.Rig.Fake.OnAbort = () => _ = it.Rig.Service.DisconnectAsync(null, CancellationToken.None);
-            it.Service.SkyFlatsStopLimit = TimeSpan.FromMilliseconds(800);
+            it.Service.RigWaitLimit = TimeSpan.FromMilliseconds(800);
 
             await it.StartThePlan();
             var plan = await it.ThePlanEnds();
@@ -442,7 +442,7 @@ namespace OpenAstroAra.Test {
             await Task.Delay(150);
             await it.ThePersonStopsTheFlats();
             Volatile.Write(ref position, 1);
-            it.Service.SkyFlatsStopLimit = TimeSpan.FromSeconds(5);
+            it.Service.RigWaitLimit = TimeSpan.FromSeconds(5);
 
             await it.StartThePlan();
             var plan = await it.ThePlanEnds();
@@ -464,7 +464,7 @@ namespace OpenAstroAra.Test {
                 await Task.Delay(TimeSpan.FromSeconds(20), CancellationToken.None);
             }, mount => mount.OnCommand = null);
             using var timeUp = new CancellationTokenSource();
-            it.Service.SkyFlatsTimeUp = timeUp.Token;
+            it.Service.RigWaitTimeUp = timeUp.Token;
 
             await it.StartThePlan();
             SequenceRunStateDto? waiting = null;
@@ -473,9 +473,9 @@ namespace OpenAstroAra.Test {
             var plan = await it.ThePlanEnds();
 
             Assert.Multiple(() => {
-                Assert.That((waiting!.State, waiting.CurrentInstructionDescription), Is.EqualTo((SequenceRunState.Starting, "Waiting for the twilight flats to stop")));
-                Assert.That((plan.State, plan.ReasonCode), Is.EqualTo((SequenceRunState.Failed, "run_failed")));
-                Assert.That(plan.ReasonText, Is.EqualTo("The plan did not start: the twilight flats did not stop in time. Wait a moment, then start the plan again."));
+                Assert.That((waiting!.State, waiting.CurrentInstructionDescription), Is.EqualTo((SequenceRunState.Starting, "Waiting for the flats to stop")));
+                Assert.That((plan.State, plan.ReasonCode), Is.EqualTo((SequenceRunState.Failed, "rig_not_free")));
+                Assert.That(plan.ReasonText, Is.EqualTo("The plan did not start: the flats did not stop in time. Wait a moment, then start the plan again."));
                 Assert.That(it.Found, Is.Null, "no step of the plan has run");
             });
         }

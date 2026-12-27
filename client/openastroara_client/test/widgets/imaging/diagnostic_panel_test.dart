@@ -120,4 +120,24 @@ void main() {
     expect(find.text('Nenhum servidor conectado'), findsOneWidget);
     expect(find.byTooltip('Atualizar o histórico de falhas'), findsOneWidget);
   });
+
+  testWidgets('a critical event has the exclamation mark of a fault in the list, a warning does not', (tester) async {
+    await _pumpInRail(
+      tester,
+      DiagnosticsSnapshot(
+        level: StatusLevel.busy,
+        openTypes: const {'guider'},
+        events: [
+          for (final (level, message) in [(StatusLevel.error, 'Star lost'), (StatusLevel.busy, 'Low disk')])
+            DiagnosticEvent(timestamp: DateTime(2026, 10, 4, 21), level: level, source: 'guider', message: message),
+        ],
+      ),
+    );
+    await tester.tap(find.byIcon(Icons.chevron_right));
+    await tester.pumpAndSettle();
+    Finder mark(String message) => find.descendant(
+        of: find.widgetWithText(ListTile, message), matching: find.byKey(StatusDot.faultMarkKey));
+    expect(mark('Star lost'), findsOneWidget);
+    expect(mark('Low disk'), findsNothing);
+  });
 }

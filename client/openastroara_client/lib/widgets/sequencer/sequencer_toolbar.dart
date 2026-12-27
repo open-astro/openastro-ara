@@ -709,11 +709,20 @@ Future<void> preflightAndRunSequence(BuildContext context, ProviderReader read) 
   await runSequenceLifecycle(
     context,
     read,
-    (api, id) => retryAfterHomeQuestion(
-      context,
-      MountHomeAction.plan,
-      () => api.start(id),
-    ),
+    (api, id) async {
+      try {
+        return await retryAfterHomeQuestion(
+          context,
+          MountHomeAction.plan,
+          () => api.start(id),
+        );
+      } on DioException catch (e) {
+        final other = read(selectedSequenceIdProvider.notifier).openPlanInTheWay(e);
+        if (other == null) rethrow;
+        refuse(friendlyError(l, other));
+        return ''; // no operation: nothing started
+      }
+    },
   );
 }
 

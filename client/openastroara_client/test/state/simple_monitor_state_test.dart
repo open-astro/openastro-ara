@@ -577,6 +577,16 @@ void main() {
       expect(monitorVerdictText(en, r.read(), r.now), (en.planSomeStepsFailed, why));
     });
 
+    test('a plan that never began says so on the top line, and not that something failed', () async {
+      const why = 'The plan did not start: the flats did not stop in time.';
+      final r = await _rig(
+          run: const SequenceRunStateInfo(
+              sequenceId: 'seq-1', runId: 'r1', state: SequenceRunState.failed, reasonCode: 'rig_not_free', reasonText: why));
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(monitorVerdictText(en, r.read(), r.now), ('The rig was not free in time, so the plan did not start.', why));
+      expect(r.read().verdict.status, MonitorStatus.fault);
+    });
+
     test('a profile device that dropped names it, in red, above everything else', () async {
       final r = await _rig(run: _running(), guiderStatus: _guider(state: 'error'), safe: false);
       final v = r.read().verdict;
@@ -782,6 +792,16 @@ void main() {
       expect(r.read().now.word, MonitorNowWord.flipping);
       expect(r.read().flip.state, 'flipping');
       expect(r.read().flip.step, 'Exposure 180 s LIGHT — 2/2');
+    });
+
+    test('a plan stopped before its start time waits for nothing any more', () async {
+      final r = await _rig(
+          plan: SimpleRun(
+              sequenceId: 'seq-1', started: true, targets: const [_m42], startAt: _t0.add(const Duration(hours: 1))),
+          run: const SequenceRunStateInfo(sequenceId: 'seq-1', runId: 'r1', state: SequenceRunState.stopped));
+      expect(r.read().verdict.kind, MonitorVerdictKind.noPlan);
+      expect(r.read().now.word, MonitorNowWord.idle);
+      expect(r.read().now.countdownTo, isNull);
     });
 
     test('a meridian flip in progress, the wait before it, a pause and the wait for dark', () async {

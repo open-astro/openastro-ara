@@ -21,6 +21,7 @@ import '../../l10n/l10n.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../util/reduce_motion.dart';
+import '../status_indicator.dart';
 import 'run_state_badge.dart';
 
 /// §Run-redesign S5 — the live run dashboard: a band under the toolbar that
@@ -352,11 +353,7 @@ class _TickerStrip extends ConsumerWidget {
   Widget _line(RunTickerEvent e) => Padding(
         padding: const EdgeInsets.only(top: 4),
         child: Row(children: [
-          Container(
-              width: 6,
-              height: 6,
-              decoration:
-                  BoxDecoration(color: _dot(e.kind), shape: BoxShape.circle)),
+          StatusDot(color: _dot(e.kind), size: 6),
           const SizedBox(width: AraSpace.s8),
           Expanded(
               child: Text(e.label,

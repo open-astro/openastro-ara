@@ -3047,7 +3047,7 @@ class _QueueList extends ConsumerWidget {
       final l10n = context.l10n;
       // Read before the await: this row may be gone when it returns.
       final container = ProviderScope.containerOf(context, listen: false);
-      await notifier.remove(i);
+      if (!await notifier.remove(i)) return; // the rig said why
       if (container.read(simpleRunProvider).sequenceId == null) return;
       container
           .read(simpleMessagesProvider.notifier)
@@ -3708,9 +3708,11 @@ class SimpleRunPanel extends ConsumerWidget {
             // Left out while hidden: an empty child would double the 8 px gap.
             const Divider(),
             if (liveStackShown) const SimpleLiveStackRow(),
-            // One target imaging is the headline; before that it's the way to edit it.
+            // One target imaging is the headline; before that it's the way to edit it,
+            // also while another plan runs (#1185).
             const Divider(),
-            if (run.targets.length > 1 || (run.targets.isNotEmpty && !imaging))
+            if (run.targets.length > 1 ||
+                (run.targets.isNotEmpty && (!imaging || !ours && !run.started)))
               _QueueList(run: run, onEdit: onEdit),
             if (run.error != null || run.noStorage) _RunError(run),
             if (imaging && paused) ...[

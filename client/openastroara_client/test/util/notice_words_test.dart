@@ -35,11 +35,11 @@ void main() {
     expect(noticeWords(en, notice('flats.sky_no_dawn')).title, 'No dawn for sky flats today');
     expect(noticeWords(pt, notice('flats.sky_no_dawn')).title, 'Hoje não há amanhecer para os flats de céu');
     expect(noticeWords(en, notice('flats.sky_other_plan')), (
-      title: 'Twilight flats canceled: another plan is running',
+      title: 'Flats canceled: another plan is running',
       message: 'You can start them from Calibration when the other plan is over.',
     ));
     expect(noticeWords(pt, notice('flats.sky_other_plan')), (
-      title: 'Flats de crepúsculo cancelados: outro plano está em execução',
+      title: 'Flats cancelados: outro plano está em execução',
       message: 'Você pode começá-los em Calibração quando o outro plano terminar.',
     ));
   });

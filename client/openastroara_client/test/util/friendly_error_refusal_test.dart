@@ -344,6 +344,39 @@ void main() {
       }
     },
   );
+  test('a Start refused for another plan names it, and says to stop it or to wait', () {
+    Refusal refused(String? name, String state) => Refusal(
+      cause: RefusalCause.anotherPlanRunning,
+      reason: 'another-plan-running',
+      detail: _detail,
+      parameters: {
+        'running_sequence_id': 'plan-a',
+        'running_sequence_name': name,
+        'running_state': state,
+      },
+    );
+    List<String?> words(Refusal r) => [
+      failureReason(_en, r),
+      failureReason(_pt, r),
+    ];
+    expect(words(refused('M31 night', 'paused')), [
+      'Not started: the plan "M31 night" is not over yet. Stop it first.',
+      'Não iniciado: o plano "M31 night" ainda não terminou. Pare-o primeiro.',
+    ]);
+    expect(words(refused('M31 night', 'aborting')), [
+      'Not started: the plan "M31 night" is still stopping. Try again in a moment.',
+      'Não iniciado: o plano "M31 night" ainda está parando. Tente de novo em instantes.',
+    ]);
+    expect(words(refused(null, 'running')), [
+      'Not started: another plan is not over yet. Stop it first.',
+      'Não iniciado: outro plano ainda não terminou. Pare-o primeiro.',
+    ]);
+    expect(words(refused(null, 'aborting')), [
+      'Not started: another plan is still stopping. Try again in a moment.',
+      'Não iniciado: outro plano ainda está parando. Tente de novo em instantes.',
+    ]);
+  });
+
   test('a cause the app does not know shows the daemon detail', () {
     const r = Refusal(
       cause: null,

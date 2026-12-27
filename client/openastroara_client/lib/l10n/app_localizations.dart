@@ -4722,6 +4722,12 @@ abstract class AppLocalizations {
   /// **'Something failed, so not all of the plan ran.'**
   String get planSomeStepsFailed;
 
+  /// The Plan error pill and Monitor's top line: the plan gave up before its first step, because the run before it did not let go of the gear in time. The daemon's reason follows on its own line; the list stays and can be started again.
+  ///
+  /// In en, this message translates to:
+  /// **'The rig was not free in time, so the plan did not start.'**
+  String get planNeverBegan;
+
   /// Night done: the step where the run stopped
   ///
   /// In en, this message translates to:
@@ -12534,6 +12540,12 @@ abstract class AppLocalizations {
   /// **'Start queue'**
   String get calibrationStartQueueNow;
 
+  /// Result pill (#1185): calibration was added to a queue whose targets haven't started, while another plan is not over; the rig runs one plan at a time
+  ///
+  /// In en, this message translates to:
+  /// **'The calibration frames are in the queue after your targets. Start the queue when the plan that runs now is over.'**
+  String get calibrationQueueWaits;
+
   /// Settings, Imaging defaults: caption above the two Tonight's Sky mosaic size rows; min and max are the allowed tiles per side
   ///
   /// In en, this message translates to:
@@ -16773,6 +16785,18 @@ abstract class AppLocalizations {
   /// **'End Night is already running. Wait for it to finish, or cancel it, before starting it again.'**
   String get refusalEndNightInProgress;
 
+  /// Refusal (another-plan-running, #1185): a plan was started while another one runs, is paused or waits for the person; which is named, or other when the rig could not say the plan's name
+  ///
+  /// In en, this message translates to:
+  /// **'{which, select, named{Not started: the plan \"{name}\" is not over yet. Stop it first.} other{Not started: another plan is not over yet. Stop it first.}}'**
+  String refusalAnotherPlanRunning(String which, String name);
+
+  /// Refusal (another-plan-running, #1185): a plan was started while another one was stopped but its last step has not ended; which is named, or other when the rig could not say the plan's name
+  ///
+  /// In en, this message translates to:
+  /// **'{which, select, named{Not started: the plan \"{name}\" is still stopping. Try again in a moment.} other{Not started: another plan is still stopping. Try again in a moment.}}'**
+  String refusalAnotherPlanStopping(String which, String name);
+
   /// Refusal (mount-position-unverified): GoTo, Park and Polar Align are blocked (and Home on a mount that cannot find Home) because the mount's reported position is not trusted after a power loss
   ///
   /// In en, this message translates to:
@@ -18216,10 +18240,10 @@ abstract class AppLocalizations {
   /// **'The sun stays too low here today, so Ara did not take them and the telescope did not move. You can take flats with a panel or screen from Calibration.'**
   String get noticeSkyFlatsNoDawnDetail;
 
-  /// Notification: twilight flats that Ara starts by itself after a night were not started, or were ended, because another plan runs
+  /// Notification: flats that Ara starts by itself after a night (twilight sky or panel) were not started, or were ended, because another plan runs
   ///
   /// In en, this message translates to:
-  /// **'Twilight flats canceled: another plan is running'**
+  /// **'Flats canceled: another plan is running'**
   String get noticeSkyFlatsOtherPlan;
 
   /// The text under noticeSkyFlatsOtherPlan

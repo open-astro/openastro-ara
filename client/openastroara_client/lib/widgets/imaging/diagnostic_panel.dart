@@ -80,14 +80,7 @@ class _DiagnosticPanelState extends ConsumerState<DiagnosticPanel> {
                   final ev = diag.events[i];
                   return ListTile(
                     dense: true,
-                    leading: Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: ev.level.color,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
+                    leading: StatusDot.of(ev.level, size: 8),
                     title: Text(ev.message,
                         style: Theme.of(context).textTheme.bodySmall),
                     subtitle: Text(

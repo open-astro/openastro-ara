@@ -115,6 +115,14 @@ void main() {
     expect(state.applyWsProgress(const {'meridian_flip_unconfirmed': false}).meridianFlipUnconfirmed, isFalse);
   });
 
+  test('flats that Ara started are read from the state, a live frame keeps that, and an older daemon has none (#1185)', () {
+    final state = SequenceRunStateInfo.fromJson(const {'gives_way': true});
+    expect(state.givesWay, isTrue);
+    expect(SequenceRunStateInfo.fromJson(const {}).givesWay, isFalse);
+    expect(state, isNot(const SequenceRunStateInfo()));
+    expect(state.applyWsProgress(const {'state': 'paused'}).givesWay, isTrue);
+  });
+
   group('SequenceRunStateInfo estimated seconds (#1068)', () {
     test('a progress frame keeps the frames filed so far, and takes a new count when it brings one', () {
       const info = SequenceRunStateInfo(framesCaptured: 8);
