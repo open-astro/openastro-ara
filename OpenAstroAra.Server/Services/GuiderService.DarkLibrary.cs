@@ -139,7 +139,7 @@ public sealed partial class GuiderService {
             // these as the disconnected contract (null) rather than surfacing a 500.
             return null;
         }
-        return MapStatus(status);
+        return MapStatus(status, guider.GuiderVersion);
     }
 
     /// <summary>§63.6 — enable/disable dark subtraction; returns the updated status. Throws
@@ -149,14 +149,14 @@ public sealed partial class GuiderService {
     // synchronously — same contract as the other guide ops (and the endpoint maps it to 409 either way).
     public Task<CalibrationFilesStatusDto> SetDarkLibraryEnabledAsync(bool enabled, CancellationToken ct) {
         var guider = RequireConnectedGuider();
-        return MapStatusAsync(guider.SetDarkLibraryEnabledAsync(enabled, ct));
+        return MapStatusAsync(guider, guider.SetDarkLibraryEnabledAsync(enabled, ct));
     }
 
     /// <summary>§63.6 — enable/disable bad-pixel (defect-map) correction; returns the updated status. Same error
     /// contract as <see cref="SetDarkLibraryEnabledAsync"/>.</summary>
     public Task<CalibrationFilesStatusDto> SetDefectMapEnabledAsync(bool enabled, CancellationToken ct) {
         var guider = RequireConnectedGuider();
-        return MapStatusAsync(guider.SetDefectMapEnabledAsync(enabled, ct));
+        return MapStatusAsync(guider, guider.SetDefectMapEnabledAsync(enabled, ct));
     }
 
     /// <summary>§63.17 — delete the stored calibration files; returns the updated status. Same error contract
@@ -165,13 +165,13 @@ public sealed partial class GuiderService {
     public Task<CalibrationFilesStatusDto> DeleteCalibrationFilesAsync(
             bool deleteDarkLibrary, bool deleteDefectMap, CancellationToken ct) {
         var guider = RequireConnectedGuider();
-        return MapStatusAsync(guider.DeleteCalibrationFilesAsync(deleteDarkLibrary, deleteDefectMap, ct));
+        return MapStatusAsync(guider, guider.DeleteCalibrationFilesAsync(deleteDarkLibrary, deleteDefectMap, ct));
     }
 
-    private static async Task<CalibrationFilesStatusDto> MapStatusAsync(Task<Phd2CalibrationFilesStatus> rpc) =>
-        MapStatus(await rpc.ConfigureAwait(false));
+    private static async Task<CalibrationFilesStatusDto> MapStatusAsync(PHD2Guider guider, Task<Phd2CalibrationFilesStatus> rpc) =>
+        MapStatus(await rpc.ConfigureAwait(false), guider.GuiderVersion);
 
-    private static CalibrationFilesStatusDto MapStatus(Phd2CalibrationFilesStatus status) =>
+    private static CalibrationFilesStatusDto MapStatus(Phd2CalibrationFilesStatus status, string? guiderVersion) =>
         new(ProfileId: status.ProfileId,
             DarkLibraryPath: status.DarkLibraryPath,
             DefectMapPath: status.DefectMapPath,
@@ -184,8 +184,8 @@ public sealed partial class GuiderService {
             AutoLoadDarks: status.AutoLoadDarks,
             AutoLoadDefectMap: status.AutoLoadDefectMap,
             DarkCountLoaded: status.DarkCountLoaded,
-            DarkMinExposureSecondsLoaded: status.DarkMinExposureSecondsLoaded,
-            DarkMaxExposureSecondsLoaded: status.DarkMaxExposureSecondsLoaded);
+            DarkMinExposureSecondsLoaded: LoadedExposureSeconds(status.DarkMinExposureSecondsLoaded, status.DarkMaxExposureSecondsLoaded, guiderVersion),
+            DarkMaxExposureSecondsLoaded: LoadedExposureSeconds(status.DarkMaxExposureSecondsLoaded, status.DarkMaxExposureSecondsLoaded, guiderVersion));
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "WS publish is best-effort: a failed publish from a custom IWsBroadcaster (e.g. SocketException) must not abort the background build or surface as an unobserved task exception. CA1031's log-and-recover boundary applies.")]
@@ -310,6 +310,8 @@ public sealed partial class GuiderService {
             switch (ResolveBuildAdmission(_calibrationBuildInProgress, _calibrationBuildKey, _calibrationBuildOp, idempotencyKey, op)) {
                 case BuildAdmission.IdempotentAccept:
                     return Task.FromResult(Accepted(op, idempotencyKey));
+                case BuildAdmission.Reject when _calibrationBuildOp == DarksPutBackOp:
+                    throw GuideDarksService.Refused("The defect map can't be built", puttingBack: true);
                 case BuildAdmission.Reject:
                     // Shared gate: a dark-library build in flight also rejects a defect-map build (one capture).
                     throw new CalibrationBuildInProgressException();

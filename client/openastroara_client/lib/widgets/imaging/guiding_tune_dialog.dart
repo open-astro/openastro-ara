@@ -159,8 +159,11 @@ class _GuidingTuneDialogState extends ConsumerState<GuidingTuneDialog> {
           .pushProfile(tuningOnly: true);
       // #1748 — a setting the Guider's algorithm does not have shows here, where it was changed.
       var notApplied = const <GuiderNotApplied>[];
+      int? exposureMs;
       try {
         notApplied = await ref.read(guiderAdvancedApiProvider)?.getGuider().then((v) => v.notApplied) ?? notApplied;
+        // #2321 — for an exposure the guider does not have, the rig saved the closest one: the next Apply must not send the old one again.
+        if (notApplied.isNotEmpty) exposureMs = (await api.getPhd2Section()).value.guideExposureMs;
       } catch (_) {
         // The list is a hint; the Apply itself succeeded.
       }
@@ -170,6 +173,10 @@ class _GuidingTuneDialogState extends ConsumerState<GuidingTuneDialog> {
             ? 'Applied — guiding continues uninterrupted.'
             : 'Applied, except what is listed below. Guiding continues.';
         _notApplied = notApplied;
+        final now = _draft;
+        if (exposureMs != null && now?.guideExposureMs == draft.guideExposureMs) {
+          _draft = now?.copyWith(guideExposureMs: exposureMs);
+        }
       });
     } catch (e) {
       if (!mounted) return;

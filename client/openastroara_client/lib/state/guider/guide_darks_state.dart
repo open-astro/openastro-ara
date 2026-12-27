@@ -21,12 +21,21 @@ final guideDarksApiProvider = Provider<GuideDarksClient?>((ref) {
 });
 
 /// What the guide darks views show: the daemon's view, an action in flight
-/// and the last error.
+/// and what went wrong.
 class GuideDarksState {
   final GuideDarks darks;
   final bool loaded;
   final bool busy;
-  final Object? error;
+
+  /// The last read failed. The next good one clears it.
+  final Object? readError;
+
+  /// Build, Continue or Stop did not get through. It stays until the next of
+  /// them, or until the build is somewhere else ([_sameStage]): the reads go on
+  /// every second and say nothing about it.
+  final Object? actionError;
+
+  Object? get error => actionError ?? readError;
 
   /// Stop was pressed and the build still runs.
   final bool stopAsked;
@@ -37,13 +46,15 @@ class GuideDarksState {
 
   /// A server from before guide darks: only the guider's own dark library
   /// build is there.
-  bool get unsupported => error is GuideDarksUnsupported;
+  bool get unsupported =>
+      readError is GuideDarksUnsupported || actionError is GuideDarksUnsupported;
 
   const GuideDarksState({
     this.darks = GuideDarks.empty,
     this.loaded = false,
     this.busy = false,
-    this.error,
+    this.readError,
+    this.actionError,
     this.stopAsked = false,
   });
 
@@ -51,14 +62,17 @@ class GuideDarksState {
     GuideDarks? darks,
     bool? loaded,
     bool? busy,
-    Object? error,
-    bool clearError = false,
+    Object? readError,
+    bool clearReadError = false,
+    Object? actionError,
+    bool clearActionError = false,
     bool? stopAsked,
   }) => GuideDarksState(
     darks: darks ?? this.darks,
     loaded: loaded ?? this.loaded,
     busy: busy ?? this.busy,
-    error: clearError ? null : (error ?? this.error),
+    readError: clearReadError ? null : (readError ?? this.readError),
+    actionError: clearActionError ? null : (actionError ?? this.actionError),
     stopAsked: stopAsked ?? this.stopAsked,
   );
 }
@@ -84,6 +98,15 @@ class GuideDarksNotifier extends Notifier<GuideDarksState> {
     return const GuideDarksState();
   }
 
+  static bool _sameStage(GuideDarks a, GuideDarks b) =>
+      a.isRunning == b.isRunning && a.waitingForCap == b.waitingForCap;
+
+  /// The build is opened: what went wrong the last time is old news.
+  Future<void> open() {
+    state = state.copyWith(clearActionError: true);
+    return refresh();
+  }
+
   Future<void> refresh() async {
     final api = ref.read(guideDarksApiProvider);
     if (api == null) return;
@@ -94,12 +117,13 @@ class GuideDarksNotifier extends Notifier<GuideDarksState> {
       state = state.copyWith(
         darks: darks,
         loaded: true,
-        clearError: true,
+        clearReadError: true,
+        clearActionError: !_sameStage(darks, state.darks),
         stopAsked: state.stopAsked && darks.isRunning,
       );
     } catch (e) {
       if (!ref.mounted || gen != _generation) return;
-      state = state.copyWith(loaded: true, error: e);
+      state = state.copyWith(loaded: true, readError: e);
     }
     _schedule();
   }
@@ -120,7 +144,7 @@ class GuideDarksNotifier extends Notifier<GuideDarksState> {
     if (api == null || state.busy) return;
     _generation++;
     _timer?.cancel();
-    state = state.copyWith(busy: true, clearError: true);
+    state = state.copyWith(busy: true, clearActionError: true);
     try {
       final darks = await op(api);
       if (!ref.mounted) return;
@@ -128,7 +152,7 @@ class GuideDarksNotifier extends Notifier<GuideDarksState> {
       await refresh();
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(busy: false, error: e);
+      state = state.copyWith(busy: false, actionError: e);
       _schedule();
     }
   }
@@ -143,7 +167,7 @@ class GuideDarksNotifier extends Notifier<GuideDarksState> {
   Future<void> stop() async {
     final api = ref.read(guideDarksApiProvider);
     if (api == null || state.busy || state.stopAsked) return;
-    state = state.copyWith(stopAsked: true, clearError: true);
+    state = state.copyWith(stopAsked: true, clearActionError: true);
     try {
       await api.stop();
     } on DioException catch (e) {
@@ -151,12 +175,12 @@ class GuideDarksNotifier extends Notifier<GuideDarksState> {
       // An older server answers only once the build has ended: it did get the
       // stop, and the next reads tell the rest.
       if (e.type != DioExceptionType.receiveTimeout) {
-        state = state.copyWith(stopAsked: false, error: e);
+        state = state.copyWith(stopAsked: false, actionError: e);
         return;
       }
     } catch (e) {
       if (!ref.mounted) return;
-      state = state.copyWith(stopAsked: false, error: e);
+      state = state.copyWith(stopAsked: false, actionError: e);
       return;
     }
     if (!ref.mounted) return;

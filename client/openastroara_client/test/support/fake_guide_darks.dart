@@ -34,6 +34,12 @@ class FakeGuideDarks implements GuideDarksClient {
   /// Stop answers once this is done; else at once.
   Completer<void>? stopAnswers;
 
+  /// What Continue ends with instead of an answer.
+  Object? continueThrows;
+
+  /// What a read ends with instead of an answer.
+  Object? getThrows;
+
   /// What Stop ends with instead of an answer.
   Object? stopThrows;
   GuideDarksProgress? progress;
@@ -65,6 +71,7 @@ class FakeGuideDarks implements GuideDarksClient {
   @override
   Future<GuideDarks> get() async {
     if (tooOld) throw const GuideDarksUnsupported();
+    if (getThrows case final error?) throw error;
     return _now;
   }
 
@@ -80,6 +87,7 @@ class FakeGuideDarks implements GuideDarksClient {
   @override
   Future<GuideDarks> continueBuild() async {
     calls.add('continue');
+    if (continueThrows case final error?) throw error;
     state = 'building';
     return _now;
   }

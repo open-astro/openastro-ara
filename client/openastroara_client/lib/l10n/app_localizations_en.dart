@@ -7971,6 +7971,23 @@ class AppLocalizationsEn extends AppLocalizations {
       'This phone sounds and vibrates until you silence the alarm.';
 
   @override
+  String get safetyAlarmPhoneNoteSilent =>
+      'This phone vibrates until you silence the alarm.';
+
+  @override
+  String alarmSoundNoPlugins(String plugins) {
+    return 'No alarm sound. Install GStreamer\'s $plugins plugins on this computer.';
+  }
+
+  @override
+  String get alarmSoundNoOutput =>
+      'No alarm sound. This computer has no speaker or other sound output.';
+
+  @override
+  String get alarmSoundFailed =>
+      'No alarm sound. This device could not play it.';
+
+  @override
   String get safetyAlarmEmergencyAbort => 'Emergency Abort';
 
   @override
@@ -10244,6 +10261,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get refusalGuideCameraPutBack =>
+      'Ara is putting the guide camera\'s settings back. Try again in a moment.';
+
+  @override
   String refusalDevicesNotConnected(String missing) {
     String _temp0 = intl.Intl.selectLogic(missing, {
       'camera_focuser': 'The camera and the focuser are not connected.',
@@ -11349,6 +11370,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noticesCategoryAlarm => 'Alarm';
+
+  @override
+  String get noticeGuideExposureReplaced => 'Guide exposure changed';
+
+  @override
+  String noticeGuideExposureReplacedDetail(String asked, String used) {
+    return 'The guider has no $asked s guide exposure. Ara uses $used s.';
+  }
 
   @override
   String get noticeSkyFlatsTooLate =>
@@ -13202,7 +13231,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get darksMsgNotBack =>
-      'The build ended early, and the darks from before are not back yet. Ara kept a copy, and puts it back when the guider is connected and the rig has free space.';
+      'The build ended early, and the darks from before are not back yet. Ara kept a copy, and puts it back when the guider and its camera are connected and the rig has free space.';
 
   @override
   String get darksMsgMayBeGone =>
@@ -13210,11 +13239,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get darksMsgBinningNotRestored =>
-      'The guide camera\'s binning is not back to what it was. If the guider is not connected, connect it, and Ara tries again.';
+      'The guide camera\'s binning is not back to what it was. If the guider or its camera is not connected, connect it, and Ara tries again.';
 
   @override
   String get darksMsgNoBinTwo =>
       'The guide camera can\'t bin 2×2. The darks are for the binning in use.';
+
+  @override
+  String get darksMsgEarlierBuild =>
+      'The guider still takes the darks of an earlier build. Try again in a few minutes.';
 
   @override
   String get darksMsgFinishedAnyway =>

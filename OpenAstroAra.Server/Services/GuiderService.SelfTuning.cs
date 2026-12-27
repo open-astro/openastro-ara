@@ -94,8 +94,9 @@ public sealed partial class GuiderService : IGuidingTuningRig {
         }
         // J — the guide exposure moves only to one the guide darks cover; else it stays and a dark build waits.
         if (values.ExposureMs != _profileService.ActiveProfile.GuiderSettings.GuideExposureMs && GuideSwitchAllowed is { } allowed) {
-            var binning = await guider.GetCameraBinningAsync(ct).ConfigureAwait(false) ?? 1;
-            if (!await allowed(binning, values.ExposureMs, ct).ConfigureAwait(false)) {
+            // Darks of another binning are no darks: without the binning the exposure stays, and the next dither asks again.
+            if (await guider.GetCameraBinningAsync(ct).ConfigureAwait(false) is not int binning
+                    || !await allowed(binning, values.ExposureMs, ct).ConfigureAwait(false)) {
                 return false;
             }
         }

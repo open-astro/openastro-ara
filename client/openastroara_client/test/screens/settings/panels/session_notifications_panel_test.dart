@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/screens/settings/panels/session_notifications_panel.dart';
 import 'package:openastroara/settings/registry.dart';
 import 'package:openastroara/state/settings/storage_settings_state.dart';
@@ -69,6 +72,42 @@ void main() {
         );
       }
     });
+  });
+
+  // #1204: the page says so long before an alarm has to ring.
+  testWidgets('a Linux computer without GStreamer is told so beside the tone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final prior = FlutterError.onError;
+    FlutterError.onError = (d) {
+      if (!d.exceptionAsString().contains('overflowed')) prior?.call(d);
+    };
+    addTearDown(() => FlutterError.onError = prior);
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('org.openastro.openastroara/alarm_sound'),
+      (call) async => 'good',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [profileApiProvider.overrideWithValue(_rig().api())],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(body: SessionNotificationsPanel()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    debugDefaultTargetPlatformOverride = null;
+    expect(
+      find.text(
+        "No alarm sound. Install GStreamer's good plugins on this computer.",
+      ),
+      findsOneWidget,
+    );
   });
 
   // #1807: the label quotes Storage's warn threshold only once Storage holds

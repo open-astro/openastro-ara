@@ -224,6 +224,21 @@ void main() {
     expect(words(_en, null), contains('A plan or another routine'));
   });
 
+  // No build runs then, so nothing can be stopped.
+  test('a start refused while Ara puts the guide camera back says so, in both languages', () {
+    const refusal = Refusal(
+      cause: RefusalCause.anotherRoutineRunning,
+      reason: 'another-routine-running',
+      detail: _detail,
+      parameters: {'routine': 'guide_darks_put_back'},
+    );
+    expect(failureReason(_en, refusal), "Ara is putting the guide camera's settings back. Try again in a moment.");
+    expect(
+      failureReason(_pt, refusal),
+      'O Ara está restaurando as configurações da câmera de guiagem. Tente de novo em instantes.',
+    );
+  });
+
   test('more than one device that is not connected: the sentence names them all, in both languages', () {
     String words(AppLocalizations l, RefusalCause cause, List<String> missing) => failureReason(
       l,

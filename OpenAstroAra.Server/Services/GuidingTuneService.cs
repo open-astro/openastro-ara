@@ -1009,7 +1009,10 @@ public sealed class GuidingTuneRig : IGuidingTuneRig {
         }
         int binning;
         try {
-            binning = await guider.GetCameraBinningAsync(ct).ConfigureAwait(false) ?? 1;
+            if (await guider.GetCameraBinningAsync(ct).ConfigureAwait(false) is not int said) {
+                return null;
+            }
+            binning = said;
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             return null;
         }

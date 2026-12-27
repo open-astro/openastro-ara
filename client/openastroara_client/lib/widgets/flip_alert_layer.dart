@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
+import '../state/alarm/alarm_sound_state.dart';
 import '../state/alarm/flip_alert_state.dart';
 import '../state/alarm/safety_alarm_state.dart';
 import '../state/equipment/mount_state.dart';
@@ -12,6 +13,7 @@ import '../state/launch_gate_state.dart';
 import '../theme/ara_colors.dart';
 import '../theme/ara_metrics.dart';
 import '../util/friendly_error.dart';
+import 'alarm_sound_text.dart';
 import 'imaging/flip_timer_banner.dart' show formatFlipClock;
 
 /// #1589 — shows the [flipAlertProvider] Prompt over every screen of both
@@ -88,6 +90,7 @@ class _FlipAlertPopupState extends ConsumerState<_FlipAlertPopup> {
     final stopped = alert.stage == FlipAlertStage.stopped;
     final mount = stopped ? ref.watch(mountProvider).value : null;
     final movesAt = alert.movesAt;
+    final silent = coming ? ref.watch(alarmSoundProblemProvider) : null;
 
     void Function()? on(FlipAlertAction action) => alert.busy
         ? null
@@ -181,6 +184,12 @@ class _FlipAlertPopupState extends ConsumerState<_FlipAlertPopup> {
                               if (coming)
                                 Text(
                                   l10n.flipAlertWhy,
+                                  textAlign: TextAlign.center,
+                                  style: body,
+                                ),
+                              if (silent != null)
+                                Text(
+                                  alarmSoundText(l10n, silent),
                                   textAlign: TextAlign.center,
                                   style: body,
                                 ),

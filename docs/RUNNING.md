@@ -237,7 +237,7 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   CI also checks that an error a plugin catches can't end the app:
   `linux/runner/CMakeLists.txt` says why `libgcc_s` is linked first. A name that the
   package manager does not know is a red check, and so is a missing package that the
-  app can't start without. The PipeWire package is installed but not tried, and the
+  app can't start without, or one of GStreamer that the safety alarm needs. The
   optional ones are only looked up, so CI does not notice when one of them is missing
   from the table, nor when another package in the table brings the missing one along
   (GTK3).
@@ -259,7 +259,9 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
   described below. Check a change to that path on a real desktop (#1204).
 
   The second build knows one more argument, `--smoke-planning`, which opens Planning
-  over a made-up site with no rig. An ordinary build does not contain it.
+  over a made-up site with no rig. With `--smoke-alarm` too, the safety alarm comes up
+  at once and rings after its delay: CI does that with GStreamer's plugins hidden, and
+  the app has to stay up. An ordinary build contains neither.
 - **Packages** (#1203): `packaging/client/build.sh <release bundle> <folder>` packs
   your release build as a tarball, a `.deb`, a `.rpm` and an Arch package. Ara
   publishes none of them yet. To install the one you made, with what it needs:
@@ -309,25 +311,50 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
     runner reloads the page once and, if the DMABUF renderer was active, writes
     `~/.config/openastroara/webkit-no-dmabuf` so every later launch starts on
     the shm renderer. Delete that file to retry DMABUF after a driver update.
-  - **NVIDIA proprietary driver, known limits (2026-10-05):** even on the GPU
-    path, each planetarium frame makes GTK3 read Flutter's GL frame back
-    through the driver on the UI thread, about 55 ms per frame at 6144x3348
-    (4K at 125 % scale), so a maximised 4K Planning tab redraws at roughly
-    15-30 fps while interacting; the same box is smooth at 1600x900. (The two
-    software fills GTK3 and the embedder used to add are already skipped.)
-    This was GTK3's mixed cairo/GL repaint. The sky has a Wayland subsurface of
-    its own now, but these figures are from before it and were not measured
-    again (#1204). Should a driver update bring the crash back, the
-    runner falls to the shm renderer on the next launch (marker above), where
-    4K manages only a few frames per second. Fractional
-    desktop scaling (e.g. KDE at 125 %) makes it worse: GTK3 only scales by
-    integers, so the app renders at 2x and a 4K display costs 7680x4320 pixels
-    per frame. On such a system use 100 % scaling, or keep the Ara window at
-    roughly 1600x900 physical pixels while on Planning. And at exit,
-    WebKitWebProcess segfaults inside `libnvidia-eglcore` during its own EGL
-    teardown (after the app has already quit), which leaves a harmless
-    coredump. Both are driver/WebKitGTK behaviour outside the app
-    (tracked in #1204).
+  - `planetarium_overlay: ARA_SKY_LIMITS=0, the sky draws at full detail` —
+    you set that variable: see the next point.
+  - **The sky on an NVIDIA card at 4K:** a sky of more than 4.5 million pixels
+    is drawn with about 4 million and at 30 frames a second at the most, and
+    then scaled up, so its stars are a little soft. The same limits hold for
+    the shared-memory renderer. They come from a time when every sky frame made
+    GTK3 read Flutter's frame back on the UI thread (2026-10-05: about 55 ms at
+    6144x3348). The sky has a Wayland subsurface of its own now, which ends
+    that, so on NVIDIA the limits may no longer be needed. Nobody has measured
+    it on a card yet (#1204). To compare, start the app twice, open
+    Planning with the window maximised and drag the sky for ten seconds:
+
+    ```bash
+    ARA_OVERLAY_DEBUG=1 openastroara                    # as it is
+    ARA_OVERLAY_DEBUG=1 ARA_SKY_LIMITS=0 openastroara   # without the limits
+    ```
+
+    Once a second it prints `planetarium_overlay: sky 29.8 frames/s, paint
+    3.1 ms average, 5.0 ms longest`: how many sky frames GTK put on the screen
+    and how long each held up the rest of the app. If the second start is as
+    smooth and its paint time is about the same, the limits can go. Report both
+    with the card, the driver, the screen's size and its scale. `ARA_SKY_LIMITS`
+    knows only `0`; it is for this comparison and no setting to keep.
+  - **NVIDIA, other known limits:** should a driver update bring the crash back,
+    the runner falls to the shm renderer on the next launch (marker above), where
+    4K manages only a few frames per second. With fractional desktop scaling
+    (e.g. KDE at 125 %) GTK3 only scales by integers, so the app renders at 2x
+    and a 4K display costs 7680x4320 pixels per frame. If Planning is slow on
+    such a system, use 100 % scaling or a smaller Ara window. Both are
+    driver/WebKitGTK behaviour outside the app (tracked in #1204).
+  - **Closing the app on an NVIDIA card:** a WebKitWebProcess that exits by
+    itself segfaults inside `libnvidia-eglcore` during its EGL teardown, and the
+    desktop shows a crash report. So Ara ends that process outright when it
+    closes: by the window, a quit, SIGTERM or SIGINT. If the app itself is
+    killed (`kill -9`) or loses its screen, the report can still come; it is
+    harmless.
+- **A silent alarm** (#1204): before the first sound Ara asks GStreamer for what an
+  alarm needs. If something is missing, the alarm still comes up and says why it
+  makes no sound; so does Settings → Notifications, under the alarm tone. On stderr:
+  - `alarm_sound: GStreamer can't make <element>, so alarms are silent. Install its
+    "<base or good>" plugins.` — see the packages above. Ara looks again at the next
+    alarm, so it needs no restart.
+  - `alarm_sound: no sound output found, so alarms are silent.` — there is no sound
+    card, or no PipeWire or PulseAudio runs.
 - **Taskbar icon on Wayland:** compositors resolve the icon from the app id via
   an installed `org.openastro.openastroara.desktop`, not from the window, so an
   unpacked bundle shows a generic icon until you register it once per user:
@@ -351,10 +378,10 @@ flutter build linux --release   # ships from build/linux/x64/release/bundle/
 - **Framing photographs:** DSS2 target imagery is fetched through the local
   Stellarium server and cached under the platform application-support directory
   (`stellarium-dss2`; on Linux
-  `~/.local/share/org.openastro.openastroara/stellarium-dss2`, unless the older
-  executable-name directory `~/.local/share/openastroara` already exists, e.g.
-  beside a dev daemon profile: `path_provider_linux` then keeps using that one,
-  so the cache lands at `~/.local/share/openastroara/stellarium-dss2`). Open Planning,
+  `~/.local/share/org.openastro.openastroara/stellarium-dss2`, unless that app
+  directory does not exist yet and the older executable-name directory
+  `~/.local/share/openastroara` does, e.g. beside a dev daemon profile:
+  `path_provider_linux` then uses that one, so the cache lands at `~/.local/share/openastroara/stellarium-dss2`). Open Planning,
   select a target, and zoom while online; those requested HiPS tiles then remain
   available when the computer joins the SBC-only hotspot. The frame outline,
   coordinates, and vector objects always work offline. A tile never viewed

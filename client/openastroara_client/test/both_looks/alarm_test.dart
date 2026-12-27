@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart';
 import 'package:openastroara/screens/app_shell.dart';
 import 'package:openastroara/screens/launch_profile_screen.dart';
+import 'package:openastroara/state/alarm/alarm_sound_state.dart';
 import 'package:openastroara/state/alarm/safety_alarm_state.dart';
 import 'package:openastroara/state/last_place_state.dart';
 import 'package:openastroara/state/launch_gate_state.dart';
@@ -24,6 +25,20 @@ FakeRig _freeRig() => FakeRig({
     'runtime': {'state': 'idle'},
   },
 });
+
+/// A device that can't play a sound, such as a computer that lacks GStreamer's
+/// "base" plugins.
+class _NoSound implements SafetyAlarmPlayer {
+  _NoSound([this.problem = AlarmSoundProblem.noBasePlugins]);
+  final AlarmSoundProblem problem;
+  @override
+  Future<void> playLoop(String assetPath) async =>
+      throw AlarmSoundMissing(problem);
+  @override
+  Future<void> stop() async {}
+  @override
+  void dispose() {}
+}
 
 const _moveAxis = '/api/v1/equipment/telescope/moveaxis';
 
@@ -167,6 +182,60 @@ void main() {
       await closeLook(tester, shell);
     });
   }
+  for (final look in Look.values) {
+    testWidgets('${look.title}: an alarm that can make no sound says why', (
+      tester,
+    ) async {
+      final link = RigLink();
+      final shell = await showLook(tester, look, FakeRig(), socket: link.call);
+      shell.read(safetyAlarmProvider.notifier).playerFactory = _NoSound.new;
+      const why =
+          "No alarm sound. Install GStreamer's base plugins on this computer.";
+      link.send('safety.unsafe');
+      await settle(tester);
+      expect(find.text(why), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+      await settle(tester);
+      expect(shell.read(safetyAlarmProvider).ringing, isTrue);
+      expect(find.text('SAFETY ALERT').hitTestable(), findsOneWidget);
+      expect(find.text(why).hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Silence alarm'));
+      await settle(tester);
+      await closeLook(tester, shell);
+    });
+  }
+
+  testWidgets('Simple on a phone: a silent alarm says that it still vibrates', (
+    tester,
+  ) async {
+    final link = RigLink();
+    final shell = await showLook(
+      tester,
+      Look.phone,
+      FakeRig(),
+      socket: link.call,
+    );
+    shell.read(safetyAlarmProvider.notifier).playerFactory = () =>
+        _NoSound(AlarmSoundProblem.failed);
+    const sounds = 'This phone sounds and vibrates until you silence the alarm.';
+    const vibrates = 'This phone vibrates until you silence the alarm.';
+    link.send('safety.unsafe');
+    await settle(tester);
+    expect(find.text(sounds), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
+    expect(
+      find.text('No alarm sound. This device could not play it.').hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.text(vibrates).hitTestable(), findsOneWidget);
+    expect(find.text(sounds), findsNothing);
+    await tester.tap(find.text('Silence alarm'));
+    await settle(tester);
+    await closeLook(tester, shell);
+  });
+
   testWidgets('Simple: the alarm ends a mount move held with an arrow key', (
     tester,
   ) async {

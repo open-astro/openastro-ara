@@ -17,6 +17,7 @@ using OpenAstroAra.Equipment.Equipment.MyGuider.PHD2;
 using OpenAstroAra.Server.Contracts.WsEvents;
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -37,8 +38,8 @@ public sealed partial class GuiderService {
     internal Task<double?> GuideCameraCoolerSetpointAsync(CancellationToken ct) =>
         ConnectedGuiderOrNull() is { } guider ? guider.GetCoolerSetpointAsync(ct) : Task.FromResult<double?>(null);
 
-    internal async Task<int> SetGuideCameraBinningAsync(int binning, CancellationToken ct) =>
-        await RequireConnectedGuider().SetCameraBinningAsync(binning, ct).ConfigureAwait(false)
+    internal async Task<int> SetGuideCameraBinningAsync(int binning, CancellationToken ct, bool quiet = false) =>
+        await RequireConnectedGuider().SetCameraBinningAsync(binning, ct, notifyOnError: !quiet).ConfigureAwait(false)
             ?? throw new GuiderRpcException("get_camera_binning", PHD2Guider.NoAnswerCode, "the guider did not say the binning after the change.");
 
     /// <summary>The pause before the guider is asked again to take its noise reduction back. Settable for tests.</summary>
@@ -115,18 +116,25 @@ public sealed partial class GuiderService {
         try {
             var s = await guider.GetCalibrationFilesStatusAsync(ct).WaitAsync(DarkFactsTimeout, ct).ConfigureAwait(false);
             library = new GuideDarksLibrary(s.DarkLibraryPath, s.DarkLibraryExists, s.DarkLibraryCompatible, s.DarkLibraryLoaded, s.DefectMapLoaded,
-                s.DarkCountLoaded ?? 0, LoadedExposureMs(s.DarkMinExposureSecondsLoaded, s.DarkMaxExposureSecondsLoaded),
-                LoadedExposureMs(s.DarkMaxExposureSecondsLoaded, s.DarkMaxExposureSecondsLoaded));
+                s.DarkCountLoaded ?? 0, Ms(LoadedExposureSeconds(s.DarkMinExposureSecondsLoaded, s.DarkMaxExposureSecondsLoaded, guider.GuiderVersion)),
+                Ms(LoadedExposureSeconds(s.DarkMaxExposureSecondsLoaded, s.DarkMaxExposureSecondsLoaded, guider.GuiderVersion)));
         } catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) {
             // left out
         }
         return new GuideDarksFacts(binning, exposures, library, KeepsCopies: false);
     }
 
-    /// <summary>A loaded dark's exposure in ms. Guiders up to 2.2.0 put milliseconds in the seconds fields; a longest
-    /// dark of 100 or more is such a value.</summary>
-    internal static int LoadedExposureMs(double? value, double? longest) =>
-        value is not double v ? 0 : (int)Math.Round(longest >= 100 ? v : v * 1000);
+    private static int Ms(double? seconds) => (int)Math.Round((seconds ?? 0) * 1000);
+
+    /// <summary>A loaded dark's exposure in seconds. Guiders before 3.0.0, and PHD2, put milliseconds in the seconds fields. The
+    /// shortest exposure they offer is 10 ms, so a longest dark below 10 is in seconds: some test builds of 2.2.0 send that. Of a
+    /// guider that does not say its version, 100 or more is milliseconds.</summary>
+    internal static double? LoadedExposureSeconds(double? value, double? longest, string? guiderVersion) {
+        var fewestMs = !int.TryParse(guiderVersion?.Split('.')[0], NumberStyles.None, CultureInfo.InvariantCulture, out var major) ? 100
+            : major < 3 ? 10
+            : double.PositiveInfinity;
+        return longest >= fewestMs ? value / 1000 : value;
+    }
 
     /// <summary>Does the guider know <c>cancel_dark_build</c>? It is asked by sending it, so this may run only while the caller
     /// holds the calibration-build gate (<see cref="ClaimDarkBuild"/>) and has no call to the guider under way: no other dark
@@ -134,6 +142,18 @@ public sealed partial class GuiderService {
     /// it would end such a build.</summary>
     internal async Task<bool> CanCancelDarkBuildAsync(CancellationToken ct) =>
         await RequireConnectedGuider().CancelDarkBuildAsync(ct).ConfigureAwait(false) is not null;
+
+    /// <summary>The guider says that it takes darks now, whoever asked for them. False also when it does not say.</summary>
+    internal async Task<bool> GuiderTakesDarksAsync(CancellationToken ct) {
+        if (ConnectedGuiderOrNull() is not { } guider) {
+            return false;
+        }
+        try {
+            return (await guider.GetDarkBuildProgressAsync(ct, (int)DarkFactsTimeout.TotalMilliseconds).ConfigureAwait(false)).Active;
+        } catch (Exception ex) when (ex is GuiderRpcException or InvalidOperationException) {
+            return false;
+        }
+    }
 
     /// <summary>The guider answers and says that it takes no darks, and no setup activity has the guide camera. A build goes
     /// on when the link to it drops.</summary>
@@ -150,26 +170,35 @@ public sealed partial class GuiderService {
         }
     }
 
-    private const string DarkBuildOp = "guider.dark_library.build";
+    private const string DarkBuildOp = "guider.dark_library.build", DarksPutBackOp = "guider.dark_library.put_back";
 
-    /// <summary>A dark library build has the guide camera (<see cref="GuideDarksService"/>), between its calls too.</summary>
+    /// <summary>A dark library build has the guide camera (<see cref="GuideDarksService"/>), between its calls too, or Ara puts
+    /// back what one changed (<see cref="DarksPutBackRunning"/>).</summary>
     public bool DarkBuildRunning {
         get {
             lock (_gate) {
-                return _calibrationBuildInProgress && _calibrationBuildOp == DarkBuildOp;
+                return _calibrationBuildInProgress && _calibrationBuildOp is DarkBuildOp or DarksPutBackOp;
+            }
+        }
+    }
+
+    public bool DarksPutBackRunning {
+        get {
+            lock (_gate) {
+                return _calibrationBuildInProgress && _calibrationBuildOp == DarksPutBackOp;
             }
         }
     }
 
     /// <summary>Hold the calibration-build gate for a whole dark build, until the claim is disposed.</summary>
-    internal IDisposable ClaimDarkBuild() {
+    internal IDisposable ClaimDarkBuild(bool puttingBack = false) {
         lock (_gate) {
             if (_calibrationBuildInProgress) {
                 throw new CalibrationBuildInProgressException();
             }
             _calibrationBuildInProgress = true;
             _calibrationBuildKey = null;
-            _calibrationBuildOp = DarkBuildOp;
+            _calibrationBuildOp = puttingBack ? DarksPutBackOp : DarkBuildOp;
             _buildPollWarned = false;
         }
         return new DarkBuildClaim(this);

@@ -7,6 +7,7 @@ import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/main.dart';
 import 'package:openastroara/screens/simple/simple_safety_alarm.dart';
 import 'package:openastroara/services/night_mode_prefs_service.dart';
+import 'package:openastroara/state/alarm/alarm_sound_state.dart';
 import 'package:openastroara/state/alarm/safety_alarm_state.dart';
 import 'package:openastroara/state/launch_gate_state.dart';
 import 'package:openastroara/state/night_mode_state.dart';
@@ -65,8 +66,29 @@ Future<void> _end(WidgetTester tester, ProviderContainer c) async {
 final _popup = find.byKey(const Key('flip-alert'));
 const _home = Scaffold(body: Text('the sky'));
 
+class _NoOutput extends RecordingPlayer {
+  @override
+  Future<void> playLoop(String assetPath) async =>
+      throw const AlarmSoundMissing(AlarmSoundProblem.noOutput);
+}
+
 void main() {
   for (final (look, simple) in [('Full', false), ('Simple', true)]) {
+    testWidgets('the flip alert says why it makes no sound, in $look mode', (tester) async {
+      final rig = FlipRig(simple: simple, player: _NoOutput());
+      await _app(tester, rig, _home);
+      rig.frame(left: 635);
+      await _settle(tester);
+      // The silent delay goes by first.
+      await tester.pump(const Duration(seconds: 6));
+      await _settle(tester);
+      expect(_popup, findsOneWidget);
+      expect(find.text('No alarm sound. This computer has no speaker or other sound output.'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('flip-alert-keep')));
+      await _settle(tester);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('the flip alert covers a pushed page and counts down, in $look mode', (tester) async {
       final rig = FlipRig(simple: simple);
       await _app(tester, rig, _home);

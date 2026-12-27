@@ -103,13 +103,15 @@ class FlipMount extends MountNotifier {
 
 /// Everything the flip alert listens to, faked.
 class FlipRig {
-  FlipRig({bool linkUp = true, this.companion = false, this.simple = false}) : _link = NotifierProvider(() => _LinkUp(linkUp));
+  FlipRig({bool linkUp = true, this.companion = false, this.simple = false, RecordingPlayer? player})
+    : player = player ?? RecordingPlayer(),
+      _link = NotifierProvider(() => _LinkUp(linkUp));
 
   final bool companion;
   final bool simple;
   final events = StreamController<WsEvent>.broadcast();
   final sequences = FlipSequences();
-  final player = RecordingPlayer();
+  final RecordingPlayer player;
   final haptics = RecordingHaptics();
   final mount = FlipMount();
   final NotifierProvider<_LinkUp, bool> _link;

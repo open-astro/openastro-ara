@@ -6,8 +6,8 @@ import '../services/server_api.dart';
 import '../services/server_discovery_service.dart';
 
 /// Single-source Riverpod providers for the first-run flow.
-/// State persistence to flutter_secure_storage lands in the Phase 11 follow-up
-/// once the storage schema is locked down per playbook §30.
+/// The app keeps no server address and no password: it looks for the server at
+/// each start, and [LastRigService] remembers only which one it was.
 
 final discoveryServiceProvider = Provider<ServerDiscoveryService>(
   (ref) => ServerDiscoveryService(),

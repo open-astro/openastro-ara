@@ -51,13 +51,15 @@ namespace OpenAstroAra.Test {
             using var buildGate = new ManualResetEventSlim(false);
             await using var fake = FakeGuider.Start();
             fake.SetOnConnectEvents(PhdEvents.Version(subver: "openastroara-fake"), PhdEvents.AppState("Stopped"));
+            var building = false; // as the real one: a build that a guider runs before Ara asks for one is ended first
             fake.OnRpc("get_dark_build_progress", _ => new JsonObject {
-                ["active"] = true, ["exposure_index"] = 1, ["exposure_count"] = 5,
+                ["active"] = Volatile.Read(ref building), ["exposure_index"] = 1, ["exposure_count"] = 5,
                 ["exposure_ms"] = 3000, ["frame"] = 7, ["frame_count"] = 20,
             });
             // Hold build_dark_library open until the test releases the gate — the blocking RPC that the poll must
             // run alongside. A 20s ceiling keeps a stuck test from hanging the connection handler forever.
             fake.OnRpc("build_dark_library", _ => {
+                Volatile.Write(ref building, true);
                 buildGate.Wait(TimeSpan.FromSeconds(20));
                 return new JsonObject {
                     ["profile_id"] = 3, ["dark_library_path"] = "/darks/ara.fits",
@@ -129,8 +131,10 @@ namespace OpenAstroAra.Test {
             using var buildGate = new ManualResetEventSlim(false);
             await using var fake = FakeGuider.Start();
             fake.SetOnConnectEvents(PhdEvents.Version(subver: "openastroara-fake"), PhdEvents.AppState("Stopped"));
-            fake.OnRpc("get_dark_build_progress", _ => new JsonObject { ["active"] = true });
+            var building = false;
+            fake.OnRpc("get_dark_build_progress", _ => new JsonObject { ["active"] = Volatile.Read(ref building) });
             fake.OnRpc(rpc, _ => {
+                Volatile.Write(ref building, true);
                 buildGate.Wait(TimeSpan.FromSeconds(20));
                 return new JsonObject { ["profile_id"] = 3 };
             });
@@ -157,14 +161,18 @@ namespace OpenAstroAra.Test {
             using var buildGate = new ManualResetEventSlim(false);
             await using var fake = FakeGuider.Start();
             fake.SetOnConnectEvents(PhdEvents.Version(subver: "openastroara-fake"), PhdEvents.AppState("Stopped"));
+            var building = false;
             var pollAttempts = 0;
             // Every progress poll errors (the fake maps a throwing factory to a JSON-RPC error response) — the
             // #770 round-2 case: an older/unreachable daemon whose progress RPC never answers usefully.
             fake.OnRpc("get_dark_build_progress", _ => {
-                Interlocked.Increment(ref pollAttempts);
+                if (Volatile.Read(ref building)) {
+                    Interlocked.Increment(ref pollAttempts);
+                }
                 throw new InvalidOperationException("progress unavailable");
             });
             fake.OnRpc("build_dark_library", _ => {
+                Volatile.Write(ref building, true);
                 buildGate.Wait(TimeSpan.FromSeconds(20));
                 return new JsonObject {
                     ["profile_id"] = 3, ["dark_library_path"] = "/darks/ara.fits",

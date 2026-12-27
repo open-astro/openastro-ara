@@ -2,6 +2,7 @@
 
 #include <flutter_linux/flutter_linux.h>
 
+#include "alarm_sound.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "planetarium_overlay.h"
 
@@ -147,6 +148,8 @@ static void my_application_activate(GApplication* application) {
       overlay, view,
       fl_engine_get_binary_messenger(fl_view_get_engine(view)));
 
+  alarm_sound_register(fl_engine_get_binary_messenger(fl_view_get_engine(view)));
+
   // Wire the launchpad/workstation window-mode channel. The channel ref is
   // deliberately leaked for the window's lifetime (same as the app runs).
   FlMethodChannel* window_channel = fl_method_channel_new(
@@ -196,8 +199,8 @@ static void my_application_startup(GApplication* application) {
 
 // Implements GApplication::shutdown.
 static void my_application_shutdown(GApplication* application) {
-  // Tear the WebKit view down before the process exits so WebKitWebProcess
-  // is told to quit instead of being orphaned (see planetarium_overlay.cc).
+  // End WebKitWebProcess here: left to exit by itself it crashes on NVIDIA
+  // (see planetarium_overlay.cc).
   planetarium_overlay_shutdown();
 
   G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
