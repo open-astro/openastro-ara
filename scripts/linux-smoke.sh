@@ -29,7 +29,10 @@ case "$family" in
 esac
 optional="$(python3 "$here/linux-runtime-packages.py" "$family" optional)"
 found=("$packages"/openastroara-client*"$kind")
-[ -f "${found[0]}" ] && [ ${#found[@]} = 1 ] || { echo "::error::not one $kind in $packages: ${found[*]}"; exit 1; }
+if [ ! -f "${found[0]}" ] || [ ${#found[@]} != 1 ]; then
+  echo "::error::not one $kind in $packages: ${found[*]}"
+  exit 1
+fi
 
 stub="$(mktemp -d)"
 trap 'rm -r "$stub"' EXIT
