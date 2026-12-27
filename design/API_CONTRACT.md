@@ -3335,6 +3335,26 @@ A run whose step, trigger or condition failed ends with `reason_code` `instructi
 
 ---
 
+## 2026-12-26 — A guide camera that dropped off: `guide_camera_lost` on the guider, and the marker `camera_reconnect_failed` (#1871)
+
+**Endpoint(s) or area:** `GET /api/v1/equipment/guider` (`GuiderStateDto`), the `guider.event` WS event, Polar Align and guide focus. No new route.
+
+**Decision:**
+- `runtime.guide_camera_lost` (string or null) says why the guider has no guide camera, while the daemon's fault for the drop is open: `not_connected` (AlpacaBridge does not see the camera), `no_pictures` (its exposures fail), `bridge_silent` (AlpacaBridge did not answer), `keeps_dropping` (several drops in a minute), `unknown`. Null when the camera is there. `state` stays `connected`: the guider itself is there. Read a token that you do not know as "disconnected".
+- `guider.event` has one more `kind`, `camera_reconnect_failed`, with the guider's text in `error`: the guider tried to reconnect the camera and could not. It is a hint to read the status, not an alarm. The drop has one `equipment.fault`, and each failed try after it changes the reason only.
+- Any single picture that comes back ends the fault, also one that Polar Align or guide focus asked for.
+- Polar Align and guide focus wait for a lost guide camera and go on by themselves. While they wait they keep the camera's custody (ADR 0016) and give the guider's lease back, because the guider does not look for its camera while a lease is held. In the live loop Polar Align says `polar_align.paused`, as after failed solves; a measurement takes the point again.
+
+**Reasoning:** the app showed the guider as connected and healthy without a camera, and the reason was only in the guider's log.
+
+**Compatibility:** an older app ignores the field and the marker. A newer app on an older rig gets no field and shows the guider as before.
+
+**Spec ref:** `Services/GuideCameraLoss.cs`, `Services/GuiderService.cs` (`OnEquipmentReconnectFailed`), `Services/GuideCameraCustody.cs` (`LendLeaseAsync`), `Services/PolarAlignService.cs` (`WaitOutGuideCameraAsync`), `Services/GuideFocusService.cs`; client `lib/models/guider_status.dart` (`guideCameraLostText`). Tests `GuiderLinkLostGuidingTest`, `GuideCameraLossTest`, `GuideCaptureSeamTest`, `PolarAlignServiceTest`, `guide_camera_lost_test`.
+
+**Related:** #1871, #1191, #2169, ADR 0016
+
+---
+
 ## 2026-12-26 — A start of guiding is refused while the Checklist's Guiding step runs
 
 **Endpoint(s) or area:** the 409 of `POST /api/v1/equipment/guider/start`. No new route and no new cause.
