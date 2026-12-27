@@ -583,6 +583,7 @@ namespace OpenAstroAra.Test {
         [TestCase("recenter")]
         [TestCase("guiding start")]
         [TestCase("settle")]
+        [TestCase("give up")]
         public async Task Stop_Mount_during_the_recovery_ends_it_with_no_other_move_and_no_guiding(string moment) {
             using var rig = new Rig(runActive: true);
             var (mount, stop) = TargetRecenterTest.StoppableMount();
@@ -604,22 +605,25 @@ namespace OpenAstroAra.Test {
                 var guidingStarts = rig.OnRestart!;
                 rig.OnRestart = async () => {
                     await guidingStarts().ConfigureAwait(false);
-                    if (moment == "guiding start") {
+                    if (moment is "guiding start" or "give up") {
                         PressStopMount();
                     } else {
                         _ = Task.Delay(Grace).ContinueWith(_ => PressStopMount(), TaskScheduler.Default);
                     }
                 };
             }
+            if (moment == "give up") { // the target is too low: guiding starts again where the mount points
+                rig.Profiles.Setup(p => p.GetSiteSettings()).Returns(new SiteSettingsDto("pole", 89.9, 0, 0, "UTC", false, 20, 4, 2.0, "astronomical"));
+            }
             fake.OnRpc("get_star_centroids", _ => Stars());
 
             Assert.That(await WaitUntilAsync(() => stopped).ConfigureAwait(false), Is.True);
             await Task.Delay(Grace * 4).ConfigureAwait(false);
 
-            Assert.That(rig.Centered(), Is.EqualTo(1), "no second try");
+            Assert.That(rig.Centered(), Is.EqualTo(moment == "give up" ? 0 : 1), "no second try");
             Assert.That(rig.Restarts, Is.EqualTo(moment == "recenter" ? 0 : 1));
             Assert.That(fake.ReceivedMethods.Count(m => m == "stop_capture"), Is.EqualTo(moment == "recenter" ? 1 : 2), "guiding that had just started is stopped again");
-            Assert.That(rig.Notifications, Has.Count.EqualTo(1), "nothing says that Ara tries again");
+            Assert.That(rig.Notifications.Select(n => n.Title), Has.None.Contains("Ara keeps trying"));
         }
 
         [Test]

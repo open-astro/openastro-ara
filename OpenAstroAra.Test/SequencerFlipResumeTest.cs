@@ -78,9 +78,11 @@ namespace OpenAstroAra.Test {
 
         private sealed class Autofocus : OpenAstroAra.Sequencer.SequenceItem.Autofocus.IAutofocusExecutor {
             public int Runs;
+            public Action? Meanwhile { get; set; }
 
             public Task<bool> RunAutofocusAsync(IProgress<ApplicationStatus> progress, CancellationToken token) {
                 Interlocked.Increment(ref Runs);
+                Meanwhile?.Invoke();
                 return Task.FromResult(true);
             }
         }
@@ -823,6 +825,21 @@ namespace OpenAstroAra.Test {
             bench.TrackingService.Verify(t => t.RearmTrackingWatch(), Times.Once, "a mount that stops again holds the run again");
             Assert.That(done.ReasonCode, Is.Null);
             Assert.That(bench.Alerts.Select(a => a.Title), Has.None.EqualTo(SequencerService.FlipHoldTitle));
+        }
+
+        // #2067 — the re-center is done and Resume refocuses. A stop on the direction pad is counted and pauses no plan.
+        [Test]
+        public async Task A_mount_stopped_while_Resume_refocuses_keeps_the_run_paused() {
+            using var bench = new Bench();
+            await bench.RunUntilTheFlipFailedAsync();
+            bench.Focus.Meanwhile = () => bench.CountMountStop("pad_stop");
+
+            await bench.ResumeAsync(recenter: true, refocus: true);
+            var held = await bench.WaitForAsync(s => bench.Focus.Runs == 1 && s.State is SequenceRunState.Paused or SequenceRunState.Completed, "the refocus to end");
+
+            Assert.That(held.State, Is.EqualTo(SequenceRunState.Paused));
+            Assert.That(bench.Svc.WaitsAfterMountStop(bench.Id), Is.True);
+            Assert.That(bench.Alerts.Select(a => a.Title), Has.None.StartsWith("Sequence resumed"));
         }
 
         // #2067 — turning tracking on takes seconds on a slow mount, and the run reads paused all that time: the pause that Stop Mount

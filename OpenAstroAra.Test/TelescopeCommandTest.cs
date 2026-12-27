@@ -19,9 +19,14 @@ using NUnit.Framework;
 using OpenAstroAra.Astrometry;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
+using OpenAstroAra.PlateSolving;
 using OpenAstroAra.Profile.Interfaces;
 using OpenAstroAra.Sequencer.Container;
+using OpenAstroAra.Sequencer.Interfaces;
+using OpenAstroAra.Sequencer.SequenceItem.Autofocus;
+using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
 using OpenAstroAra.Sequencer.SequenceItem.Telescope;
+using OpenAstroAra.Sequencer.Trigger.Platesolving;
 using OpenAstroAra.Sequencer.Utility;
 using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
@@ -321,7 +326,7 @@ namespace OpenAstroAra.Test {
         /// <summary>The mount moves from its GoTo until a stop; the test waits here until it does.</summary>
         private static async Task UntilItSlewsAsync(FakeTelescopeDevice mount) {
             var watch = Stopwatch.StartNew();
-            while (mount.Gotos == 0) {
+            while (mount.Gotos + mount.Parks == 0) {
                 Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(15)), "no GoTo went out");
                 await Task.Delay(5);
             }
@@ -446,6 +451,79 @@ namespace OpenAstroAra.Test {
             gate.Resume();
             await run.WaitAsync(TimeSpan.FromSeconds(30));
             Assert.That(mount.Gotos, Is.EqualTo(2));
+        }
+
+        // #2067 — Stop Mount in each step of a plan that moves the mount, on a mount that takes its time to answer the AbortSlew: no
+        // other move and no guiding until Resume, no clock of the unattended shutdown (an ordinary pause), and then the step again.
+        [Test]
+        public async Task After_Stop_Mount_no_step_of_a_plan_moves_the_mount_again_before_Resume(
+                [Values("slew", "center", "center again after an autofocus", "center after drift", "park")] string step, [Values(300, 1000)] int abortTakesMs) {
+            using var mount = new FakeTelescopeDevice { ArrivesAtTarget = true };
+            using var svc = await ConnectedAsync(mount, KeepTheLongSettleBound);
+            var gate = new PauseGate();
+            var root = new SequenceRootContainer { PauseGate = gate };
+            var guider = new Mock<IGuiderMediator>();
+            var focusing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var focus = new Mock<IAutofocusExecutor>();
+            focus.SetupGet(f => f.CurrentFocus).Returns(new FocusPlace(5000, null));
+            focus.Setup(f => f.RunAutofocusAsync(It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(async () => { focusing.TrySetResult(); await Task.Delay(400); return true; });
+            var blurred = step == "center again after an autofocus";
+            var centering = new Mock<ICenteringExecutor>();
+            centering.Setup(c => c.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(async (Coordinates target, IProgress<ApplicationStatus> _, CancellationToken token) => {
+                    await svc.SlewToCoordinatesAsync(target, MoveAsker.Center, token);
+                    return blurred && !focusing.Task.IsCompleted ? new CenteringResult(CenteringStep.Centre, FrameStars.Blurred) : CenteringResult.Ok;
+                });
+            centering.Setup(c => c.CenterAgainAsync(It.IsAny<Coordinates>(), It.IsAny<double?>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
+                .Returns(async (Coordinates target, double? _, IProgress<ApplicationStatus> _, CancellationToken token) => {
+                    await svc.SlewToCoordinatesAsync(target, MoveAsker.Center, token);
+                    return CenteringResult.Ok;
+                });
+            if (!blurred) {
+                mount.OnSlew = (_, _) => mount.IsSlewing = true;
+            }
+            mount.OnAbort = () => { Thread.Sleep(abortTakesMs); mount.IsSlewing = false; };
+            Func<Task> plan;
+            if (step == "center after drift") {
+                var trigger = new CenterAfterDriftTrigger(null, centering.Object) { Coordinates = new InputCoordinates(There) };
+                plan = () => trigger.Execute(root, new Progress<ApplicationStatus>(), CancellationToken.None);
+            } else {
+                root.Add(step switch {
+                    "slew" => new SlewScopeToRaDec(svc, guider.Object) { Coordinates = new InputCoordinates(There) },
+                    "park" => new ParkScope(svc, guider.Object),
+                    _ => new CenterAndRotate(centering.Object, autofocusExecutor: focus.Object) { Coordinates = new InputCoordinates(There) },
+                });
+                if (blurred) {
+                    root.Add(new RunAutofocus(focus.Object)); // the plan uses autofocus
+                }
+                plan = () => root.Run(new Progress<ApplicationStatus>(), CancellationToken.None);
+            }
+            if (step == "park") {
+                mount.OnCommand = () => mount.IsSlewing = true;
+            }
+
+            var run = plan();
+            if (blurred) {
+                await focusing.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            } else {
+                await UntilItSlewsAsync(mount);
+            }
+            var before = (mount.Gotos, mount.Parks);
+            await MountStopHandler.ExecuteAsync(() => svc.AbortSlewAsync(CancellationToken.None),
+                () => { gate.RequestPause(); return Task.CompletedTask; }, svc.HoldPlanMovesWhileRunsAreTold);
+            await Task.Delay(900);
+
+            Assert.That((mount.Gotos, mount.Parks), Is.EqualTo(before), "the mount moved again after the stop");
+            Assert.That((mount.IsSlewing, run.IsCompleted, gate.IsPauseRequested), Is.EqualTo((false, false, true)));
+            Assert.That(gate.PendingKind, Is.EqualTo(PauseKind.User), "any other kind starts the clock whose end parks the mount");
+            guider.Verify(g => g.StartGuiding(It.IsAny<bool>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()), Times.Never);
+            Assert.That(_faults.Faults, Is.Empty);
+
+            (mount.OnSlew, mount.OnCommand, mount.ReportsArrival) = (null, null, true);
+            gate.Resume();
+            await run.WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.That(mount.Gotos + mount.Parks, Is.EqualTo(before.Gotos + before.Parks + 1), "Resume runs the step again");
         }
 
         // Some mounts start the flip on the write of the pier side: a stop then ends that move, and the GoTo must not follow it.

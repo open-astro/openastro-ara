@@ -86,6 +86,31 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Timeline.Count(e => e == "resume recentre"), Is.EqualTo(2), "it re-centers again before the next frame");
         }
 
+        [Test]
+        public async Task A_Resume_right_after_Stop_Mount_re_centers_again_while_the_first_Resume_still_ends() {
+            await using var night = await FlipNightRig.ConnectAsync(Night(0));
+            await night.StartAsync();
+            await night.WaitForStateAsync(SequenceRunState.Paused);
+            var frames = night.Frames.Count;
+            var framesAtTheSecond = 0;
+            var recenters = 0;
+            night.During = async step => {
+                if (step != "resume recentre") {
+                    return;
+                }
+                if (++recenters == 1) {
+                    await night.PressStopMountAsync();
+                    await ResumeAsync(night);
+                } else {
+                    framesAtTheSecond = night.Frames.Count;
+                }
+            };
+            await ResumeAsync(night);
+            await night.WaitForStateAsync(SequenceRunState.Completed);
+            Assert.That(recenters, Is.EqualTo(2));
+            Assert.That(framesAtTheSecond, Is.EqualTo(frames), "no frame before the mount is on the target again");
+        }
+
         // The run reads Running a moment before its gate opens. A stop in that moment must not be lost: the plan goes on otherwise.
         [Test]
         public async Task Stop_Mount_just_before_a_resumed_run_goes_on_keeps_it_paused([Values] bool byPerson) {
@@ -195,6 +220,7 @@ namespace OpenAstroAra.Test {
             Assert.That(night.Sequencer.WaitsAfterMountStop(night.SequenceId), Is.True);
             Assert.That(await night.Sequencer.DaemonPausedRunsAsync(paused, CancellationToken.None), Is.Empty);
             Assert.That(await night.Sequencer.ResumeRunsAsync(paused, CancellationToken.None), Is.Zero);
+            Assert.That((await night.Sequencer.RunsNeedingTrackingAsync(CancellationToken.None)).Holdable, Is.Empty);
             Assert.That(await night.Sequencer.HoldRunsForUserAsync(paused, "tracking", "the mount stopped tracking", CancellationToken.None), Is.Zero);
             await NothingFollowsTheStopAsync(night, SequenceRunState.Paused);
 

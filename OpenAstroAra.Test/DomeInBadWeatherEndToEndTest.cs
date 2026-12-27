@@ -582,8 +582,11 @@ namespace OpenAstroAra.Test {
         // #2067 — safe again, and Ara brings the plan back by itself. The person stopped the mount before that, while it unparks, or
         // while it re-centers: Ara moves it no more, does not park it, and the plan waits for their Resume.
         [TestCase("before")]
+        [TestCase("just before the unpark, direction pad")]
         [TestCase("unpark")]
+        [TestCase("unpark, and the dome closes")]
         [TestCase("recenter")]
+        [TestCase("recenter, direction pad")] // its stop is counted, and pauses no plan
         public async Task After_Stop_Mount_the_automatic_resume_moves_nothing_and_the_plan_waits_for_Resume(string moment) {
             await StartAsync(withDome: false, aimed: true);
             var centring = new Mock<ICenteringService>();
@@ -591,33 +594,47 @@ namespace OpenAstroAra.Test {
                 It.IsAny<IProgress<ApplicationStatus>?>(), It.IsAny<CancellationToken>())).Returns(async () => {
                     if (moment == "recenter") {
                         await PressStopMountAsync();
+                    } else if (moment == "recenter, direction pad") {
+                        gear.Mount.Service.FenceMotion(MountStopReasons.PadStop);
                     }
                     return new PlateSolveResult { Success = true };
                 });
-            rig.Restart(sequencer: () => sequencer, dome: () => null, telescope: gear.Mount.Service, centering: () => centring.Object);
+            var stopAtTheNextLook = false;
+            var domeClosed = false;
+            await gear.ByHandAsync(AscomShutter.Closed, ShutterState.ShutterClosed);
+            rig.Restart(sequencer: () => {
+                if (stopAtTheNextLook) {
+                    stopAtTheNextLook = false;
+                    gear.Mount.Service.FenceMotion(MountStopReasons.PadStop);
+                }
+                return sequencer;
+            }, dome: () => domeClosed ? gear.Dome : null, telescope: gear.Mount.Service, centering: () => centring.Object);
             await rig.WeatherAsync(safe: false);
             await DomeRigForSafety.UntilAsync(() => ((ITelescopeMediator)gear.Mount.Service).GetInfo().AtPark, "the mount to read parked");
             await PausedAsync();
             if (moment == "before") {
                 await PressStopMountAsync();
-            } else if (moment == "unpark") {
-                gear.Driver.StaysParked = true;
-                gear.Driver.OnUnpark = () => Task.Run(PressStopMountAsync);
+            } else if (moment.StartsWith("unpark", StringComparison.Ordinal)) {
+                gear.Driver.OnUnpark = () => {
+                    _ = PressStopMountAsync();
+                    domeClosed = moment != "unpark";
+                };
             }
+            stopAtTheNextLook = moment.StartsWith("just before", StringComparison.Ordinal);
 
             await rig.WeatherAsync(safe: true);
             await rig.ToldAsync("Safe again — the plan stays paused");
             await DomeRigForSafety.AWhileAsync();
 
             Assert.That(await StateAsync(), Is.EqualTo(SequenceRunState.Paused));
-            Assert.That(gear.Driver.Moves, Is.EqualTo(moment switch { "before" => (0, 0), "unpark" => (1, 0), _ => (1, 1) }));
+            Assert.That(gear.Driver.Moves, Is.EqualTo(moment[..3] switch { "bef" or "jus" => (0, 0), "unp" => (1, 0), _ => (1, 1) }));
             Assert.That(gear.Mount.Fake.Parks, Is.EqualTo(1), "only the weather's own park");
             Assert.That(rig.Titles, Has.None.EqualTo("Safe again — sequence resumed"));
         }
 
         // #2067 — no clock, whose end would park the mount: the person is there.
         [Test]
-        public async Task Stop_Mount_while_the_mount_unparks_for_the_persons_Resume_leaves_it_and_the_plan_waits() {
+        public async Task Stop_Mount_while_the_mount_unparks_for_the_persons_Resume_leaves_it_and_the_plan_waits([Values] bool onTheDirectionPad) {
             await StartAsync();
             await ItRainsAsync();
             await ItIsSafeAgainAsync();
@@ -626,7 +643,11 @@ namespace OpenAstroAra.Test {
             await ResumeAsync();
             await DomeRigForSafety.UntilAsync(() => gear.Driver.Moves.Unparks == 1, "the unpark");
 
-            await PressStopMountAsync();
+            if (onTheDirectionPad) {
+                gear.Mount.Service.FenceMotion(MountStopReasons.PadStop); // counted, and pauses no plan
+            } else {
+                await PressStopMountAsync();
+            }
             await UntilAsync(s => s?.State is SequenceRunState.Paused or SequenceRunState.PausedAwaitingUser, "the run to wait");
             await DomeRigForSafety.AWhileAsync();
 
